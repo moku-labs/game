@@ -331,6 +331,57 @@ fn shadow(p: vec2<f32>, b: vec2<f32>, r: f32, sigma: f32) -> f32 {
     return out;
   };
 
+  // ---- memory: n textures of one kind, each drawn once as an 8 px sprite, so the device report can be read around them --
+  const memLayer = new P.Container();
+  layer.addChild(memLayer);
+  ab.frames = n =>
+    new Promise(resolve => {
+      let left = n;
+      const tick = () => {
+        if (R.sync.displayOf(ab.entity) === undefined) ab.findEntity();
+        if (ab.entity !== undefined) R.invalidate(ab.entity);
+        layer.alpha = layer.alpha === 1 ? 0.9999 : 1;
+        left -= 1;
+        if (left > 0) requestAnimationFrame(tick);
+        else resolve(true);
+      };
+      requestAnimationFrame(tick);
+    });
+  ab.memMake = async (kind, n) => {
+    ab.attach();
+    let bytes = 0;
+    for (let i = 0; i < n; i += 1) {
+      let source;
+      if (kind === "astc4x4-2048") {
+        const data = new Uint8Array(512 * 512 * 16);
+        for (let b = 0; b < 512 * 512; b += 1) {
+          const v = ((b * 31 + i * 97) % 256) * 257;
+          data.set([0xfc, 0xfd, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, v & 255, v >> 8, (b + i) & 255, (b + i) & 255, v & 255, v >> 8, 255, 255], b * 16);
+        }
+        bytes += data.length;
+        source = new P.CompressedSource({ format: "astc-4x4-unorm", width: 2048, height: 2048, resource: [data], alphaMode: "no-premultiply-alpha" });
+      } else {
+        const side = kind === "rgba8-1024" ? 1024 : 2048;
+        const data = new Uint8Array(side * side * 4);
+        for (let b = 0; b < data.length; b += 4) { data[b] = (b * 7 + i * 13) & 255; data[b + 1] = (b >> 6) & 255; data[b + 2] = (b >> 12) & 255; data[b + 3] = 255; }
+        bytes += data.length;
+        source = new P.BufferImageSource({ resource: data, width: side, height: side, format: "rgba8unorm", alphaMode: "no-premultiply-alpha" });
+      }
+      const s = new P.Sprite(new P.Texture({ source }));
+      s.width = 8;
+      s.height = 8;
+      s.position.set(4 + i * 10, 4);
+      memLayer.addChild(s);
+    }
+    await ab.frames(8);
+    return { kind, n, bytes, engine: R.stats().textureMb };
+  };
+  ab.memFree = async () => {
+    for (const c of memLayer.removeChildren()) c.destroy({ texture: true, textureSource: true });
+    await ab.frames(8);
+    return R.stats().textureMb;
+  };
+
   const ring = () => R.monitor.frames();
   /** Shows one variant (or none) for `frames` drawn frames and answers the medians of the ring over them. */
   ab.run = (name, frames = 90, skip = 15) =>
