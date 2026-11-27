@@ -423,6 +423,36 @@ fn shadow(p: vec2<f32>, b: vec2<f32>, r: f32, sigma: f32) -> f32 {
   back.visible = false;
   layer.addChildAt(back, 0);
   ab.backdrop = on => { back.visible = on; };
+  /** Shows one variant for `ms` and answers every drawn frame: the wall clock of its tick and its GPU ms from the ring. */
+  ab.runFor = (name, ms = 7000) =>
+    new Promise(resolve => {
+      ab.attach();
+      for (const [k, v] of Object.entries(ab.variants)) v.c.visible = k === name;
+      back.visible = false;
+      const stamps = [];
+      const start = ring().written;
+      const until = performance.now() + ms;
+      const tick = () => {
+        if (R.sync.displayOf(ab.entity) === undefined) ab.findEntity();
+        if (ab.entity !== undefined) R.invalidate(ab.entity);
+        layer.alpha = layer.alpha === 1 ? 0.9999 : 1;
+        stamps.push(Date.now());
+        if (performance.now() < until) return requestAnimationFrame(tick);
+        const r = ring();
+        const c = r.columns;
+        const gpu = [];
+        const work = [];
+        const draws = [];
+        for (let at = Math.max(start, r.written - r.capacity); at < r.written; at += 1) {
+          const s = (((r.newest - (r.written - 1 - at)) % r.capacity) + r.capacity) % r.capacity;
+          gpu.push(Number.isNaN(c.gpuMs[s]) ? -1 : Math.round(c.gpuMs[s] * 100) / 100);
+          work.push(Math.round(c.workMs[s] * 10) / 10);
+          draws.push(c.draws[s]);
+        }
+        resolve({ name, t: stamps.slice(-gpu.length), gpu, work, draws, ticks: stamps.length });
+      };
+      requestAnimationFrame(tick);
+    });
   ab.hide = () => { for (const v of Object.values(ab.variants)) v.c.visible = false; layer.alpha = 1; if (ab.entity !== undefined) R.invalidate(ab.entity); };
   ab.show = name => { ab.attach(); for (const [k, v] of Object.entries(ab.variants)) v.c.visible = k === name; if (ab.entity !== undefined) R.invalidate(ab.entity); };
   ab.findEntity = () => {
@@ -433,24 +463,38 @@ fn shadow(p: vec2<f32>, b: vec2<f32>, r: f32, sigma: f32) -> f32 {
     }
     return undefined;
   };
-  /** The canvas as it was just drawn, as a PNG data URL of the box [x, y, w, h] in canvas px. */
+  /**
+   * The canvas as it was just drawn, as a PNG data URL of the box [x, y, w, h] in canvas px. A WebGPU canvas can be
+   * read only in the frame that drew it, after the draw: the read is queued from a timer, so its frame callback is
+   * registered after the engine's, and it is repeated until the copy is not empty.
+   */
   ab.shot = (name, box) =>
     new Promise(resolve => {
       ab.show(name);
       back.visible = true;
+      const [x, y, w, h] = box ?? [0, 0, canvas.width, canvas.height];
+      const c = document.createElement("canvas");
+      c.width = w;
+      c.height = h;
+      const g = c.getContext("2d", { willReadFrequently: true });
       let n = 0;
-      const tick = () => {
+      const poke = () => {
+        if (R.sync.displayOf(ab.entity) === undefined) ab.findEntity();
         if (ab.entity !== undefined) R.invalidate(ab.entity);
-        n += 1;
-        if (n < 4) return requestAnimationFrame(tick);
-        const [x, y, w, h] = box ?? [0, 0, canvas.width, canvas.height];
-        const c = document.createElement("canvas");
-        c.width = w;
-        c.height = h;
-        c.getContext("2d").drawImage(canvas, x, y, w, h, 0, 0, w, h);
-        resolve(c.toDataURL("image/png"));
+        layer.alpha = layer.alpha === 1 ? 0.9999 : 1;
       };
-      requestAnimationFrame(tick);
+      const read = () => {
+        n += 1;
+        g.clearRect(0, 0, w, h);
+        g.drawImage(canvas, x, y, w, h, 0, 0, w, h);
+        const probe = g.getImageData(Math.floor(w / 2), Math.floor(h / 2), 1, 1).data;
+        if (n >= 6 && probe[3] > 0) return resolve(c.toDataURL("image/png"));
+        if (n > 80) return resolve("");
+        poke();
+        setTimeout(() => requestAnimationFrame(read), 0);
+      };
+      poke();
+      setTimeout(() => requestAnimationFrame(read), 0);
     });
   ab.facts = () => ({
     kind: R.host.kind(), resolution: RES, canvas: [canvas.width, canvas.height], css: [CW, CH], dpr: devicePixelRatio,

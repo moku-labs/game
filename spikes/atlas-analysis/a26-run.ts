@@ -13,7 +13,7 @@ const PORT = 9444;
 const APP = "studio.kitto.memorymissing.assets.debug";
 const [out, apk] = process.argv.slice(2);
 const ROUNDS = Number(process.env.ROUNDS ?? 3);
-const FRAMES = Number(process.env.FRAMES ?? 120);
+const RUN_MS = Number(process.env.RUN_MS ?? 7000);
 const COOL = 33.5;
 
 if (out === undefined || apk === undefined) {
@@ -194,15 +194,56 @@ try {
 
   // Cool down before measuring.
   await js(page, "__ab.hide()");
-  for (let wait = 0; wait < 40; wait += 1) {
+  // The app goes to the background while the phone cools, so nothing draws; the launcher is in front meanwhile.
+  await adb("shell", "input", "keyevent", "KEYCODE_HOME");
+  for (let wait = 0; wait < 50; wait += 1) {
     const now = await thermal();
 
     if (now.ap <= COOL || Number.isNaN(now.ap)) break;
-    log(`cooling: AP ${now.ap}`);
+    log(`cooling: AP ${now.ap} skin ${now.skin}`);
     await sleep(30_000);
   }
+  await adb("shell", "monkey", "-p", APP, "-c", "android.intent.category.LAUNCHER", "1");
+  await sleep(6000);
+  if ((await adb("shell", "pidof", APP)).trim() !== pid) throw new Error("the app was restarted while cooling");
+  log(`back in front: path ${await js<string>(page, "game.flow.state().path")}`);
 
   const names = ["", ...Object.keys(results.built as object), ...((results.astc as { ok?: boolean }).ok ? ["tex-rgba8", "tex-astc4x4"] : [])];
+  // The GPU clock, sampled all through the run on the phone's own wall clock.
+  const samples: Array<[number, number, number]> = [];
+  const sampler = Bun.spawn(
+    ["adb", "-s", SERIAL, "shell", 'while true; do echo "$(date +%s%N) $(cat /sys/kernel/gpu/gpu_clock) $(cat /sys/kernel/gpu/gpu_busy)"; sleep 0.03; done'],
+    { stdout: "pipe" }
+  );
+
+  void (async () => {
+    let rest = "";
+
+    for await (const chunk of sampler.stdout as unknown as AsyncIterable<Uint8Array>) {
+      rest += new TextDecoder().decode(chunk);
+
+      const lines = rest.split("\n");
+
+      rest = lines.pop() ?? "";
+      for (const line of lines) {
+        const [ns, khz, busy] = line.trim().split(/\s+/);
+
+        if (ns !== undefined && khz !== undefined) samples.push([Number(ns.slice(0, -6)), Number(khz) / 1000, Number.parseInt(busy ?? "0", 10)]);
+      }
+    }
+  })();
+
+  /** The clock sample in force at a wall-clock time, MHz. */
+  const clockAt = (time: number, from: { at: number }): number => {
+    while (from.at + 1 < samples.length && (samples[from.at + 1]?.[0] ?? Infinity) <= time) from.at += 1;
+
+    return samples[from.at]?.[1] ?? Number.NaN;
+  };
+  const median = (list: number[]): number => {
+    const sorted = [...list].sort((a, b) => a - b);
+
+    return Math.round((sorted[Math.floor(sorted.length / 2)] ?? Number.NaN) * 100) / 100;
+  };
 
   for (let round = 0; round < ROUNDS; round += 1) {
     const order = round % 2 === 0 ? names : [...names].reverse();
@@ -213,28 +254,44 @@ try {
     log(`round ${round}: AP ${temp.ap} skin ${temp.skin}`);
 
     for (const name of order) {
-      // A warm-up of the variant, then the counted frames with the clock read on both sides.
-      await js(page, `__ab.run(${JSON.stringify(name)}, 20, 5)`);
+      const run = await js<{ t: number[]; gpu: number[]; work: number[]; draws: number[]; ticks: number }>(page, `__ab.runFor(${JSON.stringify(name)}, ${RUN_MS})`);
 
-      const before = await clock();
-      const row = await js<Record<string, unknown>>(page, `__ab.run(${JSON.stringify(name)}, ${FRAMES}, 10)`);
-      const after = await clock();
+      await sleep(300);
 
-      rows.push({ ...row, clockBefore: before, clockAfter: after });
-      log(`  ${name.padEnd(20)} gpu ${row.gpu} (p90 ${row.gpu90}) work ${row.work} draws ${row.draws} clock ${before} / ${after}`);
+      const cursor = { at: 0 };
+      const tail = Math.floor(run.gpu.length * 0.4);
+      const frames = run.gpu.map((gpu, index) => ({ gpu, mhz: clockAt(run.t[index] ?? 0, cursor), work: run.work[index] ?? 0 })).slice(tail).filter(frame => frame.gpu >= 0 && frame.mhz > 0);
+      const row = {
+        name,
+        frames: frames.length,
+        gpu: median(frames.map(frame => frame.gpu)),
+        mhz: median(frames.map(frame => frame.mhz)),
+        norm: median(frames.map(frame => (frame.gpu * frame.mhz) / 949)),
+        work: median(frames.map(frame => frame.work)),
+        draws: median(run.draws.slice(tail)),
+        fps: Math.round((run.gpu.length / RUN_MS) * 1000)
+      };
+
+      rows.push({ ...row, raw: { t0: run.t[0], gpu: run.gpu, dt: run.t.map((time, index) => time - (run.t[index - 1] ?? time)) } });
+      log(`  ${name.padEnd(20)} norm ${row.norm} gpu ${row.gpu} @ ${row.mhz} MHz work ${row.work} draws ${row.draws} fps ${row.fps} n ${row.frames}`);
     }
 
     (results.rounds as unknown[]).push(rows);
     save();
     await js(page, "__ab.hide()");
-    await sleep(5000);
+    await sleep(4000);
   }
+
+  sampler.kill();
+  results.clockSamples = samples.length;
 
   results.thermalEnd = await thermal();
   results.factsEnd = await js(page, "__ab.facts()");
 
   for (const name of names.filter(entry => entry !== "")) {
     const url = await js<string>(page, `__ab.shot(${JSON.stringify(name)}, [0, 0, 768, 900])`);
+
+    if (url === "") log(`  shot ${name}: empty`);
 
     writeFileSync(path.join(out, `a26-${name}.png`), Buffer.from(url.slice(url.indexOf(",") + 1), "base64"));
   }
@@ -254,7 +311,7 @@ try {
   };
 
   await read("base");
-  for (const kind of ["rgba8-2048", "rgba8-1024", "astc4x4-2048", "rgba8-2048"]) {
+  for (const kind of ["rgba8-2048", "rgba8-1024", "astc4x4-2048", "rgba8-1024", "astc4x4-2048", "rgba8-2048"]) {
     const made = await js<object>(page, `__ab.memMake(${JSON.stringify(kind)}, 4)`);
 
     await read(`4 x ${kind}`, { made });

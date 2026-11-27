@@ -1,0 +1,1103 @@
+{
+ "started": "2026-11-27T22:14:45.149Z",
+ "rounds": [
+  [
+   {
+    "name": "",
+    "frames": 341,
+    "gpu": 6.16,
+    "mhz": 351,
+    "norm": 2.26,
+    "work": 3.1,
+    "draws": 37,
+    "fps": 82
+   },
+   {
+    "name": "items-192",
+    "frames": 364,
+    "gpu": 5.9,
+    "mhz": 650,
+    "norm": 3.95,
+    "work": 3.6,
+    "draws": 38,
+    "fps": 88
+   },
+   {
+    "name": "items-96",
+    "frames": 372,
+    "gpu": 5.9,
+    "mhz": 650,
+    "norm": 3.99,
+    "work": 3.4,
+    "draws": 38,
+    "fps": 89
+   },
+   {
+    "name": "dull-baked",
+    "frames": 334,
+    "gpu": 5.9,
+    "mhz": 650,
+    "norm": 3.99,
+    "work": 3.5,
+    "draws": 38,
+    "fps": 81
+   },
+   {
+    "name": "dull-shader-1mesh",
+    "frames": 356,
+    "gpu": 5.44,
+    "mhz": 552,
+    "norm": 3.12,
+    "work": 3.2,
+    "draws": 38,
+    "fps": 85
+   },
+   {
+    "name": "plain-shader-1mesh",
+    "frames": 365,
+    "gpu": 5.57,
+    "mhz": 552,
+    "norm": 3.16,
+    "work": 3.4,
+    "draws": 38,
+    "fps": 89
+   },
+   {
+    "name": "dull-shader-54mesh",
+    "frames": 358,
+    "gpu": 5.57,
+    "mhz": 552,
+    "norm": 3.2,
+    "work": 3.5,
+    "draws": 91,
+    "fps": 86
+   },
+   {
+    "name": "panel-nine-4x",
+    "frames": 335,
+    "gpu": 6.49,
+    "mhz": 650,
+    "norm": 4.4,
+    "work": 3.1,
+    "draws": 38,
+    "fps": 81
+   },
+   {
+    "name": "panel-nine-2x",
+    "frames": 359,
+    "gpu": 7.8,
+    "mhz": 552,
+    "norm": 4.5,
+    "work": 5.3,
+    "draws": 38,
+    "fps": 87
+   },
+   {
+    "name": "panel-sdf",
+    "frames": 370,
+    "gpu": 5.96,
+    "mhz": 650,
+    "norm": 4.04,
+    "work": 3.1,
+    "draws": 38,
+    "fps": 89
+   },
+   {
+    "name": "glow-baked",
+    "frames": 337,
+    "gpu": 6.49,
+    "mhz": 650,
+    "norm": 4.4,
+    "work": 3.2,
+    "draws": 38,
+    "fps": 81
+   },
+   {
+    "name": "glow-shader",
+    "frames": 357,
+    "gpu": 6.36,
+    "mhz": 455,
+    "norm": 3.1,
+    "work": 3.1,
+    "draws": 38,
+    "fps": 85
+   },
+   {
+    "name": "room-full",
+    "frames": 360,
+    "gpu": 6.36,
+    "mhz": 650,
+    "norm": 4.31,
+    "work": 3,
+    "draws": 38,
+    "fps": 88
+   },
+   {
+    "name": "room-half",
+    "frames": 354,
+    "gpu": 7.8,
+    "mhz": 552,
+    "norm": 4.5,
+    "work": 4.7,
+    "draws": 38,
+    "fps": 84
+   },
+   {
+    "name": "tex-rgba8",
+    "frames": 338,
+    "gpu": 6.36,
+    "mhz": 650,
+    "norm": 4.31,
+    "work": 3,
+    "draws": 38,
+    "fps": 81
+   },
+   {
+    "name": "tex-astc4x4",
+    "frames": 365,
+    "gpu": 6.42,
+    "mhz": 650,
+    "norm": 4.31,
+    "work": 3,
+    "draws": 38,
+    "fps": 89
+   }
+  ],
+  [
+   {
+    "name": "tex-astc4x4",
+    "frames": 336,
+    "gpu": 6.36,
+    "mhz": 650,
+    "norm": 4.36,
+    "work": 3,
+    "draws": 38,
+    "fps": 80
+   },
+   {
+    "name": "tex-rgba8",
+    "frames": 344,
+    "gpu": 6.42,
+    "mhz": 650,
+    "norm": 4.31,
+    "work": 3,
+    "draws": 38,
+    "fps": 84
+   },
+   {
+    "name": "room-half",
+    "frames": 364,
+    "gpu": 6.42,
+    "mhz": 650,
+    "norm": 4.31,
+    "work": 3,
+    "draws": 38,
+    "fps": 88
+   },
+   {
+    "name": "room-full",
+    "frames": 353,
+    "gpu": 6.55,
+    "mhz": 650,
+    "norm": 4.31,
+    "work": 3.3,
+    "draws": 38,
+    "fps": 85
+   },
+   {
+    "name": "glow-shader",
+    "frames": 333,
+    "gpu": 5.96,
+    "mhz": 552,
+    "norm": 3.2,
+    "work": 3.2,
+    "draws": 38,
+    "fps": 81
+   },
+   {
+    "name": "glow-baked",
+    "frames": 366,
+    "gpu": 6.62,
+    "mhz": 650,
+    "norm": 4.36,
+    "work": 3.1,
+    "draws": 38,
+    "fps": 89
+   },
+   {
+    "name": "panel-sdf",
+    "frames": 368,
+    "gpu": 5.96,
+    "mhz": 650,
+    "norm": 4.04,
+    "work": 3.1,
+    "draws": 38,
+    "fps": 88
+   },
+   {
+    "name": "panel-nine-2x",
+    "frames": 336,
+    "gpu": 6.49,
+    "mhz": 650,
+    "norm": 4.4,
+    "work": 3.1,
+    "draws": 38,
+    "fps": 81
+   },
+   {
+    "name": "panel-nine-4x",
+    "frames": 348,
+    "gpu": 6.55,
+    "mhz": 650,
+    "norm": 4.36,
+    "work": 3.1,
+    "draws": 38,
+    "fps": 84
+   },
+   {
+    "name": "dull-shader-54mesh",
+    "frames": 371,
+    "gpu": 5.57,
+    "mhz": 552,
+    "norm": 3.2,
+    "work": 3.3,
+    "draws": 91,
+    "fps": 89
+   },
+   {
+    "name": "plain-shader-1mesh",
+    "frames": 358,
+    "gpu": 5.57,
+    "mhz": 455,
+    "norm": 3.08,
+    "work": 3.3,
+    "draws": 38,
+    "fps": 87
+   },
+   {
+    "name": "dull-shader-1mesh",
+    "frames": 336,
+    "gpu": 5.51,
+    "mhz": 455,
+    "norm": 3.01,
+    "work": 3.2,
+    "draws": 38,
+    "fps": 81
+   },
+   {
+    "name": "dull-baked",
+    "frames": 365,
+    "gpu": 5.9,
+    "mhz": 650,
+    "norm": 3.99,
+    "work": 3.5,
+    "draws": 38,
+    "fps": 89
+   },
+   {
+    "name": "items-96",
+    "frames": 363,
+    "gpu": 7.14,
+    "mhz": 552,
+    "norm": 4.04,
+    "work": 3.4,
+    "draws": 38,
+    "fps": 88
+   },
+   {
+    "name": "items-192",
+    "frames": 338,
+    "gpu": 5.9,
+    "mhz": 650,
+    "norm": 3.99,
+    "work": 3.6,
+    "draws": 38,
+    "fps": 81
+   },
+   {
+    "name": "",
+    "frames": 352,
+    "gpu": 6.09,
+    "mhz": 351,
+    "norm": 2.26,
+    "work": 3,
+    "draws": 37,
+    "fps": 85
+   }
+  ],
+  [
+   {
+    "name": "",
+    "frames": 369,
+    "gpu": 6.03,
+    "mhz": 351,
+    "norm": 2.26,
+    "work": 3.1,
+    "draws": 37,
+    "fps": 88
+   },
+   {
+    "name": "items-192",
+    "frames": 337,
+    "gpu": 5.77,
+    "mhz": 650,
+    "norm": 3.95,
+    "work": 3.4,
+    "draws": 38,
+    "fps": 81
+   },
+   {
+    "name": "items-96",
+    "frames": 364,
+    "gpu": 5.9,
+    "mhz": 650,
+    "norm": 3.99,
+    "work": 3.5,
+    "draws": 38,
+    "fps": 89
+   },
+   {
+    "name": "dull-baked",
+    "frames": 367,
+    "gpu": 5.9,
+    "mhz": 650,
+    "norm": 3.99,
+    "work": 3.5,
+    "draws": 38,
+    "fps": 89
+   },
+   {
+    "name": "dull-shader-1mesh",
+    "frames": 344,
+    "gpu": 5.51,
+    "mhz": 552,
+    "norm": 3.16,
+    "work": 3.2,
+    "draws": 38,
+    "fps": 82
+   },
+   {
+    "name": "plain-shader-1mesh",
+    "frames": 346,
+    "gpu": 5.57,
+    "mhz": 455,
+    "norm": 3.02,
+    "work": 3.2,
+    "draws": 38,
+    "fps": 84
+   },
+   {
+    "name": "dull-shader-54mesh",
+    "frames": 368,
+    "gpu": 5.64,
+    "mhz": 455,
+    "norm": 3.2,
+    "work": 3.5,
+    "draws": 91,
+    "fps": 89
+   },
+   {
+    "name": "panel-nine-4x",
+    "frames": 363,
+    "gpu": 6.49,
+    "mhz": 650,
+    "norm": 4.4,
+    "work": 3.1,
+    "draws": 38,
+    "fps": 87
+   },
+   {
+    "name": "panel-nine-2x",
+    "frames": 325,
+    "gpu": 6.62,
+    "mhz": 650,
+    "norm": 4.4,
+    "work": 3.2,
+    "draws": 38,
+    "fps": 79
+   },
+   {
+    "name": "panel-sdf",
+    "frames": 368,
+    "gpu": 6.03,
+    "mhz": 650,
+    "norm": 4.04,
+    "work": 3.1,
+    "draws": 38,
+    "fps": 89
+   },
+   {
+    "name": "glow-baked",
+    "frames": 363,
+    "gpu": 7.47,
+    "mhz": 552,
+    "norm": 4.36,
+    "work": 3.5,
+    "draws": 38,
+    "fps": 87
+   },
+   {
+    "name": "glow-shader",
+    "frames": 338,
+    "gpu": 6.29,
+    "mhz": 455,
+    "norm": 3.16,
+    "work": 3,
+    "draws": 38,
+    "fps": 82
+   },
+   {
+    "name": "room-full",
+    "frames": 336,
+    "gpu": 6.42,
+    "mhz": 650,
+    "norm": 4.31,
+    "work": 3.1,
+    "draws": 38,
+    "fps": 82
+   },
+   {
+    "name": "room-half",
+    "frames": 365,
+    "gpu": 6.49,
+    "mhz": 650,
+    "norm": 4.31,
+    "work": 3.1,
+    "draws": 38,
+    "fps": 89
+   },
+   {
+    "name": "tex-rgba8",
+    "frames": 363,
+    "gpu": 6.36,
+    "mhz": 650,
+    "norm": 4.31,
+    "work": 3,
+    "draws": 38,
+    "fps": 88
+   },
+   {
+    "name": "tex-astc4x4",
+    "frames": 337,
+    "gpu": 6.36,
+    "mhz": 650,
+    "norm": 4.31,
+    "work": 3,
+    "draws": 38,
+    "fps": 81
+   }
+  ]
+ ],
+ "thermal": [
+  {
+   "round": 0,
+   "ap": 37.8,
+   "skin": 32.6,
+   "battery": 31.1
+  },
+  {
+   "round": 1,
+   "ap": 44.8,
+   "skin": 35.7,
+   "battery": 31.2
+  },
+  {
+   "round": 2,
+   "ap": 46.6,
+   "skin": 37,
+   "battery": 31.6
+  }
+ ],
+ "thermalStart": {
+  "ap": 41.6,
+  "skin": 34.2,
+  "battery": 31,
+  "raw": "Current temperatures from HAL:\n\tTemperature{mValue=41.6, mType=0, mName=AP, mStatus=0}\n\tTemperature{mValue=31.0, mType=2, mName=BAT, mStatus=0}\n\tTemperature{mValue=31.0, mType=2, mName=MAINBATRAW, mStatus=0}\n\tTemperature{mValue=38.6, mType=5, mName=PA, mStatus=0}\n\tTemperature{mValue=34.2, mType=3, mName=SKIN, mStatus=0}\n\tTemperature{mValue=0.0, mType=2, mName=SUBBAT, mStatus=0}\n\tTemperature{mValue=31.1, mType=4, mName=USB, mStatus=0}\nCurrent cooling devices from HAL:\nTemperature static thresholds from HAL:\nTemperature headroom thresholds:\n[NaN, 0.8666667, 0.93333334, NaN, 1.1333333, 1.4333333,"
+ },
+ "factsBefore": {
+  "kind": "webgpu",
+  "resolution": 2,
+  "canvas": [
+   768,
+   1664
+  ],
+  "css": [
+   384,
+   832
+  ],
+  "dpr": 2.8125,
+  "units": {
+   "width": 403.5270605336041,
+   "height": 874.3086311561422,
+   "scale": 0.9516090432503276,
+   "orientation": "portrait",
+   "safeArea": {
+    "top": 56.868627283278364,
+    "right": 0,
+    "bottom": 54.44000387286378,
+    "left": 0
+   }
+  },
+  "features": [
+   "rg11b10ufloat-renderable",
+   "texture-formats-tier1",
+   "bgra8unorm-storage",
+   "texture-compression-astc",
+   "texture-compression-etc2",
+   "timestamp-query",
+   "core-features-and-limits",
+   "indirect-first-instance"
+  ],
+  "stats": {
+   "fps": 86,
+   "drawn": 86,
+   "frameMs": 1.78,
+   "textures": 41,
+   "textureMb": 121.6,
+   "textureMbSplit": {
+    "art": 109.59,
+    "text": 5.15,
+    "targets": 5.9,
+    "kept": 0.95,
+    "other": 0,
+    "idle": {
+     "targets": 0.5,
+     "kept": 0
+    }
+   },
+   "views": 247,
+   "pooled": 28,
+   "renderPasses": 1,
+   "renderPassesMax": 1,
+   "canvasPasses": 1,
+   "canvasPassesMax": 1,
+   "kept": {
+    "pictures": 2,
+    "mb": 0.95,
+    "retakes": 0,
+    "evicted": 0,
+    "refused": 0
+   },
+   "sources": {
+    "count": 0,
+    "takes": 0,
+    "mb": 0,
+    "mpx": 0
+   },
+   "drawCalls": 37,
+   "redraws": 0,
+   "rebuilds": 0,
+   "counts": {
+    "entities": 254,
+    "views": 247,
+    "timers": 0,
+    "frameListeners": 23,
+    "clockListeners": 1,
+    "inputListeners": 7
+   }
+  },
+  "path": "promo/play",
+  "limits": {
+   "maxTextureDimension2D": 8192
+  }
+ },
+ "meminfoBefore": {
+  "pss": 458.5,
+  "gl": 38.1,
+  "egl": 38.1,
+  "graphics": 276.1,
+  "nativeHeap": 45.3
+ },
+ "usageBefore": {
+  "textureMb": 143.99599999999998,
+  "budgetMb": 250,
+  "bundles": [
+   {
+    "name": "album.dim",
+    "tier": "core",
+    "mb": 0.05,
+    "lastUsed": 12
+   },
+   {
+    "name": "casefile",
+    "tier": "feature",
+    "mb": 3.632,
+    "lastUsed": 498
+   },
+   {
+    "name": "colleagues.entry",
+    "tier": "core",
+    "mb": 0.034,
+    "lastUsed": 13
+   },
+   {
+    "name": "ep01",
+    "tier": "lazy",
+    "mb": 27.788,
+    "lastUsed": 3188
+   },
+   {
+    "name": "progression",
+    "tier": "core",
+    "mb": 5.943,
+    "lastUsed": 19
+   },
+   {
+    "name": "progression.hud",
+    "tier": "core",
+    "mb": 0.334,
+    "lastUsed": 14
+   },
+   {
+    "name": "promo",
+    "tier": "scene",
+    "mb": 22.593,
+    "lastUsed": 12073
+   },
+   {
+    "name": "quests",
+    "tier": "core",
+    "mb": 2.899,
+    "lastUsed": 16
+   },
+   {
+    "name": "shop",
+    "tier": "core",
+    "mb": 3.339,
+    "lastUsed": 18
+   },
+   {
+    "name": "ui",
+    "tier": "boot",
+    "mb": 62.605,
+    "lastUsed": 12070
+   },
+   {
+    "name": "ui.memory",
+    "tier": "scene",
+    "mb": 6.878,
+    "lastUsed": 4546
+   },
+   {
+    "name": "ui.portraits",
+    "tier": "core",
+    "mb": 7.901,
+    "lastUsed": 17
+   }
+  ]
+ },
+ "built": {
+  "items-192": {
+   "mpx": 4.20839715625,
+   "n": 800,
+   "what": "item art, page as shipped (4.57 px/unit), Pixi batch"
+  },
+  "items-96": {
+   "mpx": 4.20839715625,
+   "n": 800,
+   "what": "item art, page at half size (2.29 px/unit), Pixi batch"
+  },
+  "dull-baked": {
+   "mpx": 4.20839715625,
+   "n": 800,
+   "what": "baked dull twins, Pixi batch"
+  },
+  "dull-shader-1mesh": {
+   "mpx": 4.20839715625,
+   "n": 1,
+   "what": "colour art + saturation in the fragment shader, one mesh, one draw"
+  },
+  "plain-shader-1mesh": {
+   "mpx": 4.20839715625,
+   "n": 1,
+   "what": "colour art through a plain mesh shader, one mesh (the mesh path's own cost)"
+  },
+  "dull-shader-54mesh": {
+   "mpx": 4.20839715625,
+   "n": 54,
+   "what": "the same fill split over 54 meshes: 54 draws, as 54 dull cells of a board would be"
+  },
+  "panel-nine-4x": {
+   "mpx": 8.176896,
+   "n": 72,
+   "what": "dock panel, nine-slice of the shipped 4 px/unit picture"
+  },
+  "panel-nine-2x": {
+   "mpx": 8.176896,
+   "n": 72,
+   "what": "dock panel, nine-slice of the page at half size (2 px/unit)"
+  },
+  "panel-sdf": {
+   "mpx": 8.176896,
+   "n": 1,
+   "what": "dock panel drawn by a distance-field shader: gradient, rim, two soft shadows, no texture"
+  },
+  "glow-baked": {
+   "mpx": 7.1744,
+   "n": 40,
+   "what": "gold glow, the shipped 236 x 190 picture"
+  },
+  "glow-shader": {
+   "mpx": 7.1744,
+   "n": 1,
+   "what": "gold glow, the radial gradient computed in the fragment shader"
+  },
+  "room-full": {
+   "mpx": 5.111808,
+   "n": 4,
+   "what": "ward room 1448 x 1086 stretched over the canvas"
+  },
+  "room-half": {
+   "mpx": 5.111808,
+   "n": 4,
+   "what": "the same picture at half size"
+  }
+ },
+ "astc": {
+  "features": [
+   "texture-compression-astc",
+   "texture-compression-etc2"
+  ],
+  "ok": true,
+  "bytes": {
+   "rgba8": 9437184,
+   "astc4x4": 2359296
+  }
+ },
+ "factsAfterBuild": {
+  "kind": "webgpu",
+  "resolution": 2,
+  "canvas": [
+   768,
+   1664
+  ],
+  "css": [
+   384,
+   832
+  ],
+  "dpr": 2.8125,
+  "units": {
+   "width": 403.5270605336041,
+   "height": 874.3086311561422,
+   "scale": 0.9516090432503276,
+   "orientation": "portrait",
+   "safeArea": {
+    "top": 56.868627283278364,
+    "right": 0,
+    "bottom": 54.44000387286378,
+    "left": 0
+   }
+  },
+  "features": [
+   "rg11b10ufloat-renderable",
+   "texture-formats-tier1",
+   "bgra8unorm-storage",
+   "texture-compression-astc",
+   "texture-compression-etc2",
+   "timestamp-query",
+   "core-features-and-limits",
+   "indirect-first-instance"
+  ],
+  "stats": {
+   "fps": 119.9,
+   "drawn": 119.9,
+   "frameMs": 1.45,
+   "textures": 41,
+   "textureMb": 121.6,
+   "textureMbSplit": {
+    "art": 109.59,
+    "text": 5.15,
+    "targets": 5.9,
+    "kept": 0.95,
+    "other": 0,
+    "idle": {
+     "targets": 0.5,
+     "kept": 0
+    }
+   },
+   "views": 247,
+   "pooled": 28,
+   "renderPasses": 1,
+   "renderPassesMax": 1,
+   "canvasPasses": 1,
+   "canvasPassesMax": 1,
+   "kept": {
+    "pictures": 2,
+    "mb": 0.95,
+    "retakes": 0,
+    "evicted": 0,
+    "refused": 0
+   },
+   "sources": {
+    "count": 0,
+    "takes": 0,
+    "mb": 0,
+    "mpx": 0
+   },
+   "drawCalls": 37,
+   "redraws": 0,
+   "rebuilds": 0,
+   "counts": {
+    "entities": 254,
+    "views": 247,
+    "timers": 0,
+    "frameListeners": 23,
+    "clockListeners": 1,
+    "inputListeners": 7
+   }
+  },
+  "path": "promo/play",
+  "limits": {
+   "maxTextureDimension2D": 8192
+  }
+ },
+ "clockSamples": 2492,
+ "thermalEnd": {
+  "ap": 47.6,
+  "skin": 37.9,
+  "battery": 32.2,
+  "raw": "Current temperatures from HAL:\n\tTemperature{mValue=47.6, mType=0, mName=AP, mStatus=0}\n\tTemperature{mValue=32.2, mType=2, mName=BAT, mStatus=0}\n\tTemperature{mValue=32.0, mType=2, mName=MAINBATRAW, mStatus=0}\n\tTemperature{mValue=43.8, mType=5, mName=PA, mStatus=0}\n\tTemperature{mValue=37.9, mType=3, mName=SKIN, mStatus=0}\n\tTemperature{mValue=0.0, mType=2, mName=SUBBAT, mStatus=0}\n\tTemperature{mValue=32.2, mType=4, mName=USB, mStatus=0}\nCurrent cooling devices from HAL:\nTemperature static thresholds from HAL:\nTemperature headroom thresholds:\n[NaN, 0.8666667, 0.93333334, NaN, 1.1333333, 1.4333333,"
+ },
+ "factsEnd": {
+  "kind": "webgpu",
+  "resolution": 2,
+  "canvas": [
+   768,
+   1664
+  ],
+  "css": [
+   384,
+   832
+  ],
+  "dpr": 2.8125,
+  "units": {
+   "width": 403.5270605336041,
+   "height": 874.3086311561422,
+   "scale": 0.9516090432503276,
+   "orientation": "portrait",
+   "safeArea": {
+    "top": 56.868627283278364,
+    "right": 0,
+    "bottom": 54.44000387286378,
+    "left": 0
+   }
+  },
+  "features": [
+   "rg11b10ufloat-renderable",
+   "texture-formats-tier1",
+   "bgra8unorm-storage",
+   "texture-compression-astc",
+   "texture-compression-etc2",
+   "timestamp-query",
+   "core-features-and-limits",
+   "indirect-first-instance"
+  ],
+  "stats": {
+   "fps": 93.3,
+   "drawn": 93.3,
+   "frameMs": 1.69,
+   "textures": 49,
+   "textureMb": 173,
+   "textureMbSplit": {
+    "art": 109.59,
+    "text": 5.15,
+    "targets": 5.9,
+    "kept": 0.95,
+    "other": 51.4,
+    "idle": {
+     "targets": 0.5,
+     "kept": 0
+    }
+   },
+   "views": 247,
+   "pooled": 28,
+   "renderPasses": 1,
+   "renderPassesMax": 1,
+   "canvasPasses": 1,
+   "canvasPassesMax": 1,
+   "kept": {
+    "pictures": 2,
+    "mb": 0.95,
+    "retakes": 0,
+    "evicted": 0,
+    "refused": 0
+   },
+   "sources": {
+    "count": 0,
+    "takes": 0,
+    "mb": 0,
+    "mpx": 0
+   },
+   "drawCalls": 37,
+   "redraws": 0,
+   "rebuilds": 0,
+   "counts": {
+    "entities": 254,
+    "views": 247,
+    "timers": 0,
+    "frameListeners": 23,
+    "clockListeners": 1,
+    "inputListeners": 7
+   }
+  },
+  "path": "promo/play",
+  "limits": {
+   "maxTextureDimension2D": 8192
+  }
+ },
+ "memory": [
+  {
+   "label": "base",
+   "pss": 591.7,
+   "gl": 43.1,
+   "egl": 43.1,
+   "graphics": 394,
+   "nativeHeap": 47.4,
+   "engine": 180.61
+  },
+  {
+   "label": "4 x rgba8-2048",
+   "pss": 661.9,
+   "gl": 43.1,
+   "egl": 43.1,
+   "graphics": 449.5,
+   "nativeHeap": 47.4,
+   "engine": 244.61,
+   "made": {
+    "kind": "rgba8-2048",
+    "n": 4,
+    "bytes": 67108864,
+    "engine": 244.61
+   }
+  },
+  {
+   "label": "freed rgba8-2048",
+   "pss": 596.4,
+   "gl": 43.1,
+   "egl": 43.1,
+   "graphics": 384.5,
+   "nativeHeap": 47.2,
+   "engine": 180.61
+  },
+  {
+   "label": "4 x rgba8-1024",
+   "pss": 602.5,
+   "gl": 43.1,
+   "egl": 43.1,
+   "graphics": 390.5,
+   "nativeHeap": 47.2,
+   "engine": 196.61,
+   "made": {
+    "kind": "rgba8-1024",
+    "n": 4,
+    "bytes": 16777216,
+    "engine": 196.61
+   }
+  },
+  {
+   "label": "freed rgba8-1024",
+   "pss": 589.2,
+   "gl": 43.1,
+   "egl": 43.1,
+   "graphics": 376.1,
+   "nativeHeap": 47.2,
+   "engine": 180.61
+  },
+  {
+   "label": "4 x astc4x4-2048",
+   "pss": 588.1,
+   "gl": 43.1,
+   "egl": 43.1,
+   "graphics": 374.6,
+   "nativeHeap": 47.2,
+   "engine": 244.61,
+   "made": {
+    "kind": "astc4x4-2048",
+    "n": 4,
+    "bytes": 16777216,
+    "engine": 244.61
+   }
+  },
+  {
+   "label": "freed astc4x4-2048",
+   "pss": 594.8,
+   "gl": 43.1,
+   "egl": 43.1,
+   "graphics": 380.6,
+   "nativeHeap": 47.2,
+   "engine": 180.61
+  },
+  {
+   "label": "4 x rgba8-1024",
+   "pss": 598.2,
+   "gl": 43.1,
+   "egl": 43.1,
+   "graphics": 382.7,
+   "nativeHeap": 47.2,
+   "engine": 196.61,
+   "made": {
+    "kind": "rgba8-1024",
+    "n": 4,
+    "bytes": 16777216,
+    "engine": 196.61
+   }
+  },
+  {
+   "label": "freed rgba8-1024",
+   "pss": 596.9,
+   "gl": 43.1,
+   "egl": 43.1,
+   "graphics": 380.7,
+   "nativeHeap": 47.2,
+   "engine": 180.61
+  },
+  {
+   "label": "4 x astc4x4-2048",
+   "pss": 596.4,
+   "gl": 43.1,
+   "egl": 43.1,
+   "graphics": 384.7,
+   "nativeHeap": 47.3,
+   "engine": 244.61,
+   "made": {
+    "kind": "astc4x4-2048",
+    "n": 4,
+    "bytes": 16777216,
+    "engine": 244.61
+   }
+  },
+  {
+   "label": "freed astc4x4-2048",
+   "pss": 594.8,
+   "gl": 43.1,
+   "egl": 43.1,
+   "graphics": 382.7,
+   "nativeHeap": 47.3,
+   "engine": 180.61
+  },
+  {
+   "label": "4 x rgba8-2048",
+   "pss": 659.6,
+   "gl": 43.1,
+   "egl": 43.1,
+   "graphics": 447.6,
+   "nativeHeap": 47.3,
+   "engine": 244.61,
+   "made": {
+    "kind": "rgba8-2048",
+    "n": 4,
+    "bytes": 67108864,
+    "engine": 244.61
+   }
+  },
+  {
+   "label": "freed rgba8-2048",
+   "pss": 599.7,
+   "gl": 43.1,
+   "egl": 43.1,
+   "graphics": 388.7,
+   "nativeHeap": 47.2,
+   "engine": 180.61
+  }
+ ]
+}
