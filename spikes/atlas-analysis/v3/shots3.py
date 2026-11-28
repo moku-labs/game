@@ -31,6 +31,9 @@ for r, id_ in enumerate(["album", "portrait", "pano", "items", "ui"]):
 out["astc"] = d
 def trio(suffix, box, name):
     parts = [load(n + suffix).crop(box) for n in ("panel-nine-4x", "panel-nine-2x", "panel-sdf")]
+    if all(len(set(p.getdata())) < 3 for p in parts):
+        # an empty read (backdrop only): the picture of the Mac dry run stands in, and the page says so
+        parts = [Image.open(f"{S}/mac/mac-{n}{suffix}.png").convert("RGB").crop(box) for n in ("panel-nine-4x", "panel-nine-2x", "panel-sdf")]; out[name] = "mac"
     w, h = parts[0].size; c = Image.new("RGB", (w * 3 + 16, h), (245, 247, 246))
     for i, p in enumerate(parts): c.paste(p, (i * (w + 8), 0))
     save(c, name, 90)

@@ -167,6 +167,60 @@ AN = {"album": "Карточка альбома", "portrait": "Портрет (�
 ASTC_STATS = "".join(f"<tr><td>{AN[r['id']]}</td><td class=\"n\">{n1(r['astc4']['mean'], 2)}</td><td class=\"n\">{n1(r['astc4']['over16'], 2)} %</td><td class=\"n\">{n1(r['astc8']['mean'], 2)}</td><td class=\"n\">{n1(r['astc8']['over16'], 2)} %</td>"
                      f"<td class=\"n\">{n1(r['webp'] / 1024)}</td><td class=\"n\">{n1(r['astc4']['gz'] / 1024)}</td></tr>" for r in astc)
 
+# ---- duplicates ----------------------------------------------------------------------------------------------------------
+dups = json.load(open(S + "/dups.json")); dshots = {d["name"]: d for d in json.load(open(S + "/dupshots.json"))}; near = json.load(open(S + "/../near.json"))
+G_ = dups["groups"]; dst = {s["label"]: s for s in dups["states"]}
+worst = max(dups["states"], key=lambda s: s["dup"]); home = dst["Палата (дом), эпизод 1"]
+DUP_NUMS = "".join(f"<div><b>{b_}</b><span>{s_}</span></div>" for b_, s_ in [
+    (str(len(G_)), "группы одинаковых картинок"), (str(sum(g["copies"] - 1 for g in G_)), "лишние копии"),
+    (n1(sum(g["extra"] for g in G_), 0) + " МБ", "в GPU, если загрузить все копии сразу, оценка"), (n1(sum(g["disk"] for g in G_) / 2 ** 20) + " МБ", "лишних исходных файлов"),
+    (n1(home["dup"]) + " МБ", "дублей в памяти дома"), (n1(worst["dup"]) + " МБ", "в худшем случае: " + worst["label"][0].lower() + worst["label"][1:])])
+BRIEF_DUP_TITLE = f"{len(G_)} группы копий, в памяти вместе — немного"
+BRIEF_DUP = (f"{sum(g['copies'] - 1 for g in G_)} лишние копии одинаковых картинок. Одновременно в памяти их мало: {n1(home['dup'])} МБ дома, до {n1(worst['dup'])} МБ в худшем случае. "
+             f"Остальное — {n1(sum(g['disk'] for g in G_) / 2 ** 20)} МБ лишних файлов в установке. Убирается работой в игре, без нового API.")
+FAMS = [("episodes", "Общие картинки эпизодов: комната палаты, портреты, лица, слои воспоминаний", "Почти нет: загружен один эпизод. Исключения: момент, когда подогревается следующий эпизод, и 2,5 МБ в эпизоде 5, где два воспоминания носят один слой.", "Раскладка игры: каждый эпизод носит всё своё в своей папке."),
+        ("pages", "Окно воспоминания и та же картинка в материалах дела", "Да, если открыть дело, пока воспоминание загружено.", "Деление на бандлы: окно живёт в бандле воспоминания, материал — в бандле страниц."),
+        ("portraits", "Два лица Миры: в общем бандле и в каждом эпизоде", "Всегда: общий бандл не выгружается.", "Раскладка игры: эпизод не ссылается на общий бандл."),
+        ("tracks", "Иконки предметов в дорожках коллег", "Да, на экране коллеги при загруженных семействах.", "Деление на бандлы: чтобы экран коллег не грузил целые семейства предметов. Иконки лежат в 192 px, а рисуются в 44–64 единицы."),
+        ("covers", "Обложки наборов альбома", "Да, на обзоре альбома после страницы набора.", "Деление на бандлы: обложка нужна и в обзоре, и на странице набора."),
+        ("ui", "Детали интерфейса: крестик, лучи, свечение, часы", "Часть — всегда.", "Раскладка игры: фича держит свою копию общей детали."),
+        ("inside", "Одинаковые картинки в одном бандле", "Всегда, когда бандл загружен.", "Упаковщик не сравнивает содержимое: два ключа — две рамки.")]
+fd = dups["families"]
+DUP_FAMILIES = "".join(f"<tr><td>{t}</td><td class=\"n\">{fd[k]['groups']}</td><td class=\"n\">{fd[k]['copies']}</td><td class=\"n\">{n1(fd[k]['mb'])}</td><td class=\"n\">{n1(fd[k]['disk'] / 2 ** 20)}</td><td>{tg}</td><td>{why}</td></tr>" for k, t, tg, why in FAMS if k in fd)
+DUP_FAMILIES += f"<tr class=\"total\"><td>Всего</td><td class=\"n\">{len(G_)}</td><td class=\"n\">{sum(g['copies'] - 1 for g in G_)}</td><td class=\"n\">{n1(sum(g['extra'] for g in G_))}</td><td class=\"n\">{n1(sum(g['disk'] for g in G_) / 2 ** 20)}</td><td></td><td></td></tr>"
+FN = {"episodes": "общие картинки эпизодов", "pages": "окна и материалы дела", "portraits": "лица Миры", "tracks": "иконки в дорожках", "covers": "обложки альбома", "ui": "детали интерфейса", "inside": "внутри бандла"}
+DUP_STATES = "".join(f"<tr><td>{s['label']}</td><td class=\"n\">{n1(s['mb'])}</td><td class=\"n\">{n1(s['dup'])}</td><td>{', '.join(f'{FN[k]} {n1(v)}' for k, v in sorted(s['detail'].items(), key=lambda x: -x[1]))}</td></tr>" for s in dups["states"])
+def grow(g):
+    bs = list(dict.fromkeys(g["bundles"])); tg = g["together"]
+    where = "нет, на проверенных экранах" if not tg else "всегда" if len(tg) >= 15 else f"на {len(tg)} из {len(dups['states'])} проверенных экранов"
+    keys = g["keys"]; shown = ", ".join(f"<code>{k}</code>" for k in keys[:3]) + (f" и ещё {len(keys) - 3}" if len(keys) > 3 else "")
+    return f"<tr><td>{shown}</td><td class=\"n\">{g['w']} × {g['h']}</td><td class=\"n\">{g['copies']}</td><td class=\"n\">{n1(g['mb'], 2)}</td><td>{', '.join(f'<code>{x}</code>' for x in bs[:4])}{' …' if len(bs) > 4 else ''}</td><td>{where}</td></tr>"
+DUP_TOP = "".join(grow(g) for g in G_[:14]); DUP_ALL = "".join(grow(g) for g in G_)
+def pic(name, title, text):
+    d = dshots[name]
+    return (f"<figure class=\"pair\"><div class=\"pic\"><img src=\"dup/{name}.webp\" alt=\"{esc(title)}\"></div><figcaption><b>{title}</b><span>{text}</span></figcaption></figure>")
+roomg = next(g for g in G_ if "ep01.ward.room" in g["keys"]); faceg = next(g for g in G_ if "ui.portraits.mira-doubt" in g["keys"]); portg = next(g for g in G_ if "ep01.portraits.mira-doubt" in g["keys"]); keyg = next(g for g in G_ if "ep06.pages.keys" in g["keys"])
+DUP_PICS = (pic("room", "Комната палаты", f"Одна картинка 1448 × 1086, {roomg['copies']} копий: в бандлах {', '.join('<code>' + x + '</code>' for x in roomg['bundles'])}. {n1(roomg['mb'])} МБ каждая. Вместе не загружены.")
+  + pic("faces", "Лицо Миры", f"Слева копия из <code>ui.portraits</code>, справа из <code>ep01</code>. Всего копий {faceg['copies']}: общий бандл и шесть эпизодов. {n1(faceg['mb'])} МБ каждая. Две лежат в памяти всегда.")
+  + pic("portrait", "Портрет Миры для диалога", f"768 × 1152, {portg['copies']} копии в эпизодах, {n1(portg['mb'], 2)} МБ каждая. Вместе не загружены.")
+  + pic("window", "Крупный план из воспоминания", f"Слева <code>ep06.window.keys</code> в бандле воспоминания, справа <code>ep06.pages.keys</code> в материалах дела. {n1(keyg['mb'])} МБ каждая. Обе в памяти, если открыть дело при загруженном воспоминании."))
+nk = collections.Counter(); npic = collections.Counter()
+for g in near:
+    k = max(g["kinds"], key=g["kinds"].get) if g["kinds"] else "?"; nk[k] += 1; npic[k] += len(g["keys"])
+dull_n = sum(1 for o in cl.values() if o["sub"] == "dull-twin"); dull_mb = sum(o["mb"] for o in cl.values() if o["sub"] == "dull-twin")
+NEAR_TABLE = (f"<tr><td>Та же картинка в другом размере</td><td class=\"n\">{nk['size']}</td><td class=\"n\">{npic['size']}</td><td>Копии, уменьшенные руками под мелкое место: комната палаты в четырёх видах, страница дела в трёх размерах, портрет 768 и лицо 512.</td><td>Это то же, что предлагает раздел «Предложение движку»: один оригинал, размеры делает упаковщик.</td></tr>"
+  f"<tr><td>Та же картинка, сохранённая заново</td><td class=\"n\">{nk['same']}</td><td class=\"n\">{npic['same']}</td><td>Отличается на считанные уровни. Пример: телефон в окне воспоминания и в деле эпизода 2. Часть групп — не дубли, а два состояния одной сцены.</td><td>Настоящие — свести к одному файлу, как в шаге 2.</td></tr>"
+  f"<tr><td>Та же форма в другом цвете</td><td class=\"n\">{nk['colour']}</td><td class=\"n\">{npic['colour']}</td><td>Кнопки, пилюли, пакеты карточек в разных цветах. В счёт попали и разные лица одного героя: число завышено.</td><td>Кандидаты на окраску шейдером. У кнопок двухцветный градиент, одним оттенком их не повторить.</td></tr>"
+  f"<tr><td>Серые копии</td><td class=\"n\">{dull_n}</td><td class=\"n\">{dull_n * 2}</td><td>Арт с пониженной насыщенностью, {n1(dull_mb)} МБ.</td><td>Шейдер, см. раздел «Шейдеры».</td></tr>"
+  f"<tr><td>Зеркальные копии</td><td class=\"n\">{len(dups['flips'])}</td><td class=\"n\">{len(dups['flips']) * 2}</td><td><code>ui.kit.curl-left</code> и <code>curl-right</code>, 0,05 МБ.</td><td>Не стоит внимания.</td></tr>")
+ph = dshots["near-phone"]["diff"]
+NEAR_PICS = (pic("scale-room", "Комната палаты в четырёх видах", "Слева направо: <code>ep01.ward.room</code> 1448 px, <code>splash.ward</code> 1448 px, её размытая половина 724 px и маленькая размытая подложка 301 px. Масштаб общий.")
+  + pic("scale-case", "Страница дела в трёх размерах", "1102 × 1427 для просмотра, 456 × 590 для осмотра папки, 240 × 304 для списка.")
+  + pic("near-phone", "Сохранена заново", f"<code>ep02.window.close-phone</code> и <code>ep02.case.phone</code>, обе 700 × 1000. Средняя разница {n1(ph['mean'])} уровня из 255, больше 16 уровней отличается {n1(ph['over16'])} % пикселей. Точное сравнение такие пары не ловит.")
+  + pic("colour-packs", "Одна форма в пяти цветах", "Пакеты карточек альбома: форма одна, цвет и число звёзд разные. Пять картинок около 590 × 605.")
+  + pic("colour-buttons", "Кнопка в трёх цветах и двух высотах", "Каждая — отдельная картинка 9-slice с запечённой тенью и своим градиентом."))
+always = sum(v for k, v in dst["Постоянные бандлы (никогда не выгружаются)"]["detail"].items()) + home["detail"].get("portraits", 0)
+
 # ---- device or Mac shots -----------------------------------------------------------------------------------------------
 tag = "<span class=\"fact\">A26</span>" if A26 else "<span class=\"est\">Mac</span>"
 where = "с телефона A26" if A26 else "сделаны на Mac, в окне браузера с WebGPU; с телефона их пока нет"
@@ -183,7 +237,7 @@ A26_ASTC = (f"<p>Снимки холста {where}. Один пиксель те
   + shot("astc", f"<b>Пять настоящих картинок игры.</b> {tag} Прозрачные картинки стоят на светлом и на тёмном фоне. Блок 8 × 8 показан для сравнения: для него в стенде пришлось дописать строку в таблицу Pixi; в игре это была бы правка Pixi."
          + (f" Отличие от RGBA на снимке, доля пикселей больше 16 уровней: " + "; ".join(f"{AN[k].lower()} — 4 × 4: {n1(v['astc4'], 2)} %, 8 × 8: {n1(v['astc8'], 2)} %" for k, v in da.items()) + "." if da else ""))) if os.path.exists(f"{R}/a26/astc.webp") else ""
 A26_ZOOM = (shot("panel-x1", f"<b>Панель в обычном размере на холсте игры.</b> Слева картинка под 4 px на единицу, в середине под 2 px, справа шейдер. {tag}")
-  + shot("panel-x3", f"<b>Та же панель, увеличенная в 3 раза.</b> Картинка под 2 px на единицу расплывается, шейдер нет. {tag}")) if os.path.exists(f"{R}/a26/panel-x3.webp") else ""
+  + shot("panel-x3", f"<b>Та же панель, увеличенная в 3 раза.</b> Картинка под 2 px на единицу расплывается, шейдер нет. " + ("<span class=\"est\">Mac</span> На телефоне этот снимок вернулся пустым, причину не искал; показан снимок с Mac." if shots.get("panel-x3") == "mac" else tag))) if os.path.exists(f"{R}/a26/panel-x3.webp") else ""
 METHOD_SHOTS = (("телефон A26, своё приложение <code>studio.kitto.memorymissing.assets.debug</code>, удалено после съёмки. Только снимки холста, без замера времени. " + shots.get("note", "")) if A26
                 else "сняты на Mac в окне браузера с WebGPU, той же сборкой игры. На телефоне этот проход ещё не снят.")
 
@@ -205,7 +259,7 @@ item_art = sum(1 for e in waste if e["bundle"].startswith("board.family") and e[
 mb = lambda n, px: n * px * px * 4 / 2 ** 20
 out = out.replace("арт 27,1 → 6,9 МБ, серые копии 17,9 → 4,6 МБ", f"арт {n1(mb(item_art, 192))} → {n1(mb(item_art, 96))} МБ ({item_art} картинки, полевой размер 96 px), серые копии {n1(mb(item_dull, 192))} → {n1(mb(item_dull, 97))} МБ ({item_dull} картинок, 97 px)")
 out = out.replace("119 страниц атласов в 71 бандле и ещё 271 отдельная картинка", "119 страниц атласов в 106 бандлах и ещё 271 отдельная картинка")
-rep = dict(BRIEF_NUMS=BRIEF_NUMS, BRIEF_OVERSIZE=BRIEF_OVERSIZE, BRIEF_ASTC=BRIEF_ASTC, AUDIT_SOURCES=AUDIT_SOURCES, ITEM_HIST=ITEM_HIST, A26_ITEMS=A26_ITEMS, OFFENDERS=OFFENDERS, FAMILY_TABLE=FAMILY_TABLE,
+rep = dict(DUP_NUMS=DUP_NUMS, BRIEF_DUP_TITLE=BRIEF_DUP_TITLE, BRIEF_DUP=BRIEF_DUP, DUP_FAMILIES=DUP_FAMILIES, DUP_STATES=DUP_STATES, DUP_PICS=DUP_PICS, DUP_TOP=DUP_TOP, DUP_ALL=DUP_ALL, DUP_COUNT=str(len(G_)), NEAR_TABLE=NEAR_TABLE, NEAR_PICS=NEAR_PICS, DUP_ALWAYS=n1(always), DUP_PAGES=n1(max(s["detail"].get("pages", 0) for s in dups["states"])), BRIEF_NUMS=BRIEF_NUMS, BRIEF_OVERSIZE=BRIEF_OVERSIZE, BRIEF_ASTC=BRIEF_ASTC, AUDIT_SOURCES=AUDIT_SOURCES, ITEM_HIST=ITEM_HIST, A26_ITEMS=A26_ITEMS, OFFENDERS=OFFENDERS, FAMILY_TABLE=FAMILY_TABLE,
            STATE_TABLE=STATE_TABLE, TOP_TABLE=TOP_TABLE, A26_ASTC=A26_ASTC, ASTC_STATS=ASTC_STATS, ASTC_N=str(hyb["n"]), ASTC_MB=n1(hyb["rgba_mb"], 0), HYBRID_STATES=HYBRID_STATES, A26_ZOOM=A26_ZOOM,
            OLD_INVENTORY=strip_lazy(sect("inventory", "atlases")), OLD_CLASSES=strip_lazy(sect("classes", "why")), OLD_WHY=strip_lazy(sect("why", "shaders")), OLD_SHADERS=strip_lazy(sh),
            OLD_OPTIMISE=strip_lazy(op), OLD_METHOD="<h3>Из первой версии</h3>" + me, METHOD_SOURCES=METHOD_SOURCES, METHOD_SHOTS=METHOD_SHOTS,

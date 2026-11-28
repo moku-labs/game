@@ -116,7 +116,8 @@ async function guard(): Promise<void> {
   log(`forwards: [${forwards}] reverse: [${reverse}] focus: ${focus}`);
 
   if (forwards !== "" || reverse !== "") throw new Error("the phone has a forward or a reverse: not free");
-  if (/memorymissing|ticktoe/.test(focus) && !focus.includes(APP)) throw new Error("another game is in front: not free");
+  // FRONT_OK=1: the coordinator said another game may stand in front and this pass only launches its own app over it.
+  if (process.env.FRONT_OK !== "1" && /memorymissing|ticktoe/.test(focus) && !focus.includes(APP)) throw new Error("another game is in front: not free");
   if (/NotificationShade|Bouncer|Keyguard/i.test(focus)) throw new Error("the phone is locked");
 }
 
