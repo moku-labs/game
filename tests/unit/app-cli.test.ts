@@ -26,7 +26,9 @@ import type { NativeVerb, NativeVerbOptions, NativeWhere } from "../../src/app/n
 import { serveParent, staticPath, writePage } from "../../src/app/serve";
 import type { ResolvedGameConfig } from "../../src/app/types";
 import { runCli } from "../../src/cli";
+import type { ScanOptions } from "../../src/plugins/assets/scan/scan";
 import { copyMiniGame, holdPort, removeCopies } from "../integration/app-helpers";
+import { FIXTURE_BASELINES, FIXTURE_LINES, FIXTURE_MANIFEST } from "./app-sizes-fixture";
 
 /** What the stub seams saw. */
 type Seen = {
@@ -193,6 +195,7 @@ function fakeDeps(
     listFiles: () => [],
     interfaces: () => LAN_TABLE,
     readPackageVersion: () => undefined,
+    scanManifest: () => Promise.reject(new Error("the scanner is not loaded here")),
     ...change
   };
 
@@ -1095,7 +1098,7 @@ describe("the command line", () => {
     expect(code).toBe(1);
     expect(seen.out[0]).toBe("moku-game <command> [options]");
     expect(seen.errors).toEqual([
-      "[game] moku-game: name a command: dev, build, native, keys, pack, visual, help."
+      "[game] moku-game: name a command: dev, build, native, keys, pack, sizes, visual, help."
     ]);
   });
 
@@ -1105,7 +1108,7 @@ describe("the command line", () => {
 
     expect(code).toBe(1);
     expect(seen.errors).toEqual([
-      '[game] moku-game: no command "serve". Name one of dev, build, native, keys, pack, visual, help.'
+      '[game] moku-game: no command "serve". Name one of dev, build, native, keys, pack, sizes, visual, help.'
     ]);
   });
 
@@ -1124,6 +1127,7 @@ describe("the command line", () => {
       "  native doctor | native clean          check or remove the native project",
       "  keys [--check]                        write generated/assets.ts and generated/manifest.json",
       "  pack [--no-cache]                     pack the assets into dist/assets",
+      "  sizes [--json]                        print drawn sizes from the visual baselines",
       "  visual [--update] [--only <name>]     run tests/visual/index.ts: headless, pixels on a Mac",
       "    [--no-pixels | --pixels] [--webgl] [--no-verify-frames] [--dir tests/visual/baselines]",
       "    [--tests tests/visual/index.ts] [--url <url>]",
@@ -1265,6 +1269,171 @@ describe("keys and pack", () => {
     });
 
     expect(code).toBe(1);
+  });
+});
+
+describe("pack and the density", () => {
+  /** A config with a density. */
+  const dense = 'export default { page: { title: "t" }, assets: { density: 3 } };\n';
+
+  // Bug: the pack runs without the density, so no picture shrinks even with `assets.density` set.
+  it("pack passes --density <n> after --pack, before --no-cache; keys never does", async () => {
+    const root = makeGame({ "config.ts": dense });
+    const packed = await run(["pack", "--no-cache"], root);
+    const keyed = await run(["keys"], root);
+
+    expect(packed.seen.scans[0]?.slice(4)).toEqual([
+      "--pack",
+      path.join(root, "dist", "assets"),
+      "--density",
+      "3",
+      "--no-cache"
+    ]);
+    expect(keyed.seen.scans[0]).not.toContain("--density");
+  });
+
+  it("pack without a density has no --density flag", async () => {
+    const root = makeGame();
+    const { seen } = await run(["pack"], root);
+
+    expect(seen.scans[0]).not.toContain("--density");
+  });
+});
+
+/**
+ * Makes a game folder with baselines, the fixture's two by default.
+ *
+ * @param files - The files by path under the game.
+ * @returns The game folder.
+ */
+function sizesGame(files: Record<string, string> = FIXTURE_BASELINES): string {
+  return makeGame(files);
+}
+
+/**
+ * Runs `sizes` with a stub scan that answers the fixture manifest and records its options.
+ *
+ * @param argv - The flags after `sizes`.
+ * @param root - The game folder.
+ * @returns The exit code, what the seams saw and the options the scan got.
+ */
+async function runSizesWith(argv: string[], root: string) {
+  const options: ScanOptions[] = [];
+  const { code, seen } = await run(["sizes", ...argv], root, {
+    scanManifest: async given => {
+      options.push(given);
+
+      return FIXTURE_MANIFEST;
+    }
+  });
+
+  return { code, seen, options };
+}
+
+describe("sizes", () => {
+  // Bug: a rule of R10 (the Parent chain, scaleX, the fit, the nine-slice floor, the ui tree, a
+  // skipped view) is read wrong, and the game pastes a size that blurs a picture.
+  it("prints the block of every bundle, pasteable into defineBundles", async () => {
+    const { code, seen } = await runSizesWith([], sizesGame());
+
+    expect(seen.out).toEqual(FIXTURE_LINES);
+    expect(seen.errors).toEqual([]);
+    expect(code).toBe(0);
+  });
+
+  // Bug: the scan writes files (`generated/`) from a read-only command, or ignores the layers.
+  it("asks the scan for the manifest in memory, with the layers of config.ts", async () => {
+    const layered =
+      'export default { page: { title: "t" }, assets: { layers: { shared: "ui" } } };\n';
+    const root = makeGame({ ...FIXTURE_BASELINES, "config.ts": layered });
+    const { options } = await runSizesWith([], root);
+
+    expect(options).toEqual([
+      {
+        root,
+        manifest: path.join(root, "generated", "manifest.json"),
+        keys: path.join(root, "generated", "assets.ts"),
+        layers: { shared: "ui" },
+        write: false
+      }
+    ]);
+  });
+
+  it("--json prints the drawn sizes, the ui keys and the unseen ones per bundle", async () => {
+    const { code, seen } = await runSizesWith(["--json"], sizesGame());
+    const printed = JSON.parse(seen.out.join("\n")) as unknown;
+
+    expect(code).toBe(0);
+    expect(printed).toEqual({
+      bundles: {
+        board: {
+          drawn: {
+            "items/axis.png": 400,
+            "items/contain.png": 100,
+            "items/cover.png": 400,
+            "items/echo.png": 100,
+            "items/fill.png": 200,
+            "items/half.png": 51,
+            "items/loose.png": 128,
+            "items/nested.png": 600,
+            "items/wide.png": 100,
+            "panels/frame.png": { perUnit: 1 },
+            "panels/panel.png": { perUnit: 2 },
+            "panels/ribbon.png": { perUnit: 3 }
+          },
+          ui: ["items/icon.png"],
+          unseen: ["items/flat.png", "items/hidden.png", "items/never.png", "items/tiny.png"]
+        },
+        "board.family.echo": { drawn: { "items/dull.png": 50 }, ui: [], unseen: [] }
+      },
+      checkpoints: 2
+    });
+  });
+
+  it("no baselines: one problem line and exit 1, with no scan", async () => {
+    const root = sizesGame({ "tests/visual/baselines/play/late/screen.webp": "x" });
+    const { code, seen, options } = await runSizesWith([], root);
+    const line =
+      'sizes: no visual baselines under tests/visual/baselines. Run "moku-game visual --update" first.';
+
+    expect(code).toBe(1);
+    expect(seen.errors).toEqual([line]);
+    expect(seen.out).toEqual([]);
+    expect(options).toEqual([]);
+    const bare = await runSizesWith([], sizesGame({}));
+
+    expect(bare.seen.errors).toEqual([line]);
+  });
+
+  it("a scan that throws ends in the [game] error and exit 1", async () => {
+    const { code, seen } = await run(["sizes"], sizesGame(), {
+      scanManifest: () => Promise.reject(new Error("[game] scan: two files make one key."))
+    });
+
+    expect(code).toBe(1);
+    expect(seen.errors).toEqual(["[game] scan: two files make one key."]);
+  });
+
+  // Bug: a half-written baseline is read as an empty screen, and every picture of it prints as unseen.
+  it("a describe.json that is not a describe file is named, not read as empty", async () => {
+    const root = sizesGame({ "tests/visual/baselines/play/rest/describe.json": "{ not json" });
+    const { code, seen } = await runSizesWith([], root);
+
+    expect(code).toBe(1);
+    expect(seen.errors).toEqual([
+      '[game] sizes: tests/visual/baselines/play/rest/describe.json is not a describe.json.\n  Run "moku-game visual --update" to write it again.'
+    ]);
+  });
+
+  it("takes only --json, and no argument", async () => {
+    const root = sizesGame();
+
+    expect(await errorsOf(["sizes", "--no-cache"], root)).toEqual([
+      '[game] sizes: unknown option "--no-cache".'
+    ]);
+    expect(await errorsOf(["sizes", "now"], root)).toEqual([
+      '[game] sizes: unexpected argument "now".'
+    ]);
   });
 });
 

@@ -279,16 +279,27 @@ export type TextureProvider = (key: string) => PixiTexture | undefined;
 export type NineBorders = readonly [number, number, number, number];
 
 /**
- * Options of `textures.create`. `nine` gives the default nine-slice borders in pixels; `mips`
- * uploads the texture with its full mip chain, which Pixi builds on the GPU (`slice` ignores it:
- * a slice shares the source of its page).
+ * Options of `textures.create` and `textures.slice`. `nine` gives the default nine-slice borders in pixels; `mips`
+ * uploads the texture with its full mip chain, which Pixi builds on the GPU (`slice` ignores it: a slice shares the
+ * source of its page). `size` is the size the texture answers when its image was packed smaller (`create` only; a
+ * slice takes it from its frame's `sourceWidth` and `sourceHeight`). `drawn` is the largest size the picture is drawn
+ * at, in units of its longer side: a dev build warns once when a view draws it larger.
  *
  * @example
  * ```ts
  * const options: CreateTextureOptions = { nine: [12, 12, 12, 12], mips: true };
+ * // A 1024 x 768 background packed at 384 x 288 that a game draws 128 units wide at most.
+ * const shrunk: CreateTextureOptions = { size: { width: 1024, height: 768 }, drawn: 128 };
  * ```
  */
-export type CreateTextureOptions = { nine?: NineBorders; mips?: true };
+export type CreateTextureOptions = {
+  nine?: NineBorders;
+  mips?: true;
+  /** The size the texture answers, in source pixels, when the image is smaller (it was packed smaller). */
+  size?: { width: number; height: number };
+  /** The largest size the picture is drawn at, in units of its longer side (dev builds read it). */
+  drawn?: number;
+};
 
 /**
  * Where `textures.slice` cuts a texture out of an atlas page, in page pixels. The manifest `atlas`
@@ -299,6 +310,10 @@ export type CreateTextureOptions = { nine?: NineBorders; mips?: true };
  * `origWidth` and `origHeight` the original's size. All four together or none; an incomplete set
  * counts as none, and none means the frame is the whole image.
  *
+ * A frame packed smaller than its picture also says the size, in source pixels, of what it holds: `sourceWidth` and
+ * `sourceHeight`, both or none. The frame's `width` and `height` are then atlas pixels, and the offsets and the
+ * original's size stay source pixels, so the slice answers the source size.
+ *
  * @example
  * ```ts
  * const frame: SliceFrame = { x: 583, y: 595, width: 256, height: 128 };
@@ -306,6 +321,8 @@ export type CreateTextureOptions = { nine?: NineBorders; mips?: true };
  * const trimmed: SliceFrame = {
  *   x: 583, y: 595, width: 256, height: 128, offsetX: 9, offsetY: 9, origWidth: 300, origHeight: 200
  * };
+ * // A 1024 x 768 background packed at 384 x 288: the slice answers 1024 x 768.
+ * const shrunk: SliceFrame = { x: 0, y: 0, width: 384, height: 288, sourceWidth: 1024, sourceHeight: 768 };
  * ```
  */
 export type SliceFrame = {
@@ -325,6 +342,10 @@ export type SliceFrame = {
   origWidth?: number;
   /** Height of the original image, for a trimmed frame. */
   origHeight?: number;
+  /** Width in source pixels of what the frame holds, for a frame packed smaller than its picture. */
+  sourceWidth?: number;
+  /** Height in source pixels of what the frame holds, for a frame packed smaller than its picture. */
+  sourceHeight?: number;
 };
 
 /**
@@ -364,7 +385,9 @@ export type TexturesApi = {
    *
    * @param image - The decoded image.
    * @param options - `nine` is left, top, right and bottom in pixels; it becomes the texture's
-   *   default nine-slice borders. `mips: true` uploads the full mip chain, generated on the GPU.
+   *   default nine-slice borders. `mips: true` uploads the full mip chain, generated on the GPU. `size` is the
+   *   size the texture answers when the image is smaller: Pixi draws the image over that size. `drawn` is the
+   *   largest size it is drawn at, in units of its longer side, for the dev warning.
    * @returns The new texture.
    * @throws {Error} When the renderer does not draw.
    * @example
@@ -374,6 +397,10 @@ export type TexturesApi = {
    * const response = await fetch("/assets/board/panel.png");
    * const bitmap = await createImageBitmap(await response.blob());
    * const texture = renderer.sync.textures.create(bitmap, { nine: [12, 12, 12, 12] });
+   *
+   * // A 1600 x 1200 background the packer wrote at 600 x 450: it still answers its source size.
+   * const backdrop = renderer.sync.textures.create(smallBitmap, { size: { width: 1600, height: 1200 } });
+   * backdrop.width; // 1600
    * ```
    */
   create(image: ImageBitmap | HTMLImageElement, options?: CreateTextureOptions): PixiTexture;
@@ -384,13 +411,14 @@ export type TexturesApi = {
    * from the page's own frame, so a slice of a slice lands where it should. A trimmed frame (one
    * with `offsetX`, `offsetY`, `origWidth` and `origHeight`) keeps its original size: the slice
    * answers `width` and `height` of the original, and Pixi draws the cropped pixels at the offset,
-   * so a sprite keeps its size and place.
+   * so a sprite keeps its size and place. A frame packed smaller (with `sourceWidth` and `sourceHeight`)
+   * answers the source size too: its page pixels are drawn over it.
    *
    * @param page - The page texture `create` made.
    * @param frame - The frame in page pixels; with the four trim fields, also where it lies in its
-   *   original image.
+   *   original image; with `sourceWidth` and `sourceHeight`, the source size of what it holds.
    * @param options - `nine` is left, top, right and bottom in pixels; it becomes the slice's
-   *   default nine-slice borders.
+   *   default nine-slice borders. `drawn` is the largest size it is drawn at, for the dev warning.
    * @returns The slice. `destroy` frees only this wrapper, never the page's source.
    * @throws {Error} When the renderer does not draw, and when the frame does not fit in the page
    *   (a manifest packed for other pages) or a trimmed frame does not fit in its original.
@@ -409,6 +437,13 @@ export type TexturesApi = {
    * });
    * leaf.width; // 300
    * leaf.trim; // Rectangle { x: 9, y: 9, width: 256, height: 128 }
+   *
+   * // A 1024 x 768 background packed at 384 x 288.
+   * const backdrop = renderer.sync.textures.slice(page, {
+   *   x: 0, y: 0, width: 384, height: 288, sourceWidth: 1024, sourceHeight: 768
+   * });
+   * backdrop.width; // 1024
+   * backdrop.frame.width; // 384
    * ```
    */
   slice(page: PixiTexture, frame: SliceFrame, options?: CreateTextureOptions): PixiTexture;
@@ -1832,6 +1867,16 @@ export type SyncInternal = {
   releaseStep(): void;
 
   /**
+   * The dev check of the drawn size, after the stage pass of a drawn frame: at most once a second, every view on the
+   * stage whose texture came with a `drawn` size is compared with it, and a key drawn more than 5 % larger warns once
+   * (`drawn.ts`). Called only in a dev build. One compare and no allocation between two walks; a walk allocates
+   * nothing while no key warns.
+   *
+   * @param now - The engine's clock (`clock.now()`), ms.
+   */
+  checkDrawnSize(now: number): void;
+
+  /**
    * How many textures hold the stand-in instead of their decoded image: after a lost device they can only come back
    * with a page reload (F189).
    *
@@ -2487,6 +2532,15 @@ export type SyncState = {
   invalidated: Set<string>;
   /** Keys already reported missing, so one key warns once. */
   warned: Set<string>;
+  /**
+   * The units per source pixel each texture may be drawn at: its `drawn` size over its longer side, from the options
+   * of `create` and `slice` (dev builds of `assets` pass it). Weak: a destroyed texture's entry goes with it.
+   */
+  drawnLimits: WeakMap<PixiTexture, number>;
+  /** Keys the dev check of the drawn size already warned of, so one key warns once. */
+  drawnWarned: Set<string>;
+  /** The engine's clock, ms, from which the next dev check of the drawn size walks: once a second. */
+  drawnCheckAt: number;
   /** The `blend` values of a `Sprite` or a `NineSlice` already refused (`renderer:blend-unknown`), so each warns once. */
   blendWarned: Set<string>;
   added: Set<Entity>;

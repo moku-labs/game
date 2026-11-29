@@ -51,6 +51,16 @@ function firstLineOf(run: () => unknown): string {
   return "no error";
 }
 
+/**
+ * A config with an `assets.density`.
+ *
+ * @param density - The density.
+ * @returns The config.
+ */
+function withDensity(density: number): GameConfig {
+  return { page: { title: "T" }, assets: { density } };
+}
+
 describe("resolveConfig", () => {
   it("fills every default of a config with a title only", () => {
     expect(resolveConfig({ page: { title: "T" } })).toEqual({
@@ -101,6 +111,19 @@ describe("resolveConfig", () => {
     expect(() => resolveConfig(config)).toThrow(
       new Error('[game] config.ts: debug.overlay must be "closed", "pill" or "open", got "card".')
     );
+  });
+
+  // Bug: a density of 0, a negative or NaN reaches the packer, which then divides by it.
+  it("assets.density: a finite number above 0 is kept, anything else is refused", () => {
+    expect(resolveConfig(withDensity(3)).assets).toEqual({ layers: {}, density: 3 });
+    expect(resolveConfig({ page: { title: "T" }, assets: {} }).assets).toEqual({ layers: {} });
+
+    for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(
+        firstLineOf(() => resolveConfig(withDensity(bad))),
+        String(bad)
+      ).toBe(`[game] config.assets.density is ${String(bad)}.`);
+    }
   });
 
   it("does not share the default lists between two configs", () => {

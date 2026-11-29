@@ -29,7 +29,16 @@ export const EXTRUDE = 1;
  */
 export type Trim = { offsetX: number; offsetY: number; origWidth: number; origHeight: number };
 
-/** Where one texture lies on its page, in page pixels, and where it lay in its original if trimmed. */
+/**
+ * What a shrunk frame holds, in source px: the trimmed cut, or the whole image of an untrimmed
+ * member. A frame that was not shrunk has none.
+ */
+export type SourceSize = { sourceWidth: number; sourceHeight: number };
+
+/**
+ * Where one texture lies on its page, in page pixels, where it lay in its original if trimmed, and
+ * what it holds in source px if shrunk.
+ */
 export type LayoutFrame = {
   key: string;
   x: number;
@@ -40,6 +49,8 @@ export type LayoutFrame = {
   offsetY?: number;
   origWidth?: number;
   origHeight?: number;
+  sourceWidth?: number;
+  sourceHeight?: number;
 };
 
 /** One page of an atlas group: its size and its frames, sorted by key. */
@@ -47,15 +58,18 @@ export type LayoutPage = { width: number; height: number; frames: readonly Layou
 
 /**
  * A member of a layout: its key and the size of what goes on the page (the cut, when it was
- * trimmed). `trim` says where the cut lay in its original.
+ * trimmed, resized when it was shrunk). `trim` says where the cut lay in its original, `shrunk`
+ * what the frame holds in source px.
  */
-export type Boxed = Sized & { trim?: Trim };
+export type Boxed = Sized & { trim?: Trim; shrunk?: SourceSize };
 
 /** The pages of one group and one sentence per texture or rule the packing broke. */
 export type Layout = { pages: readonly LayoutPage[]; problems: readonly string[] };
 
-/** A rectangle of the packer that carries the key of its texture and its trim. */
-type KeyedRect = Rectangle & { data: { key: string; trim: Trim | undefined } };
+/** A rectangle of the packer that carries the key of its texture, its trim and its source size. */
+type KeyedRect = Rectangle & {
+  data: { key: string; trim: Trim | undefined; shrunk: SourceSize | undefined };
+};
 
 /**
  * The size `maxrects-packer` is given (F188). It lets a bin grow to its size plus the padding, so a
@@ -122,7 +136,8 @@ function framesOf(rects: readonly KeyedRect[]): LayoutFrame[] {
       y: rect.y,
       width: rect.width,
       height: rect.height,
-      ...rect.data.trim
+      ...rect.data.trim,
+      ...rect.data.shrunk
     }))
     .toSorted((left, right) => left.key.localeCompare(right.key));
 }
@@ -178,7 +193,11 @@ export function layoutGroup(bundle: string, group: Group, members: readonly Boxe
   });
 
   for (const member of members.filter(entry => fitsPage(entry)).toSorted(packingOrder)) {
-    packer.add(member.width, member.height, { key: member.key, trim: member.trim });
+    packer.add(member.width, member.height, {
+      key: member.key,
+      trim: member.trim,
+      shrunk: member.shrunk
+    });
   }
 
   // Every bin that holds a frame becomes a page.

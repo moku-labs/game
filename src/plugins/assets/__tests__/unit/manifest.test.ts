@@ -1,13 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   emptyManifest,
   fileUrl,
   indexKeys,
   keysOfBundles,
   kindOf,
-  nineOf,
   parseManifest,
   resolveBaseUrl,
+  sliceOptionsOf,
+  sourceOptionsOf,
   sumMb,
   textureMb,
   textureOptionsOf
@@ -232,17 +233,45 @@ describe("fileUrl", () => {
   });
 });
 
-describe("nineOf", () => {
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("sliceOptionsOf", () => {
   it("turns the four numbers into the tuple the renderer takes", () => {
     const file = parseManifest(raw).bundles.ui?.files[1] as ManifestFile;
 
-    expect(nineOf(file)).toEqual({ nine: [48, 48, 48, 48] });
+    expect(sliceOptionsOf(file)).toEqual({ nine: [48, 48, 48, 48] });
   });
 
   it("is undefined for a plain file", () => {
     const file = parseManifest(raw).bundles.ui?.files[0] as ManifestFile;
 
-    expect(nineOf(file)).toBeUndefined();
+    expect(sliceOptionsOf(file)).toBeUndefined();
+  });
+
+  // Bug: the `drawn` limit rides into a release build, where the dev warning that reads it is gone.
+  it("passes `drawn` next to the borders in a dev build only", () => {
+    const file: ManifestFile = {
+      key: "ui.panel",
+      width: 256,
+      height: 128,
+      mb: 0,
+      drawn: 64,
+      nine: { left: 4, top: 4, right: 4, bottom: 4 }
+    };
+
+    expect(sliceOptionsOf(file)).toEqual({ nine: [4, 4, 4, 4] });
+
+    vi.stubGlobal("__MOKU_GAME_DEV__", false);
+    expect(sliceOptionsOf(file)).toEqual({ nine: [4, 4, 4, 4] });
+
+    vi.stubGlobal("__MOKU_GAME_DEV__", true);
+    expect(sliceOptionsOf(file)).toEqual({ nine: [4, 4, 4, 4], drawn: 64 });
+    // A frame with no borders still carries its limit.
+    const bare: ManifestFile = { key: "ui.room", width: 256, height: 128, mb: 0, drawn: 64 };
+
+    expect(sliceOptionsOf(bare)).toEqual({ drawn: 64 });
   });
 });
 
@@ -407,6 +436,46 @@ describe("manifest atlas trim fields (F198)", () => {
     );
 
     expect(manifest.bundles.ui?.files[0]?.atlas).toMatchObject({ offsetX: 0, offsetY: 0 });
+  });
+});
+
+describe("manifest atlas source size of a shrunk frame (R6)", () => {
+  /** The frame `atlasWith` writes: 22×12 on the page. */
+  const frame = { page: "ui/main-0", x: 2, y: 2, width: 22, height: 12 };
+
+  it("keeps sourceWidth and sourceHeight of a shrunk frame, next to its trim", () => {
+    // Bug caught: a parser that drops the pair gives the loader a frame it draws at the shrunk size.
+    const trim = { offsetX: 9, offsetY: 7, origWidth: 40, origHeight: 30 };
+    const plain = parseManifest(atlasWith({ sourceWidth: 44, sourceHeight: 24 }));
+    const trimmed = parseManifest(atlasWith({ ...trim, sourceWidth: 22, sourceHeight: 12 }));
+
+    expect(plain.bundles.ui?.files[0]?.atlas).toEqual({
+      ...frame,
+      sourceWidth: 44,
+      sourceHeight: 24
+    });
+    expect(trimmed.bundles.ui?.files[0]?.atlas).toEqual({
+      ...frame,
+      ...trim,
+      sourceWidth: 22,
+      sourceHeight: 12
+    });
+  });
+
+  it("drops both when one is missing, not a whole number above 0, or smaller than the frame", () => {
+    // Bug caught: half a pair, a 0 or a size below the frame gives Pixi an orig it cannot hold.
+    const broken = [
+      { sourceWidth: 44 },
+      { sourceWidth: 20, sourceHeight: 24 },
+      { sourceWidth: 44, sourceHeight: 11 },
+      { sourceWidth: 44.5, sourceHeight: 24 },
+      { sourceWidth: 0, sourceHeight: 24 },
+      { sourceWidth: "44", sourceHeight: 24 }
+    ];
+
+    for (const extra of broken) {
+      expect(parseManifest(atlasWith(extra)).bundles.ui?.files[0]?.atlas).toEqual(frame);
+    }
   });
 });
 
@@ -602,13 +671,46 @@ describe("textureOptionsOf", () => {
   };
   const nine = { left: 4, top: 4, right: 4, bottom: 4 };
 
-  it("gives the borders and the mip chain a loose texture asks for, and nothing for a plain one", () => {
+  const size = { width: 336, height: 288 };
+
+  it("gives the size it answers, the borders and the mip chain a loose texture asks for", () => {
     expect(textureOptionsOf({ ...plain, nine, mips: true })).toEqual({
+      nine: [4, 4, 4, 4],
+      mips: true,
+      size
+    });
+    expect(textureOptionsOf({ ...plain, mips: true })).toEqual({ mips: true, size });
+    expect(textureOptionsOf({ ...plain, nine })).toEqual({ nine: [4, 4, 4, 4], size });
+    expect(textureOptionsOf(plain)).toEqual({ size });
+  });
+
+  // Bug: the texture of a shrunk loose file answers the packed size, so the screen loses its layout (R7).
+  it("takes `size` from the file, not from the image", () => {
+    expect(textureOptionsOf({ ...plain, width: 1024, height: 768 })).toEqual({
+      size: { width: 1024, height: 768 }
+    });
+  });
+
+  // Bug: the hot swap passes the size of the file before the save, so a smaller source keeps the old size.
+  it("gives a source load the same options without `size`", () => {
+    expect(sourceOptionsOf({ ...plain, nine, mips: true })).toEqual({
       nine: [4, 4, 4, 4],
       mips: true
     });
-    expect(textureOptionsOf({ ...plain, mips: true })).toEqual({ mips: true });
-    expect(textureOptionsOf({ ...plain, nine })).toEqual({ nine: [4, 4, 4, 4] });
-    expect(textureOptionsOf(plain)).toBeUndefined();
+    expect(sourceOptionsOf(plain)).toEqual({});
+  });
+
+  // Bug: `drawn` is passed in a release build too (R9: the dev warning is gone from it).
+  it("passes `drawn` in a dev build only", () => {
+    const drawn = { ...plain, drawn: 168 };
+
+    expect(textureOptionsOf(drawn)).toEqual({ size });
+
+    vi.stubGlobal("__MOKU_GAME_DEV__", false);
+    expect(textureOptionsOf(drawn)).toEqual({ size });
+
+    vi.stubGlobal("__MOKU_GAME_DEV__", true);
+    expect(textureOptionsOf(drawn)).toEqual({ size, drawn: 168 });
+    expect(textureOptionsOf(plain)).toEqual({ size });
   });
 });

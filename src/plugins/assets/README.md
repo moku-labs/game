@@ -230,11 +230,12 @@ The dev manifest of `bun run assets:keys` is version 1: loose files, straight fr
 | `pages` | A font only: the page images of its `.fnt`, in declaration order, each with `path`, `width`, `height` and `mb`. A page has no key: it belongs to the font. |
 | `mb` | Estimated memory: `width × height × 4 / 1 048 576` for a texture, the sum of the pages for a font, the file size for audio. A texture with `mips` counts every level of the chain Pixi builds: `floor(log2(max(width, height))) + 1` levels, each side halved and floored, never below 1 px (256 × 128 is 0.167 instead of 0.125). Rounded to 3 decimals; the bundle `mb` is the sum. |
 | `mips` | `true` on a texture its bundle's `mipmaps` selects: uploaded with `autoGenerateMipmaps`. Never on an atlas frame. Any other value reads as absent. |
+| `drawn` | Optional, on a texture a `drawn` glob of its bundle or a `{max=N}` in its name matched: the largest size it is drawn at, in units of its longer side (`{ perUnit: p }` is written as `max(width, height) / p`). The pack reads it with `assets.density`; the dev warning reads it too (see "Drawn size"). Not a number above 0 reads as absent. |
 | `parent`, `dir` | A sub-feature's bundle only: its parent feature and its owner folder relative to the scan root (`"features/episodes/ep01"`). A top-level feature's and a layer's bundle carry neither, so a flat game's manifest keeps its bytes. |
 | `release` | `"leave"` only; absent means `"budget"`, and any other value reads as absent (the scanner refuses a wrong one). |
 | `nine` | Optional, always four numbers, whichever of the three tag forms wrote them. Passed to `createTexture` as the tuple `[left, top, right, bottom]`. |
 | `atlas` | `{ page, x, y, width, height }`, and for a trimmed file `offsetX`, `offsetY`, `origWidth`, `origHeight` after them (see "Manifest v2"): the file is cut out of the page of its bundle with that id. Written by the packer. |
-| Order | Bundles sorted by name, files sorted by key. A bundle writes `feature`, `parent`, `dir`, `tier`, `release`, `mb`, `pages`, `files`; a texture `key`, `path`, `width`, `height`, `mb`, `mips`, `nine`, `atlas`; a field it does not carry is left out. Unknown fields are ignored. |
+| Order | Bundles sorted by name, files sorted by key. A bundle writes `feature`, `parent`, `dir`, `tier`, `release`, `mb`, `pages`, `files`; a texture `key`, `path`, `width`, `height`, `mb`, `mips`, `nine`, `drawn`, `atlas`; a field it does not carry is left out. Unknown fields are ignored. |
 
 ## Manifest v2
 
@@ -278,7 +279,8 @@ it is.
 | `file.atlas` | `{ page, x, y, width, height }`, in that order. `page` is a page id of the same bundle, never a file name; `x`, `y`, `width`, `height` are the pixels on the page. Without the four fields below, `width` and `height` equal the file's own, so `nine` stays valid as it is. |
 | `atlas.offsetX`, `atlas.offsetY` | Optional: x and y of the frame's first column and row inside the original image. Written only for a texture the packer trimmed. |
 | `atlas.origWidth`, `atlas.origHeight` | Optional: the size of the original image (the file's own `width` and `height`). All four trim fields are there together or none is; none means the frame is the whole image, as in every manifest written before trim. The loader reads each as a finite number of 0 or more and keeps them only when all four pass: `offsetX: 0` is kept, three of four are all dropped. A `nine` texture never carries them. `renderer.sync.textures.slice` takes the frame as it is and answers the original size (`orig`) with the cut at its offset (`trim`), so a trimmed sprite keeps its size and its place. |
-| `file.mb` | `0` for a packed texture: its page carries the cost. |
+| `atlas.sourceWidth`, `atlas.sourceHeight` | Optional, both or none: the size, in source px, of what the frame holds. Written only when the pack made the frame smaller (see "Drawn size"): then `width` and `height` are atlas px and smaller. A trimmed frame keeps `offsetX`, `offsetY`, `origWidth`, `origHeight` in source px, and `sourceWidth × sourceHeight` is the cut. An untrimmed one: the source size. The loader drops an incomplete pair, a value that is not a whole number above 0 and a value below the frame's own size, as it drops an incomplete trim. |
+| `file.mb` | `0` for a packed texture: its page carries the cost. A loose texture the pack shrank has the cost of the smaller image, and `width` and `height` stay the source size. |
 | `bundle.mb` | Pages + loose textures + font pages + audio bytes. `usage()` reports it unchanged. |
 | Order | Bundles by name, pages by id, files by key. Field order of a file: `key`, `path`, `kind`, `width`, `height`, `mb`, `pages`, `nine`, `atlas`. |
 
@@ -477,7 +479,7 @@ export default {
 | A new asset | An unknown changed path is one when it lies under a folder the manifest names (the path cut after its `assets/` segment; a path with none gives its own folder, and every bundle's `<dir>/assets/`), where the scanner reads a top-level owner (`<layer>/assets/…` or `<features>/<feature>/assets/…`: `assets` is its second or third segment, and any folder counts, since the page knows neither the layers nor the features folder), or under the `assets/` of a new owner of a home: `<home>/<name>/assets/…`, where the homes are every bundle's owner folder and the folder that holds it. The owner folder is the bundle's `dir`; without one (a flat feature, a layer, an older manifest) the part of its first file path before `/assets/`, and `features/<feature>` for a bundle with no file. So the first file of a new sub-feature at any depth reloads too. An image under `<owner>/<kind>/assets/` reloads the page although the scanner never reads it, an accepted false positive. |
 | Ignored | The watch stamps every image of the game tree. Any other unknown path is ignored, changed or not: a favicon at the root, `features/home/outside.webp`, an image of `web/`. |
 | Not loaded | Nothing happens: the next load fetches the new bytes, the dev server answers `no-store`. A bundle that is loading is swapped after its load settled. |
-| A texture | Fetched, decoded and uploaded through `io`, with the nine-slice and the mipmaps of its manifest entry, and stored under the same key. Then the old texture is destroyed. |
+| A texture | Fetched, decoded and uploaded through `io`, with the nine-slice, the mipmaps and (dev) the drawn size of its manifest entry, and stored under the same key. Then the old texture is destroyed. It gets no `size`: dev serves the sources, never shrunk, and the entry still holds the size from before the save, so a picture the artist saved smaller answers the size of the new image. |
 | A font | A changed `.fnt` or a changed page reads the whole font again, once. Then the old pages are destroyed. |
 | A sound | The bytes are fetched again and stored under the same key. |
 | The manifest | `width`, `height` and `mb` of a texture (its chain with `mips`) and of a font page come from the decoded image, the font `mb` from its pages, the bundle `mb` from its files and atlas pages. Then `enforceBudget` runs. |
@@ -562,7 +564,7 @@ preload, no event and no budget work.
 | `lifecycle.ts` | `connectAssets` (onInit), `startAssets` (onStart), `releaseAll` (onStop), the enter callback, the `load` effect and the registration of the `ready` effect. |
 | `bundles.ts` | `defineBundles`, the `load` and `ready` descriptors and `bundlesFor`. |
 | `ready.ts` | `warmBundle` (the body of `warm`: load, then `renderer.sync.textures.upload`, one warm per bundle in `state.warmed`) and `answerReady` (the handler of the `ready` effect, `state.readyFailed`, the inbox event `ready`), `stepReady` (the body of the system `assets.ready`: the wait for a warm view in work, `READY_WARM_CAP_MS`). |
-| `manifest.ts` | `parseManifest` (versions 1 and 2), `indexKeys`, `keysOfBundles`, `kindOf`, `resolveBaseUrl`, `fileUrl`, `nineOf`, and the megabyte arithmetic `textureMb` and `sumMb`. |
+| `manifest.ts` | `parseManifest` (versions 1 and 2), `indexKeys`, `keysOfBundles`, `kindOf`, `resolveBaseUrl`, `fileUrl`, the options a texture is made with (`sliceOptionsOf` for a frame of a page, `sourceOptionsOf` for a source the dev server serves, `textureOptionsOf` for a loose file of a pack), and the megabyte arithmetic `textureMb` and `sumMb`. |
 | `tiers.ts` | `loadBundle`, `bootTiers`, `isPermanent`, and the loaders of one file: `loadImage`, `loadFont`, `loadSound`. |
 | `stamp.ts` | The stamp of the keys watch: the type guard `isAssetStamps`, `stampsOf` (the stamp out of a `ui:hot-swap`) and `changedPaths`. |
 | `paths.ts` | The paths of the manifest for the hot swap: `indexPaths`, `refusalOf` (why the page reloads instead) and `batchesOf` (the changed files by bundle). |
@@ -612,12 +614,15 @@ A nine-slice texture carries its borders in the file name. The key drops the tag
 | `{nine=N}` | every side `N` | `panel{nine=48}.png` | `ui.panel` |
 | `{nine=H,V}` | left and right `H`, top and bottom `V` | `bar{nine=24,12}.png` | `ui.bar` |
 | `{nine=L,T,R,B}` | left, top, right, bottom: the order `textures.create` takes | `sign{nine=30,10,40,20}.webp` | `ui.sign` |
+| `{max=N}` | drawn at most `N` units on the longer side (a whole number above 0; see "Drawn size") | `bow{max=56}.png` | `ui.bow` |
+
+Both tags may stand in one name, in either order (`panel{nine=24}{max=56}.png`), each at most once; a tag written twice keeps the whole name and adds a note. `{max}` on a font or a sound is ignored, as `{nine}` is.
 
 Left plus right and top plus bottom must stay below the sides of the image, or the scan fails.
-A malformed tag (`{nine=4,5,6}`, `{nine}`) is not a problem: the key keeps the whole name,
+A malformed tag (`{nine=4,5,6}`, `{nine}`, `{max=0}`, `{max=}`) is not a problem: the key keeps the whole name,
 `ui.panel{nine=4,5,6}`, and the scan adds one note for the file. An unknown tag
 (`{atlas=ui}`) is still a problem, and so is a fraction (`{nine=12.5}`): its `.` cannot stay in a
-key, so the scan fails with a message that names the malformed tag.
+key, so the scan fails with a message that names the malformed tag (`Use {nine=N}, {nine=H,V}, {nine=L,T,R,B} or {max=N} with whole numbers.`).
 
 `generated/assets.ts` carries `AssetKey` over every kind, plus the narrower `FontKey` and
 `AudioKey` next to it, so a text style takes only a font and a sound only an MP3 or an M4A.
@@ -641,6 +646,7 @@ atlas pages with `--pack <dir>`:
 | `--pack <dir>` | Packs on the same scan and key list. `<dir>` belongs to the command: it is created, written and pruned. A folder that holds the game sources is refused. |
 | `--manifest <file>` | With `--pack`: where the packed manifest goes, `<dir>/manifest.json` by default. The dev manifest is not touched by a pack run. |
 | `--keys <file>` | Written as in a dev run, same bytes: keys do not change between the two modes. The strings compile runs as in a dev run. |
+| `--density <n>` | A number above 0, else `[game] assets: "--density" needs a number above 0.`: the canvas px a unit the pack is made for. Without it nothing is shrunk. `moku-game` passes it from `assets.density` of the game config. A dev run ignores it. See "Drawn size". |
 | `--no-cache` | Skips the cache, reads and writes. |
 | `--check` | Refused with `--pack`: `[game] assets: "--pack" writes files; drop "--check".` Exit 1. |
 | `--layer <folder>[=<name>]` | Repeatable, goes with every mode. Scans `<root>/<folder>/` like one more feature under `<name>` (`<folder>` alone maps to itself). Refused before anything runs, exit 1: no value, `[game] assets: "--layer" needs "<folder>[=<name>]".`; an empty side or two `=`, `[game] assets: "--layer shared=" needs a folder and a name: "<folder>[=<name>]".`; a folder twice, `[game] assets: "--layer" names the folder "shared" twice.` A folder that is missing is a warning, so a typo does not drop the keys in silence. A folder with `/`, `\` or `.`, the features folder, a name with `.`, a name that is also a feature folder and two layers on one name are scan problems. |
@@ -663,7 +669,7 @@ pack stops with `[game] assets: "--pack" needs sharp.\n  Run "bun add -d sharp".
 | `fx` pages | Exactly one; more is a problem naming the bundle and the count. |
 | Oversized | A texture that fits no page is a problem naming the key and `2048×2048`, never loose and never a silent drop. A `main` texture above `LOOSE_SIDE` is out of the group before the layout (see "Loose by size"); an `fx` texture is never loose, since an emitter binds one page and a loose `fx` texture would sample the wrong page in silence. |
 | Pages | WebP, `quality: 80, alphaQuality: 80`, composed from the sources decoded to RGBA. |
-| Loose textures | A `.webp` source is copied byte for byte; a `.png` source is encoded to WebP q80. |
+| Loose textures | A `.webp` source is copied byte for byte; a `.png` source is encoded to WebP q80. A texture the pack shrinks is decoded, resized and encoded to WebP, also when its source is a `.webp`. |
 | Fonts | The pages are copied byte for byte and stay PNG (MSDF needs lossless); the `.fnt` is rewritten to name the hashed pages, then hashed. |
 | Audio | Copied byte for byte, with the extension of its source. |
 | Hash | The first 10 hex characters of the SHA-256 of the written bytes, in every file name. |
@@ -709,6 +715,77 @@ The command prints one line per bundle and a closing line through the branded co
 `packAssets({ root, manifest, out, manifestFile, cache })` is the same packer as a function on the
 door, for the editor and for tests: it takes the manifest of `scanAssets` and resolves
 `{ manifest, pages, loose, bytes, cacheHits }`.
+
+## Drawn size
+
+A picture is often drawn far smaller than its file. The pack can write it at the size it is drawn at, so the
+atlas page and the GPU hold fewer pixels, and every texture still answers the size of its source: a
+screen, a `nine` border, a `"cover"` crop and a hit box work as before. The files of the repository are never
+written, and `moku-game dev` serves the sources. Two inputs say what is drawn at what size, and one number
+says how large a unit is.
+
+**1. Per bundle, in `defineBundles`.** `drawn` maps globs relative to `assets/` to a size in units of the
+longer side, or `{ perUnit: p }` for a picture drawn at its own size, `p` source px a unit:
+
+```ts
+export const boardAssets = defineBundles({
+  "board.family.echo": {
+    tier: "lazy",
+    drawn: {
+      "items/*-dull.png": 42, // the first glob that matches a file wins, in written order
+      "items/*.png": 128,
+      "panels/frame.png": { perUnit: 4 }
+    }
+  }
+});
+```
+
+**2. In the file name.** `{max=N}` is the same as `drawn: N`, written next to the picture, with the same tag form as
+`{nine=…}`: `items/bow{max=56}.png`. The key does not include the tag (`….items.bow`), so adding or
+changing it never changes a key or `generated/assets.ts`. It sits next to a nine-slice tag in either order
+(`panel{nine=24}{max=56}.png`). There is no file-name form of `perUnit`. When both name the same picture,
+**the file name wins** over the glob, with no note.
+
+**3. Once, in the game config.** `assets: { density: 3 }` is how many canvas px a unit the pack is made for
+(`moku-game` passes it as `--density`). With no `density` nothing is shrunk: pages and loose files are the
+bytes they were, and a pack run that finds `drawn` (a glob or a `{max}`) prints one note: `drawn is read only
+with assets.density.` A `density` that is not a number above 0 is a config error.
+
+What the pack does with `drawn` and `density` (`D`), for a picture of `w × h` source px:
+
+| Rule | Value |
+|---|---|
+| Scale | `drawn: n` gives `s = n × D / max(w, h)`; `{ perUnit: p }` gives `s = D / p`. The target is `round(w × s) × round(h × s)`, at least 1 px a side. |
+| `SHRINK_AT` | The picture shrinks only when `s ≤ 0.95`: a resample that saves under about a tenth of the pixels costs sharpness for nothing. Otherwise `s = 1`. Never enlarged. |
+| `fx` never | A member of the `fx` group (particles) is never shrunk: an emitter sizes its particles by the texture. |
+| Order | Decode, trim at the source resolution (with a margin of `ceil(1 / s)` source px, so one transparent atlas px survives), resize (sharp, `lanczos3`, alpha premultiplied: no dark fringe), lay out, compose, extrude. A nine-slice is not trimmed; its whole image is resized and its `nine` stays in source px. |
+| Groups | `main`, `fx` and the loose side (`LOOSE_SIDE`) read the target size: a 1600 px background shrunk to 600 joins the atlas. |
+| Loose | A shrunk loose texture is written as WebP at the target size; its `mb` is the cost of the target. |
+| Cache | The scale is part of a cache entry, so a changed `drawn` or `density` repacks only its group. |
+| Summary | The closing line of a pack ends `, shrunk N (−X MB)` when anything was shrunk: `PackResult.shrunk` and `savedMb` (the decoded cost the pictures no longer have; page packing is not in it). |
+
+**What the manifest keeps.** A shrunk picture's frame (`width`, `height`) is in atlas px, and the entry says
+what it holds: `atlas.sourceWidth` and `sourceHeight` in source px (see "Manifest v2"); the trim fields stay in
+source px; a loose texture's `width` and `height` stay the source size. At runtime a texture answers its source
+size (`orig`), whatever size its pixels have: `textureOptionsOf` passes the file's `width × height` as `size` for a
+loose file, and a frame with `sourceWidth` gives Pixi that `orig`. The entry also keeps `drawn`, for the
+dev warning and the next pack.
+
+**The dev warning.** In a dev build (`__MOKU_GAME_DEV__`; the code is gone from a release build), the renderer checks
+the pictures on the stage about once a second. A picture drawn more than 5 % larger than its `drawn`
+(a view not on the stage, a hidden one and a held one are skipped) logs once per key:
+`renderer: a picture is drawn larger than its drawn size`, with `key`, `drawn` and `onScreen`. It is how an
+animated picture or a larger screen shows that `drawn` is too small.
+
+**Limits.** `drawn` is a number the game states, and the pack believes it.
+
+- The visual baselines show screens at rest: a picture that grows in an animation, or that is drawn larger on a screen
+  with no visual test, gets a size that is too small. The dev warning catches it when it happens in a dev run; the
+  animated and the unseen pictures want an eye check.
+- Pixels a unit differ per device. `density` is one number; a phone with more px a unit than it shows the pack at a
+  slightly lower sharpness.
+
+`moku-game sizes` prints a `drawn` block per bundle from the visual baselines, ready to paste.
 
 ## Strings from the command line
 

@@ -418,7 +418,7 @@ function checkBootPlace(boot: NonNullable<GameConfig["page"]["boot"]>): void {
  *
  * @param config - The default export of `config.ts`.
  * @throws {Error} When `save` is not a save kind, a `system` name is not wired, the title is empty,
- * `debug.overlay` is not a start mode, `page.boot` has no image, `page.boot.fadeMs` is not a finite number of 0
+ * `debug.overlay` is not a start mode, `assets.density` is not a finite number above 0, `page.boot` has no image, `page.boot.fadeMs` is not a finite number of 0
  * or more, the placement of `page.boot` (`frame`, `rect`, `aspect`, `orientation`, a placed `image`) cannot
  * place the picture, `native.signing` is half filled, `native.ios.minimumVersion` is no iOS version, a value of
  * `native.ios.infoPlist` is no plist value, or `native.dev` cannot name a test app.
@@ -469,6 +469,15 @@ function checkConfig(config: GameConfig): void {
   }
 
   if (config.page.boot !== undefined) checkBootPlace(config.page.boot);
+
+  const density = config.assets?.density;
+  const badDensity = density !== undefined && !(Number.isFinite(density) && density > 0);
+
+  if (badDensity) {
+    throw new Error(
+      `[game] config.assets.density is ${String(density)}.\n  Use a number of canvas px a unit above 0.`
+    );
+  }
 
   checkSigning(config.native?.signing);
   checkIos(config.native?.ios);
@@ -524,7 +533,7 @@ function resolveBoot(
  * @param config - The default export of `config.ts`.
  * @returns The config with every field set.
  * @throws {Error} When `save` is not a save kind, a `system` name is not wired, the title is empty,
- * `debug.overlay` is not a start mode, `page.boot` has no image, `page.boot.fadeMs` is not a finite number of 0
+ * `debug.overlay` is not a start mode, `assets.density` is not a finite number above 0, `page.boot` has no image, `page.boot.fadeMs` is not a finite number of 0
  * or more, the placement of `page.boot` (`frame`, `rect`, `aspect`, `orientation`, a placed `image`) cannot
  * place the picture, `native.signing` is half filled, `native.ios.minimumVersion` is no iOS version, a value of
  * `native.ios.infoPlist` is no plist value, or `native.dev` cannot name a test app.
@@ -552,7 +561,11 @@ export function resolveConfig(config: GameConfig): ResolvedGameConfig {
     native: config.native,
     system: config.system ?? [],
     save: config.save ?? "memory",
-    assets: { layers: config.assets?.layers ?? {} },
+    assets: {
+      layers: config.assets?.layers ?? {},
+      // Written only when set: a config without a density resolves as it did before it.
+      ...(config.assets?.density === undefined ? {} : { density: config.assets.density })
+    },
     debug: { overlay: config.debug?.overlay ?? "closed" }
   };
 }

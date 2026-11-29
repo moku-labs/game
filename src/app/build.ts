@@ -200,7 +200,8 @@ export function keysArguments(
 
 /**
  * The flags of the asset scan for `moku-game pack` and the first step of `build`: the pack into
- * `<game>/dist/assets`, and `--no-cache` for a cold run.
+ * `<game>/dist/assets`, `--density <n>` when the config sets `assets.density`, and `--no-cache`
+ * for a cold run.
  *
  * @param root - The game folder.
  * @param settings - The resolved config.
@@ -209,6 +210,7 @@ export function keysArguments(
  * @example
  * ```ts
  * packArguments("/g", resolveConfig({ page: { title: "T" } }), false).slice(4); // ["--pack", "/g/dist/assets"]
+ * packArguments("/g", resolveConfig({ page: { title: "T" }, assets: { density: 3 } }), false).slice(6); // ["--density", "3"]
  * ```
  */
 export function packArguments(
@@ -216,10 +218,13 @@ export function packArguments(
   settings: ResolvedGameConfig,
   noCache: boolean
 ): string[] {
+  const density = settings.assets.density;
+
   return [
     ...scanArguments(root, settings),
     "--pack",
     path.join(root, "dist", "assets"),
+    ...(density === undefined ? [] : ["--density", String(density)]),
     ...(noCache ? ["--no-cache"] : [])
   ];
 }

@@ -109,6 +109,7 @@ async function build(
     listFiles: unused,
     interfaces: unused,
     readPackageVersion: unused,
+    scanManifest: unused,
     ...change(seen)
   };
   const exit = await runCommand(["build", "--root", root, ...argv], deps);

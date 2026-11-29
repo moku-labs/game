@@ -339,6 +339,8 @@ expectTypeOf<SliceFrame>().toEqualTypeOf<{
   offsetY?: number;
   origWidth?: number;
   origHeight?: number;
+  sourceWidth?: number;
+  sourceHeight?: number;
 }>();
 expectTypeOf(renderer.sync.textures.slice).toEqualTypeOf<
   (page: PixiTexture, frame: SliceFrame, options?: CreateTextureOptions) => PixiTexture

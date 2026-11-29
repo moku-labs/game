@@ -173,6 +173,7 @@ function fakeDeps(
     listFiles: unused,
     interfaces: unused,
     readPackageVersion: unused,
+    scanManifest: unused,
     visual: async () => ({
       parseVisualArgv,
       runVisualTests: (setup, tests, options = {}) => {

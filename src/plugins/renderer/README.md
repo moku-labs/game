@@ -212,8 +212,8 @@ internal markup: select them by nothing, set the properties instead.
 | `boundsOf(entity)` | The axis-aligned bounds, in reference units, of the four corners of the view's hit box brought through its `Transform` and `Parent` chain, rotation included. `undefined` without a view, for a view in no tree, hidden or at an effective alpha of 0.01 or less, and for bounds without area (a scale of 0 too), so a located element is one the player sees. A fresh object. Inert: `undefined`. The `game.locate` source of `ui` and the legend of `capture()` read it. |
 | `hitBoxOf(entity)` | The very box `hitTest` tests for the view, in the entity's own units, before the `Transform` and the `Parent` chain: `{ x: -32, y: -32, width: 64, height: 64 }` for a 64 x 64 `Sprite` with the default anchor, `{ x: 0, y: 0, width: w, height: h }` for a `Shape`. A fresh object; `undefined` without a view. `input` fits the circle of a trace in it. |
 | `textures.provide(fn)` | Adds a provider to the chain; the newest is asked first. Returns the remover. Works while inert. |
-| `textures.create(image, { nine?, mips? })` | Makes a Pixi texture, so `assets` never imports Pixi. `nine` is left, top, right, bottom in pixels. `mips: true` uploads it with its full mip chain (`Texture.from({ resource, autoGenerateMipmaps: true })`), for a texture its bundle's `mipmaps` selects; it costs about a third more. Once uploaded it stays on the GPU until `textures.destroy`: Pixi's collector leaves it alone (F129). An `ImageBitmap` is closed once Pixi has it on the GPU (see "Decoded images"): the caller must not use it after the first drawn frame. Throws while the renderer does not draw. |
-| `textures.slice(page, { x, y, width, height, offsetX?, offsetY?, origWidth?, origHeight? }, { nine? })` | Cuts a texture out of an atlas page for `assets`: a wrapper over the page's source, its frame in page pixels offset by the page's own frame, `nine` as in `create`. A trimmed frame (all four of `offsetX`, `offsetY`, `origWidth`, `origHeight`; an incomplete set counts as none) gets `orig = (0, 0, origWidth, origHeight)` and `trim = (offsetX, offsetY, width, height)`: `width`/`height` answer the original size (F198). Throws while the renderer does not draw, when the frame does not fit in the page, and when a trimmed frame does not fit in its original. See "Slices of an atlas page". |
+| `textures.create(image, { nine?, mips?, size?, drawn? })` | Makes a Pixi texture, so `assets` never imports Pixi. `nine` is left, top, right, bottom in pixels. `size` is the size it answers when the packer wrote the image smaller; `drawn` feeds the dev warning of the drawn size (see "Slices of an atlas page"). `mips: true` uploads it with its full mip chain (`Texture.from({ resource, autoGenerateMipmaps: true })`), for a texture its bundle's `mipmaps` selects; it costs about a third more. Once uploaded it stays on the GPU until `textures.destroy`: Pixi's collector leaves it alone (F129). An `ImageBitmap` is closed once Pixi has it on the GPU (see "Decoded images"): the caller must not use it after the first drawn frame. Throws while the renderer does not draw. |
+| `textures.slice(page, { x, y, width, height, offsetX?, offsetY?, origWidth?, origHeight?, sourceWidth?, sourceHeight? }, { nine?, drawn? })` | Cuts a texture out of an atlas page for `assets`: a wrapper over the page's source, its frame in page pixels offset by the page's own frame, `nine` as in `create`. A trimmed frame (all four of `offsetX`, `offsetY`, `origWidth`, `origHeight`; an incomplete set counts as none) gets `orig = (0, 0, origWidth, origHeight)` and `trim = (offsetX, offsetY, width, height)`: `width`/`height` answer the original size (F198). A frame packed smaller (`sourceWidth`, `sourceHeight`) answers its source size. Throws while the renderer does not draw, when the frame does not fit in the page, and when a trimmed frame does not fit in its original. See "Slices of an atlas page". |
 | `textures.destroy(texture)` | `texture.destroy(true)`; a slice `destroy(false)`, the wrapper only. The crops cut from it go too. Twice is a no-op. Before a source goes, the `change` listeners of the source and of its style are removed: Pixi 8.22 keeps batch bind groups forever, and each would warn `[BindGroup] ... destroyed while still bound to a shader`. |
 | `textures.invalidate(keys)` | Every view with one of these keys resolves again in the next pass; the pooled objects of these keys are destroyed at once (sprites, nine-slices, hollow nine-slices). No-op while inert. |
 | `textures.used(keys)` | `true` when a view draws at least one of these asset keys (F184): the table `invalidate` reads, every sprite and nine-slice view with a texture key, shown or hidden, the magenta placeholder of an unanswered key included. `assets` asks before the budget unloads a bundle. `false` for `[]` and while inert. Reads by index, allocates nothing. Particles, filter inputs, inline images in text and the leave loader take textures without a view of this table: they do not count. |
@@ -1918,6 +1918,37 @@ original pixels: the crop draws `I = C ∩ trim` (not rounded) at its place in `
 `orig = (0, 0, C.width, C.height)`, so it keeps the box's size; a crop that misses the trim draws
 nothing (`trim = (0, 0, 0, 0)` over one pixel of the base's frame) and never shows a neighbour on
 the page.
+
+**Frames packed smaller (change 2026-11-29-pack-drawn-size).** The packer may write a picture smaller
+than its source, down to the size the game draws it at (`drawn` of `defineBundles`). Such a frame
+carries `sourceWidth` and `sourceHeight`, both or none: the source size of what it holds. Its `width`
+and `height` are then atlas pixels; the offsets and the original's size stay source pixels. An
+untrimmed frame gets `orig = (0, 0, sourceWidth, sourceHeight)` and no trim; a trimmed one gets
+`trim = (offsetX, offsetY, sourceWidth, sourceHeight)` and must fit its original with
+`offsetX + sourceWidth ≤ origWidth`. Either way the slice answers the source size, and Pixi draws the
+atlas pixels over it (spike P21: the quad comes from `orig`/`trim`, the uvs from the frame, the
+nine-slice geometry and the hollow mesh from ratios). A loose texture packed smaller is made with
+`textures.create(image, { size: { width, height } })`: an image smaller than `size` gets a wrapper
+whose `orig` is `size`, together with the borders of `nine`. A `"cover"` crop stays in source pixels
+and is scaled to the base's frame by `frame / (trim ?? orig)`, not rounded; an unshrunk base gets the
+numbers it always got.
+
+```ts
+// A 1024 x 768 background packed at 384 x 288.
+const backdrop = renderer.sync.textures.slice(page, {
+  x: 0, y: 0, width: 384, height: 288, sourceWidth: 1024, sourceHeight: 768
+});
+backdrop.width; // 1024
+```
+
+**The drawn-size warning (dev builds).** `create` and `slice` take `drawn`, the largest size in units
+of its longer side the picture is drawn at (`assets` passes it in a dev build). The texture may then
+be drawn at `drawn / max(width, height)` units per source pixel. Once a second, after a drawn frame,
+every view on the stage of a key with such a texture is measured from Pixi's world transform (fresh
+after the render) over the viewport's CSS px a unit; a view held, built aside, under a detached
+subtree or hidden is skipped. A key drawn more than 5 % above its limit warns once:
+`renderer: a picture is drawn larger than its drawn size` with `{ key, drawn, onScreen }`, both in
+units at one decimal. The walk allocates nothing while no key warns, and a release build has no walk.
 
 ### Nine-slice borders and the debug outline
 

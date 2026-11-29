@@ -325,3 +325,66 @@ describe("emitManifest of a sub-feature's bundle", () => {
     ]);
   });
 });
+
+/** A manifest of one texture whose `drawn` field is the value given. */
+function withDrawn(drawn: unknown): unknown {
+  return {
+    version: 1,
+    bundles: {
+      ui: {
+        feature: "ui",
+        tier: "core",
+        mb: 0.125,
+        files: [{ key: "ui.bow", path: "b.png", width: 256, height: 128, mb: 0.125, drawn }]
+      }
+    }
+  };
+}
+
+describe("emitManifest of a drawn size (R6, R12)", () => {
+  it("writes drawn after nine and reads it back", () => {
+    // Bug caught: the scan's drawn size never reaches manifest.json, so the pack shrinks nothing.
+    const source: Manifest = {
+      version: 1,
+      bundles: {
+        ui: {
+          feature: "ui",
+          tier: "core",
+          mb: 0.125,
+          files: [
+            {
+              key: "ui.panel",
+              path: "features/ui/assets/panel{nine=48}{max=56}.png",
+              width: 256,
+              height: 128,
+              mb: 0.125,
+              nine: { left: 48, top: 48, right: 48, bottom: 48 },
+              drawn: 56
+            }
+          ]
+        }
+      }
+    };
+    const text = emitManifest(source);
+    const written = (JSON.parse(text) as { bundles: { ui: { files: object[] } } }).bundles.ui
+      .files[0];
+
+    expect(Object.keys(written ?? {})).toEqual([
+      "key",
+      "path",
+      "width",
+      "height",
+      "mb",
+      "nine",
+      "drawn"
+    ]);
+    expect(parseManifest(JSON.parse(text))).toEqual(source);
+  });
+
+  it("drops a drawn that is not a number above 0", () => {
+    // Bug caught: a 0 or a string read as a limit shrinks the picture to 1 px, or to NaN.
+    for (const drawn of [0, -3, "56", false]) {
+      expect(parseManifest(withDrawn(drawn)).bundles.ui?.files[0]).not.toHaveProperty("drawn");
+    }
+  });
+});

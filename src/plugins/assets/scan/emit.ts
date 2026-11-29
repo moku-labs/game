@@ -38,6 +38,7 @@ type PlainFile = {
   mips?: true;
   pages?: FontPage[];
   nine?: NineSlice;
+  drawn?: number;
   atlas?: AtlasFrame;
 };
 
@@ -72,7 +73,7 @@ function byName(left: string, right: string): number {
 
 /**
  * Writes one file entry in the field order of the manifest: `key`, `path`, `kind`, `width`,
- * `height`, `mb`, `mips`, `pages`, `nine`, `atlas`. A field the file does not carry is left out: a
+ * `height`, `mb`, `mips`, `pages`, `nine`, `drawn`, `atlas`. A field the file does not carry is left out: a
  * texture says nothing about its kind, which keeps a manifest written before fonts and audio
  * readable, and a texture packed in an atlas has no `path`. A font and a sound carry no size.
  *
@@ -101,6 +102,7 @@ function plainFile(file: ManifestFile): PlainFile {
     mb: file.mb,
     ...(file.mips === true ? { mips: true } : {}),
     ...(file.nine === undefined ? {} : { nine: file.nine }),
+    ...(file.drawn === undefined ? {} : { drawn: file.drawn }),
     ...(file.atlas === undefined ? {} : { atlas: { ...file.atlas } })
   };
 }

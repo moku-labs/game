@@ -13,6 +13,21 @@ import type {
 } from "./types";
 
 /**
+ * Copies the drawn sizes of a bundle spec, each `{ perUnit }` too, in written order.
+ *
+ * @param drawn - Glob to the drawn size, as the feature declared it.
+ * @returns The copy.
+ */
+function copyDrawn(drawn: NonNullable<BundleSpec["drawn"]>): NonNullable<BundleSpec["drawn"]> {
+  return Object.fromEntries(
+    Object.entries(drawn).map(([glob, size]) => [
+      glob,
+      typeof size === "number" ? size : { perUnit: size.perUnit }
+    ])
+  );
+}
+
+/**
  * Copies one bundle spec, its lists too, so the copy shares nothing with the caller's object.
  *
  * @param spec - What the feature declared for one bundle.
@@ -20,12 +35,14 @@ import type {
  */
 function copySpec(spec: BundleSpec): BundleSpec {
   const mipmaps = spec.mipmaps;
+  const drawn = spec.drawn;
 
   return {
     tier: spec.tier,
     ...(spec.files === undefined ? {} : { files: [...spec.files] }),
     ...(spec.release === undefined ? {} : { release: spec.release }),
-    ...(mipmaps === undefined ? {} : { mipmaps: Array.isArray(mipmaps) ? [...mipmaps] : mipmaps })
+    ...(mipmaps === undefined ? {} : { mipmaps: Array.isArray(mipmaps) ? [...mipmaps] : mipmaps }),
+    ...(drawn === undefined ? {} : { drawn: copyDrawn(drawn) })
   };
 }
 

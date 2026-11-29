@@ -253,6 +253,11 @@ export const BUDGET = {
   // F189: the release step with 40 decoded images Pixi has not uploaded yet (a preloaded bundle). New: 40 slot reads,
   // the list rewritten in place.
   releaseWaiting: 0,
+  // Change 2026-11-29-pack-drawn-size R9: the dev walk of the drawn size over 200 views of 10 keys with a limit, all
+  // at a legal size. New, measured 0 B: the keys of the key map and each key's set walked with `for…of`, a texture
+  // asked of the providers, a limit read from the weak map, a parent walk and the world transform read per view
+  // (a walk of the `[key, set]` entries measured 640 B: one array a key).
+  drawnWalk: 0,
   // F59: a pass that syncs a hollow frame whose value stood (its NineSlice in the change set, nothing of it changed).
   // New, measured 0 B: the borders, the outline's shape and the clip's box of the write are written in place (before,
   // a nine-slice write made a texture answer, a borders object, a hit box, an outline shape and a clip value).

@@ -7,7 +7,7 @@
  * a hook throws.
  */
 import { enforceBudget } from "./budget";
-import { kindOf, resolveBaseUrl, sumMb, textureMb, textureOptionsOf } from "./manifest";
+import { kindOf, resolveBaseUrl, sourceOptionsOf, sumMb, textureMb } from "./manifest";
 import { type Batch, batchesOf, indexPaths, type Owner, type PathIndex, refusalOf } from "./paths";
 import { changedPaths, stampsOf } from "./stamp";
 import { emptyAssets, type Loading, loadFont, loadImage, loadSound } from "./tiers";
@@ -131,7 +131,8 @@ async function loadFresh(run: Loading, owner: Owner): Promise<Fresh> {
   if (kind === "font") return { kind, owner, font: await loadFont(run, owner.file) };
   if (kind === "audio") return { kind, owner, audio: await loadSound(run, owner.file) };
 
-  return { kind, owner, texture: await loadImage(run, owner.path, textureOptionsOf(owner.file)) };
+  // No `size`: dev serves the sources, and `owner.file` still holds the size of the file before the save.
+  return { kind, owner, texture: await loadImage(run, owner.path, sourceOptionsOf(owner.file)) };
 }
 
 /**

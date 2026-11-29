@@ -88,7 +88,7 @@ describe("parseTags", () => {
       nine: undefined,
       note:
         'kept the whole name of "features/ui/assets/panel{nine=4,5,6}.png": the tag ' +
-        '"{nine=4,5,6}" is not {nine=N}, {nine=H,V} or {nine=L,T,R,B}.'
+        '"{nine=4,5,6}" is not {nine=N}, {nine=H,V}, {nine=L,T,R,B} or {max=N}.'
     });
   });
 
@@ -122,8 +122,8 @@ describe("parseTags", () => {
   it("refuses a fractional nine value and names the bad tag, not a fake folder", () => {
     expect(() => parseTags("bar{nine=12.5}.png", "features/ui/assets/bar{nine=12.5}.png")).toThrow(
       '[game] assets: "features/ui/assets/bar{nine=12.5}.png" has the malformed tag ' +
-        '"{nine=12.5}", whose "." cannot stay in a key. Use {nine=N}, {nine=H,V} or ' +
-        "{nine=L,T,R,B} with whole numbers."
+        '"{nine=12.5}", whose "." cannot stay in a key. Use {nine=N}, {nine=H,V}, ' +
+        "{nine=L,T,R,B} or {max=N} with whole numbers."
     );
   });
 
@@ -211,6 +211,79 @@ describe("keyOf", () => {
   it("refuses a dot inside a folder name", () => {
     expect(() => keyOf("ui", "v2.old/panel.png", "features/ui/assets/v2.old/panel.png")).toThrow(
       /"\." in "v2\.old"/
+    );
+  });
+});
+
+/** Parses one name of `features/ui/assets/`. */
+function parsed(fileName: string): ReturnType<typeof parseTags> {
+  return parseTags(fileName, `features/ui/assets/${fileName}`);
+}
+
+describe("parseTags {max=N} (R12)", () => {
+  it("reads {max=56} as the drawn size and drops it from the stem", () => {
+    // Bug caught: the tag stays in the stem, so a name with a drawn size changes its key.
+    expect(parsed("bow{max=56}.png")).toEqual({
+      stem: "bow",
+      nine: undefined,
+      max: 56,
+      note: undefined
+    });
+  });
+
+  it("reads {nine} and {max} together, in either order", () => {
+    // Bug caught: the last tag of the name wins, so one of the two is lost.
+    const nine = { left: 24, top: 24, right: 24, bottom: 24 };
+
+    for (const name of ["panel{nine=24}{max=56}.png", "panel{max=56}{nine=24}.png"]) {
+      expect(parsed(name)).toEqual({ stem: "panel", nine, max: 56, note: undefined });
+    }
+  });
+
+  it("keeps the whole name of a malformed max with the note that lists {max=N}", () => {
+    // Bug caught: a {max=0} read as a drawn size of 0 packs the picture at 1 px.
+    for (const tag of ["max=", "max=0", "max=1,2"]) {
+      expect(parsed(`bow{${tag}}.png`)).toEqual({
+        stem: `bow{${tag}}`,
+        nine: undefined,
+        max: undefined,
+        note:
+          `kept the whole name of "features/ui/assets/bow{${tag}}.png": the tag "{${tag}}" is ` +
+          "not {nine=N}, {nine=H,V}, {nine=L,T,R,B} or {max=N}."
+      });
+    }
+  });
+
+  it("refuses a decimal max with the advice that names {max=N}", () => {
+    // Bug caught: the "." of the whole name would fake a folder in the key.
+    expect(() => parsed("bow{max=1.5}.png")).toThrow(
+      '[game] assets: "features/ui/assets/bow{max=1.5}.png" has the malformed tag "{max=1.5}", ' +
+        'whose "." cannot stay in a key. Use {nine=N}, {nine=H,V}, {nine=L,T,R,B} or {max=N} ' +
+        "with whole numbers."
+    );
+  });
+
+  it("keeps the whole name of a max written twice, with its own note", () => {
+    // Bug caught: one of two limits wins in silence, and the artist never learns which.
+    expect(parsed("bow{max=5}{max=6}.png")).toEqual({
+      stem: "bow{max=5}{max=6}",
+      nine: undefined,
+      max: undefined,
+      note: 'kept the whole name of "features/ui/assets/bow{max=5}{max=6}.png": the tag {max} is written twice.'
+    });
+  });
+
+  it("still refuses any other tag name", () => {
+    // Bug caught: a reader that accepts every name turns a typo into a silent no-op.
+    expect(() => parsed("bow{size=4}.png")).toThrow(/unknown tag "size"/);
+  });
+});
+
+describe("keyOf with {max=N} (R12)", () => {
+  it("gives a name with a drawn size the key of the same name without it", () => {
+    // Bug caught: adding the tag renames the key, and every Sprite of the game stops compiling.
+    expect(keyOf("ui", "items/bow{max=56}.png", "features/ui/assets/items/bow{max=56}.png")).toBe(
+      keyOf("ui", "items/bow.png", "features/ui/assets/items/bow.png")
     );
   });
 });

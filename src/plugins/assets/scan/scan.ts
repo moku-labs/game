@@ -131,6 +131,12 @@ type Owner = {
 /** Which textures of one bundle carry mipmaps: all of them, or the ones its globs match. */
 type MipRule = { all: true } | { globs: readonly { glob: string; pattern: RegExp }[] };
 
+/** The drawn size a bundle declares: units of the longer side, or source px a unit. */
+type DrawnValue = number | { perUnit: number };
+
+/** One glob of a bundle's `drawn`, with its matcher and its size, in written order. */
+type DrawnRule = { glob: string; pattern: RegExp; value: DrawnValue };
+
 /** One layer of the map, and the refusal that keeps it out of the walk when it has one. */
 type LayerCheck = { folder: string; name: string; refusal: string | undefined };
 
@@ -145,6 +151,10 @@ type FeaturePass = {
   mips: ReadonlyMap<string, MipRule>;
   /** `"<bundle>\n<glob>"` of every mipmaps glob that matched a texture of its bundle. */
   matched: Set<string>;
+  /** Bundle name to its drawn globs, in written order. */
+  drawn: ReadonlyMap<string, readonly DrawnRule[]>;
+  /** `"<bundle>\n<glob>"` of every drawn glob that was the first match of a texture of its bundle. */
+  drawnMatched: Set<string>;
 };
 
 /** Everything one scan collects. */
@@ -525,8 +535,90 @@ function isMipmapsValue(mipmaps: unknown): boolean {
 }
 
 /**
+ * Tells whether a value is a size a drawn limit takes: a finite number above 0.
+ *
+ * @param size - Anything the description carried.
+ * @returns True for such a number.
+ * @example
+ * ```ts
+ * isDrawnSize(0); // false
+ * ```
+ */
+function isDrawnSize(size: unknown): size is number {
+  return typeof size === "number" && Number.isFinite(size) && size > 0;
+}
+
+/**
+ * Reads one drawn size of a description: a finite number above 0, or `{ perUnit }` with one.
+ *
+ * @param value - What the description carried for one glob.
+ * @returns The size, or `undefined` when it is neither form.
+ * @example
+ * ```ts
+ * drawnValueOf({ perUnit: 4 }); // { perUnit: 4 }
+ * ```
+ */
+function drawnValueOf(value: unknown): DrawnValue | undefined {
+  if (isDrawnSize(value)) return value;
+
+  return isRecord(value) && isDrawnSize(value.perUnit) ? { perUnit: value.perUnit } : undefined;
+}
+
+/**
+ * Says what is wrong with the `drawn` of a declared bundle: one problem when it is not a record,
+ * else one per glob whose size is neither form.
+ *
+ * @param name - Name of the bundle.
+ * @param drawn - What the description carried as `drawn`.
+ * @returns The problems, empty when the value is absent or right.
+ * @example
+ * ```ts
+ * drawnProblems("ui", { "a.png": 0 });
+ * // ['the bundle "ui" has the drawn size 0 for "a.png": use a number above 0 or { perUnit: N } with N above 0.']
+ * ```
+ */
+function drawnProblems(name: string, drawn: unknown): string[] {
+  if (drawn === undefined) return [];
+
+  if (!isRecord(drawn)) {
+    return [
+      `the bundle "${name}" has drawn ${JSON.stringify(drawn)}: ` +
+        "use a record of globs relative to assets/ to a size in units."
+    ];
+  }
+
+  return Object.entries(drawn)
+    .filter(([, size]) => drawnValueOf(size) === undefined)
+    .map(
+      ([glob, size]) =>
+        `the bundle "${name}" has the drawn size ${JSON.stringify(size)} for "${glob}": ` +
+        "use a number above 0 or { perUnit: N } with N above 0."
+    );
+}
+
+/**
+ * Copies the checked `drawn` of a description, in written order.
+ *
+ * @param drawn - What the description carried as `drawn`.
+ * @returns Glob to size, or `undefined` when there is no glob.
+ */
+function drawnSpecOf(drawn: unknown): Record<string, DrawnValue> | undefined {
+  if (!isRecord(drawn)) return undefined;
+
+  const sizes: Record<string, DrawnValue> = {};
+
+  for (const [glob, size] of Object.entries(drawn)) {
+    const value = drawnValueOf(size);
+
+    if (value !== undefined) sizes[glob] = value;
+  }
+
+  return Object.keys(sizes).length === 0 ? undefined : sizes;
+}
+
+/**
  * Builds the stored spec of a declared bundle: `release` only when it is `"leave"`, `mipmaps`
- * only when it is `true` or a non-empty list (copied).
+ * only when it is `true` or a non-empty list (copied), `drawn` only when it has a glob.
  *
  * @param tier - The checked tier.
  * @param raw - The checked description of the bundle.
@@ -536,20 +628,22 @@ function specOf(tier: Tier, raw: Record<string, unknown>): BundleSpec {
   const files = Array.isArray(raw.files) ? raw.files.map(String) : undefined;
   const mipmaps = raw.mipmaps;
   const globs = Array.isArray(mipmaps) && mipmaps.length > 0 ? mipmaps.map(String) : undefined;
+  const drawn = drawnSpecOf(raw.drawn);
 
   return {
     tier,
     ...(files === undefined ? {} : { files }),
     ...(raw.release === "leave" ? { release: "leave" } : {}),
     ...(mipmaps === true ? { mipmaps: true } : {}),
-    ...(globs === undefined ? {} : { mipmaps: globs })
+    ...(globs === undefined ? {} : { mipmaps: globs }),
+    ...(drawn === undefined ? {} : { drawn })
   };
 }
 
 /**
  * Reads one declared bundle into the specs of its feature: the bundle-name rule against the owner,
- * the tier, the release and the mipmaps. Each failure is one problem, and the bundle is then not
- * recorded.
+ * the tier, the release, the mipmaps and the drawn sizes. Each failure is one problem (one per bad
+ * drawn size), and the bundle is then not recorded.
  *
  * @param scan - State of the scan.
  * @param feature - Name of the feature: the inner folder name, or the mapped name of a layer.
@@ -597,6 +691,14 @@ function readSpec(
       `the bundle "${name}" has mipmaps ${JSON.stringify(raw.mipmaps)}: ` +
         "use true or a list of globs relative to assets/."
     );
+
+    return;
+  }
+
+  const drawn = drawnProblems(name, raw.drawn);
+
+  if (drawn.length > 0) {
+    scan.problems.push(...drawn);
 
     return;
   }
@@ -750,6 +852,77 @@ function noteUnmatchedGlobs(scan: ScanState, pass: FeaturePass): void {
 
       scan.notes.push(
         `the mipmaps glob "${glob}" of the bundle "${bundle}" matches no texture of it.`
+      );
+    }
+  }
+}
+
+/**
+ * Builds the drawn rules of the declared bundles, each in the order its globs were written.
+ *
+ * @param specs - The declared bundles of one owner.
+ * @returns Bundle name to its rules, for every bundle that declares drawn sizes.
+ */
+function drawnRulesOf(specs: ReadonlyMap<string, BundleSpec>): Map<string, DrawnRule[]> {
+  const rules = new Map<string, DrawnRule[]>();
+
+  for (const [name, spec] of specs) {
+    if (spec.drawn === undefined) continue;
+
+    rules.set(
+      name,
+      Object.entries(spec.drawn).map(([glob, value]) => ({
+        glob,
+        pattern: globToRegExp(glob),
+        value
+      }))
+    );
+  }
+
+  return rules;
+}
+
+/**
+ * Reads the drawn size a bundle gives a texture: the first of its globs that matches, in written
+ * order, noted as matched. `{ perUnit: p }` becomes the longer side over `p`.
+ *
+ * @param pass - What this owner is read with.
+ * @param bundle - The bundle that claims the texture.
+ * @param relative - POSIX path of the texture inside `assets/`.
+ * @param size - The pixel size of the texture.
+ * @returns The drawn size in units of the longer side, or `undefined` when no glob matches.
+ */
+function drawnOf(
+  pass: FeaturePass,
+  bundle: string,
+  relative: string,
+  size: ImageSize
+): number | undefined {
+  const rule = pass.drawn.get(bundle)?.find(candidate => candidate.pattern.test(relative));
+
+  if (rule === undefined) return undefined;
+
+  pass.drawnMatched.add(`${bundle}\n${rule.glob}`);
+
+  const { value } = rule;
+
+  return typeof value === "number" ? value : Math.max(size.width, size.height) / value.perUnit;
+}
+
+/**
+ * Notes every drawn glob of an owner that was the first match of no texture of its bundle: a typo,
+ * or a glob an earlier one shadows, which is dead.
+ *
+ * @param scan - State of the scan.
+ * @param pass - What the owner was read with, after its files.
+ */
+function noteUnmatchedDrawn(scan: ScanState, pass: FeaturePass): void {
+  for (const [bundle, rules] of pass.drawn) {
+    for (const { glob } of rules) {
+      if (pass.drawnMatched.has(`${bundle}\n${glob}`)) continue;
+
+      scan.notes.push(
+        `the drawn glob "${glob}" of the bundle "${bundle}" matches no texture of it.`
       );
     }
   }
@@ -956,12 +1129,13 @@ async function describePages(
 
 /**
  * Reads one asset file into a manifest entry: a texture by its pixels (every level of its chain
- * when it carries mipmaps), a font with its pages, an audio file by its bytes.
+ * when it carries mipmaps) and its drawn size (a `{max=N}` tag of its name, else the first `drawn`
+ * glob of its bundle), a font with its pages, an audio file by its bytes.
  *
  * @param scan - State of the scan.
  * @param pass - What this feature is read with.
  * @param relative - POSIX path of the file inside `assets/`.
- * @param bundle - The bundle that claims the file, whose mipmaps rule a texture follows.
+ * @param bundle - The bundle that claims the file, whose mipmaps and drawn rules a texture follows.
  * @returns The entry.
  * @throws {Error} When the key, the tags, the header bytes or the nine-slice are wrong.
  */
@@ -982,10 +1156,11 @@ async function describeFile(
   }
 
   const kind = assetKindOf(fileName);
-  const { nine, note } = parseTags(fileName, file);
+  const { nine, max, note } = parseTags(fileName, file);
 
   if (note !== undefined) scan.notes.push(note);
 
+  // A font costs its pages: it has no size of its own, its megabytes are the sum of its page images.
   if (kind === "font") {
     const pages = await describePages(scan, pass, relative);
 
@@ -994,6 +1169,7 @@ async function describeFile(
     return { key, path: file, kind, width: 0, height: 0, mb: sumMb(pages), pages };
   }
 
+  // A sound costs its bytes: nothing of it is decoded to pixels, so the file size is its megabytes.
   if (kind === "audio") {
     const { size } = await stat(absolute);
 
@@ -1002,6 +1178,7 @@ async function describeFile(
     return { key, path: file, kind, width: 0, height: 0, mb: bytesMb(size) };
   }
 
+  // A texture costs its pixels (and its mip chain), carries its tags (nine-slice) and its drawn size.
   const size = readImageSize(await readHead(absolute), file);
 
   checkNine(nine, size, file);
@@ -1009,6 +1186,9 @@ async function describeFile(
   scan.keyOwner.set(key, file);
 
   const mips = wantsMips(pass, bundle, relative);
+  // The glob is read even when the name has a size: a glob whose matches all carry one is used.
+  const globDrawn = drawnOf(pass, bundle, relative, size);
+  const drawn = max ?? globDrawn;
 
   return {
     key,
@@ -1017,7 +1197,8 @@ async function describeFile(
     height: size.height,
     mb: textureMb(size.width, size.height, mips),
     ...(mips ? { mips: true } : {}),
-    ...(nine === undefined ? {} : { nine })
+    ...(nine === undefined ? {} : { nine }),
+    ...(drawn === undefined ? {} : { drawn })
   };
 }
 
@@ -1050,7 +1231,7 @@ async function addFile(scan: ScanState, pass: FeaturePass, relative: string): Pr
 
 /**
  * Reads one feature or layer: its description first, then its fonts, then every file of its
- * `assets/` (never a child owner's), then the notes of its unmatched mipmaps globs. A sub-feature
+ * `assets/` (never a child owner's), then the notes of its unmatched mipmaps and drawn globs. A sub-feature
  * with resources has its default bundle even with no file, so its lazy strings travel with it.
  *
  * @param scan - State of the scan.
@@ -1078,7 +1259,9 @@ async function scanOwner(scan: ScanState, owner: Owner): Promise<void> {
     specs,
     fonts,
     mips: mipRulesOf(specs),
-    matched: new Set()
+    matched: new Set(),
+    drawn: drawnRulesOf(specs),
+    drawnMatched: new Set()
   };
 
   // Then every other file, into the bundle that claims it.
@@ -1090,6 +1273,7 @@ async function scanOwner(scan: ScanState, owner: Owner): Promise<void> {
   }
 
   noteUnmatchedGlobs(scan, pass);
+  noteUnmatchedDrawn(scan, pass);
 }
 
 /**

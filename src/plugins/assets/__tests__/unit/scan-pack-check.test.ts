@@ -172,3 +172,84 @@ describe("checkPacked of a trimmed frame", () => {
     ]);
   });
 });
+
+/** A shrunk texture on the page: the frame in atlas px with what it holds, in source px. */
+function shrunk(key: string, atlas: Partial<AtlasFrame>): ManifestFile {
+  return {
+    key,
+    width: 32,
+    height: 16,
+    mb: 0,
+    atlas: { page: "ui/main-0", x: 2, y: 2, width: 16, height: 8, ...atlas }
+  };
+}
+
+describe("checkPacked of a shrunk frame (R6)", () => {
+  it("accepts a shrunk whole frame and a shrunk trimmed one", () => {
+    // Bug caught: comparing the atlas size with the source refuses every shrunk picture.
+    const whole = shrunk("ui.a", { sourceWidth: 32, sourceHeight: 16 });
+    const cut = shrunk("ui.a", {
+      width: 10,
+      height: 5,
+      offsetX: 6,
+      offsetY: 3,
+      origWidth: 32,
+      origHeight: 16,
+      sourceWidth: 20,
+      sourceHeight: 10
+    });
+
+    for (const file of [whole, cut]) {
+      expect(checkPacked(source, packOf([file, packed("ui.b", 36), click]))).toEqual([]);
+    }
+  });
+
+  it("names a frame larger than what it holds", () => {
+    // Bug caught: an upscaled frame passes, and the page carries more pixels than the source has.
+    const larger = shrunk("ui.a", { width: 34, height: 16, sourceWidth: 32, sourceHeight: 16 });
+
+    expect(checkPacked(source, packOf([larger, packed("ui.b", 36), click]))).toEqual([
+      'the frame of "ui.a" is 34×16, larger than the 32×16 it holds.'
+    ]);
+  });
+
+  it("names a source size or an original that differs from the source", () => {
+    // Bug caught: a shrunk frame read from another picture, or from a stale cache entry, passes.
+    const wrongSource = shrunk("ui.a", { width: 15, sourceWidth: 30, sourceHeight: 16 });
+    const wrongOriginal = shrunk("ui.a", {
+      width: 10,
+      height: 5,
+      offsetX: 6,
+      offsetY: 3,
+      origWidth: 30,
+      origHeight: 16,
+      sourceWidth: 20,
+      sourceHeight: 10
+    });
+
+    expect(checkPacked(source, packOf([wrongSource, packed("ui.b", 36), click]))).toEqual([
+      'the frame of "ui.a" is 30×16, its source 32×16.'
+    ]);
+    expect(checkPacked(source, packOf([wrongOriginal, packed("ui.b", 36), click]))).toEqual([
+      'the frame of "ui.a" is 30×16, its source 32×16.'
+    ]);
+  });
+
+  it("names a shrunk trimmed frame whose cut in source px leaves its original", () => {
+    // Bug caught: the cut is measured in atlas px, and a cut past the original's edge passes.
+    const outside = shrunk("ui.a", {
+      width: 10,
+      height: 5,
+      offsetX: 14,
+      offsetY: 3,
+      origWidth: 32,
+      origHeight: 16,
+      sourceWidth: 20,
+      sourceHeight: 10
+    });
+
+    expect(checkPacked(source, packOf([outside, packed("ui.b", 36), click]))).toEqual([
+      'the frame of "ui.a" lies outside its original (32×16).'
+    ]);
+  });
+});

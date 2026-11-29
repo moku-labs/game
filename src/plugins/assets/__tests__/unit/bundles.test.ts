@@ -42,6 +42,21 @@ describe("defineBundles", () => {
     });
   });
 
+  it("copies drawn, detached from the caller's record (R1)", () => {
+    // Bug caught: the copy leaves drawn out, so a game's sizes never reach the scanner.
+    const drawn: Record<string, number | { perUnit: number }> = {
+      "items/*-dull.png": 42,
+      "panels/*.png": { perUnit: 4 }
+    };
+    const bundles = defineBundles({ ep01: { tier: "lazy", drawn } });
+
+    drawn["items/*-dull.png"] = 1;
+
+    expect(bundles.map).toEqual({
+      ep01: { tier: "lazy", drawn: { "items/*-dull.png": 42, "panels/*.png": { perUnit: 4 } } }
+    });
+  });
+
   it("accepts an empty map", () => {
     expect(defineBundles({})).toEqual({ kind: "bundles", map: {} });
   });

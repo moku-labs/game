@@ -1,8 +1,8 @@
 /**
  * @file assets plugin, build time — the key rule. An asset key is the feature name, a dot and the
  * path inside `assets/` with every "/" turned into a dot; the extension and the `{tag=value}`
- * groups are dropped, unless a group is malformed: then the name stays whole and the scan notes
- * why. Pure and free of the file system, so the editor applies the same rule later.
+ * groups (`{nine=…}`, `{max=N}`) are dropped, unless a group is malformed: then the name stays
+ * whole and the scan notes why. Pure and free of the file system, so the editor applies the same rule later.
  */
 import type { AssetKind, NineSlice } from "../types";
 
@@ -37,9 +37,17 @@ export type ParsedName = {
   stem: string;
   /** The four borders of a nine tag, or `undefined` when the name carries none or a bad one. */
   nine: NineSlice | undefined;
-  /** The one line the scan notes when a tag is malformed, or `undefined`. */
+  /**
+   * The drawn size of a `{max=N}` tag, in units of the longer side, or `undefined` when the name
+   * carries none, a bad one, or two.
+   */
+  max: number | undefined;
+  /** The one line the scan notes when a tag is malformed or repeated, or `undefined`. */
   note: string | undefined;
 };
+
+/** One well-formed tag group: the borders of `{nine=…}` or the drawn size of `{max=N}`. */
+type Tag = { name: "nine"; nine: NineSlice } | { name: "max"; max: number };
 
 /**
  * Wraps a scanner problem in the message shape of the framework.
@@ -116,24 +124,53 @@ function readNine(value: string): NineSlice | undefined {
 }
 
 /**
+ * Reads the drawn size of a max tag: one whole number above 0.
+ *
+ * @param value - What stood behind the `=`.
+ * @returns The size in units of the longer side, or `undefined` for anything else.
+ * @example
+ * ```ts
+ * readMax("56"); // 56
+ * ```
+ */
+function readMax(value: string): number | undefined {
+  if (!WHOLE_NUMBER.test(value)) return undefined;
+
+  const max = Number(value);
+
+  return max > 0 ? max : undefined;
+}
+
+/**
  * Reads one tag group.
  *
  * @param content - What stood between the braces.
  * @param file - Path of the file, for the message.
- * @returns The borders the group describes, or `undefined` when the group is malformed: not
- *   `name=value`, or a nine value of none of the three forms.
- * @throws {Error} When the tag is `name=value` but its name is not `nine`.
+ * @returns The tag the group describes, or `undefined` when the group is malformed: not
+ *   `name=value`, or a value of none of the forms of its tag.
+ * @throws {Error} When the tag is `name=value` but its name is neither `nine` nor `max`.
  */
-function readTag(content: string, file: string): NineSlice | undefined {
+function readTag(content: string, file: string): Tag | undefined {
   const equals = content.indexOf("=");
 
   if (equals <= 0) return undefined;
 
   const name = content.slice(0, equals);
+  const value = content.slice(equals + 1);
 
-  if (name !== "nine") throw problem(`"${file}" has the unknown tag "${name}".`);
+  if (name === "nine") {
+    const nine = readNine(value);
 
-  return readNine(content.slice(equals + 1));
+    return nine === undefined ? undefined : { name, nine };
+  }
+
+  if (name === "max") {
+    const max = readMax(value);
+
+    return max === undefined ? undefined : { name, max };
+  }
+
+  throw problem(`"${file}" has the unknown tag "${name}".`);
 }
 
 /**
@@ -145,33 +182,52 @@ function readTag(content: string, file: string): NineSlice | undefined {
  * @example
  * ```ts
  * malformedNote("features/ui/assets/bar{nine=1,2,3}.png", "nine=1,2,3");
- * // 'kept the whole name of "features/ui/assets/bar{nine=1,2,3}.png": the tag "{nine=1,2,3}" is not {nine=N}, {nine=H,V} or {nine=L,T,R,B}.'
+ * // 'kept the whole name of "features/ui/assets/bar{nine=1,2,3}.png": the tag "{nine=1,2,3}" is not {nine=N}, {nine=H,V}, {nine=L,T,R,B} or {max=N}.'
  * ```
  */
 function malformedNote(file: string, content: string): string {
   return (
     `kept the whole name of "${file}": the tag "{${content}}" is not ` +
-    "{nine=N}, {nine=H,V} or {nine=L,T,R,B}."
+    "{nine=N}, {nine=H,V}, {nine=L,T,R,B} or {max=N}."
   );
 }
 
 /**
- * Splits a file name into the name the key is built from and the metadata its tags carry. A
- * malformed tag is not a problem: the name stays whole, so the key shows the mistake, and one note
- * says why.
+ * Picks the metadata of well-formed tags: the last `{nine}` (a repeated nine keeps its old
+ * behaviour) and every `{max}`, so a caller can tell a repeated max.
+ *
+ * @param tags - The tags of a name, in written order.
+ * @returns The borders and the drawn sizes.
+ */
+function metadataOf(tags: readonly Tag[]): { nine: NineSlice | undefined; maxes: number[] } {
+  let nine: NineSlice | undefined;
+  const maxes: number[] = [];
+
+  for (const tag of tags) {
+    if (tag.name === "nine") nine = tag.nine;
+    else maxes.push(tag.max);
+  }
+
+  return { nine, maxes };
+}
+
+/**
+ * Splits a file name into the name the key is built from and the metadata its tags carry: the
+ * nine-slice borders of `{nine=…}` and the drawn size of `{max=N}`, in either order. A malformed
+ * tag, or `{max}` written twice, is not a problem: the name stays whole, so the key shows the
+ * mistake, and one note says why.
  *
  * @param fileName - Name of the file, with its extension.
  * @param file - Path of the file, for the messages.
- * @returns The stem, the nine-slice borders and the note of a malformed tag.
+ * @returns The stem, the nine-slice borders, the drawn size and the note of a malformed tag.
  * @throws {Error} When a brace is not a trailing tag group, a tag is unknown, the name is only
  *   tags, the name before the tags carries a "." that would fake a folder, or a malformed tag
  *   carries a "." that cannot stay in the whole name.
  * @example
  * ```ts
  * parseTags("panel{nine=48}.png", "features/ui/assets/panel{nine=48}.png");
- * // { stem: "panel", nine: { left: 48, top: 48, right: 48, bottom: 48 }, note: undefined }
- * parseTags("sign{nine=30,10,40,20}.png", "features/ui/assets/sign{nine=30,10,40,20}.png").nine;
- * // { left: 30, top: 10, right: 40, bottom: 20 }
+ * // { stem: "panel", nine: { left: 48, top: 48, right: 48, bottom: 48 }, max: undefined, note: undefined }
+ * parseTags("bow{max=56}.png", "features/ui/assets/items/bow{max=56}.png").max; // 56
  * ```
  */
 export function parseTags(fileName: string, file: string): ParsedName {
@@ -193,10 +249,24 @@ export function parseTags(fileName: string, file: string): ParsedName {
 
   // Read every group; well-formed tags leave the name and become metadata.
   const contents = tags === "" ? [] : tags.slice(1, -1).split("}{");
-  const borders = contents.map(content => readTag(content, file));
-  const malformed = contents.find((_content, at) => borders[at] === undefined);
+  const read = contents.map(content => readTag(content, file));
+  const malformed = contents.find((_content, at) => read[at] === undefined);
 
-  if (malformed === undefined) return { stem, nine: borders.at(-1), note: undefined };
+  if (malformed === undefined) {
+    const { nine, maxes } = metadataOf(read.filter(tag => tag !== undefined));
+
+    // Two drawn sizes in one name: neither is taken, and the whole name shows it.
+    if (maxes.length > 1) {
+      return {
+        stem: base,
+        nine: undefined,
+        max: undefined,
+        note: `kept the whole name of "${file}": the tag {max} is written twice.`
+      };
+    }
+
+    return { stem, nine, max: maxes[0], note: undefined };
+  }
 
   // A malformed tag keeps the whole name, unless its "." would make that name no key at all.
   const dotted = contents.find(content => content.includes("."));
@@ -204,11 +274,11 @@ export function parseTags(fileName: string, file: string): ParsedName {
   if (dotted !== undefined) {
     throw problem(
       `"${file}" has the malformed tag "{${dotted}}", whose "." cannot stay in a key. ` +
-        "Use {nine=N}, {nine=H,V} or {nine=L,T,R,B} with whole numbers."
+        "Use {nine=N}, {nine=H,V}, {nine=L,T,R,B} or {max=N} with whole numbers."
     );
   }
 
-  return { stem: base, nine: undefined, note: malformedNote(file, malformed) };
+  return { stem: base, nine: undefined, max: undefined, note: malformedNote(file, malformed) };
 }
 
 /**

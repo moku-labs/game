@@ -60,7 +60,7 @@ Set with `defineGameApp({ pluginConfigs: { <plugin>: { ... } } })`, or `createAp
 | `assets` | `manifest` | `string \| Manifest \| undefined` | `undefined` | Manifest URL, or the parsed file in a test |
 | `assets` | `textureBudgetMb` | `number` | `192` | Texture memory budget for the LRU unload |
 | `assets` | `preloadDepth` | `number` | `2` | Graph edges walked for the preload at a rest node |
-| `assets` | `baseUrl`, `io` | | `undefined` | The CDN seam and the fetch/decode/texture seam a test replaces. A bundle's own options are not config: its feature's `assets.ts` sets them, `defineBundles({ ep01: { tier: "feature", release: "leave", mipmaps: ["items/**"] } })` |
+| `assets` | `baseUrl`, `io` | | `undefined` | The CDN seam and the fetch/decode/texture seam a test replaces. A bundle's own options are not config: its feature's `assets.ts` sets them, `defineBundles({ ep01: { tier: "feature", release: "leave", mipmaps: ["items/**"], drawn: { "items/*.png": 128 } } })` |
 | `anim` | `maxTracks` | `number` | `2000` | Dev guard: one warning each time the running track count rises past it. Durations live in the steps, never here |
 | `i18n` | `locale` | `string` | `"en"` | The locale at start |
 | `i18n` | `fallback` | `string` | `"en"` | The locale a missing key is read from before it is reported missing |
@@ -106,4 +106,5 @@ export default { page: { title: "mini-game" } } satisfies GameConfig;
 | `system` | `readonly SystemName[]` | `[]` | `lifecycle`, `back`, `haptics`, `keepAwake`, `store`: the system plugins the shell wires |
 | `save` | `"memory" \| "local" \| "store"` | `"memory"` | Where the player's save lives |
 | `assets.layers` | `Record<string, string>` | `{}` | Asset layers by folder: `{ shared: "ui" }` |
+| `assets.density` | `number` (above 0) | absent | Canvas px a unit the pack is made for: `moku-game pack` and `build` write a picture at the size its bundle's `drawn` (or the `{max=N}` of its file name) says, `drawn × density` px on the longer side. Absent: nothing is shrunk. `moku-game sizes` prints the `drawn` block of a bundle from the visual baselines. See the assets README, "Drawn size" |
 | `debug.overlay` | `"closed" \| "pill" \| "open"` | `"closed"` | How the editor's overlay shows when a debug page starts: `"pill"` and `"open"` (the card) call `app.debug.overlay.open` right after the agents started. Only a page with the agent reads it |

@@ -23,6 +23,12 @@ const DEFAULT_SOURCE = "en";
 /** The extension of an exchange file: the export writes `<dir>/<locale>.json`. */
 const EXCHANGE_EXTENSION = ".json";
 
+/** What `--density` takes, as its refusal names it. */
+const DENSITY_VALUE = "a number above 0";
+
+/** The note of a pack run that has drawn sizes and no density: nothing shrinks. */
+const NO_DENSITY_NOTE = "drawn is read only with assets.density.";
+
 /**
  * The part of the branded console the scanner writes through. A `BrandConsole` fits it, and a
  * test passes a recorder instead.
@@ -148,6 +154,8 @@ type Options = {
   importDir: string | undefined;
   /** The layers of every `--layer`, folder to name. Empty by default. */
   layers: Layers;
+  /** Canvas px a unit of `--density`, read by a pack run only; `undefined` when not given. */
+  density: number | undefined;
 };
 
 /** The flags that take a value: a path, or the locale of `--source`. */
@@ -158,7 +166,8 @@ type ValueFlag =
   | "--pack"
   | "--export"
   | "--import"
-  | "--source";
+  | "--source"
+  | "--density";
 
 /** The flags that stand alone. */
 type Switch = "--check" | "--no-cache" | "--pseudo";
@@ -198,7 +207,7 @@ function messageOf(failure: unknown): string {
  * Tells whether an argument is one of the flags that take a value.
  *
  * @param flag - The argument.
- * @returns True for the path flags and `--source`.
+ * @returns True for the path flags, `--source` and `--density`.
  */
 function isValueFlag(flag: string | undefined): flag is ValueFlag {
   return (
@@ -208,8 +217,26 @@ function isValueFlag(flag: string | undefined): flag is ValueFlag {
     flag === "--pack" ||
     flag === "--export" ||
     flag === "--import" ||
-    flag === "--source"
+    flag === "--source" ||
+    flag === "--density"
   );
+}
+
+/**
+ * Names what a flag that takes a value takes, for its refusal.
+ *
+ * @param flag - The flag.
+ * @returns `a locale`, `a number above 0` or `a path`.
+ * @example
+ * ```ts
+ * valueWord("--source"); // "a locale"
+ * ```
+ */
+function valueWord(flag: ValueFlag): string {
+  if (flag === "--source") return "a locale";
+  if (flag === "--density") return DENSITY_VALUE;
+
+  return "a path";
 }
 
 /**
@@ -279,7 +306,7 @@ function readFlags(argv: readonly string[]): Flags {
     // Every other flag takes one value; the last one given wins.
     if (!isValueFlag(flag)) throw problem(`unknown option "${String(flag)}".`);
 
-    values[flag] = valueAt(argv, index, flag === "--source" ? "a locale" : "a path");
+    values[flag] = valueAt(argv, index, valueWord(flag));
     index += 2;
   }
 
@@ -373,6 +400,28 @@ function refuseConflicts(flags: Flags): void {
 }
 
 /**
+ * Reads the value of `--density`: a finite number above 0.
+ *
+ * @param given - The value of the flag, or `undefined` when it was not given.
+ * @returns The density, or `undefined`.
+ * @throws {Error} When the value is not a finite number above 0.
+ * @example
+ * ```ts
+ * densityOf("3"); // 3
+ * ```
+ */
+function densityOf(given: string | undefined): number | undefined {
+  if (given === undefined) return undefined;
+
+  const density = Number(given);
+
+  if (!Number.isFinite(density) || density <= 0)
+    throw problem(`"--density" needs ${DENSITY_VALUE}.`);
+
+  return density;
+}
+
+/**
  * Resolves a folder flag against the working directory.
  *
  * @param given - The value of the flag, or `undefined` when it was not given.
@@ -385,11 +434,13 @@ function resolveGiven(given: string | undefined): string | undefined {
 /**
  * Reads the flags. `--keys` defaults to `generated/assets.ts` inside the root; `--manifest` to
  * `manifest.json` inside the root, or inside the pack folder with `--pack`; `--source` to `"en"`.
+ * `--density` is read by a pack run only; a dev run ignores it.
  *
  * @param argv - The arguments after the script name.
- * @returns The resolved paths, the folders of the three modes, the switches and the layers.
- * @throws {Error} When an option is unknown, misses its value, does not go with another, or a
- *   `--layer` value is not `<folder>[=<name>]`.
+ * @returns The resolved paths, the folders of the three modes, the switches, the layers and the
+ *   density.
+ * @throws {Error} When an option is unknown, misses its value, does not go with another, a
+ *   `--layer` value is not `<folder>[=<name>]`, or `--density` is not a number above 0.
  */
 function parseArgv(argv: readonly string[]): Options {
   const flags = readFlags(argv);
@@ -411,7 +462,8 @@ function parseArgv(argv: readonly string[]): Options {
     source: values["--source"] ?? DEFAULT_SOURCE,
     exportDir: resolveGiven(values["--export"]),
     importDir: resolveGiven(values["--import"]),
-    layers: parseLayers(flags.layers)
+    layers: parseLayers(flags.layers),
+    density: densityOf(values["--density"])
   };
 }
 
@@ -534,8 +586,35 @@ function bundleLine(name: string, bundle: ManifestBundle): string {
 }
 
 /**
- * The closing line of a pack: where the manifest went, what the folder holds and what the cache
- * gave.
+ * The part of the closing line of a pack that names what was shrunk, when anything was.
+ *
+ * @param result - What the pack wrote.
+ * @returns `, shrunk N (−X MB)`, or `""` when nothing was shrunk.
+ * @example
+ * ```ts
+ * shrunkPart({ manifest: { version: 2, bundles: {} }, pages: 0, loose: 0, bytes: 0, cacheHits: 0, notes: [], shrunk: 2, savedMb: 1.5 });
+ * // ", shrunk 2 (−1.5 MB)"
+ * ```
+ */
+function shrunkPart(result: PackResult): string {
+  return result.shrunk > 0 ? `, shrunk ${result.shrunk} (−${result.savedMb} MB)` : "";
+}
+
+/**
+ * Tells whether a scan gave any texture a drawn size.
+ *
+ * @param manifest - The manifest of the scan.
+ * @returns True when a file carries `drawn`.
+ */
+function hasDrawn(manifest: Manifest): boolean {
+  return Object.values(manifest.bundles).some(bundle =>
+    bundle.files.some(file => file.drawn !== undefined)
+  );
+}
+
+/**
+ * The closing line of a pack: where the manifest went, what the folder holds, what was shrunk and
+ * what the cache gave.
  *
  * @param file - Path of the packed manifest.
  * @param result - What the pack wrote.
@@ -550,8 +629,8 @@ function packSummary(file: string, result: PackResult, cache: boolean): string {
 
   return (
     `wrote "${file}": ${plural(result.pages, "page")}, ${plural(result.loose, "loose file")}, ` +
-    `${plural(fonts, "font")}, ${plural(sounds, "sound")}, ${Math.round(result.bytes / 1024)} KB. ` +
-    `cache: ${hits}.`
+    `${plural(fonts, "font")}, ${plural(sounds, "sound")}, ${Math.round(result.bytes / 1024)} KB` +
+    `${shrunkPart(result)}. cache: ${hits}.`
   );
 }
 
@@ -601,9 +680,10 @@ async function runKeys(options: Options, compile: StringsCompiler, ui: ScanUi): 
 }
 
 /**
- * The `--pack` run: the same scan and key list as a dev run, the strings compile, then the packer.
- * The keys are written as a dev run writes them; the dev manifest is not touched, the packed one
- * goes to `--manifest`.
+ * The `--pack` run: the same scan and key list as a dev run, the strings compile, then the packer
+ * at the density of `--density`. The keys are written as a dev run writes them; the dev manifest
+ * is not touched, the packed one goes to `--manifest`. Drawn sizes without a density are one
+ * note: nothing shrinks.
  *
  * @param options - The parsed flags, with a pack folder.
  * @param pack - The pack folder.
@@ -636,13 +716,15 @@ async function runPack(
   });
 
   for (const note of [...scan.notes, ...strings.notes]) ui.warn(note);
+  if (options.density === undefined && hasDrawn(scan.manifest)) ui.warn(NO_DENSITY_NOTE);
 
   const result = await packAssets({
     root: options.root,
     manifest: scan.manifest,
     out: pack,
     manifestFile: options.manifest,
-    cache: options.cache ? path.join(process.cwd(), CACHE_FOLDER) : false
+    cache: options.cache ? path.join(process.cwd(), CACHE_FOLDER) : false,
+    density: options.density
   });
 
   for (const [name, bundle] of Object.entries(result.manifest.bundles)) {
@@ -720,8 +802,9 @@ async function runImport(
  * `--pseudo` adds the pseudo-locale to a dev run. `--export <dir>` and `--import <dir>` exchange
  * the strings with translators and run alone, from the locale of `--source`.
  * `--layer <folder>[=<name>]` (repeatable) scans a folder under the root like one more feature,
- * its keys and bundles under `<name>` (`<folder>` by default); it goes with every mode. Nothing
- * here calls `process.exit`; the caller does.
+ * its keys and bundles under `<name>` (`<folder>` by default); it goes with every mode.
+ * `--density <n>` (canvas px a unit) makes a pack shrink every texture with a drawn size to it.
+ * Nothing here calls `process.exit`; the caller does.
  *
  * @param argv - The arguments after the script name.
  * @param strings - The string tools of i18n: compile, export and import.

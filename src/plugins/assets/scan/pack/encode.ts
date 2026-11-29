@@ -22,8 +22,9 @@ export type Pixels = { width: number; height: number; data: Uint8Array };
 export type PagePart = { pixels: Pixels; x: number; y: number };
 
 /**
- * What the packer does with pixels: decode a source, compose a page, encode a loose texture.
- * `loadEncoder` builds it over `sharp`; its version is part of the cache key.
+ * What the packer does with pixels: decode a source, shrink it to the size it is drawn at, compose
+ * a page, encode a loose texture. `loadEncoder` builds it over `sharp`; its version is part of the
+ * cache key.
  */
 export type Encoder = {
   /** The version of `sharp` that encodes: the cache key carries it. */
@@ -52,6 +53,23 @@ export type Encoder = {
    * @returns The WebP bytes.
    */
   webp(bytes: Uint8Array): Promise<Uint8Array>;
+  /**
+   * Resizes decoded pixels to an exact size: `lanczos3`, the alpha premultiplied while it
+   * resamples (sharp does it for an image with alpha), so a transparent edge gets no dark fringe.
+   *
+   * @param pixels - The decoded image.
+   * @param width - Width to resize to.
+   * @param height - Height to resize to.
+   * @returns The resized RGBA pixels.
+   */
+  resize(pixels: Pixels, width: number, height: number): Promise<Pixels>;
+  /**
+   * Encodes decoded pixels as WebP, for a loose texture that was resized.
+   *
+   * @param pixels - The RGBA pixels.
+   * @returns The WebP bytes.
+   */
+  webpOf(pixels: Pixels): Promise<Uint8Array>;
 };
 
 /** The default export of the `sharp` module: the factory and its version table. */
@@ -123,6 +141,16 @@ export function composePage(width: number, height: number, parts: readonly PageP
 }
 
 /**
+ * Tells `sharp` how to read decoded pixels: raw RGBA of their size.
+ *
+ * @param pixels - The decoded image.
+ * @returns The input options.
+ */
+function rawOf(pixels: Pixels): SharpOptions {
+  return { raw: { width: pixels.width, height: pixels.height, channels: CHANNELS } };
+}
+
+/**
  * Builds the encoder over the `sharp` factory.
  *
  * @param sharp - The default export of the `sharp` module.
@@ -159,7 +187,20 @@ function encoderOf(sharp: SharpFactory): Encoder {
     },
 
     webp: async (bytes: Uint8Array): Promise<Uint8Array> =>
-      new Uint8Array(await sharp(bytes).webp(webpOptions).toBuffer())
+      new Uint8Array(await sharp(bytes).webp(webpOptions).toBuffer()),
+
+    resize: async (pixels: Pixels, width: number, height: number): Promise<Pixels> => {
+      const { data, info } = await sharp(pixels.data, rawOf(pixels))
+        .resize(width, height, { fit: "fill", kernel: "lanczos3" })
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+
+      return { width: info.width, height: info.height, data: new Uint8Array(data) };
+    },
+
+    webpOf: async (pixels: Pixels): Promise<Uint8Array> => {
+      return new Uint8Array(await sharp(pixels.data, rawOf(pixels)).webp(webpOptions).toBuffer());
+    }
   };
 }
 

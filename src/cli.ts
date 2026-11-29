@@ -1,7 +1,7 @@
 /**
  * @file The `@moku-labs/game/cli` door, node and bun only: the `moku-game` bin and the editor's
- * seam. `runCli` runs one command line of `moku-game` (dev, build, native, keys, pack, visual,
- * help) in this process; `preparePage` writes a game's dev page into `<game>/.moku/` for a server the
+ * seam. `runCli` runs one command line of `moku-game` (dev, build, native, keys, pack, sizes,
+ * visual, help) in this process; `preparePage` writes a game's dev page into `<game>/.moku/` for a server the
  * caller starts itself, as the editor does, `watchKeys` keeps the game's `generated/` fresh
  * while that page is open, and `watchEngine` tells when the installed engine changed under it. It imports no Pixi, and the root entry never imports it. The code
  * lives in `app/`; this file wires the real process into it.
@@ -22,7 +22,13 @@ import {
 } from "./app/keys";
 import { runNative } from "./app/native";
 import { hotPluginOf, loadGame, preparePageAt } from "./app/serve";
-import { compileStrings, exportStrings, importStrings, runCli as runAssets } from "./assets";
+import {
+  compileStrings,
+  exportStrings,
+  importStrings,
+  runCli as runAssets,
+  scanAssets
+} from "./assets";
 
 export type { EngineFingerprint } from "./app/engine";
 export type { EngineChange } from "./app/engine-watch";
@@ -206,6 +212,12 @@ function processDeps(): CliDeps {
     watch: watchFolder,
     watchKeys: (root, settings) => watchKeysAt(root, settings, keysSeams(ui)),
     assets: argv => runScanner(argv, ui),
+    // `sizes` reads the manifest of a scan that writes nothing.
+    scanManifest: async options => {
+      const { manifest } = await scanAssets({ ...options, write: false });
+
+      return manifest;
+    },
     native: runNative,
     resolve: bunResolve,
     loadPage: file => import(file),
@@ -221,7 +233,7 @@ function processDeps(): CliDeps {
 
 /**
  * Runs one `moku-game` command line in this process: `dev`, `build`, `native <verb>`, `keys`,
- * `pack`, `visual` or `help`, with `--root`, `--preload` and `--serve-plugin` before or after the
+ * `pack`, `sizes`, `visual` or `help`, with `--root`, `--preload` and `--serve-plugin` before or after the
  * command word. Every line goes through the branded console; nothing exits the process.
  *
  * @param argv - The arguments after the bin.

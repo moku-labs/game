@@ -252,6 +252,18 @@ export type GameConfig = {
   assets?: {
     /** Asset layers by name: `{ shared: "ui" }` packs the shared layer from `features/ui`. */
     layers?: Readonly<Record<string, string>>;
+    /**
+     * How many canvas px a unit the pack is made for. With it, a bundle's `drawn` sizes shrink
+     * the larger pictures at `moku-game pack` and `build`. Left out, nothing shrinks. A finite
+     * number above 0.
+     *
+     * @example
+     * ```ts
+     * // The A26 phone draws 1.90 px a unit; 3 covers the large phones with a margin.
+     * const assets: NonNullable<GameConfig["assets"]> = { density: 3 };
+     * ```
+     */
+    density?: number;
   };
   /** The debug page. Read only on a page with the agent. Default: `{ overlay: "closed" }`. */
   debug?: {
@@ -330,8 +342,8 @@ export type ResolvedGameConfig = {
   system: readonly SystemName[];
   /** Where the save lives. */
   save: SaveKind;
-  /** The asset build. */
-  assets: { layers: Readonly<Record<string, string>> };
+  /** The asset build: the layers, and the density when the config sets one. */
+  assets: { layers: Readonly<Record<string, string>>; density?: number };
   /** The debug page: how the overlay shows at its start. */
   debug: { overlay: OverlayStart };
 };
