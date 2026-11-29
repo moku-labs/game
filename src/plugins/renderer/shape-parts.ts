@@ -9,7 +9,7 @@ import type { PixiModule } from "./types";
 export const SHAPE_PIPE = "mokuShape";
 
 /** The key of a shape view's parts: a registry symbol, the same in every bundle that holds the engine. */
-export const SHAPE_PARTS: unique symbol = Symbol.for("moku-shape-parts") as never;
+export const SHAPE_PARTS: unique symbol = Symbol.for("moku-shape-parts");
 
 /** A part of a shape view: a batchable element of Pixi's default batcher. */
 export type ShapePart = InstanceType<PixiModule["BatchableGraphics"]>;

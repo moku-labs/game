@@ -104,18 +104,14 @@ export function createShapePipe(pixi: PixiModule): unknown {
 }
 
 /**
- * Puts the shape pipe into Pixi's extension registry, before `app.init()` collects the pipes. It throws only when
- * Pixi's registry does; the host has no fallback for it, since every arc and rounded panel draws through this pipe.
+ * Puts the shape pipe into Pixi's extension registry, before `app.init()` collects the pipes. It stays there: it adds
+ * a name and replaces none of Pixi's classes, so another application on this module still finds it after this one
+ * stops (as the SDF batcher stays, `sdf-text.ts`); a second call adds nothing, Pixi keeps a name's first class.
  *
  * @param pixi - The loaded Pixi module.
- * @returns The remover.
+ * @throws {TypeError} When the module has no `ExtensionType` or `extensions` to register with: the host has no
+ * fallback, every arc and rounded panel draws through this pipe.
  */
-export function installShapePipe(pixi: PixiModule): () => void {
-  const pipe = createShapePipe(pixi) as Parameters<PixiModule["extensions"]["add"]>[0];
-
-  pixi.extensions.add(pipe);
-
-  return (): void => {
-    pixi.extensions.remove(pipe);
-  };
+export function installShapePipe(pixi: PixiModule): void {
+  pixi.extensions.add(createShapePipe(pixi) as Parameters<PixiModule["extensions"]["add"]>[0]);
 }

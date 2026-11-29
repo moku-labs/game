@@ -5,7 +5,8 @@ import { createMockRenderer } from "../mock-renderer";
 
 // ---------------------------------------------------------------------------
 // Unit test: the host puts the shape views' pipe into Pixi's registry before the application collects its pipes, and
-// takes it out when it stops (hot path 5). Without it a shape view has no pipe and is never drawn.
+// leaves it there when it stops, for another application on the module (hot path 5). Without it a shape view has no
+// pipe and is never drawn.
 // ---------------------------------------------------------------------------
 
 afterEach(() => {
@@ -13,8 +14,9 @@ afterEach(() => {
 });
 
 describe("the host and the shape pipe", () => {
-  // Bug: the pipe is never registered, so every arc, pager dot and rounded panel draws nothing.
-  it("registers the pipe for WebGPU and WebGL when it starts, and removes it when it stops", async () => {
+  // Bug: the pipe is never registered, so every arc, pager dot and rounded panel draws nothing; or the first host to
+  // stop takes it from another application on the same module, whose restore then draws no shape.
+  it("registers the pipe for WebGPU and WebGL when it starts, and leaves it when it stops", async () => {
     const mock = createMockRenderer();
 
     await mock.start();
@@ -24,7 +26,7 @@ describe("the host and the shape pipe", () => {
 
     mock.stop();
 
-    expect(fakeExtensions.named(WEBGPU_PIPES, SHAPE_PIPE)).toBeUndefined();
-    expect(mock.ctx.state.host.uninstallShapePipe).toBeUndefined();
+    expect(fakeExtensions.named(WEBGPU_PIPES, SHAPE_PIPE)).toBeDefined();
+    expect(fakeExtensions.named(WEBGL_PIPES, SHAPE_PIPE)).toBeDefined();
   });
 });

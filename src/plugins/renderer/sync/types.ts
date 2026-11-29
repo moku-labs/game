@@ -41,7 +41,7 @@ import type {
 } from "../types";
 import type { Point, ViewportApi, ViewportInternal } from "../viewport/types";
 import type { HiddenCtx, HiddenReason } from "./hidden";
-import type { ShapeView } from "./shape-view";
+import type { ShapeViewClass } from "./shape-view";
 
 /**
  * Which component gave an entity its display object. `"adapter"` is a component a plugin above
@@ -2457,7 +2457,7 @@ export type HitWalk = {
  */
 export type SyncState = {
   /** The shape view class (hot path 5), made for the Pixi module it was first asked for. */
-  shapeView: { pixi: PixiModule; made: new () => ShapeView } | undefined;
+  shapeView: ShapeViewClass | undefined;
   /** The container the viewport transform is written on. Its children are the layers. */
   root: PixiContainer | undefined;
   /** The list last read from `world.projection.layers()`, compared by reference. */

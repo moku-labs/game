@@ -21,6 +21,7 @@ import {
   strokeVertices,
   strokeWidthInto
 } from "./shape-mesh";
+import { radiusOf, sweepOf } from "./shape-path";
 
 /** Floats of the shared point scratch. */
 const POINT_FLOATS = 4096;
@@ -48,11 +49,8 @@ type PartGeometry = {
 /** How a part's vertices make triangles. */
 type Layout = "rect" | "fan" | "strip";
 
-/** What a shape view draws from: the fields of a `Shape` its vertices and colours read. */
-type ShapeInput = Pick<
-  ShapeValue,
-  "kind" | "w" | "h" | "radius" | "fillAlpha" | "stroke" | "strokeWidth" | "sweep" | "cap"
->;
+/** What a shape view draws from: a `Shape`'s value. */
+type ShapeInput = ShapeValue;
 
 /** A view that draws a shape. */
 export type ShapeView = PixiContainer & {
@@ -63,33 +61,18 @@ export type ShapeView = PixiContainer & {
   clear(): void;
 };
 
-/** The made class, with the module it was made for. */
-type Made = { pixi: PixiModule; made: new () => ShapeView };
+/** The made class, with the module it was made for, as the sync state keeps it. */
+export type ShapeViewClass = { pixi: PixiModule; made: new () => ShapeView };
 
 /**
- * The share of the circle an arc sweeps, clamped to 0..1; a whole ring without one.
+ * The parts' buffers, as the shape view writes them: Pixi types a batchable graphics' `geometryData` as plain arrays,
+ * while its default batcher only indexes them.
  *
- * @param value - The shape.
- * @returns The share.
+ * @param part - The part.
+ * @returns Its buffers.
  */
-function sweepOf(value: Readonly<ShapeInput>): number {
-  const sweep = value.sweep;
-
-  if (sweep === undefined || Number.isNaN(sweep)) return 1;
-
-  return Math.min(Math.max(sweep, 0), 1);
-}
-
-/**
- * The corner radius a rectangle is drawn with, as Pixi clamps it: half the shorter side at most; 0 for an arc.
- *
- * @param value - The shape.
- * @returns The radius.
- */
-function radiusOf(value: Readonly<ShapeInput>): number {
-  if (value.kind === "arc") return 0;
-
-  return Math.max(0, Math.min(value.radius, value.w / 2, value.h / 2));
+function geometryOf(part: ShapePart): PartGeometry {
+  return part.geometryData as unknown as PartGeometry;
 }
 
 /**
@@ -122,7 +105,7 @@ function pointsOf(
  * @returns The class.
  */
 export function shapeViewClass(
-  state: { shapeView: Made | undefined },
+  state: { shapeView: ShapeViewClass | undefined },
   pixi: PixiModule
 ): new () => ShapeView {
   if (state.shapeView?.pixi === pixi) return state.shapeView.made;
@@ -192,7 +175,7 @@ export function shapeViewClass(
     arc: Readonly<ShapeInput> | undefined,
     cap: LineCap
   ): void => {
-    const geometry = part.geometryData as unknown as PartGeometry;
+    const geometry = geometryOf(part);
     const least = arc === undefined ? used : Math.max(used, openCircle(arc, cap));
     const capacity = layout === "rect" ? RECT_VERTICES : least + SLACK + (used >> 2);
 
@@ -225,7 +208,7 @@ export function shapeViewClass(
     arc: Readonly<ShapeInput> | undefined,
     cap: LineCap
   ): boolean => {
-    const geometry = part.geometryData as unknown as PartGeometry;
+    const geometry = geometryOf(part);
     const needsGrowth = used > part.attributeSize || geometry.layout !== layout;
 
     if (needsGrowth) growPart(part, used, layout, arc, cap);
@@ -274,7 +257,7 @@ export function shapeViewClass(
     public draw(value: Readonly<ShapeInput>, fillColor: number): void {
       const parts = this[SHAPE_PARTS];
       const arc = value.kind === "arc";
-      const radius = radiusOf(value);
+      const radius = arc ? 0 : radiusOf(value);
       const rect = !arc && radius === 0;
       const sweep = sweepOf(value);
       const floats = pointsOf(points, value, radius, sweep);

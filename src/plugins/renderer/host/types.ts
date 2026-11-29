@@ -141,8 +141,6 @@ export type HostState = {
    * and when the module lacked the pieces.
    */
   uninstallSdfText: (() => void) | undefined;
-  /** Takes the shape views' pipe out of Pixi's registry again (hot path 5). */
-  uninstallShapePipe: (() => void) | undefined;
   /**
    * Swaps Pixi's own render-group pipe back in. Set once per host state when the renderer's pipe, which binds a
    * filter's input again after a cached group refreshed inside it (F10), went into Pixi's registry; `undefined` while
