@@ -48,6 +48,21 @@ export function withDeps(ctx: KernelSlice): RendererCtx {
 }
 
 /**
+ * The dev check of the drawn sizes (change 2026-11-29-pack-drawn-size, R9), after the render of a drawn frame: every
+ * view on the stage has a fresh world transform then. Dev builds only, on the engine's clock; the check itself walks
+ * once a second.
+ *
+ * @param ctx - Domain context of the renderer plugin.
+ * @param modules - The modules.
+ */
+function checkDrawnSizes(ctx: RendererCtx, modules: Modules): void {
+  // Inline and positive: a production `define` folds the guard, and `drawn.ts` leaves the bundle.
+  if (typeof __MOKU_GAME_DEV__ !== "undefined" && __MOKU_GAME_DEV__) {
+    modules.sync.checkDrawnSize(ctx.deps.clock.now());
+  }
+}
+
+/**
  * The draw callback of the renderer: a pending resize is applied first (a pending resolution
  * takes the same path: the backing store changes, the frame and the scale do not), then the
  * overlay step (spec 22), then `kept` reads the marks before `demand` decides whether the frame is
@@ -56,7 +71,8 @@ export function withDeps(ctx: KernelSlice): RendererCtx {
  * the kept pictures (`kept.flush`, so the canvas stays one pass, E7), then the stage, then a shot of the frame just drawn
  * while the canvas texture holds it (`shots.after`, never of the heat map), then the copy of a transition's picture
  * (`sync.leaveAfter`, spec 36), then, when Pixi drew it, the decoded images
- * now on the GPU are freed (`sync.releaseStep`, F189), then the pixel leg of the kept oracle;
+ * now on the GPU are freed (`sync.releaseStep`, F189) and a dev build checks the drawn sizes once a second
+ * (`sync.checkDrawnSize`), then the pixel leg of the kept oracle;
  * `demand` settles the frame (the dev check, the pixel oracle), and `monitor` closes it and hands a drawn one to a
  * waiting capture; last, `host` trims Pixi's texture pool when a rest or a scene change is due. The display objects
  * are written by the `sync` system. While the overdraw heat map of a dev or debug build is on, every frame asks to be
@@ -138,6 +154,7 @@ function renderFrame(ctx: RendererCtx, modules: Modules, time: Readonly<Time>): 
       if (probed || uploaded || built) ctx.deps.time.frameProbed();
       // F189: Pixi submitted the frame; the decoded images now on the GPU are freed.
       modules.sync.releaseStep();
+      checkDrawnSizes(ctx, modules);
     }
 
     modules.kept.after();

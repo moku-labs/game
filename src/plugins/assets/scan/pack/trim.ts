@@ -49,11 +49,14 @@ function visibleExtent(pixels: Pixels): Extent | undefined {
 
 /**
  * Finds the box of the visible pixels of an image: every pixel with alpha above 0, grown by
- * `TRIM_MARGIN` on each side where the image has room. The margin keeps one transparent row or
- * column at a cut edge, so bilinear sampling at the edge of the sprite and the 1 px edge copy of the
- * page read transparent there, as the uncut image did.
+ * `margin` on each side where the image has room. The margin keeps one transparent row or column
+ * at a cut edge, so bilinear sampling at the edge of the sprite and the 1 px edge copy of the page
+ * read transparent there, as the uncut image did. A picture the pack shrinks by `s` asks for
+ * `ceil(1 / s)` px, so the cut edge still lies an atlas px outside the visible pixels after the
+ * resize (the resample leaves a faint ring there, not a hard edge).
  *
  * @param pixels - The decoded image.
+ * @param margin - Transparent px kept on each side, `TRIM_MARGIN` by default.
  * @returns The box in the pixels of the image: the whole image when it has no transparent margin,
  *   `{ x: 0, y: 0, width: 1, height: 1 }` when nothing is visible.
  * @example
@@ -64,15 +67,15 @@ function visibleExtent(pixels: Pixels): Extent | undefined {
  * trimBox({ width: 6, height: 4, data }); // { x: 2, y: 1, width: 3, height: 3 }
  * ```
  */
-export function trimBox(pixels: Pixels): Box {
+export function trimBox(pixels: Pixels, margin = TRIM_MARGIN): Box {
   const extent = visibleExtent(pixels);
 
   if (extent === undefined) return { x: 0, y: 0, width: 1, height: 1 };
 
-  const left = Math.max(0, extent.left - TRIM_MARGIN);
-  const top = Math.max(0, extent.top - TRIM_MARGIN);
-  const right = Math.min(pixels.width - 1, extent.right + TRIM_MARGIN);
-  const bottom = Math.min(pixels.height - 1, extent.bottom + TRIM_MARGIN);
+  const left = Math.max(0, extent.left - margin);
+  const top = Math.max(0, extent.top - margin);
+  const right = Math.min(pixels.width - 1, extent.right + margin);
+  const bottom = Math.min(pixels.height - 1, extent.bottom + margin);
 
   return { x: left, y: top, width: right - left + 1, height: bottom - top + 1 };
 }

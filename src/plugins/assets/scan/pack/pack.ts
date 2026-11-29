@@ -14,11 +14,12 @@ import { type CachedImage, cacheKey, readCache, sha256, writeCache } from "./cac
 import { type Copied, copyAudio, copyFont, copyLoose, extensionOf, readSource } from "./copy";
 import { type Encoder, loadEncoder, type PagePart, type Pixels } from "./encode";
 import { type Group, planGroups } from "./groups";
-import { type Boxed, type LayoutFrame, layoutGroup, type Trim } from "./layout";
+import { type Boxed, type LayoutFrame, layoutGroup, type SourceSize, type Trim } from "./layout";
 import { contentHash, looseName, pageId, pageName } from "./names";
 import { recordTwin, type Twins, twinNotes } from "./notes";
 import { splitRepeats, withRepeats } from "./repeats";
-import { cropPixels, trimBox } from "./trim";
+import { scaleOf, targetOf } from "./shrink";
+import { cropPixels, TRIM_MARGIN, trimBox } from "./trim";
 
 /**
  * What one pack is told: where the sources are, what the scan found and where everything goes.
@@ -34,6 +35,11 @@ export type PackOptions = {
   manifestFile: string;
   /** The cache folder, or `false` for a run that neither reads nor writes the cache. */
   cache: string | false;
+  /**
+   * Canvas px a unit the pack is made for (`assets.density`). With it, a texture with a `drawn`
+   * size is packed at that size; without it nothing shrinks.
+   */
+  density?: number | undefined;
 };
 
 /**
@@ -52,9 +58,19 @@ export type PackResult = {
   cacheHits: number;
   /** One line per group of texture files with the same bytes under different keys. */
   notes: string[];
+  /** How many textures were packed smaller than their source. */
+  shrunk: number;
+  /**
+   * The decoded MB the shrunk textures no longer cost: their source size less their target size,
+   * each with its mips, rounded to 3 decimals. Page packing is not in it.
+   */
+  savedMb: number;
 };
 
-/** A texture of the scan, with its source bytes and their SHA-256. */
+/**
+ * A texture of the scan, with its source bytes and their SHA-256. `width` and `height` are the
+ * size it is packed at, which the groups read: the source size, or the target of its `scale`.
+ */
 type Source = {
   key: string;
   width: number;
@@ -63,6 +79,8 @@ type Source = {
   file: ManifestFile;
   bytes: Uint8Array;
   sha: string;
+  /** The scale of `scaleOf`: 1 for a texture packed at its source size. */
+  scale: number;
 };
 
 /** What one pack run collects on its way. */
@@ -76,6 +94,12 @@ type PackRun = {
   cacheHits: number;
   /** SHA-256 of a texture source to every texture read with those bytes, in reading order. */
   twins: Twins;
+  /** Canvas px a unit, or `undefined` for a pack that shrinks nothing. */
+  density: number | undefined;
+  /** The textures packed smaller than their source, so far. */
+  shrunk: number;
+  /** The decoded MB those textures no longer cost, not rounded yet. */
+  savedMb: number;
 };
 
 /** The pack folder keeps a file of this name even when the manifest goes elsewhere. */
@@ -167,7 +191,17 @@ function sourcePathOf(run: PackRun, file: ManifestFile): string | undefined {
 }
 
 /**
- * Reads the source of every texture of a bundle and hashes it.
+ * Tells whether a texture is packed smaller than its source.
+ *
+ * @param source - The texture.
+ * @returns True when its packed size is not its source size.
+ */
+function isShrunk(source: Source): boolean {
+  return source.width !== source.file.width || source.height !== source.file.height;
+}
+
+/**
+ * Reads the source of every texture of a bundle and hashes it, with the scale it is packed at.
  *
  * @param run - The pack run.
  * @param bundle - The bundle of the scan.
@@ -183,15 +217,18 @@ async function readTextures(run: PackRun, bundle: ManifestBundle): Promise<Sourc
 
     try {
       const bytes = await readSource(run.root, at);
+      const scale = scaleOf(file, run.density);
+      const target = targetOf(file.width, file.height, scale);
 
       sources.push({
         key: file.key,
-        width: file.width,
-        height: file.height,
+        width: target.width,
+        height: target.height,
         ...(file.mips === true ? { mips: true } : {}),
         file,
         bytes,
-        sha: sha256(bytes)
+        sha: sha256(bytes),
+        scale
       });
     } catch (error) {
       run.problems.push(`the file "${at}" could not be read: ${messageOf(error)}`);
@@ -203,30 +240,78 @@ async function readTextures(run: PackRun, bundle: ManifestBundle): Promise<Sourc
 
 /**
  * A decoded member of a group: the pixels that go on the page (the cut, when its transparent margin
- * was trimmed) and, when it was cut, where the cut lay in the original.
+ * was trimmed, resized when it was shrunk), where the cut lay in the original when it was cut, and
+ * what it holds in source px when it was shrunk.
  */
-type Cut = { source: Source; pixels: Pixels; trim?: Trim };
+type Cut = { source: Source; pixels: Pixels; trim?: Trim; shrunk?: SourceSize };
+
+/**
+ * Works out the transparent margin a cut keeps: `ceil(1 / s)` source px, at least `TRIM_MARGIN`,
+ * so at least one atlas px of it survives the resize. `1 / s` is rounded to 6 decimals first, so
+ * a scale such as 1/3 asks for 3, not 4.
+ *
+ * @param scale - The scale the texture is packed at.
+ * @returns The margin in source px.
+ * @example
+ * ```ts
+ * marginOf(0.375); // 3
+ * ```
+ */
+function marginOf(scale: number): number {
+  return Math.max(TRIM_MARGIN, Math.ceil(Math.round(1e6 / scale) / 1e6));
+}
+
+/**
+ * Shrinks a cut to the size its texture is packed at: `targetOf` of the cut, resized once. A cut
+ * whose target is its own size goes on the page as it is.
+ *
+ * @param run - The pack run, whose encoder resizes.
+ * @param source - The texture.
+ * @param pixels - The cut, in source px.
+ * @param trim - Where the cut lay in the original, when it was cut.
+ * @returns The member as it goes on the page.
+ */
+async function shrinkCut(run: PackRun, source: Source, pixels: Pixels, trim?: Trim): Promise<Cut> {
+  const target = targetOf(pixels.width, pixels.height, source.scale);
+  const cut = { source, ...(trim === undefined ? {} : { trim }) };
+
+  if (target.width === pixels.width && target.height === pixels.height) return { ...cut, pixels };
+
+  return {
+    ...cut,
+    pixels: await run.encoder.resize(pixels, target.width, target.height),
+    shrunk: { sourceWidth: pixels.width, sourceHeight: pixels.height }
+  };
+}
 
 /**
  * Cuts the transparent margin off a decoded texture, except the margin of a nine-slice: a trimmed
- * nine-slice would lose its borders, so it keeps its full image.
+ * nine-slice would lose its borders, so it keeps its full image. Then a texture with a scale below
+ * 1 is resized: the trim is made at source resolution with a margin of `ceil(1 / s)` px, and the
+ * cut, or the whole nine-slice, is resized to its target.
  *
+ * @param run - The pack run, whose encoder resizes.
  * @param source - The texture.
  * @param pixels - Its decoded pixels, at the size of its header.
  * @returns What goes on the page, with the trim when the image got smaller.
  */
-function cutOf(source: Source, pixels: Pixels): Cut {
-  if (source.file.nine !== undefined) return { source, pixels };
+async function cutOf(run: PackRun, source: Source, pixels: Pixels): Promise<Cut> {
+  if (source.file.nine !== undefined) return await shrinkCut(run, source, pixels);
 
-  const box = trimBox(pixels);
+  const box = trimBox(pixels, marginOf(source.scale));
 
-  if (box.width === pixels.width && box.height === pixels.height) return { source, pixels };
+  if (box.width === pixels.width && box.height === pixels.height) {
+    return await shrinkCut(run, source, pixels);
+  }
 
-  return {
-    source,
-    pixels: cropPixels(pixels, box),
-    trim: { offsetX: box.x, offsetY: box.y, origWidth: pixels.width, origHeight: pixels.height }
+  const trim = {
+    offsetX: box.x,
+    offsetY: box.y,
+    origWidth: pixels.width,
+    origHeight: pixels.height
   };
+
+  return await shrinkCut(run, source, cropPixels(pixels, box), trim);
 }
 
 /**
@@ -244,15 +329,17 @@ async function decodeGroup(run: PackRun, members: readonly Source[]): Promise<Cu
     const pixels = await run.encoder.decode(member.bytes);
 
     // The layout is made on sizes; the pixels must agree with the header the group was planned by.
-    if (pixels.width !== member.width || pixels.height !== member.height) {
+    const { width, height } = member.file;
+
+    if (pixels.width !== width || pixels.height !== height) {
       run.problems.push(
         `the texture "${member.key}" decodes to ${pixels.width}×${pixels.height}, ` +
-          `not the ${member.width}×${member.height} its header says.`
+          `not the ${width}×${height} its header says.`
       );
       continue;
     }
 
-    cuts.push(cutOf(member, pixels));
+    cuts.push(await cutOf(run, member, pixels));
   }
 
   return cuts;
@@ -298,7 +385,8 @@ function boxedOf(cuts: readonly Cut[]): Boxed[] {
     key: cut.source.key,
     width: cut.pixels.width,
     height: cut.pixels.height,
-    ...(cut.trim === undefined ? {} : { trim: cut.trim })
+    ...(cut.trim === undefined ? {} : { trim: cut.trim }),
+    ...(cut.shrunk === undefined ? {} : { shrunk: cut.shrunk })
   }));
 }
 
@@ -326,7 +414,8 @@ async function packGroup(
     members: members.map(member => ({
       key: member.key,
       source: member.sha,
-      nine: member.file.nine
+      nine: member.file.nine,
+      scale: member.scale
     }))
   });
   const cached = await readCache(run.cache, key);
@@ -382,9 +471,24 @@ function trimOf(frame: Partial<Trim>): Trim | undefined {
 }
 
 /**
- * Writes the entry of a texture cut out of a page: no `path`, no cost of its own, the frame. The
- * frame carries `offsetX`, `offsetY`, `origWidth` and `origHeight` after `height`, only when the
- * texture was trimmed.
+ * Reads the source size of a frame: what it holds in source px, when the texture was shrunk.
+ *
+ * @param frame - The frame of a page or of the manifest.
+ * @returns The two fields, or `undefined` for a texture packed at its source size.
+ */
+function sourceSizeOf(frame: Partial<SourceSize>): SourceSize | undefined {
+  const { sourceWidth, sourceHeight } = frame;
+
+  if (sourceWidth === undefined || sourceHeight === undefined) return undefined;
+
+  return { sourceWidth, sourceHeight };
+}
+
+/**
+ * Writes the entry of a texture cut out of a page: no `path`, no cost of its own, its `drawn`
+ * kept, the frame. The frame carries `offsetX`, `offsetY`, `origWidth` and `origHeight` after
+ * `height`, only when the texture was trimmed, and `sourceWidth` and `sourceHeight` after them,
+ * only when it was shrunk.
  *
  * @param file - The texture of the scan.
  * @param page - The id of its page.
@@ -398,20 +502,39 @@ function packedFile(file: ManifestFile, page: string, frame: LayoutFrame): Manif
     height: file.height,
     mb: 0,
     ...(file.nine === undefined ? {} : { nine: file.nine }),
+    ...(file.drawn === undefined ? {} : { drawn: file.drawn }),
     atlas: {
       page,
       x: frame.x,
       y: frame.y,
       width: frame.width,
       height: frame.height,
-      ...trimOf(frame)
+      ...trimOf(frame),
+      ...sourceSizeOf(frame)
     }
   };
 }
 
 /**
- * Writes one loose texture: a WebP source is copied byte for byte, a PNG source is encoded to
- * WebP, through the cache.
+ * Encodes one loose texture to WebP: a shrunk one is decoded and resized whole first (no trim),
+ * any other is encoded from its source bytes.
+ *
+ * @param run - The pack run.
+ * @param source - The texture and its bytes.
+ * @returns The WebP bytes.
+ */
+async function encodeLoose(run: PackRun, source: Source): Promise<Uint8Array> {
+  if (!isShrunk(source)) return await run.encoder.webp(source.bytes);
+
+  const pixels = await run.encoder.decode(source.bytes);
+
+  return await run.encoder.webpOf(await run.encoder.resize(pixels, source.width, source.height));
+}
+
+/**
+ * Writes one loose texture: a WebP source packed at its source size is copied byte for byte, a
+ * PNG source is encoded to WebP and a shrunk one of either is resized and encoded again, through
+ * the cache. A shrunk entry keeps its source `width` and `height` and costs its target size.
  *
  * @param run - The pack run.
  * @param bundle - Name of the bundle.
@@ -419,17 +542,19 @@ function packedFile(file: ManifestFile, page: string, frame: LayoutFrame): Manif
  * @returns The packed entry and the file it writes.
  */
 async function looseTexture(run: PackRun, bundle: string, source: Source): Promise<Copied> {
-  if (extensionOf(source.file.path ?? "") === "webp") {
+  const shrunk = isShrunk(source);
+
+  if (!shrunk && extensionOf(source.file.path ?? "") === "webp") {
     return copyLoose(bundle, source.file, source.bytes);
   }
 
   const key = cacheKey({
     kind: "loose",
     sharp: run.encoder.version,
-    members: [{ key: source.key, source: source.sha, nine: source.file.nine }]
+    members: [{ key: source.key, source: source.sha, nine: source.file.nine, scale: source.scale }]
   });
   const cached = await readCache(run.cache, key);
-  const bytes = cached?.[0]?.bytes ?? (await run.encoder.webp(source.bytes));
+  const bytes = cached?.[0]?.bytes ?? (await encodeLoose(run, source));
 
   if (cached === undefined) {
     await writeCache(run.cache, key, [
@@ -438,8 +563,9 @@ async function looseTexture(run: PackRun, bundle: string, source: Source): Promi
   }
 
   const name = looseName(bundle, source.key, contentHash(bytes), "webp");
+  const mb = shrunk ? textureMb(source.width, source.height, source.mips === true) : source.file.mb;
 
-  return { file: { ...source.file, path: name }, outputs: [{ path: name, bytes }] };
+  return { file: { ...source.file, path: name, mb }, outputs: [{ path: name, bytes }] };
 }
 
 /**
@@ -583,8 +709,27 @@ async function packLoose(
 }
 
 /**
+ * Counts a texture packed smaller than its source into the summary of the run: one more shrunk
+ * texture, and the decoded MB its source size costs above its target size.
+ *
+ * @param run - The pack run.
+ * @param source - The texture.
+ */
+function countShrunk(run: PackRun, source: Source): void {
+  if (!isShrunk(source)) return;
+
+  const mips = source.mips === true;
+
+  run.shrunk += 1;
+  run.savedMb +=
+    textureMb(source.file.width, source.file.height, mips) -
+    textureMb(source.width, source.height, mips);
+}
+
+/**
  * Packs one bundle: its atlas groups become pages, the rest is written loose or copied. Every
- * texture it reads is remembered by its bytes, for the notes of the pack.
+ * texture it reads is remembered by its bytes, for the notes of the pack, and a shrunk one is
+ * counted for its summary.
  *
  * @param run - The pack run, which collects the files to write.
  * @param name - Name of the bundle.
@@ -600,7 +745,12 @@ async function packBundle(
   const plan = planGroups(sources);
 
   // Remember every texture by the hash of its bytes, for the notes of the same file under two keys.
-  for (const source of sources) recordTwin(run.twins, name, source);
+  for (const source of sources) {
+    const { key, sha, file } = source;
+
+    recordTwin(run.twins, name, { key, sha, width: file.width, height: file.height });
+    countShrunk(run, source);
+  }
 
   // The atlas groups first, then what stays a file of its own: what the plan kept out of a group.
   const packed = await packGroups(run, name, plan.groups);
@@ -679,8 +829,10 @@ function checkTexture(
 }
 
 /**
- * Checks the original image of a packed texture (F198): its size is the size of its source, a
- * trimmed frame lies inside it, and a nine-slice is not trimmed.
+ * Checks the original image of a packed texture (F198, R6): its size (`origWidth ?? sourceWidth ??
+ * width`) is the size of its source, a shrunk frame is no larger than what it holds, a trimmed
+ * frame's cut (`sourceWidth ?? width` source px) lies inside its original, and a nine-slice is not
+ * trimmed.
  *
  * @param file - One packed texture.
  * @param atlas - Its frame.
@@ -694,8 +846,9 @@ function checkOriginal(
 ): string[] {
   const problems: string[] = [];
   const trim = trimOf(atlas);
-  const width = trim?.origWidth ?? atlas.width;
-  const height = trim?.origHeight ?? atlas.height;
+  const held = sourceSizeOf(atlas);
+  const width = trim?.origWidth ?? held?.sourceWidth ?? atlas.width;
+  const height = trim?.origHeight ?? held?.sourceHeight ?? atlas.height;
   const sameSize = width === source?.width && height === source.height;
 
   // The original has the size of the source, so `nine` stays valid as it is.
@@ -706,10 +859,20 @@ function checkOriginal(
     );
   }
 
+  // A shrunk frame holds its source px in fewer atlas px, never in more.
+  if (held !== undefined && (atlas.width > held.sourceWidth || atlas.height > held.sourceHeight)) {
+    problems.push(
+      `the frame of "${file.key}" is ${atlas.width}×${atlas.height}, larger than the ` +
+        `${held.sourceWidth}×${held.sourceHeight} it holds.`
+    );
+  }
+
   if (trim === undefined) return problems;
 
+  const cutWidth = held?.sourceWidth ?? atlas.width;
+  const cutHeight = held?.sourceHeight ?? atlas.height;
   const outsideOriginal =
-    trim.offsetX + atlas.width > trim.origWidth || trim.offsetY + atlas.height > trim.origHeight;
+    trim.offsetX + cutWidth > trim.origWidth || trim.offsetY + cutHeight > trim.origHeight;
 
   // A trimmed frame lies inside its original.
   if (outsideOriginal) {
@@ -729,9 +892,9 @@ function checkOriginal(
 /**
  * Checks a packed manifest against the scan it came from: every key landed exactly once, as a
  * page frame or a file; every frame names a page of its own bundle, lies inside it and belongs to an
- * original of the size of its source (`origWidth ?? width`), so `nine` stays valid as it is; a
- * trimmed frame lies inside its original, and a texture with `nine` is never trimmed; a mipmapped
- * texture is never a frame.
+ * original of the size of its source (`origWidth ?? sourceWidth ?? width`), so `nine` stays valid
+ * as it is; a shrunk frame is no larger than what it holds; a trimmed frame lies inside its
+ * original, and a texture with `nine` is never trimmed; a mipmapped texture is never a frame.
  *
  * @param source - The manifest of the scan.
  * @param packed - The packed manifest.
@@ -935,7 +1098,9 @@ function countLoose(bundles: readonly ManifestBundle[]): number {
  * Packs the art of a game for production: per bundle, the textures of the `fx` group and of the
  * `main` group go onto WebP atlas pages (2048 px at most; 2 px padding and border with each frame's edge extruded 1 px
  * into it, never rotated), a texture that is not a nine-slice is cropped to its visible pixels and
- * the manifest keeps where the crop lay in the original (F198). A `main` texture above `LOOSE_SIDE`, a
+ * the manifest keeps where the crop lay in the original (F198). With `density`, a texture with a
+ * `drawn` size is packed at that size (`scaleOf`), on its page or in its loose WebP, and its entry
+ * keeps answering its source size: the frame says what it holds (`sourceWidth`, `sourceHeight`). A `main` texture above `LOOSE_SIDE`, a
  * mipmapped one and a group of one stay loose files; a texture too large for the page is a
  * problem. Fonts and sounds are copied, every file name carries the hash of its
  * bytes, and the packed manifest (version 2) names it all. Nothing is written while a problem is
@@ -971,7 +1136,10 @@ export async function packAssets(options: PackOptions): Promise<PackResult> {
     outputs: emptyMap(),
     problems: [],
     cacheHits: 0,
-    twins: emptyMap()
+    twins: emptyMap(),
+    density: options.density,
+    shrunk: 0,
+    savedMb: 0
   };
   const bundles: Record<string, ManifestBundle> = {};
 
@@ -998,6 +1166,8 @@ export async function packAssets(options: PackOptions): Promise<PackResult> {
     loose: countLoose(all),
     bytes,
     cacheHits: run.cacheHits,
-    notes: twinNotes(run.twins)
+    notes: twinNotes(run.twins),
+    shrunk: run.shrunk,
+    savedMb: Math.round(run.savedMb * 1000) / 1000
   };
 }

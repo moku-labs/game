@@ -2,8 +2,9 @@
  * @file assets packer, build time — the content-hash cache. One entry per atlas group and per
  * encoded loose texture, keyed by everything that decides its bytes: the format of the entry, the
  * versions of `sharp` and `maxrects-packer`, the packing constants (the page size, the loose
- * side, the trim margin) and the members (key, SHA-256 of the source, nine). A hit
- * replays the frames, with their trim, and the encoded bytes: no decode, no encode.
+ * side, the trim margin) and the members (key, SHA-256 of the source, nine, the scale it is
+ * packed at). A hit replays the frames, with their trim and source size, and the encoded bytes:
+ * no decode, no encode.
  * Entries are content-addressed, so the cache is never pruned.
  */
 import { createHash } from "node:crypto";
@@ -19,13 +20,35 @@ import { TRIM_MARGIN } from "./trim";
 export const CACHE_FOLDER = path.join("node_modules", ".cache", "moku-game-pack");
 
 /** Changes when the shape of an entry changes, so an old entry is never read as a new one. */
-const FORMAT = "pack-3";
+const FORMAT = "pack-4";
 
-/** The optional fields of a frame that say where a trimmed texture lay in its original. */
-const TRIM_FIELDS = ["offsetX", "offsetY", "origWidth", "origHeight"] as const;
+/**
+ * The optional fields of a frame: where a trimmed texture lay in its original, and what a shrunk
+ * one holds in source px.
+ */
+const TRIM_FIELDS = [
+  "offsetX",
+  "offsetY",
+  "origWidth",
+  "origHeight",
+  "sourceWidth",
+  "sourceHeight"
+] as const;
 
-/** One member of a cache entry: a texture by its key, the hash of its source and its borders. */
-export type CacheMember = { key: string; source: string; nine: NineSlice | undefined };
+/** Decimals the scale of a member is keyed by. */
+const SCALE_PARTS = 1_000_000;
+
+/**
+ * One member of a cache entry: a texture by its key, the hash of its source, its borders and the
+ * scale it is packed at (absent: 1). The scale is keyed, not the target size: two scales can give
+ * one target and still cut another margin.
+ */
+export type CacheMember = {
+  key: string;
+  source: string;
+  nine: NineSlice | undefined;
+  scale?: number;
+};
 
 /** What one cache key is computed from. */
 export type CacheKeyInput = {
@@ -97,7 +120,8 @@ export function cacheKey(input: CacheKeyInput): string {
       member.source,
       member.nine === undefined
         ? undefined
-        : [member.nine.left, member.nine.top, member.nine.right, member.nine.bottom]
+        : [member.nine.left, member.nine.top, member.nine.right, member.nine.bottom],
+      Math.round((member.scale ?? 1) * SCALE_PARTS) / SCALE_PARTS
     ]);
 
   return sha256(
@@ -122,7 +146,7 @@ export function cacheKey(input: CacheKeyInput): string {
 
 /**
  * Tells whether a value read from an entry file is one frame: a key and four numbers, and the four
- * trim numbers of a trimmed texture when they are there.
+ * trim numbers of a trimmed texture and the two source sizes of a shrunk one when they are there.
  *
  * @param value - Anything the JSON carried.
  * @returns True for a frame.

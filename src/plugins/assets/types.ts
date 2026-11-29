@@ -58,14 +58,26 @@ export type NineBorders = readonly [number, number, number, number];
 
 /**
  * Options of `io.createTexture`. Same shape as `renderer.sync.textures.create`: `nine` gives the
- * default nine-slice borders, `mips` asks for the full mip chain.
+ * default nine-slice borders, `mips` asks for the full mip chain, `size` is the size the texture
+ * answers when the packer wrote the image smaller (its source size), and `drawn` is the largest
+ * size the game draws it at, in units of the longer side, for the dev warning.
  *
  * @example
  * ```ts
  * const options: CreateTextureOptions = { nine: [48, 48, 48, 48], mips: true };
+ *
+ * // A 1024×768 room the pack wrote at 384×288 (drawn 128 at density 3): it still answers 1024×768.
+ * const room: CreateTextureOptions = { size: { width: 1024, height: 768 }, drawn: 128 };
  * ```
  */
-export type CreateTextureOptions = { nine?: NineBorders; mips?: true };
+export type CreateTextureOptions = {
+  nine?: NineBorders;
+  mips?: true;
+  /** The size the texture answers, in source px, when its image is smaller. */
+  size?: { width: number; height: number };
+  /** The largest size the game draws the texture at, in units of its longer side. */
+  drawn?: number;
+};
 
 /**
  * The part of a fetch response the plugin reads: the manifest is `json`, a texture is a `blob`,
@@ -179,7 +191,11 @@ export type NineSlice = { left: number; top: number; right: number; bottom: numb
  * frame is the cut, `offsetX` and `offsetY` say where the cut's first column and row lay in the
  * original image, and `origWidth` and `origHeight` are the size of that original (the file's own
  * `width` and `height`). All four are there together or none is; a texture with `nine` is never
- * trimmed. The packer writes it; the loader cuts the file out of the page.
+ * trimmed. `sourceWidth` and `sourceHeight`, both or none, are written when the packer shrank the
+ * picture to the size it is drawn at: the frame (atlas px) is then smaller than what it holds,
+ * which is `sourceWidth × sourceHeight` source px (the trimmed cut, or the whole image). Offsets
+ * and the original stay in source px. The packer writes it; the loader cuts the file out of the
+ * page.
  *
  * @example
  * ```ts
@@ -197,6 +213,17 @@ export type NineSlice = { left: number; top: number; right: number; bottom: numb
  *   origWidth: 300,
  *   origHeight: 200
  * };
+ *
+ * // A 1600×1200 background with `drawn: 200` at density 3, shrunk to 600×450 on the page.
+ * const shrunk: AtlasFrame = {
+ *   page: "ui/main-0",
+ *   x: 2,
+ *   y: 2,
+ *   width: 600,
+ *   height: 450,
+ *   sourceWidth: 1600,
+ *   sourceHeight: 1200
+ * };
  * ```
  */
 export type AtlasFrame = {
@@ -213,6 +240,10 @@ export type AtlasFrame = {
   origWidth?: number;
   /** Height of the original image (the file's own `height`). */
   origHeight?: number;
+  /** Width in source px of what a shrunk frame holds: the trimmed cut, or the whole image. */
+  sourceWidth?: number;
+  /** Height in source px of what a shrunk frame holds. */
+  sourceHeight?: number;
 };
 
 /**
@@ -287,6 +318,16 @@ export type FontPage = { path: string; width: number; height: number; mb: number
  *   mb: 0.492,
  *   mips: true
  * };
+ *
+ * // features/ui/assets/items/bow{max=56}.png: drawn at most 56 units on its longer side.
+ * const bow: ManifestFile = {
+ *   key: "ui.items.bow",
+ *   path: "features/ui/assets/items/bow{max=56}.png",
+ *   width: 256,
+ *   height: 256,
+ *   mb: 0.25,
+ *   drawn: 56
+ * };
  * ```
  */
 export type ManifestFile = {
@@ -300,6 +341,12 @@ export type ManifestFile = {
   mips?: true;
   pages?: readonly FontPage[];
   nine?: NineSlice;
+  /**
+   * The largest size the texture is drawn at, in units of its longer side: from a `drawn` glob of
+   * its bundle (`{ perUnit: p }` written as the longer side over `p`) or a `{max=N}` tag of its
+   * name. The pack shrinks the texture to it at `assets.density`.
+   */
+  drawn?: number;
   atlas?: AtlasFrame;
 };
 
@@ -379,11 +426,21 @@ export type Manifest = { version: 1 | 2; bundles: Readonly<Record<string, Manife
  * `assets/`; a bundle with `files` takes those files out of the feature's default bundle.
  * `mipmaps` is `true` (every texture of the bundle) or globs relative to `assets/`; a mipmapped
  * texture is uploaded with its full mip chain, stays loose in a pack and costs about a third more.
+ * `drawn` maps globs relative to `assets/` to the largest size a texture is drawn at: a number of
+ * units of its longer side, or `{ perUnit: p }` for one drawn at its own size, `p` source px a
+ * unit. The first glob that matches wins, in written order; a `{max=N}` tag of the file name wins
+ * over every glob. A pack with `assets.density` shrinks the texture to that size.
  *
  * @example
  * ```ts
  * // features/episodes/ep01/assets.ts: the episode's art leaves with the episode; the items shrink smoothly.
  * const spec: BundleSpec = { tier: "lazy", release: "leave", mipmaps: ["items/**"] };
+ *
+ * // The dull items are drawn at most 42 units, the other items 128, the frames at their own size.
+ * const sized: BundleSpec = {
+ *   tier: "lazy",
+ *   drawn: { "items/*-dull.png": 42, "items/*.png": 128, "panels/frame.png": { perUnit: 4 } }
+ * };
  * ```
  */
 export type BundleSpec = {
@@ -391,6 +448,7 @@ export type BundleSpec = {
   files?: readonly string[];
   release?: BundleRelease;
   mipmaps?: true | readonly string[];
+  drawn?: Readonly<Record<string, number | { perUnit: number }>>;
 };
 
 /**

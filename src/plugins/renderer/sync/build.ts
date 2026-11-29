@@ -173,13 +173,14 @@ function makeAside(sctx: SyncCtx, report: (entity: Entity, error: unknown) => vo
 }
 
 /**
- * Tells whether a node hangs under the stage.
+ * Tells whether a node hangs under the stage. Read by the dev check of a build frame and by the dev check of the drawn
+ * size (`drawn.ts`): a detached subtree can hold a render group of its own, so `parentRenderGroup` does not tell.
  *
  * @param node - The node.
  * @param stage - The stage.
  * @returns True when the stage is one of its ancestors.
  */
-function underStage(node: PixiContainer, stage: PixiContainer): boolean {
+export function underStage(node: PixiContainer, stage: PixiContainer): boolean {
   for (let parent = node.parent; parent !== null; parent = parent.parent) {
     if (parent === stage) return true;
   }

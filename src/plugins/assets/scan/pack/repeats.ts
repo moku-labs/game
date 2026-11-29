@@ -5,10 +5,13 @@
  */
 import { sha256 } from "./cache";
 import type { Pixels } from "./encode";
-import type { LayoutPage, Trim } from "./layout";
+import type { LayoutPage, SourceSize, Trim } from "./layout";
 
-/** What the two functions read of a cut: its key, the pixels that go on the page and its trim. */
-type Cut = { source: { key: string }; pixels: Pixels; trim?: Trim };
+/**
+ * What the two functions read of a cut: its key, the pixels that go on the page, its trim and,
+ * when it was shrunk, what it holds in source px.
+ */
+type Cut = { source: { key: string }; pixels: Pixels; trim?: Trim; shrunk?: SourceSize };
 
 /**
  * Tells the cuts that go to the layout from the ones that repeat the pixels of an earlier cut. A
@@ -41,7 +44,8 @@ export function splitRepeats<Member extends Cut>(
 }
 
 /**
- * Gives every repeat a frame on the rectangle of the cut it repeats, with the repeat's own trim.
+ * Gives every repeat a frame on the rectangle of the cut it repeats, with the repeat's own trim
+ * and source size.
  *
  * @param page - A page of the layout, with one frame per laid-out cut.
  * @param repeats - The repeats, under the key of the cut each one repeats.
@@ -59,7 +63,8 @@ export function withRepeats(
       y: frame.y,
       width: frame.width,
       height: frame.height,
-      ...cut.trim
+      ...cut.trim,
+      ...cut.shrunk
     }))
   ]);
 

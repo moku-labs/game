@@ -323,6 +323,17 @@ export function hiddenBy(view: View, reason: HiddenReason): boolean {
 }
 
 /**
+ * Tells whether a view shows nothing on the screen for a reason of its own: every reason but `"kept"`, whose picture
+ * still shows it. Read by the dev check of the drawn size; two field reads.
+ *
+ * @param view - The view.
+ * @returns True when a reason other than `"kept"` hides it.
+ */
+export function hiddenOnScreen(view: View): boolean {
+  return ((view.hiddenSelf | view.hiddenTop) & ~BITS.kept) !== 0;
+}
+
+/**
  * Whether a node on the chain of a view is drawn at alpha 0, read from the engine's records (E4): Pixi's `alpha` getter
  * hands its double back boxed at every read of a walk of `shown`. The top of a built-in visual, its wrapper or its
  * object, draws at alpha 0 exactly when the `"alpha"` reason hides it, and so does an adapter's own object. A node of no

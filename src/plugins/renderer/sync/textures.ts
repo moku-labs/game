@@ -149,13 +149,49 @@ function defaultBordersOf(nine: NineBorders): {
 }
 
 /**
+ * Notes the units per source pixel a texture may be drawn at, for the dev warning of the drawn size (`drawn.ts`):
+ * its `drawn` size over the longer side of the size it answers. A `drawn` that is not a number above 0 notes nothing.
+ *
+ * @param state - The sync branch of the plugin state.
+ * @param texture - The texture, at the size it answers.
+ * @param drawn - The largest size it is drawn at, in units of its longer side.
+ */
+function noteDrawn(state: SyncState, texture: PixiTexture, drawn: number | undefined): void {
+  if (drawn === undefined || drawn <= 0 || !Number.isFinite(drawn)) return;
+
+  state.drawnLimits.set(texture, drawn / Math.max(texture.width, texture.height));
+}
+
+/**
+ * Tells whether a loose image needs a wrapper that answers another size: the packer wrote it smaller than `size`.
+ *
+ * @param image - The size of the decoded image.
+ * @param image.width - Its width in pixels.
+ * @param image.height - Its height in pixels.
+ * @param size - The size the texture answers, when given.
+ * @returns True when the image is smaller on an axis.
+ * @example
+ * ```ts
+ * isPackedSmaller({ width: 600, height: 450 }, { width: 1600, height: 1200 }); // true
+ * ```
+ */
+function isPackedSmaller(
+  image: { width: number; height: number },
+  size: { width: number; height: number } | undefined
+): size is { width: number; height: number } {
+  return size !== undefined && (image.width < size.width || image.height < size.height);
+}
+
+/**
  * Makes a Pixi texture out of a decoded image, on behalf of `assets`, which decides when it leaves the GPU.
  * An ImageBitmap is held until its source is on the GPU, then closed and replaced by a 1x1 stand-in (sync/release.ts).
- * Its source counts as art in `stats().textureMbSplit` (F236).
+ * Its source counts as art in `stats().textureMbSplit` (F236). An image the packer wrote smaller than `size` gets a
+ * wrapper whose `orig` is `size`, so it answers its source size; the borders of `nine` go on the same wrapper.
  *
  * @param sctx - Domain context of the sync module.
  * @param image - The decoded image.
- * @param options - Nine-slice borders in pixels, and whether Pixi generates the mip chain.
+ * @param options - Nine-slice borders in pixels, whether Pixi generates the mip chain, the size the texture answers
+ *   and its drawn size.
  * @returns The new texture.
  * @throws {Error} When the renderer does not draw.
  */
@@ -165,11 +201,13 @@ export function createTexture(
   options?: CreateTextureOptions
 ): PixiTexture {
   const pixi = drawingPixi(sctx, "create");
+  const state = sctx.ctx.state.sync;
   const base =
     options?.mips === true
       ? pixi.Texture.from({ resource: image, autoGenerateMipmaps: true })
       : pixi.Texture.from(image);
   const nine = options?.nine;
+  const size = options?.size;
 
   // `ImageSource` writes true after its options, so only this reaches it. Its owner frees it with `destroyTexture`:
   // Pixi's collector would take a warmed picture off the GPU a minute later, with no event, under the budget (F129).
@@ -178,20 +216,36 @@ export function createTexture(
   sctx.deps.host.mark(base.source, "art");
 
   // F189: the decoded bitmap is freed once the source is on the GPU.
-  holdImage(sctx.ctx.state.sync, base.source);
+  holdImage(state, base.source);
 
-  if (nine === undefined) return base;
+  const grows = isPackedSmaller(base, size);
 
-  const bordered = new pixi.Texture({
+  if (nine === undefined && !grows) {
+    noteDrawn(state, base, options?.drawn);
+
+    return base;
+  }
+
+  const wrapped = new pixi.Texture({
     source: base.source,
-    defaultBorders: defaultBordersOf(nine)
+    ...(grows ? { orig: new pixi.Rectangle(0, 0, size.width, size.height) } : {}),
+    ...(nine === undefined ? {} : { defaultBorders: defaultBordersOf(nine) })
   });
 
   // Only the source of the wrapper is kept, so the wrapper itself goes; the source stays.
   base.destroy(false);
+  noteDrawn(state, wrapped, options?.drawn);
 
-  return bordered;
+  return wrapped;
 }
+
+/** A frame with the four trim fields. */
+type TrimmedFrame = SliceFrame & {
+  offsetX: number;
+  offsetY: number;
+  origWidth: number;
+  origHeight: number;
+};
 
 /**
  * Tells whether a frame carries the four trim fields. An incomplete set counts as none.
@@ -203,13 +257,46 @@ export function createTexture(
  * isTrimmed({ x: 0, y: 0, width: 8, height: 8, offsetX: 0, offsetY: 0, origWidth: 10 }); // false
  * ```
  */
-function isTrimmed(frame: SliceFrame): frame is Required<SliceFrame> {
+function isTrimmed(frame: SliceFrame): frame is TrimmedFrame {
   return (
     typeof frame.offsetX === "number" &&
     typeof frame.offsetY === "number" &&
     typeof frame.origWidth === "number" &&
     typeof frame.origHeight === "number"
   );
+}
+
+/**
+ * The source size of what a frame holds: `sourceWidth` and `sourceHeight` when both are numbers (it was packed
+ * smaller), else the frame's own size.
+ *
+ * @param frame - The frame.
+ * @returns The width and height in source pixels.
+ * @example
+ * ```ts
+ * sourceSizeOf({ x: 0, y: 0, width: 384, height: 288, sourceWidth: 1024, sourceHeight: 768 }); // { width: 1024, height: 768 }
+ * ```
+ */
+function sourceSizeOf(frame: SliceFrame): { width: number; height: number } {
+  if (typeof frame.sourceWidth === "number" && typeof frame.sourceHeight === "number") {
+    return { width: frame.sourceWidth, height: frame.sourceHeight };
+  }
+
+  return { width: frame.width, height: frame.height };
+}
+
+/**
+ * Tells whether a frame says it was packed smaller: `sourceWidth` and `sourceHeight` are both numbers.
+ *
+ * @param frame - The frame.
+ * @returns True with both.
+ * @example
+ * ```ts
+ * isShrunk({ x: 0, y: 0, width: 384, height: 288, sourceWidth: 1024 }); // false
+ * ```
+ */
+function isShrunk(frame: SliceFrame): boolean {
+  return typeof frame.sourceWidth === "number" && typeof frame.sourceHeight === "number";
 }
 
 /**
@@ -237,32 +324,43 @@ function frameFits(frame: SliceFrame, page: { width: number; height: number }): 
 
   if (!onPage || !isTrimmed(frame)) return onPage;
 
+  const held = sourceSizeOf(frame);
+
   return (
     frame.offsetX >= 0 &&
     frame.offsetY >= 0 &&
-    frame.offsetX + frame.width <= frame.origWidth &&
-    frame.offsetY + frame.height <= frame.origHeight
+    frame.offsetX + held.width <= frame.origWidth &&
+    frame.offsetY + held.height <= frame.origHeight
   );
 }
 
 /**
- * The `orig` and `trim` Pixi gives a slice of a trimmed frame: the original's size, and where the
- * frame's pixels lie in it. A frame without the four fields gets neither.
+ * The `orig` and `trim` Pixi gives a slice, in source pixels: a trimmed frame gets the original's size and where its
+ * pixels lie in it (their source size when it was packed smaller); an untrimmed frame packed smaller gets its source
+ * size as `orig`. Any other frame gets neither.
  *
  * @param pixi - The Pixi module.
  * @param frame - The frame.
- * @returns The two rectangles, or nothing for an untrimmed frame.
+ * @returns The rectangles, or nothing for a frame that is its whole image at full size.
  */
 function trimOf(
   pixi: PixiModule,
   frame: SliceFrame
 ): { orig?: PixiRectangle; trim?: PixiRectangle } {
-  if (!isTrimmed(frame)) return {};
+  if (isTrimmed(frame)) {
+    const held = sourceSizeOf(frame);
 
-  return {
-    orig: new pixi.Rectangle(0, 0, frame.origWidth, frame.origHeight),
-    trim: new pixi.Rectangle(frame.offsetX, frame.offsetY, frame.width, frame.height)
-  };
+    return {
+      orig: new pixi.Rectangle(0, 0, frame.origWidth, frame.origHeight),
+      trim: new pixi.Rectangle(frame.offsetX, frame.offsetY, held.width, held.height)
+    };
+  }
+
+  if (!isShrunk(frame)) return {};
+
+  const source = sourceSizeOf(frame);
+
+  return { orig: new pixi.Rectangle(0, 0, source.width, source.height) };
 }
 
 /**
@@ -309,6 +407,7 @@ export function sliceTexture(
   });
 
   sctx.ctx.state.sync.slices.add(slice);
+  noteDrawn(sctx.ctx.state.sync, slice, options?.drawn);
 
   return slice;
 }
@@ -330,17 +429,32 @@ function frameKeyOf(key: string, width: number, height: number): string {
 }
 
 /**
- * The crop of an untrimmed base: the part of its frame inside `crop`.
+ * The crop of an untrimmed base: the part of its frame inside `crop`. The crop is in source pixels; a base packed
+ * smaller (its frame smaller than its `orig`) has it scaled to its frame, not rounded, and keeps the crop's size in
+ * source pixels as `orig`. An unshrunk base gets the straight cut it always got.
  *
  * @param pixi - The Pixi module.
  * @param base - The untrimmed texture.
- * @param crop - The part of the base to show, in its pixels.
+ * @param crop - The part of the base to show, in its source pixels.
  * @returns The crop, sharing the base's source.
  */
 function plainCrop(pixi: PixiModule, base: PixiTexture, crop: HitBox): PixiTexture {
+  // A texture's size is its `orig`'s.
+  const scaleX = base.frame.width / base.width;
+  const scaleY = base.frame.height / base.height;
+  const frame = new pixi.Rectangle(
+    base.frame.x + crop.x * scaleX,
+    base.frame.y + crop.y * scaleY,
+    crop.width * scaleX,
+    crop.height * scaleY
+  );
+
+  if (scaleX === 1 && scaleY === 1) return new pixi.Texture({ source: base.source, frame });
+
   return new pixi.Texture({
     source: base.source,
-    frame: new pixi.Rectangle(base.frame.x + crop.x, base.frame.y + crop.y, crop.width, crop.height)
+    frame,
+    orig: new pixi.Rectangle(0, 0, crop.width, crop.height)
   });
 }
 
@@ -348,7 +462,8 @@ function plainCrop(pixi: PixiModule, base: PixiTexture, crop: HitBox): PixiTextu
  * The crop of a trimmed base (F198). The crop is in original pixels, the base's pixels lie at its
  * trim: the crop draws their common part `I`, not rounded, where it lies in the crop, and keeps the
  * crop's size. A crop that misses the trim draws nothing, over one pixel of the base's own frame,
- * so it never shows a neighbour on the page.
+ * so it never shows a neighbour on the page. A base packed smaller (its frame smaller than its trim) has the part's
+ * place and size in its frame scaled, not rounded; `orig` and `trim` stay in source pixels.
  *
  * @param pixi - The Pixi module.
  * @param base - The trimmed texture.
@@ -362,6 +477,8 @@ function trimmedCrop(pixi: PixiModule, base: PixiTexture, trim: HitBox, crop: Hi
   const width = Math.min(crop.x + crop.width, trim.x + trim.width) - left;
   const height = Math.min(crop.y + crop.height, trim.y + trim.height) - top;
   const orig = new pixi.Rectangle(0, 0, crop.width, crop.height);
+  const scaleX = base.frame.width / trim.width;
+  const scaleY = base.frame.height / trim.height;
 
   if (width <= 0 || height <= 0) {
     return new pixi.Texture({
@@ -375,10 +492,10 @@ function trimmedCrop(pixi: PixiModule, base: PixiTexture, trim: HitBox, crop: Hi
   return new pixi.Texture({
     source: base.source,
     frame: new pixi.Rectangle(
-      base.frame.x + left - trim.x,
-      base.frame.y + top - trim.y,
-      width,
-      height
+      base.frame.x + (left - trim.x) * scaleX,
+      base.frame.y + (top - trim.y) * scaleY,
+      width * scaleX,
+      height * scaleY
     ),
     orig,
     trim: new pixi.Rectangle(left - crop.x, top - crop.y, width, height)

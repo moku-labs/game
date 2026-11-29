@@ -410,6 +410,46 @@ describe("manifest atlas trim fields (F198)", () => {
   });
 });
 
+describe("manifest atlas source size of a shrunk frame (R6)", () => {
+  /** The frame `atlasWith` writes: 22×12 on the page. */
+  const frame = { page: "ui/main-0", x: 2, y: 2, width: 22, height: 12 };
+
+  it("keeps sourceWidth and sourceHeight of a shrunk frame, next to its trim", () => {
+    // Bug caught: a parser that drops the pair gives the loader a frame it draws at the shrunk size.
+    const trim = { offsetX: 9, offsetY: 7, origWidth: 40, origHeight: 30 };
+    const plain = parseManifest(atlasWith({ sourceWidth: 44, sourceHeight: 24 }));
+    const trimmed = parseManifest(atlasWith({ ...trim, sourceWidth: 22, sourceHeight: 12 }));
+
+    expect(plain.bundles.ui?.files[0]?.atlas).toEqual({
+      ...frame,
+      sourceWidth: 44,
+      sourceHeight: 24
+    });
+    expect(trimmed.bundles.ui?.files[0]?.atlas).toEqual({
+      ...frame,
+      ...trim,
+      sourceWidth: 22,
+      sourceHeight: 12
+    });
+  });
+
+  it("drops both when one is missing, not a whole number above 0, or smaller than the frame", () => {
+    // Bug caught: half a pair, a 0 or a size below the frame gives Pixi an orig it cannot hold.
+    const broken = [
+      { sourceWidth: 44 },
+      { sourceWidth: 20, sourceHeight: 24 },
+      { sourceWidth: 44, sourceHeight: 11 },
+      { sourceWidth: 44.5, sourceHeight: 24 },
+      { sourceWidth: 0, sourceHeight: 24 },
+      { sourceWidth: "44", sourceHeight: 24 }
+    ];
+
+    for (const extra of broken) {
+      expect(parseManifest(atlasWith(extra)).bundles.ui?.files[0]?.atlas).toEqual(frame);
+    }
+  });
+});
+
 describe("parseManifest tolerates broken entries", () => {
   it("refuses a bundle that is not an object", () => {
     expect(() => parseManifest({ version: 1, bundles: { ui: "nope" } })).toThrow(

@@ -155,21 +155,64 @@ function parseTrim(
 }
 
 /**
+ * Reads a value that must be a whole number above 0.
+ *
+ * @param value - Anything that came out of JSON.
+ * @returns The number, or `undefined` for anything else, a missing field included.
+ * @example
+ * ```ts
+ * wholeAt(1600); // 1600
+ * ```
+ */
+function wholeAt(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : undefined;
+}
+
+/**
+ * Reads the source size of a shrunk frame: `sourceWidth` and `sourceHeight`, what the frame holds
+ * in source px. Read as the trim is read, both or neither: a frame that lost one, carries a value
+ * that is not a whole number above 0, or holds less than its own size is read as not shrunk.
+ *
+ * @param value - The `atlas` object.
+ * @param width - Width of the frame on the page.
+ * @param height - Height of the frame on the page.
+ * @returns The two fields, or `undefined`.
+ */
+function parseSourceSize(
+  value: Record<string, unknown>,
+  width: number,
+  height: number
+): Pick<AtlasFrame, "sourceWidth" | "sourceHeight"> | undefined {
+  const sourceWidth = wholeAt(value.sourceWidth);
+  const sourceHeight = wholeAt(value.sourceHeight);
+
+  if (sourceWidth === undefined || sourceHeight === undefined) return undefined;
+  if (sourceWidth < width || sourceHeight < height) return undefined;
+
+  return { sourceWidth, sourceHeight };
+}
+
+/**
  * Reads the atlas placement of a packed file.
  *
  * @param value - What the `atlas` field carried.
- * @returns The frame, with its trim fields when it has all four, or `undefined`.
+ * @returns The frame, with its trim fields when it has all four and its source size when it has
+ *   both, or `undefined`.
  */
 function parseAtlas(value: unknown): AtlasFrame | undefined {
   if (!isRecord(value)) return undefined;
+
+  const width = numberAt(value, "width");
+  const height = numberAt(value, "height");
 
   return {
     page: stringAt(value, "page"),
     x: numberAt(value, "x"),
     y: numberAt(value, "y"),
-    width: numberAt(value, "width"),
-    height: numberAt(value, "height"),
-    ...parseTrim(value)
+    width,
+    height,
+    ...parseTrim(value),
+    ...parseSourceSize(value, width, height)
   };
 }
 
@@ -225,8 +268,23 @@ function parseAtlasPages(value: unknown): readonly AtlasPage[] | undefined {
 }
 
 /**
+ * Reads the drawn size of a texture.
+ *
+ * @param value - What the `drawn` field carried.
+ * @returns The size in units, or `undefined` for anything but a finite number above 0.
+ * @example
+ * ```ts
+ * drawnAt(56); // 56
+ * ```
+ */
+function drawnAt(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+/**
  * Reads one file entry. Unknown fields are dropped; a `path` that is not a string is absent, as
- * on a texture packed in an atlas, and `mips` is kept only when it is `true`.
+ * on a texture packed in an atlas, `mips` is kept only when it is `true` and `drawn` only when
+ * it is a number above 0.
  *
  * @param raw - One element of the `files` array.
  * @returns The file, or `undefined` when the element is not an object.
@@ -238,6 +296,7 @@ function parseFile(raw: unknown): ManifestFile | undefined {
   const pages = parseFontPages(raw.pages);
   const nine = parseNine(raw.nine);
   const atlas = parseAtlas(raw.atlas);
+  const drawn = drawnAt(raw.drawn);
   const path = typeof raw.path === "string" ? raw.path : undefined;
 
   return {
@@ -250,6 +309,7 @@ function parseFile(raw: unknown): ManifestFile | undefined {
     ...(kind === undefined ? {} : { kind }),
     ...(pages === undefined ? {} : { pages }),
     ...(nine === undefined ? {} : { nine }),
+    ...(drawn === undefined ? {} : { drawn }),
     ...(atlas === undefined ? {} : { atlas })
   };
 }

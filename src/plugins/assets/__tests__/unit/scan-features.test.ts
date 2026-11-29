@@ -138,7 +138,7 @@ describe("scanAssets", () => {
     });
     expect(notes).toEqual([
       'kept the whole name of "features/ui/assets/panel{nine=4,5,6}.png": the tag ' +
-        '"{nine=4,5,6}" is not {nine=N}, {nine=H,V} or {nine=L,T,R,B}.'
+        '"{nine=4,5,6}" is not {nine=N}, {nine=H,V}, {nine=L,T,R,B} or {max=N}.'
     ]);
   });
 
