@@ -8,28 +8,19 @@
  * `host-shape-pipe-pixi.test.ts`: a `BatchableGraphics` element's plain fields, the `_batcher` Pixi's batcher sets on
  * an element it holds, and the `renderPipeId` a view container's collect step looks its pipe up by.
  */
+import { SHAPE_PARTS, SHAPE_PIPE, type ShapeParts } from "../shape-parts";
 import type { PixiModule } from "../types";
 
-/** The key of a shape view's parts: the registry symbol the sync module writes. */
-const PARTS: unique symbol = Symbol.for("moku-shape-parts") as never;
-
-/** A part as the default batcher reads it. */
-type Part = InstanceType<PixiModule["BatchableGraphics"]>;
-
-/** The parts of a shape view. */
-type Parts = { list: Part[]; count: number; changed: boolean };
-
 /** A shape view as the pipe reads it. */
-type ShapeView = { [PARTS]: Parts; roundPixels: boolean };
+type ShapeView = { [SHAPE_PARTS]: ShapeParts; roundPixels: boolean };
 
 /** The renderer, as the pipe reads it. */
 type Renderer = {
   roundPixels: boolean;
-  renderPipes: { batch: { addToBatch(element: Part, instructionSet: unknown): void } };
+  renderPipes: {
+    batch: { addToBatch(element: ShapeParts["list"][number], instructionSet: unknown): void };
+  };
 };
-
-/** The name of the pipe in Pixi's registry, the `renderPipeId` of a shape view. */
-export const SHAPE_PIPE = "mokuShape";
 
 /**
  * Builds the shape pipe class for the loaded Pixi module.
@@ -63,7 +54,7 @@ export function createShapePipe(pixi: PixiModule): unknown {
      * @returns True when they changed.
      */
     public validateRenderable(view: ShapeView): boolean {
-      return view[PARTS].changed;
+      return view[SHAPE_PARTS].changed;
     }
 
     /**
@@ -73,8 +64,9 @@ export function createShapePipe(pixi: PixiModule): unknown {
      * @param instructionSet - The instructions being built.
      */
     public addRenderable(view: ShapeView, instructionSet: unknown): void {
-      const parts = view[PARTS];
-      const round: 0 | 1 = this.renderer.roundPixels || view.roundPixels ? 1 : 0;
+      const parts = view[SHAPE_PARTS];
+      const rounded = this.renderer.roundPixels || view.roundPixels;
+      const round: 0 | 1 = rounded ? 1 : 0;
 
       parts.changed = false;
 
@@ -93,7 +85,7 @@ export function createShapePipe(pixi: PixiModule): unknown {
      * @param view - The shape view.
      */
     public updateRenderable(view: ShapeView): void {
-      const parts = view[PARTS];
+      const parts = view[SHAPE_PARTS];
 
       for (let index = 0; index < parts.count; index++) {
         const part = parts.list[index];
@@ -112,7 +104,8 @@ export function createShapePipe(pixi: PixiModule): unknown {
 }
 
 /**
- * Puts the shape pipe into Pixi's extension registry, before `app.init()` collects the pipes.
+ * Puts the shape pipe into Pixi's extension registry, before `app.init()` collects the pipes. It throws only when
+ * Pixi's registry does; the host has no fallback for it, since every arc and rounded panel draws through this pipe.
  *
  * @param pixi - The loaded Pixi module.
  * @returns The remover.

@@ -9,7 +9,6 @@
  * The arithmetic is Pixi's, operation for operation, so the floats match: `Math.sqrt(x * x + y * y)` stays, because
  * `Math.hypot` rounds differently.
  */
-/* eslint-disable unicorn/prefer-modern-math-apis -- Pixi's own arithmetic, see the file comment. */
 
 /** Segments of a full ring, as `shape-path.ts` strokes it. */
 const RING_SEGMENTS = 48;
@@ -333,6 +332,7 @@ function roundInto(
 
   let startAngle = angle0;
   const angleDiff = angle1 - angle0;
+  // eslint-disable-next-line unicorn/prefer-modern-math-apis -- Pixi's arithmetic: `Math.hypot` rounds otherwise.
   const radius = Math.sqrt(cx2p0x * cx2p0x + cy2p0y * cy2p0y);
   const segCount = Math.trunc((15 * Math.abs(angleDiff) * Math.sqrt(radius)) / Math.PI) + 1;
   const angleInc = angleDiff / segCount;
@@ -467,6 +467,7 @@ function endInto(
   const y1 = points[b + 1] as number;
   let nx = -(y0 - y1);
   let ny = x0 - x1;
+  // eslint-disable-next-line unicorn/prefer-modern-math-apis -- Pixi's arithmetic: `Math.hypot` rounds otherwise.
   const dist = Math.sqrt(nx * nx + ny * ny);
 
   nx = (nx / dist) * half;
@@ -510,6 +511,7 @@ function joinInto(points: Float64Array, p: number, out: Float64Array, v: number)
   const y2 = points[p + 5] as number;
   let n0x = -(y0 - y1);
   let n0y = x0 - x1;
+  // eslint-disable-next-line unicorn/prefer-modern-math-apis -- Pixi's arithmetic: `Math.hypot` rounds otherwise.
   let dist = Math.sqrt(n0x * n0x + n0y * n0y);
 
   n0x = (n0x / dist) * half;
@@ -518,6 +520,7 @@ function joinInto(points: Float64Array, p: number, out: Float64Array, v: number)
   let n1x = -(y1 - y2);
   let n1y = x1 - x2;
 
+  // eslint-disable-next-line unicorn/prefer-modern-math-apis -- Pixi's arithmetic: `Math.hypot` rounds otherwise.
   dist = Math.sqrt(n1x * n1x + n1y * n1y);
   n1x = (n1x / dist) * half;
   n1y = (n1y / dist) * half;
@@ -566,8 +569,8 @@ function joinInto(points: Float64Array, p: number, out: Float64Array, v: number)
 }
 
 /**
- * Keeps a stroke's width for `strokeVertices`, as half of it in the first register: a double handed to a call that is
- * not inlined is boxed, and this one is small enough to be.
+ * Stores half a stroke's width in the first register of the points, where `strokeVertices` reads it. A register, not
+ * an argument: a double handed to a call V8 does not inline is boxed, and this one is small enough to be inlined.
  *
  * @param points - The points the stroke is written from.
  * @param width - The stroke width.
@@ -578,8 +581,8 @@ export function strokeWidthInto(points: Float64Array, width: number): void {
 
 /**
  * Writes the strip of a stroke as Pixi's `buildLine` does for alignment 0.5 and miter joins, at the width
- * `strokeWidthInto` wrote. A closed line gets
- * Pixi's midpoint of its ends at index 0 and again after its last point, so its points start at index 2 of `points`.
+ * `strokeWidthInto` stored. A closed line gets Pixi's midpoint of its ends at index 0 and again after its last point,
+ * so its points start at index 2 of `points`.
  *
  * @param points - The points from index 2, with room for one more point; its last floats are the writers' registers.
  * @param floats - Their number of floats.

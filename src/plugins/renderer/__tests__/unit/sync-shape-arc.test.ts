@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Layer } from "../../../world/ecs/define";
-import type { Entity } from "../../../world/types";
 import { Shape, type ShapeValue, Transform } from "../../components";
 import { paintShape } from "../../sync/shape-path";
 import type { PixiGraphics } from "../../types";
@@ -66,21 +65,6 @@ async function started(): Promise<MockRenderer> {
   mock.modules.sync.pass();
 
   return mock;
-}
-
-/**
- * The recording graphics of an entity's view.
- *
- * @param mock - The started renderer.
- * @param entity - The entity.
- * @returns Its graphics.
- */
-function graphicsOf(mock: MockRenderer, entity: Entity): FakeGraphics {
-  const object = mock.ctx.state.sync.views.get(entity)?.object;
-
-  if (object === undefined) throw new Error("the view is missing");
-
-  return object as unknown as FakeGraphics;
 }
 
 describe("the geometry of an arc", () => {

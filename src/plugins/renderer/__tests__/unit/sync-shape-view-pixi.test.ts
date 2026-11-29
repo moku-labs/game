@@ -1,6 +1,7 @@
 import * as pixi from "pixi.js";
 import { describe, expect, it } from "vitest";
 import { Shape, type ShapeValue } from "../../components";
+import { SHAPE_PARTS } from "../../shape-parts";
 import { arcPoints, strokeVertices, strokeWidthInto } from "../../sync/shape-mesh";
 import { type ShapeView, shapeViewClass } from "../../sync/shape-view";
 import type { PixiModule } from "../../types";
@@ -10,9 +11,6 @@ import type { PixiModule } from "../../types";
 // that fits its buffers moves vertices and asks for no rebuild of the draw list (`changed` stays false, the pipe
 // answers Pixi's validate with it); a part that comes or goes, or a buffer that grows, asks for one.
 // ---------------------------------------------------------------------------
-
-/** The registry symbol a shape view keeps its parts under. */
-const PARTS = Symbol.for("moku-shape-parts");
 
 /** A part as the test reads it. */
 type Part = {
@@ -62,7 +60,7 @@ function newView(): ShapeView {
  * @returns Its parts.
  */
 function partsOf(view: ShapeView): Parts {
-  return (view as unknown as Record<symbol, Parts>)[PARTS] as Parts;
+  return (view as unknown as Record<symbol, Parts>)[SHAPE_PARTS] as Parts;
 }
 
 /**
@@ -219,13 +217,17 @@ describe("a shape view's draw", () => {
     expect(partsOf(view).list[0]?.geometryData.layout).toBe("fan");
   });
 
-  // Bug: a whole ring is drawn as an open arc with two caps meeting at 12 o'clock.
-  it("closes a whole ring", () => {
+  // Bug: a timer that completes its ring is drawn as an open arc with two caps meeting at 12 o'clock, or rebuilds the
+  // draw list for it: the closed ring fits the buffer sized for the open circle.
+  it("closes a ring that completes, within its buffer", () => {
     const view = newView();
     const points = new Float64Array(4096);
     const expected = new Float64Array(32_768);
 
+    drawBuilt(view, { ...RING, sweep: 0.99 });
     view.draw({ ...RING, sweep: 1 }, RING.fill);
+
+    expect(partsOf(view).changed).toBe(false);
     strokeWidthInto(points, RING.strokeWidth);
 
     const used = strokeVertices(points, arcPoints(points, 56, 56, 3, 1), true, "round", expected);

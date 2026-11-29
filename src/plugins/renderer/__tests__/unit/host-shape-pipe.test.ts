@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SHAPE_PIPE } from "../../host/shape-pipe";
+import { SHAPE_PIPE } from "../../shape-parts";
 import { fakeExtensions, WEBGL_PIPES, WEBGPU_PIPES } from "../fake-pixi";
 import { createMockRenderer } from "../mock-renderer";
 

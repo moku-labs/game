@@ -4,11 +4,9 @@
  * throws, so a test that expects one fails loudly on a `Graphics`.
  */
 import type { Entity } from "../../world/types";
+import { SHAPE_PARTS } from "../shape-parts";
 import type { FakeViewContainer } from "./fake-pixi";
 import type { MockRenderer } from "./mock-renderer";
-
-/** The registry symbol a shape view keeps its parts under. */
-const PARTS = Symbol.for("moku-shape-parts");
 
 /** One drawn part of a shape view. */
 export type PartProbe = {
@@ -56,9 +54,9 @@ type RawPart = {
  */
 export function shapeViewOf(mock: MockRenderer, entity: Entity): ShapeViewProbe {
   const object = mock.ctx.state.sync.views.get(entity)?.object as unknown as
-    | (FakeViewContainer & { [PARTS]?: { list: RawPart[]; count: number } })
+    | (FakeViewContainer & { [SHAPE_PARTS]?: { list: RawPart[]; count: number } })
     | undefined;
-  const record = object?.[PARTS];
+  const record = object?.[SHAPE_PARTS];
 
   if (object === undefined || record === undefined) throw new Error("not a shape view");
 
@@ -87,9 +85,9 @@ export function shapeViewOf(mock: MockRenderer, entity: Entity): ShapeViewProbe 
  */
 export function partsOf(mock: MockRenderer, entity: Entity): PartVertices[] {
   const object = mock.ctx.state.sync.views.get(entity)?.object as unknown as
-    | { [PARTS]?: { list: RawPart[]; count: number } }
+    | { [SHAPE_PARTS]?: { list: RawPart[]; count: number } }
     | undefined;
-  const record = object?.[PARTS];
+  const record = object?.[SHAPE_PARTS];
 
   if (record === undefined) throw new Error("not a shape view");
 

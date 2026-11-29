@@ -631,4 +631,26 @@ describe("sync shapes", () => {
     ]);
     expect(graphicsOf(mock, pill).tint).toBe(0x12_34_56);
   });
+
+  // Bug: a shape that is empty when it moves to the other object keeps the old object's drawn copy, so when it comes
+  // back to the same value the cleared object is never drawn again.
+  it("draws an outline that left for a Graphics while empty when it comes back", async () => {
+    const mock = await started();
+    const ring = mock.world.ecs.spawn(owner, [
+      Layer({ name: "items" }),
+      Transform(),
+      Shape({ w: 60, h: 30, fillAlpha: 0, stroke: 0xff_00_00, strokeWidth: 2 })
+    ]);
+
+    mock.modules.sync.pass();
+    mock.world.ecs.set(ring, Shape, { strokeWidth: 0 });
+    mock.modules.sync.pass();
+    mock.world.ecs.set(ring, Shape, { strokeWidth: 2 });
+    mock.modules.sync.pass();
+
+    expect(shapeViewOf(mock, ring).parts).toEqual([
+      { color: 0xff_00_00, alpha: 1, layout: "strip" }
+    ]);
+    expect(shapeViewOf(mock, ring).object.renderable).toBe(true);
+  });
 });

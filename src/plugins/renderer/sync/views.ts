@@ -1123,11 +1123,10 @@ function drawShape(
 }
 
 /**
- * Whether the shape view draws a shape (hot path 5): an arc (it has no dash to draw), or a rounded or stroked
- * rectangle without a dash. Their
- * width, height and sweep move often (a pager dot's tween, a timer's ring), and the view moves its vertices where a
- * `Graphics` would be built again with the stage's draw list. A triangle, a dashed shape and a plain filled rectangle
- * stay a `Graphics`.
+ * Whether the shape view draws a shape (hot path 5): an arc, which has no dash to draw, or a rounded or stroked
+ * rectangle without a dash. Their width, height and sweep move often (a pager dot's tween, a timer's ring), and the
+ * view moves its vertices where a `Graphics` would be built again with the stage's draw list. A triangle, a dashed
+ * shape and a plain filled rectangle stay a `Graphics`.
  *
  * @param value - The shape value.
  * @returns True for a shape the shape view draws.
@@ -1180,8 +1179,7 @@ function drawShapeView(
  * Gives a shape view the other object when a write moved its shape across `drawnByShapeView` (a dash, a triangle, a
  * plain rectangle one way; an arc, a radius or a stroke the other): the view gets its wrapper first, then the other
  * kind takes the old object's place in it, out of its pool or new, and the old one goes back to its own pool, as
- * `swapSlice` does for a nine-slice. The field that moved it differs from the drawn copy, so the caller draws the new
- * object in full.
+ * `swapSlice` does for a nine-slice. The drawn copy goes with the old object, so the caller draws the new one in full.
  *
  * @param sctx - Domain context of the sync module.
  * @param entity - The entity.
@@ -1208,6 +1206,8 @@ function swapShape(sctx: SyncCtx, entity: Entity, view: View, toView: boolean): 
   state.entityOf.delete(old);
   state.entityOf.set(next, entity);
   view.object = next;
+  // The copy described the old object; an empty shape is not drawn at the swap, so it would outlive it.
+  view.drawn = undefined;
   releaseObject(sctx, old, view.poolKey);
   view.poolKey = poolKey;
   writeRenderable(view);

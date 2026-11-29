@@ -1,7 +1,8 @@
 import * as pixi from "pixi.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Shape, type ShapeValue } from "../../components";
-import { createShapePipe, SHAPE_PIPE } from "../../host/shape-pipe";
+import { createShapePipe } from "../../host/shape-pipe";
+import { SHAPE_PARTS, SHAPE_PIPE } from "../../shape-parts";
 import { type ShapeView, shapeViewClass } from "../../sync/shape-view";
 import type { PixiModule } from "../../types";
 
@@ -18,9 +19,6 @@ import type { PixiModule } from "../../types";
 afterEach(() => {
   vi.unstubAllGlobals();
 });
-
-/** The registry symbol a shape view keeps its parts under. */
-const PARTS = Symbol.for("moku-shape-parts");
 
 /** A part as the test reads it. */
 type Part = InstanceType<typeof pixi.BatchableGraphics> & {
@@ -62,7 +60,7 @@ function drawn(value: ShapeValue): {
   return {
     view,
     parts: (view as unknown as Record<symbol, { list: Part[]; count: number; changed: boolean }>)[
-      PARTS
+      SHAPE_PARTS
     ] as never
   };
 }

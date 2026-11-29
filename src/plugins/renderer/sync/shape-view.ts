@@ -7,6 +7,8 @@
  * only when a shape needs more vertices than they hold; an arc's are sized for its open circle at once, so a timer that
  * fills never grows them. The vertices past a shape's own repeat its last one: triangles of no area.
  */
+import type { ShapeValue } from "../components";
+import { SHAPE_PARTS, SHAPE_PIPE, type ShapePart, type ShapeParts } from "../shape-parts";
 import type { PixiContainer, PixiModule } from "../types";
 import {
   arcPoints,
@@ -20,9 +22,6 @@ import {
   strokeWidthInto
 } from "./shape-mesh";
 
-/** The key of a shape view's parts: the registry symbol the host's pipe reads. */
-const PARTS: unique symbol = Symbol.for("moku-shape-parts") as never;
-
 /** Floats of the shared point scratch. */
 const POINT_FLOATS = 4096;
 
@@ -32,11 +31,11 @@ const VERTEX_FLOATS = 32_768;
 /** Vertices a buffer grows by past what a shape needs. */
 const SLACK = 16;
 
+/** The vertices of a rectangle's fill: its four corners, never more. */
+const RECT_VERTICES = 4;
+
 /** The sweep an arc's buffer is sized for: the open circle of 48 segments, ends and caps, the most an arc holds. */
 const OPEN_CIRCLE = 0.999;
-
-/** A part of the default batcher. */
-type Part = InstanceType<PixiModule["BatchableGraphics"]>;
 
 /** The vertices, uvs and indices of a part. */
 type PartGeometry = {
@@ -49,25 +48,15 @@ type PartGeometry = {
 /** How a part's vertices make triangles. */
 type Layout = "rect" | "fan" | "strip";
 
-/** The parts of a shape view, as the host's pipe reads them. */
-type Parts = { list: Part[]; count: number; changed: boolean };
-
-/** What a shape view draws from. */
-type ShapeInput = {
-  kind: string;
-  w: number;
-  h: number;
-  radius: number;
-  fillAlpha: number;
-  stroke: number;
-  strokeWidth: number;
-  sweep?: number;
-  cap?: "round" | "butt";
-};
+/** What a shape view draws from: the fields of a `Shape` its vertices and colours read. */
+type ShapeInput = Pick<
+  ShapeValue,
+  "kind" | "w" | "h" | "radius" | "fillAlpha" | "stroke" | "strokeWidth" | "sweep" | "cap"
+>;
 
 /** A view that draws a shape. */
 export type ShapeView = PixiContainer & {
-  [PARTS]: Parts;
+  [SHAPE_PARTS]: ShapeParts;
   tint: number;
   readonly bounds: { minX: number; minY: number; maxX: number; maxY: number };
   draw(value: Readonly<ShapeInput>, fillColor: number): void;
@@ -75,16 +64,7 @@ export type ShapeView = PixiContainer & {
 };
 
 /** The made class, with the module it was made for. */
-type Made = { pixi: object; made: new () => PixiContainer };
-
-/**
- * No floor for a new buffer: a fill, or a rectangle's stroke.
- *
- * @returns 0.
- */
-function nothing(): number {
-  return 0;
-}
+type Made = { pixi: PixiModule; made: new () => ShapeView };
 
 /**
  * The share of the circle an arc sweeps, clamped to 0..1; a whole ring without one.
@@ -98,6 +78,18 @@ function sweepOf(value: Readonly<ShapeInput>): number {
   if (sweep === undefined || Number.isNaN(sweep)) return 1;
 
   return Math.min(Math.max(sweep, 0), 1);
+}
+
+/**
+ * The corner radius a rectangle is drawn with, as Pixi clamps it: half the shorter side at most; 0 for an arc.
+ *
+ * @param value - The shape.
+ * @returns The radius.
+ */
+function radiusOf(value: Readonly<ShapeInput>): number {
+  if (value.kind === "arc") return 0;
+
+  return Math.max(0, Math.min(value.radius, value.w / 2, value.h / 2));
 }
 
 /**
@@ -133,7 +125,7 @@ export function shapeViewClass(
   state: { shapeView: Made | undefined },
   pixi: PixiModule
 ): new () => ShapeView {
-  if (state.shapeView?.pixi === pixi) return state.shapeView.made as unknown as new () => ShapeView;
+  if (state.shapeView?.pixi === pixi) return state.shapeView.made;
 
   const points = new Float64Array(POINT_FLOATS);
   const scratch = new Float64Array(VERTEX_FLOATS);
@@ -141,32 +133,28 @@ export function shapeViewClass(
   const probePoints = new Float64Array(POINT_FLOATS);
   const probe = new Float64Array(VERTEX_FLOATS);
 
-  // The arc being drawn, read by `openCircle` only when its buffer grows: set before, so no closure is made a draw.
-  let sized: Readonly<ShapeInput> | undefined;
-  let sizedCap: LineCap = "round";
-
   /**
-   * The vertices of the drawn arc's open circle: the most its stroke holds at any sweep.
+   * The vertices of an arc's open circle: the most its stroke holds at any sweep.
    *
-   * @returns The vertices, 0 for no arc.
+   * @param arc - The arc.
+   * @param cap - Its cap.
+   * @returns The vertices.
    */
-  const openCircle = (): number => {
-    if (sized === undefined) return 0;
+  const openCircle = (arc: Readonly<ShapeInput>, cap: LineCap): number => {
+    const floats = arcPoints(probePoints, arc.w, arc.h, arc.strokeWidth, OPEN_CIRCLE);
 
-    const floats = arcPoints(probePoints, sized.w, sized.h, sized.strokeWidth, OPEN_CIRCLE);
+    strokeWidthInto(probePoints, arc.strokeWidth);
 
-    strokeWidthInto(probePoints, sized.strokeWidth);
-
-    return strokeVertices(probePoints, floats, false, sizedCap, probe);
+    return strokeVertices(probePoints, floats, false, cap, probe);
   };
 
   /**
-   * A part with buffers for `capacity` vertices.
+   * A part with empty buffers: `fillPart` grows them at its first use.
    *
    * @param view - The view it belongs to.
    * @returns The part.
    */
-  const newPart = (view: PixiContainer): Part => {
+  const newPart = (view: PixiContainer): ShapePart => {
     const part = new pixi.BatchableGraphics();
 
     part.renderable = view as never;
@@ -188,33 +176,59 @@ export function shapeViewClass(
   };
 
   /**
-   * Copies `used` vertices of the scratch into a part, the last one repeated to its capacity; grows the part's buffers
-   * when they are too small.
+   * Makes a part's buffers again, for a shape of more vertices than they hold or of another layout: room for the
+   * shape, an arc's open circle at least, and a quarter more plus `SLACK`; a rectangle's fill holds its four corners.
+   *
+   * @param part - The part.
+   * @param used - The vertices the shape needs.
+   * @param layout - How they make triangles.
+   * @param arc - The arc whose stroke it is, or `undefined`.
+   * @param cap - The arc's cap.
+   */
+  const growPart = (
+    part: ShapePart,
+    used: number,
+    layout: Layout,
+    arc: Readonly<ShapeInput> | undefined,
+    cap: LineCap
+  ): void => {
+    const geometry = part.geometryData as unknown as PartGeometry;
+    const least = arc === undefined ? used : Math.max(used, openCircle(arc, cap));
+    const capacity = layout === "rect" ? RECT_VERTICES : least + SLACK + (used >> 2);
+
+    geometry.vertices = new Float64Array(capacity * 2);
+    geometry.uvs = new Float32Array(capacity * 2);
+    geometry.indices = new Uint32Array(capacity * 3);
+    geometry.layout = layout;
+    part.attributeSize = capacity;
+    part.indexSize =
+      layout === "strip"
+        ? strokeIndices(geometry.indices, capacity)
+        : fillIndices(geometry.indices, capacity, layout === "rect");
+  };
+
+  /**
+   * Copies `used` vertices of the scratch into a part, the last one repeated to the end of its buffer, growing the
+   * buffer first when the shape needs it.
    *
    * @param part - The part.
    * @param used - The vertices written to the scratch.
    * @param layout - A rectangle's two triangles, a fan, or a stroke's strip.
-   * @param least - The vertices a new buffer holds at least.
+   * @param arc - The arc whose stroke it is, or `undefined`.
+   * @param cap - The arc's cap.
    * @returns True when the buffers grew.
    */
-  const fillPart = (part: Part, used: number, layout: Layout, least: () => number): boolean => {
+  const fillPart = (
+    part: ShapePart,
+    used: number,
+    layout: Layout,
+    arc: Readonly<ShapeInput> | undefined,
+    cap: LineCap
+  ): boolean => {
     const geometry = part.geometryData as unknown as PartGeometry;
-    let grew = false;
+    const needsGrowth = used > part.attributeSize || geometry.layout !== layout;
 
-    if (used > part.attributeSize || geometry.layout !== layout) {
-      const capacity = layout === "rect" ? 4 : Math.max(used, least()) + SLACK + (used >> 2);
-
-      geometry.vertices = new Float64Array(capacity * 2);
-      geometry.uvs = new Float32Array(capacity * 2);
-      geometry.indices = new Uint32Array(capacity * 3);
-      geometry.layout = layout;
-      part.attributeSize = capacity;
-      part.indexSize =
-        layout === "strip"
-          ? strokeIndices(geometry.indices, capacity)
-          : fillIndices(geometry.indices, capacity, layout === "rect");
-      grew = true;
-    }
+    if (needsGrowth) growPart(part, used, layout, arc, cap);
 
     const vertices = geometry.vertices;
     const floats = used * 2;
@@ -227,17 +241,16 @@ export function shapeViewClass(
       vertices[at + 1] = lastY;
     }
 
-    return grew;
+    return needsGrowth;
   };
 
-  /** A container of Pixi's view type whose render pipe is the host's `mokuShape`. */
+  /** A container of Pixi's view type whose render pipe is the host's shape pipe. */
   class Drawn extends pixi.ViewContainer {
-    // The host's `SHAPE_PIPE`: a module of the sync never imports the host's code, the pipe test ties the two.
-    public override readonly renderPipeId = "mokuShape";
+    public override readonly renderPipeId = SHAPE_PIPE;
     public batched = true;
-    public [PARTS]: Parts;
-    private readonly fillPart: Part;
-    private readonly strokePart: Part;
+    public [SHAPE_PARTS]: ShapeParts;
+    private readonly fillPart: ShapePart;
+    private readonly strokePart: ShapePart;
     private minX = 0;
     private minY = 0;
     private maxX = 0;
@@ -249,7 +262,7 @@ export function shapeViewClass(
       super({});
       this.fillPart = newPart(this);
       this.strokePart = newPart(this);
-      this[PARTS] = { list: [this.fillPart, this.strokePart], count: 0, changed: true };
+      this[SHAPE_PARTS] = { list: [this.fillPart, this.strokePart], count: 0, changed: true };
     }
 
     /**
@@ -259,44 +272,50 @@ export function shapeViewClass(
      * @param fillColor - White for a tinted shape, its fill otherwise.
      */
     public draw(value: Readonly<ShapeInput>, fillColor: number): void {
-      const parts = this[PARTS];
+      const parts = this[SHAPE_PARTS];
       const arc = value.kind === "arc";
-      const radius = arc ? 0 : Math.max(0, Math.min(value.radius, value.w / 2, value.h / 2));
+      const radius = radiusOf(value);
       const rect = !arc && radius === 0;
       const sweep = sweepOf(value);
       const floats = pointsOf(points, value, radius, sweep);
+      const hasFill = !arc && value.fillAlpha > 0 && floats > 0;
       const hasStroke = value.strokeWidth > 0 && floats > 0;
       const before = parts.count;
       let changed = false;
 
+      // The outline's bounds, half the stroke out (kept in a field: a double handed to a call is boxed).
       parts.count = 0;
-      // Half the stroke, in a field: a double handed to a call that is not inlined is boxed.
       this.pad = hasStroke ? value.strokeWidth / 2 : 0;
       this.boundsOf(floats);
 
-      if (!arc && value.fillAlpha > 0 && floats > 0) {
+      // The fill first, as Pixi's graphics batches it.
+      if (hasFill) {
         const used = fillVertices(points, floats, rect, scratch);
+        const layout = rect ? "rect" : "fan";
 
-        changed =
-          this.use(this.fillPart, used, rect ? "rect" : "fan", fillColor, nothing) || changed;
+        changed = this.use(this.fillPart, used, layout, fillColor) || changed;
         this.fillPart.alpha = Math.min(value.fillAlpha, 1);
       }
 
+      // Then the stroke: a whole ring and a rectangle are closed, an arc open with its caps.
       if (hasStroke) {
         const cap: LineCap = value.cap ?? "round";
         const closed = !arc || sweep >= 1;
+
         strokeWidthInto(points, value.strokeWidth);
 
         const used = strokeVertices(points, floats, closed, cap, scratch);
 
-        sized = arc ? value : undefined;
-        sizedCap = cap;
-        changed = this.use(this.strokePart, used, "strip", value.stroke, openCircle) || changed;
-        sized = undefined;
+        changed =
+          this.use(this.strokePart, used, "strip", value.stroke, arc ? value : undefined) ||
+          changed;
         this.strokePart.alpha = 1;
       }
 
-      if (changed || parts.count !== before) parts.changed = true;
+      // Pixi builds its list again only when the parts or their buffers changed; otherwise it packs them in place.
+      const rebuild = changed || parts.count !== before;
+
+      if (rebuild) parts.changed = true;
       this.onViewUpdate();
     }
 
@@ -307,28 +326,28 @@ export function shapeViewClass(
      * @param used - The vertices in the scratch.
      * @param layout - How they make triangles.
      * @param color - The part's colour.
-     * @param least - The vertices a new buffer holds at least.
+     * @param arc - The arc whose stroke it is; none for a fill or a rectangle's stroke.
      * @returns True when the list or the buffers changed.
      */
     private use(
-      part: Part,
+      part: ShapePart,
       used: number,
       layout: Layout,
       color: number,
-      least: () => number
+      arc?: Readonly<ShapeInput>
     ): boolean {
-      const parts = this[PARTS];
+      const parts = this[SHAPE_PARTS];
       const moved = parts.list[parts.count] !== part;
 
       parts.list[parts.count++] = part;
       part.baseColor = color;
 
-      return fillPart(part, used, layout, least) || moved;
+      return fillPart(part, used, layout, arc, arc?.cap ?? "round") || moved;
     }
 
     /** Draws nothing: no part, empty bounds, as a cleared `Graphics`; the next draw builds the list again. */
     public clear(): void {
-      const parts = this[PARTS];
+      const parts = this[SHAPE_PARTS];
 
       if (parts.count > 0) parts.changed = true;
       parts.count = 0;
@@ -380,9 +399,11 @@ export function shapeViewClass(
     }
   }
 
-  state.shapeView = { pixi, made: Drawn as unknown as new () => PixiContainer };
+  const made = Drawn as unknown as new () => ShapeView;
 
-  return Drawn as unknown as new () => ShapeView;
+  state.shapeView = { pixi, made };
+
+  return made;
 }
 
 /**
@@ -392,5 +413,5 @@ export function shapeViewClass(
  * @returns True for a shape view.
  */
 export function isShapeView(object: unknown): object is ShapeView {
-  return typeof object === "object" && object !== null && PARTS in object;
+  return typeof object === "object" && object !== null && SHAPE_PARTS in object;
 }
