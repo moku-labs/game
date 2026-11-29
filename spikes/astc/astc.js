@@ -41,10 +41,23 @@
 
   const make = async () => {
     const r = new P.WebGPURenderer();
-    await r.init({ width: 512, height: 512, preference: "webgpu", backgroundAlpha: 0 });
+    // the platform's canvas format, as the engine picks it (rgba8unorm on Android): Pixi's read-back copies need it
+    await r.init({ width: 512, height: 512, preference: "webgpu", backgroundAlpha: 0, format: navigator.gpu.getPreferredCanvasFormat() });
     return r;
   };
   const deviceOf = r => r.gpu.device;
+
+  /** Draws `stage` into the renderer's own canvas and copies it to a 2D canvas: Pixi's extract copy fails on the A26. */
+  const readBack = (r, stage, w, h) => {
+    r.resize(w, h);
+    r.render({ container: stage, clear: true });
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    const g = c.getContext("2d", { willReadFrequently: true });
+    g.drawImage(r.canvas, 0, 0, w, h);
+    return c;
+  };
 
   const voidData = (w, h, bw, bh, seed = 0) => {
     const across = Math.ceil(w / bw);
@@ -72,7 +85,8 @@
       source.scaleMode = "nearest";
       const stage = new P.Container();
       stage.addChild(new P.Sprite(new P.Texture({ source })));
-      const { pixels, width } = r.extract.pixels({ target: stage, resolution: 1 });
+      const width = size;
+      const pixels = readBack(r, stage, size, size).getContext("2d").getImageData(0, 0, size, size).data;
       const err = await device.popErrorScope();
       let bad = 0;
       for (let y = 0; y < size; y++)
@@ -204,8 +218,7 @@
       sp.position.set(x, 0);
       stage.addChild(sp);
     }
-    const canvas = r.extract.canvas({ target: stage, resolution: 1 });
-    const url = await new Promise(res => canvas.toBlob ? canvas.toBlob(b => { const f = new FileReader(); f.onload = () => res(f.result); f.readAsDataURL(b); }, "image/png") : res(canvas.toDataURL("image/png")));
+    const url = readBack(r, stage, crop.w * 2, crop.h).toDataURL("image/png");
     stage.destroy({ children: true });
     tex.destroy(true);
     return url;

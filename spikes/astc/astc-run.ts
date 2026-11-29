@@ -14,6 +14,8 @@ const [out, apk, data] = process.argv.slice(2);
 const ROUNDS = Number(process.env.ROUNDS ?? 3);
 const RUN_MS = Number(process.env.RUN_MS ?? 7000);
 const COOL = 33.5;
+// ONLY=blocks,look runs those parts alone (a second pass after a fix)
+const ONLY = new Set((process.env.ONLY ?? "blocks,memory,cold,load,look").split(","));
 
 if (out === undefined || apk === undefined || data === undefined) {
   console.error("Usage: bun astc-run.ts <out-dir> <apk> <data-dir>");
@@ -132,8 +134,51 @@ async function cleanup(): Promise<void> {
   await adb("shell", "input", "keyevent", "KEYCODE_HOME");
 }
 
+/** Starts the app cold, forwards its DevTools, taps the splash, waits on the home screen; answers the page. */
+async function launch(): Promise<Socket> {
+    await adb("shell", "input", "keyevent", "KEYCODE_WAKEUP");
+    await adb("shell", "monkey", "-p", APP, "-c", "android.intent.category.LAUNCHER", "1");
+
+    let pid = "";
+
+    for (let attempt = 0; attempt < 30 && pid === ""; attempt += 1) {
+      await sleep(1000);
+      pid = (await adb("shell", "pidof", APP)).trim();
+    }
+
+    if (pid === "") throw new Error("the app did not start");
+
+    await sleep(3000);
+    await adb("forward", `tcp:${PORT}`, `localabstract:webview_devtools_remote_${pid}`);
+
+    let page: Socket | undefined;
+
+    for (let attempt = 0; attempt < 30 && page === undefined; attempt += 1) {
+      try {
+        page = await connect();
+      } catch {
+        await sleep(1000);
+      }
+    }
+
+    if (page === undefined) throw new Error("no DevTools page");
+
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      if (await js<boolean>(page, "typeof game === 'object' && game.renderer.host.ready()")) break;
+      await sleep(1000);
+    }
+
+    await sleep(8000);
+    // The splash waits for a tap.
+    await adb("shell", "input", "tap", "540", "1300");
+    await sleep(20_000);
+    log(`path ${await js<string>(page, "game.flow.state().path")}`);
+
+    return page;
+}
+
 const results: Record<string, unknown> = { started: new Date().toISOString() };
-const save = (): void => writeFileSync(path.join(out, "astc.json"), JSON.stringify(results, null, 1));
+const save = (): void => writeFileSync(path.join(out, `astc${process.env.ONLY ? "-" + process.env.ONLY.replaceAll(",", "-") : ""}.json`), JSON.stringify(results, null, 1));
 let waker: ReturnType<typeof setInterval> | undefined;
 
 try {
@@ -141,49 +186,22 @@ try {
   results.thermalStart = await thermal();
   log(`thermal AP ${(results.thermalStart as { ap: number }).ap}`);
 
+  // Timing needs a cool phone: cool with the app closed, before it starts.
+  for (let wait = 0; ONLY.has("load") && wait < 60; wait += 1) {
+    const t = await thermal();
+
+    if (t.ap <= COOL) break;
+    if (wait === 59) throw new Error(`did not cool: AP ${t.ap}`);
+    log(`cooling: AP ${t.ap}`);
+    await sleep(15_000);
+  }
   log((await adb("install", "-r", apk)).trim().split("\n").pop() ?? "");
-  await adb("shell", "input", "keyevent", "KEYCODE_WAKEUP");
-  await adb("shell", "monkey", "-p", APP, "-c", "android.intent.category.LAUNCHER", "1");
   waker = setInterval(() => void adb("shell", "input", "keyevent", "KEYCODE_WAKEUP"), 15_000);
-
-  let pid = "";
-
-  for (let attempt = 0; attempt < 30 && pid === ""; attempt += 1) {
-    await sleep(1000);
-    pid = (await adb("shell", "pidof", APP)).trim();
-  }
-
-  if (pid === "") throw new Error("the app did not start");
-
-  await sleep(3000);
-  await adb("forward", `tcp:${PORT}`, `localabstract:webview_devtools_remote_${pid}`);
-
-  let page: Socket | undefined;
-
-  for (let attempt = 0; attempt < 30 && page === undefined; attempt += 1) {
-    try {
-      page = await connect();
-    } catch {
-      await sleep(1000);
-    }
-  }
-
-  if (page === undefined) throw new Error("no DevTools page");
-
-  for (let attempt = 0; attempt < 60; attempt += 1) {
-    if (await js<boolean>(page, "typeof game === 'object' && game.renderer.host.ready()")) break;
-    await sleep(1000);
-  }
-
-  await sleep(8000);
-  // The splash waits for a tap.
-  await adb("shell", "input", "tap", "540", "1300");
-  await sleep(20_000);
-  log(`path ${await js<string>(page, "game.flow.state().path")}`);
+  let page = await launch();
 
   await js(page, readFileSync(path.join(import.meta.dir, "astc.js"), "utf8"));
   results.facts = await js(page, "({ path: game.flow.state().path, stats: game.renderer.stats() })");
-  results.blocks = await js(page, "__astc.blocks()");
+  results.blocks = await js(page, ONLY.has("blocks") ? "__astc.blocks()" : "__astc.blocks().then(() => 'skipped')");
   log(`blocks ${JSON.stringify(results.blocks).slice(0, 400)}`);
   save();
 
@@ -192,7 +210,7 @@ try {
   const memory: unknown[] = (results.memory = []);
   const kinds = ["rgba8", "astc4", "astc6", "astc8"];
 
-  for (let round = 0; round < 2; round += 1)
+  for (let round = 0; round < (ONLY.has("memory") ? 2 : 0); round += 1)
     for (const state of ["ward", "memory1", "album27"])
       for (let k = 0; k < kinds.length; k += 1) {
         const kind = kinds[(k + round * 2) % kinds.length] as string;
@@ -210,20 +228,39 @@ try {
         save();
       }
 
-  // Load time: cool first, then alternate WebP decode + upload and ASTC upload.
-  for (let wait = 0; wait < 40; wait += 1) {
-    const t = await thermal();
+  // Cold: one fresh process per format, the album set (27 cards) alone; Graphics before and after.
+  const cold: unknown[] = (results.cold = []);
 
-    if (t.ap <= COOL) break;
-    log(`cooling: AP ${t.ap}`);
-    await sleep(15_000);
+  for (const kind of ONLY.has("cold") ? ["astc4", "rgba8", "astc6", "astc8"] : []) {
+    await adb("shell", "am", "force-stop", APP);
+    Bun.spawnSync(["adb", "-s", SERIAL, "forward", "--remove", `tcp:${PORT}`]);
+    page.ws.close();
+    page = await launch();
+    await js(page, readFileSync(path.join(import.meta.dir, "astc.js"), "utf8"));
+    await js(page, "__astc.blocks().then(() => true)");
+    await sleep(3000);
+    const before = await meminfo();
+    const made = await js(page, `__astc.alloc(${JSON.stringify(sets.album27?.set)}, "${kind}")`);
+
+    await sleep(3000);
+    const after = await meminfo();
+
+    await sleep(3000);
+    const later = await meminfo();
+
+    cold.push({ kind, made, before, after, later, graphics: Math.round((after.graphics - before.graphics) * 10) / 10, graphicsLater: Math.round((later.graphics - before.graphics) * 10) / 10 });
+    log(`cold ${kind}: ${JSON.stringify(made)} Graphics ${before.graphics} -> ${after.graphics} -> ${later.graphics}`);
+    save();
   }
+
+  // Load time: cool first, then alternate WebP decode + upload and ASTC upload.
   results.thermalLoad = await thermal();
+  if (ONLY.has("load") && (results.thermalLoad as { ap: number }).ap > COOL + 1.5) throw new Error(`too warm for timing: AP ${(results.thermalLoad as { ap: number }).ap}`);
 
   const items = JSON.parse(readFileSync(path.join(data, "load.json"), "utf8")) as Array<{ id: string }>;
   const load: Record<string, Record<string, number[]>> = (results.load = {});
 
-  for (const item of items) {
+  for (const item of ONLY.has("load") ? items : []) {
     await js(page, `__astc.put(${JSON.stringify(item.id)}, ${JSON.stringify(item)})`);
     load[item.id] = { webp: [], astc: [] };
     for (let i = 0; i < 7; i += 1)
@@ -238,7 +275,7 @@ try {
   // Look: every crop 1:1 over grey and over dark, as the phone's GPU decodes it.
   const crops = JSON.parse(readFileSync(path.join(data, "look.json"), "utf8")) as Array<{ id: string }>;
 
-  for (const crop of crops)
+  for (const crop of ONLY.has("look") ? crops : [])
     for (const kind of ["png", "astc4", "astc8"]) {
       const url = await js<string>(page, `__astc.look(${JSON.stringify(crop)}, "${kind}")`);
 

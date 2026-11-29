@@ -1,0 +1,820 @@
+{
+ "started": "2026-11-29T09:53:29.158Z",
+ "thermalStart": {
+  "ap": 28.6,
+  "skin": 28.1,
+  "battery": 27.5,
+  "raw": "Current temperatures from HAL:\n\tTemperature{mValue=28.6, mType=0, mName=AP, mStatus=0}\n\tTemperature{mValue=27.5, mType=2, mName=BAT, mStatus=0}\n\tTemperature{mValue=27.5, mType=2, mName=MAINBATRAW, mStatus=0}\n\tTemperature{mValue=28.5, mType=5, mName=PA, mStatus=0}\n\tTemperature{mValue=28.1, mType=3, mName=SKIN, mStatus=0}\n\tTemperature{mValue=0.0, mType=2, mName=SUBBAT, mStatus=0}\n\tTemperature{mValue=27.8, mType=4, mName=USB, mStatus=0}\nCurrent cooling devices from HAL:\nTemperature static thresholds from HAL:\nTemperature headroom thresholds:\n[NaN, 0.8666667, 0.93333334, NaN, 1.1333333, 1.4333333,"
+ },
+ "facts": {
+  "path": "promo/play",
+  "stats": {
+   "fps": 39,
+   "drawn": 39,
+   "frameMs": 2.08,
+   "textures": 41,
+   "textureMb": 121.34,
+   "textureMbSplit": {
+    "art": 109.34,
+    "text": 5.15,
+    "targets": 5.9,
+    "kept": 0.95,
+    "other": 0,
+    "idle": {
+     "targets": 0.5,
+     "kept": 0
+    }
+   },
+   "views": 247,
+   "pooled": 28,
+   "renderPasses": 1,
+   "renderPassesMax": 1,
+   "canvasPasses": 1,
+   "canvasPassesMax": 1,
+   "kept": {
+    "pictures": 2,
+    "mb": 0.95,
+    "retakes": 0,
+    "evicted": 0,
+    "refused": 0
+   },
+   "sources": {
+    "count": 0,
+    "takes": 0,
+    "mb": 0,
+    "mpx": 0
+   },
+   "drawCalls": 37,
+   "redraws": 0,
+   "rebuilds": 0,
+   "counts": {
+    "entities": 254,
+    "views": 247,
+    "timers": 0,
+    "frameListeners": 23,
+    "clockListeners": 1,
+    "inputListeners": 7
+   }
+  }
+ },
+ "blocks": {
+  "features": [
+   "texture-compression-astc-sliced-3d",
+   "texture-compression-unaligned",
+   "texture-compression-astc",
+   "texture-compression-etc2"
+  ],
+  "asIs": [
+   {
+    "block": "4x4",
+    "size": 256,
+    "note": "Pixi as is",
+    "bad": 65520,
+    "error": "Source [Texture (unlabeled 256x256 px, TextureFormat::BGRA8Unorm)] format (TextureFormat::BGRA8Unorm) and destination [Texture (unlabeled 25"
+   },
+   {
+    "block": "5x5",
+    "size": 255,
+    "note": "Pixi as is",
+    "bad": 65000,
+    "error": "Required size for texture data layout (51816) exceeds the linear data size (41616) with offset (0).\n - While calling [Queue].WriteTexture([T"
+   },
+   {
+    "block": "6x6",
+    "size": 252,
+    "note": "Pixi as is",
+    "bad": 63468,
+    "error": "Required size for texture data layout (42000) exceeds the linear data size (28224) with offset (0).\n - While calling [Queue].WriteTexture([T"
+   },
+   {
+    "block": "6x6",
+    "size": 256,
+    "note": "Pixi as is",
+    "bad": 65500,
+    "error": "The size ([Extent3D width:256, height:256, depthOrArrayLayers:1]) of the texture is not a multiple of the block width (6) and height (6) of "
+   },
+   {
+    "block": "8x8",
+    "size": 256,
+    "note": "Pixi as is",
+    "bad": 65472,
+    "error": "Required size for texture data layout (32256) exceeds the linear data size (16384) with offset (0).\n - While calling [Queue].WriteTexture([T"
+   },
+   {
+    "block": "10x10",
+    "size": 250,
+    "note": "Pixi as is",
+    "bad": 62400,
+    "error": "Required size for texture data layout (24400) exceeds the linear data size (10000) with offset (0).\n - While calling [Queue].WriteTexture([T"
+   },
+   {
+    "block": "12x12",
+    "size": 252,
+    "note": "Pixi as is",
+    "bad": 63360,
+    "error": "Required size for texture data layout (20496) exceeds the linear data size (7056) with offset (0).\n - While calling [Queue].WriteTexture([Te"
+   }
+  ],
+  "ext": [
+   {
+    "block": "4x4",
+    "size": 256,
+    "note": "extension uploader",
+    "bad": 65520,
+    "error": "Source [Texture (unlabeled 256x256 px, TextureFormat::BGRA8Unorm)] format (TextureFormat::BGRA8Unorm) and destination [Texture (unlabeled 25"
+   },
+   {
+    "block": "5x5",
+    "size": 255,
+    "note": "extension uploader",
+    "bad": 65000,
+    "error": "Source [Texture (unlabeled 255x255 px, TextureFormat::BGRA8Unorm)] format (TextureFormat::BGRA8Unorm) and destination [Texture (unlabeled 25"
+   },
+   {
+    "block": "6x6",
+    "size": 252,
+    "note": "extension uploader",
+    "bad": 63468,
+    "error": "Source [Texture (unlabeled 252x252 px, TextureFormat::BGRA8Unorm)] format (TextureFormat::BGRA8Unorm) and destination [Texture (unlabeled 25"
+   },
+   {
+    "block": "6x6",
+    "size": 256,
+    "note": "extension uploader",
+    "bad": 65500,
+    "error": "The size ([Extent3D width:256, height:256, depthOrArrayLayers:1]) of the texture is not a multiple of the block width (6) and height (6) of "
+   },
+   {
+    "block": "8x8",
+    "size": 256,
+    "note": "extension uploader",
+    "bad": 65472,
+    "error": "Source [Texture (unlabeled 256x256 px, TextureFormat::BGRA8Unorm)] format (TextureFormat::BGRA8Unorm) and destination [Texture (unlabeled 25"
+   },
+   {
+    "block": "10x10",
+    "size": 250,
+    "note": "extension uploader",
+    "bad": 62400,
+    "error": "Source [Texture (unlabeled 250x250 px, TextureFormat::BGRA8Unorm)] format (TextureFormat::BGRA8Unorm) and destination [Texture (unlabeled 25"
+   },
+   {
+    "block": "12x12",
+    "size": 252,
+    "note": "extension uploader",
+    "bad": 63360,
+    "error": "Source [Texture (unlabeled 252x252 px, TextureFormat::BGRA8Unorm)] format (TextureFormat::BGRA8Unorm) and destination [Texture (unlabeled 25"
+   }
+  ]
+ },
+ "memory": [
+  {
+   "round": 0,
+   "state": "ward",
+   "kind": "rgba8",
+   "made": {
+    "kind": "rgba8",
+    "n": 13,
+    "mb": 31,
+    "error": null
+   },
+   "before": {
+    "pss": 523.4,
+    "gl": 45.7,
+    "egl": 45.7,
+    "graphics": 309.2,
+    "nativeHeap": 50.1
+   },
+   "after": {
+    "pss": 584,
+    "gl": 41,
+    "egl": 41,
+    "graphics": 365.6,
+    "nativeHeap": 50.1
+   },
+   "graphics": 56.4,
+   "gl": -4.7
+  },
+  {
+   "round": 0,
+   "state": "ward",
+   "kind": "astc4",
+   "made": {
+    "kind": "astc4",
+    "n": 13,
+    "mb": 7.8,
+    "error": null
+   },
+   "before": {
+    "pss": 550,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 330.7,
+    "nativeHeap": 50.5
+   },
+   "after": {
+    "pss": 563.7,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 344.7,
+    "nativeHeap": 50.3
+   },
+   "graphics": 14,
+   "gl": 0
+  },
+  {
+   "round": 0,
+   "state": "ward",
+   "kind": "astc6",
+   "made": {
+    "kind": "astc6",
+    "n": 13,
+    "mb": 3.5,
+    "error": null
+   },
+   "before": {
+    "pss": 551.6,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 332.7,
+    "nativeHeap": 50.3
+   },
+   "after": {
+    "pss": 553.2,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 334.7,
+    "nativeHeap": 50.3
+   },
+   "graphics": 2,
+   "gl": 0
+  },
+  {
+   "round": 0,
+   "state": "ward",
+   "kind": "astc8",
+   "made": {
+    "kind": "astc8",
+    "n": 13,
+    "mb": 1.9,
+    "error": null
+   },
+   "before": {
+    "pss": 555.7,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 336.7,
+    "nativeHeap": 50.3
+   },
+   "after": {
+    "pss": 550,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 330.7,
+    "nativeHeap": 50.3
+   },
+   "graphics": -6,
+   "gl": 0
+  },
+  {
+   "round": 0,
+   "state": "memory1",
+   "kind": "rgba8",
+   "made": {
+    "kind": "rgba8",
+    "n": 22,
+    "mb": 63,
+    "error": null
+   },
+   "before": {
+    "pss": 550.5,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 330.7,
+    "nativeHeap": 50.2
+   },
+   "after": {
+    "pss": 610.5,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 390.4,
+    "nativeHeap": 50.2
+   },
+   "graphics": 59.7,
+   "gl": 0
+  },
+  {
+   "round": 0,
+   "state": "memory1",
+   "kind": "astc4",
+   "made": {
+    "kind": "astc4",
+    "n": 22,
+    "mb": 15.8,
+    "error": null
+   },
+   "before": {
+    "pss": 565.7,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 346.7,
+    "nativeHeap": 50.1
+   },
+   "after": {
+    "pss": 584.8,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 366.8,
+    "nativeHeap": 50.1
+   },
+   "graphics": 20.1,
+   "gl": 0
+  },
+  {
+   "round": 0,
+   "state": "memory1",
+   "kind": "astc6",
+   "made": {
+    "kind": "astc6",
+    "n": 22,
+    "mb": 7,
+    "error": null
+   },
+   "before": {
+    "pss": 566.8,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 348.7,
+    "nativeHeap": 50.2
+   },
+   "after": {
+    "pss": 570.7,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 352.7,
+    "nativeHeap": 50.1
+   },
+   "graphics": 4,
+   "gl": 0
+  },
+  {
+   "round": 0,
+   "state": "memory1",
+   "kind": "astc8",
+   "made": {
+    "kind": "astc8",
+    "n": 22,
+    "mb": 3.9,
+    "error": null
+   },
+   "before": {
+    "pss": 581.3,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 362.8,
+    "nativeHeap": 50.1
+   },
+   "after": {
+    "pss": 570.2,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 350.8,
+    "nativeHeap": 50.1
+   },
+   "graphics": -12,
+   "gl": 0
+  },
+  {
+   "round": 0,
+   "state": "album27",
+   "kind": "rgba8",
+   "made": {
+    "kind": "rgba8",
+    "n": 79,
+    "mb": 108.9,
+    "error": null
+   },
+   "before": {
+    "pss": 569.1,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 348.8,
+    "nativeHeap": 50.1
+   },
+   "after": {
+    "pss": 694.5,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 474.2,
+    "nativeHeap": 51.2
+   },
+   "graphics": 125.4,
+   "gl": 0
+  },
+  {
+   "round": 0,
+   "state": "album27",
+   "kind": "astc4",
+   "made": {
+    "kind": "astc4",
+    "n": 79,
+    "mb": 27.2,
+    "error": null
+   },
+   "before": {
+    "pss": 683.2,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 463.2,
+    "nativeHeap": 50.4
+   },
+   "after": {
+    "pss": 688.4,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 469.2,
+    "nativeHeap": 50.6
+   },
+   "graphics": 6,
+   "gl": 0
+  },
+  {
+   "round": 0,
+   "state": "album27",
+   "kind": "astc6",
+   "made": {
+    "kind": "astc6",
+    "n": 79,
+    "mb": 12.2,
+    "error": null
+   },
+   "before": {
+    "pss": 678,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 459.2,
+    "nativeHeap": 50.4
+   },
+   "after": {
+    "pss": 704.1,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 485.3,
+    "nativeHeap": 50.6
+   },
+   "graphics": 26.1,
+   "gl": 0
+  },
+  {
+   "round": 0,
+   "state": "album27",
+   "kind": "astc8",
+   "made": {
+    "kind": "astc8",
+    "n": 79,
+    "mb": 6.8,
+    "error": null
+   },
+   "before": {
+    "pss": 678.5,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 459.2,
+    "nativeHeap": 50.4
+   },
+   "after": {
+    "pss": 682.3,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 463.2,
+    "nativeHeap": 50.5
+   },
+   "graphics": 4,
+   "gl": 0
+  },
+  {
+   "round": 1,
+   "state": "ward",
+   "kind": "astc6",
+   "made": {
+    "kind": "astc6",
+    "n": 13,
+    "mb": 3.5,
+    "error": null
+   },
+   "before": {
+    "pss": 677.9,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 459.2,
+    "nativeHeap": 50.4
+   },
+   "after": {
+    "pss": 681.7,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 463.2,
+    "nativeHeap": 50.4
+   },
+   "graphics": 4,
+   "gl": 0
+  },
+  {
+   "round": 1,
+   "state": "ward",
+   "kind": "astc8",
+   "made": {
+    "kind": "astc8",
+    "n": 13,
+    "mb": 1.9,
+    "error": null
+   },
+   "before": {
+    "pss": 679.9,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 461.2,
+    "nativeHeap": 50.4
+   },
+   "after": {
+    "pss": 681.8,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 463.2,
+    "nativeHeap": 50.4
+   },
+   "graphics": 2,
+   "gl": 0
+  },
+  {
+   "round": 1,
+   "state": "ward",
+   "kind": "rgba8",
+   "made": {
+    "kind": "rgba8",
+    "n": 13,
+    "mb": 31,
+    "error": null
+   },
+   "before": {
+    "pss": 680.1,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 461.2,
+    "nativeHeap": 50.4
+   },
+   "after": {
+    "pss": 695.1,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 476.2,
+    "nativeHeap": 50.4
+   },
+   "graphics": 15,
+   "gl": 0
+  },
+  {
+   "round": 1,
+   "state": "ward",
+   "kind": "astc4",
+   "made": {
+    "kind": "astc4",
+    "n": 13,
+    "mb": 7.8,
+    "error": null
+   },
+   "before": {
+    "pss": 678,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 459.2,
+    "nativeHeap": 50.4
+   },
+   "after": {
+    "pss": 687.8,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 469.3,
+    "nativeHeap": 50.4
+   },
+   "graphics": 10.1,
+   "gl": 0
+  },
+  {
+   "round": 1,
+   "state": "memory1",
+   "kind": "astc6",
+   "made": {
+    "kind": "astc6",
+    "n": 22,
+    "mb": 7,
+    "error": null
+   },
+   "before": {
+    "pss": 680,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 461.2,
+    "nativeHeap": 50.4
+   },
+   "after": {
+    "pss": 684.5,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 465.2,
+    "nativeHeap": 50.4
+   },
+   "graphics": 4,
+   "gl": 0
+  },
+  {
+   "round": 1,
+   "state": "memory1",
+   "kind": "astc8",
+   "made": {
+    "kind": "astc8",
+    "n": 22,
+    "mb": 3.9,
+    "error": null
+   },
+   "before": {
+    "pss": 679.4,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 459.2,
+    "nativeHeap": 50.4
+   },
+   "after": {
+    "pss": 684.4,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 463.2,
+    "nativeHeap": 50.4
+   },
+   "graphics": 4,
+   "gl": 0
+  },
+  {
+   "round": 1,
+   "state": "memory1",
+   "kind": "rgba8",
+   "made": {
+    "kind": "rgba8",
+    "n": 22,
+    "mb": 63,
+    "error": null
+   },
+   "before": {
+    "pss": 683,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 461.2,
+    "nativeHeap": 50.4
+   },
+   "after": {
+    "pss": 726.8,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 506.8,
+    "nativeHeap": 50.4
+   },
+   "graphics": 45.6,
+   "gl": 0
+  },
+  {
+   "round": 1,
+   "state": "memory1",
+   "kind": "astc4",
+   "made": {
+    "kind": "astc4",
+    "n": 22,
+    "mb": 15.8,
+    "error": null
+   },
+   "before": {
+    "pss": 682.6,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 463.2,
+    "nativeHeap": 50.4
+   },
+   "after": {
+    "pss": 698.4,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 479.3,
+    "nativeHeap": 50.4
+   },
+   "graphics": 16.1,
+   "gl": 0
+  },
+  {
+   "round": 1,
+   "state": "album27",
+   "kind": "astc6",
+   "made": {
+    "kind": "astc6",
+    "n": 79,
+    "mb": 12.2,
+    "error": null
+   },
+   "before": {
+    "pss": 680.2,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 461.2,
+    "nativeHeap": 50.4
+   },
+   "after": {
+    "pss": 692.6,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 473.3,
+    "nativeHeap": 50.5
+   },
+   "graphics": 12.1,
+   "gl": 0
+  },
+  {
+   "round": 1,
+   "state": "album27",
+   "kind": "astc8",
+   "made": {
+    "kind": "astc8",
+    "n": 79,
+    "mb": 6.8,
+    "error": null
+   },
+   "before": {
+    "pss": 678.7,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 459.2,
+    "nativeHeap": 50.4
+   },
+   "after": {
+    "pss": 686.9,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 467.3,
+    "nativeHeap": 50.5
+   },
+   "graphics": 8.1,
+   "gl": 0
+  },
+  {
+   "round": 1,
+   "state": "album27",
+   "kind": "rgba8",
+   "made": {
+    "kind": "rgba8",
+    "n": 79,
+    "mb": 108.9,
+    "error": null
+   },
+   "before": {
+    "pss": 684.1,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 465.2,
+    "nativeHeap": 50.3
+   },
+   "after": {
+    "pss": 706.1,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 486.3,
+    "nativeHeap": 51.3
+   },
+   "graphics": 21.1,
+   "gl": 0
+  },
+  {
+   "round": 1,
+   "state": "album27",
+   "kind": "astc4",
+   "made": {
+    "kind": "astc4",
+    "n": 79,
+    "mb": 27.2,
+    "error": null
+   },
+   "before": {
+    "pss": 684.3,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 465.3,
+    "nativeHeap": 50.5
+   },
+   "after": {
+    "pss": 690.4,
+    "gl": 39.1,
+    "egl": 39.1,
+    "graphics": 471.3,
+    "nativeHeap": 50.6
+   },
+   "graphics": 6,
+   "gl": 0
+  }
+ ]
+}

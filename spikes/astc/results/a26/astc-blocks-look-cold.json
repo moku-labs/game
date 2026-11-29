@@ -1,0 +1,321 @@
+{
+ "started": "2026-11-29T09:57:39.130Z",
+ "thermalStart": {
+  "ap": 33.3,
+  "skin": 31.7,
+  "battery": 28.5,
+  "raw": "Current temperatures from HAL:\n\tTemperature{mValue=33.3, mType=0, mName=AP, mStatus=0}\n\tTemperature{mValue=28.5, mType=2, mName=BAT, mStatus=0}\n\tTemperature{mValue=28.5, mType=2, mName=MAINBATRAW, mStatus=0}\n\tTemperature{mValue=33.5, mType=5, mName=PA, mStatus=0}\n\tTemperature{mValue=31.7, mType=3, mName=SKIN, mStatus=0}\n\tTemperature{mValue=0.0, mType=2, mName=SUBBAT, mStatus=0}\n\tTemperature{mValue=28.8, mType=4, mName=USB, mStatus=0}\nCurrent cooling devices from HAL:\nTemperature static thresholds from HAL:\nTemperature headroom thresholds:\n[NaN, 0.8666667, 0.93333334, NaN, 1.1333333, 1.4333333,"
+ },
+ "facts": {
+  "path": "promo/play",
+  "stats": {
+   "fps": 120,
+   "drawn": 120,
+   "frameMs": 1.53,
+   "textures": 41,
+   "textureMb": 121.34,
+   "textureMbSplit": {
+    "art": 109.34,
+    "text": 5.15,
+    "targets": 5.9,
+    "kept": 0.95,
+    "other": 0,
+    "idle": {
+     "targets": 0.5,
+     "kept": 0
+    }
+   },
+   "views": 247,
+   "pooled": 28,
+   "renderPasses": 1,
+   "renderPassesMax": 1,
+   "canvasPasses": 1,
+   "canvasPassesMax": 1,
+   "kept": {
+    "pictures": 2,
+    "mb": 0.95,
+    "retakes": 0,
+    "evicted": 0,
+    "refused": 0
+   },
+   "sources": {
+    "count": 0,
+    "takes": 0,
+    "mb": 0,
+    "mpx": 0
+   },
+   "drawCalls": 37,
+   "redraws": 0,
+   "rebuilds": 0,
+   "counts": {
+    "entities": 254,
+    "views": 247,
+    "timers": 0,
+    "frameListeners": 23,
+    "clockListeners": 1,
+    "inputListeners": 7
+   }
+  }
+ },
+ "blocks": {
+  "features": [
+   "texture-compression-astc-sliced-3d",
+   "texture-compression-unaligned",
+   "texture-compression-astc",
+   "texture-compression-etc2"
+  ],
+  "asIs": [
+   {
+    "block": "4x4",
+    "size": 256,
+    "note": "Pixi as is",
+    "bad": 65520,
+    "error": "Source [Texture (unlabeled 256x256 px, TextureFormat::BGRA8Unorm)] format (TextureFormat::BGRA8Unorm) and destination [Texture (unlabeled 25"
+   },
+   {
+    "block": "5x5",
+    "size": 255,
+    "note": "Pixi as is",
+    "bad": 65000,
+    "error": "Required size for texture data layout (51816) exceeds the linear data size (41616) with offset (0).\n - While calling [Queue].WriteTexture([T"
+   },
+   {
+    "block": "6x6",
+    "size": 252,
+    "note": "Pixi as is",
+    "bad": 63468,
+    "error": "Required size for texture data layout (42000) exceeds the linear data size (28224) with offset (0).\n - While calling [Queue].WriteTexture([T"
+   },
+   {
+    "block": "6x6",
+    "size": 256,
+    "note": "Pixi as is",
+    "bad": 65500,
+    "error": "The size ([Extent3D width:256, height:256, depthOrArrayLayers:1]) of the texture is not a multiple of the block width (6) and height (6) of "
+   },
+   {
+    "block": "8x8",
+    "size": 256,
+    "note": "Pixi as is",
+    "bad": 65472,
+    "error": "Required size for texture data layout (32256) exceeds the linear data size (16384) with offset (0).\n - While calling [Queue].WriteTexture([T"
+   },
+   {
+    "block": "10x10",
+    "size": 250,
+    "note": "Pixi as is",
+    "bad": 62400,
+    "error": "Required size for texture data layout (24400) exceeds the linear data size (10000) with offset (0).\n - While calling [Queue].WriteTexture([T"
+   },
+   {
+    "block": "12x12",
+    "size": 252,
+    "note": "Pixi as is",
+    "bad": 63360,
+    "error": "Required size for texture data layout (20496) exceeds the linear data size (7056) with offset (0).\n - While calling [Queue].WriteTexture([Te"
+   }
+  ],
+  "ext": [
+   {
+    "block": "4x4",
+    "size": 256,
+    "note": "extension uploader",
+    "bad": 65520,
+    "error": "Source [Texture (unlabeled 256x256 px, TextureFormat::BGRA8Unorm)] format (TextureFormat::BGRA8Unorm) and destination [Texture (unlabeled 25"
+   },
+   {
+    "block": "5x5",
+    "size": 255,
+    "note": "extension uploader",
+    "bad": 65000,
+    "error": "Source [Texture (unlabeled 255x255 px, TextureFormat::BGRA8Unorm)] format (TextureFormat::BGRA8Unorm) and destination [Texture (unlabeled 25"
+   },
+   {
+    "block": "6x6",
+    "size": 252,
+    "note": "extension uploader",
+    "bad": 63468,
+    "error": "Source [Texture (unlabeled 252x252 px, TextureFormat::BGRA8Unorm)] format (TextureFormat::BGRA8Unorm) and destination [Texture (unlabeled 25"
+   },
+   {
+    "block": "6x6",
+    "size": 256,
+    "note": "extension uploader",
+    "bad": 65500,
+    "error": "The size ([Extent3D width:256, height:256, depthOrArrayLayers:1]) of the texture is not a multiple of the block width (6) and height (6) of "
+   },
+   {
+    "block": "8x8",
+    "size": 256,
+    "note": "extension uploader",
+    "bad": 65472,
+    "error": "Source [Texture (unlabeled 256x256 px, TextureFormat::BGRA8Unorm)] format (TextureFormat::BGRA8Unorm) and destination [Texture (unlabeled 25"
+   },
+   {
+    "block": "10x10",
+    "size": 250,
+    "note": "extension uploader",
+    "bad": 62400,
+    "error": "Source [Texture (unlabeled 250x250 px, TextureFormat::BGRA8Unorm)] format (TextureFormat::BGRA8Unorm) and destination [Texture (unlabeled 25"
+   },
+   {
+    "block": "12x12",
+    "size": 252,
+    "note": "extension uploader",
+    "bad": 63360,
+    "error": "Source [Texture (unlabeled 252x252 px, TextureFormat::BGRA8Unorm)] format (TextureFormat::BGRA8Unorm) and destination [Texture (unlabeled 25"
+   }
+  ]
+ },
+ "memory": [],
+ "cold": [
+  {
+   "kind": "astc4",
+   "made": {
+    "kind": "astc4",
+    "n": 79,
+    "mb": 27.2,
+    "error": null
+   },
+   "before": {
+    "pss": 513.1,
+    "gl": 38.9,
+    "egl": 38.9,
+    "graphics": 298,
+    "nativeHeap": 47.5
+   },
+   "after": {
+    "pss": 577.8,
+    "gl": 38.9,
+    "egl": 38.9,
+    "graphics": 350.2,
+    "nativeHeap": 47.6
+   },
+   "later": {
+    "pss": 580.7,
+    "gl": 38.9,
+    "egl": 38.9,
+    "graphics": 352.2,
+    "nativeHeap": 47.6
+   },
+   "graphics": 52.2,
+   "graphicsLater": 54.2
+  },
+  {
+   "kind": "rgba8",
+   "made": {
+    "kind": "rgba8",
+    "n": 79,
+    "mb": 108.9,
+    "error": null
+   },
+   "before": {
+    "pss": 520.7,
+    "gl": 38.9,
+    "egl": 38.9,
+    "graphics": 303,
+    "nativeHeap": 47.6
+   },
+   "after": {
+    "pss": 677.3,
+    "gl": 38.6,
+    "egl": 38.6,
+    "graphics": 456.1,
+    "nativeHeap": 48.8
+   },
+   "later": {
+    "pss": 677.3,
+    "gl": 38.6,
+    "egl": 38.6,
+    "graphics": 456.1,
+    "nativeHeap": 48.8
+   },
+   "graphics": 153.1,
+   "graphicsLater": 153.1
+  },
+  {
+   "kind": "astc6",
+   "made": {
+    "kind": "astc6",
+    "n": 79,
+    "mb": 12.2,
+    "error": null
+   },
+   "before": {
+    "pss": 510.6,
+    "gl": 38.6,
+    "egl": 38.6,
+    "graphics": 300.4,
+    "nativeHeap": 47.3
+   },
+   "after": {
+    "pss": 542.6,
+    "gl": 38.6,
+    "egl": 38.6,
+    "graphics": 330.5,
+    "nativeHeap": 47.4
+   },
+   "later": {
+    "pss": 542.7,
+    "gl": 38.6,
+    "egl": 38.6,
+    "graphics": 330.5,
+    "nativeHeap": 47.4
+   },
+   "graphics": 30.1,
+   "graphicsLater": 30.1
+  },
+  {
+   "kind": "astc8",
+   "made": {
+    "kind": "astc8",
+    "n": 79,
+    "mb": 6.8,
+    "error": null
+   },
+   "before": {
+    "pss": 497.4,
+    "gl": 33.9,
+    "egl": 33.9,
+    "graphics": 291.4,
+    "nativeHeap": 47.2
+   },
+   "after": {
+    "pss": 515.5,
+    "gl": 33.9,
+    "egl": 33.9,
+    "graphics": 303.4,
+    "nativeHeap": 47.2
+   },
+   "later": {
+    "pss": 515.8,
+    "gl": 33.9,
+    "egl": 33.9,
+    "graphics": 303.4,
+    "nativeHeap": 47.2
+   },
+   "graphics": 12,
+   "graphicsLater": 12
+  }
+ ],
+ "thermalLoad": {
+  "ap": 43.7,
+  "skin": 35.4,
+  "battery": 29.7,
+  "raw": "Current temperatures from HAL:\n\tTemperature{mValue=43.7, mType=0, mName=AP, mStatus=0}\n\tTemperature{mValue=29.7, mType=2, mName=BAT, mStatus=0}\n\tTemperature{mValue=29.8, mType=2, mName=MAINBATRAW, mStatus=0}\n\tTemperature{mValue=40.2, mType=5, mName=PA, mStatus=0}\n\tTemperature{mValue=35.4, mType=3, mName=SKIN, mStatus=0}\n\tTemperature{mValue=0.0, mType=2, mName=SUBBAT, mStatus=0}\n\tTemperature{mValue=30.1, mType=4, mName=USB, mStatus=0}\nCurrent cooling devices from HAL:\nTemperature static thresholds from HAL:\nTemperature headroom thresholds:\n[NaN, 0.8666667, 0.93333334, NaN, 1.1333333, 1.4333333,"
+ },
+ "load": {},
+ "thermalEnd": {
+  "ap": 43.7,
+  "skin": 35.4,
+  "battery": 29.7,
+  "raw": "Current temperatures from HAL:\n\tTemperature{mValue=43.7, mType=0, mName=AP, mStatus=0}\n\tTemperature{mValue=29.7, mType=2, mName=BAT, mStatus=0}\n\tTemperature{mValue=29.8, mType=2, mName=MAINBATRAW, mStatus=0}\n\tTemperature{mValue=40.2, mType=5, mName=PA, mStatus=0}\n\tTemperature{mValue=35.4, mType=3, mName=SKIN, mStatus=0}\n\tTemperature{mValue=0.0, mType=2, mName=SUBBAT, mStatus=0}\n\tTemperature{mValue=30.1, mType=4, mName=USB, mStatus=0}\nCurrent cooling devices from HAL:\nTemperature static thresholds from HAL:\nTemperature headroom thresholds:\n[NaN, 0.8666667, 0.93333334, NaN, 1.1333333, 1.4333333,"
+ },
+ "meminfo": {
+  "pss": 538.2,
+  "gl": 34.4,
+  "egl": 34.4,
+  "graphics": 322.6,
+  "nativeHeap": 48.3
+ }
+}
