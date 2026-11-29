@@ -11,9 +11,9 @@ import {
   indexKeys,
   keysOfBundles,
   kindOf,
-  nineOf,
   parseManifest,
   resolveBaseUrl,
+  sliceOptionsOf,
   textureOptionsOf
 } from "./manifest";
 import type {
@@ -458,7 +458,7 @@ async function sliceFile(run: Running, file: ManifestFile, atlas: AtlasFrame): P
 
   if (page === undefined) throw unlistedPage(run.bundle, file.key, atlas.page);
 
-  return run.io.sliceTexture(await page, atlas, nineOf(file));
+  return run.io.sliceTexture(await page, atlas, sliceOptionsOf(file));
 }
 
 /**

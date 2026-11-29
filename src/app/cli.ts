@@ -1,8 +1,8 @@
 /**
  * @file The command line of `moku-game`: the arguments read per command with `node:util`
- * `parseArgs`, then one of `dev`, `build`, `native <verb>`, `keys`, `pack`, `visual` or `help`.
- * Every seam of the process (the console, the environment, spawning, signals, the watcher, the
- * keys watch, the asset scanner, native, Bun's resolver, the visual test runner, the home folder,
+ * `parseArgs`, then one of `dev`, `build`, `native <verb>`, `keys`, `pack`, `sizes`, `visual` or
+ * `help`. Every seam of the process (the console, the environment, spawning, signals, the watcher,
+ * the keys watch, the asset scanner, the in-memory manifest scan, native, Bun's resolver, the visual test runner, the home folder,
  * the file check, the folder listing, the network interfaces, the game's version) comes in as
  * `deps`, so a test runs a command with stubs. It returns the exit code and never exits itself. A
  * plain function, on no API.
@@ -10,6 +10,8 @@
 import path from "node:path";
 import { parseArgs } from "node:util";
 import type { BrandConsole } from "@moku-labs/common/cli";
+import type { ScanOptions } from "../plugins/assets/scan/scan";
+import type { Manifest } from "../plugins/assets/types";
 import type { parseVisualArgv, runVisualTests } from "../visual";
 import { type BuildRun, type DebugLevel, keysArguments, packArguments, runBuild } from "./build";
 import type { KeysWatcher } from "./keys";
@@ -27,6 +29,7 @@ import {
   uploadKeyOf
 } from "./native";
 import { checkFiles, loadSettings, type ServeRun, serveChild, serveParent } from "./serve";
+import { runSizes } from "./sizes";
 import type { ResolvedGameConfig } from "./types";
 import { runVisual } from "./visual";
 
@@ -107,6 +110,11 @@ export type CliDeps = {
   watchKeys: (root: string, settings: ResolvedGameConfig) => Promise<KeysWatcher>;
   /** Runs the asset scanner's command line with the string tools; answers its exit code. */
   assets: (argv: string[]) => Promise<number>;
+  /**
+   * Scans the assets of a game and answers its manifest in memory, with nothing written; only
+   * `moku-game sizes` reads it. A scan that fails throws.
+   */
+  scanManifest: (options: ScanOptions) => Promise<Manifest>;
   /** Runs one native verb through `@moku-labs/native`; answers whether it succeeded. */
   native: (
     verb: NativeVerb,
@@ -146,7 +154,7 @@ type NativeStoreFlags =
   | { store?: never };
 
 /** The commands of the line that run something; `help` only prints. */
-type Command = "dev" | "build" | "native" | "keys" | "pack" | "visual";
+type Command = "dev" | "build" | "native" | "keys" | "pack" | "sizes" | "visual";
 
 /** The flags every command takes. */
 const GLOBAL_OPTIONS = ["root", "preload", "serve-plugin", "help"] as const;
@@ -177,7 +185,8 @@ const ALL_OPTIONS = {
   store: { type: "boolean" },
   dev: { type: "boolean" },
   "build-number": { type: "string" },
-  upload: { type: "boolean" }
+  upload: { type: "boolean" },
+  json: { type: "boolean" }
 } as const;
 
 /** The flags of `visual` that `parseVisualArgv` reads, in the runner's words. */
@@ -190,6 +199,7 @@ const COMMAND_OPTIONS: Readonly<Record<Command, readonly (keyof typeof ALL_OPTIO
   native: ["simulator", "debug", "editor", "store", "dev", "build-number", "upload"],
   keys: ["check"],
   pack: ["no-cache"],
+  sizes: ["json"],
   visual: [
     "tests",
     "url",
@@ -207,7 +217,7 @@ const COMMAND_OPTIONS: Readonly<Record<Command, readonly (keyof typeof ALL_OPTIO
 const NATIVE_VERBS: readonly NativeVerb[] = ["build", "dev", "doctor", "clean"];
 
 /** The command words, in the order the messages name them. */
-const COMMAND_NAMES = "dev, build, native, keys, pack, visual, help";
+const COMMAND_NAMES = "dev, build, native, keys, pack, sizes, visual, help";
 
 /** The tests module of a game, under the game folder. */
 const VISUAL_TESTS = path.join("tests", "visual", "index.ts");
@@ -250,6 +260,7 @@ const USAGE = [
   "  native doctor | native clean          check or remove the native project",
   "  keys [--check]                        write generated/assets.ts and generated/manifest.json",
   "  pack [--no-cache]                     pack the assets into dist/assets",
+  "  sizes [--json]                        print drawn sizes from the visual baselines",
   "  visual [--update] [--only <name>]     run tests/visual/index.ts: headless, pixels on a Mac",
   "    [--no-pixels | --pixels] [--webgl] [--no-verify-frames] [--dir tests/visual/baselines]",
   "    [--tests tests/visual/index.ts] [--url <url>]",
@@ -278,7 +289,7 @@ type Parsed = {
  * Tells whether a word is a command of the line that runs something.
  *
  * @param word - The first positional argument.
- * @returns True for `dev`, `build`, `native`, `keys`, `pack` and `visual`.
+ * @returns True for `dev`, `build`, `native`, `keys`, `pack`, `sizes` and `visual`.
  */
 function isCommand(word: string): word is Command {
   return Object.hasOwn(COMMAND_OPTIONS, word);
@@ -994,6 +1005,27 @@ async function runScan(parsed: Parsed, deps: CliDeps): Promise<number> {
 }
 
 /**
+ * Runs `moku-game sizes`: the drawn sizes of the textures from the visual baselines, printed as
+ * the blocks of `defineBundles` or as JSON with `--json`.
+ *
+ * @param parsed - The command line.
+ * @param deps - The process seams.
+ * @returns `0` once it printed, `1` when the game has no baseline.
+ * @throws {Error} When an argument is refused, the config or the scan fails, or a baseline is not a
+ *   describe file.
+ */
+async function runSizesCommand(parsed: Parsed, deps: CliDeps): Promise<number> {
+  refuseExtra(parsed, 0);
+
+  const settings = await loadSettings(parsed.root);
+
+  return runSizes(
+    { root: parsed.root, layers: settings.assets.layers, json: parsed.values.json === true },
+    deps
+  );
+}
+
+/**
  * The flags of `visual` that `parseVisualArgv` reads, in the order given, each value after its
  * flag: `--dir=shots` becomes `--dir shots`.
  *
@@ -1096,7 +1128,8 @@ function runBuildCommand(parsed: Parsed, deps: CliDeps): Promise<number> {
  * @returns The exit code.
  */
 async function runParsed(argv: readonly string[], parsed: Parsed, deps: CliDeps): Promise<number> {
-  const usesPlugins = parsed.command !== "keys" && parsed.command !== "pack";
+  const usesPlugins =
+    parsed.command !== "keys" && parsed.command !== "pack" && parsed.command !== "sizes";
 
   checkFiles("--preload", parsed.preload);
   if (usesPlugins) checkFiles("--serve-plugin", parsed.servePlugins);
@@ -1124,6 +1157,9 @@ async function runParsed(argv: readonly string[], parsed: Parsed, deps: CliDeps)
     case "pack": {
       return runScan(parsed, deps);
     }
+    case "sizes": {
+      return runSizesCommand(parsed, deps);
+    }
     case "visual": {
       return runVisualCommand(argv, parsed, deps);
     }
@@ -1141,7 +1177,7 @@ function printUsage(ui: CliUi): void {
 
 /**
  * Runs one `moku-game` command line: reads the command and its flags, then runs `dev`, `build`,
- * `native <verb>`, `keys`, `pack`, `visual` or `help`. Every failure is printed through the
+ * `native <verb>`, `keys`, `pack`, `sizes`, `visual` or `help`. Every failure is printed through the
  * console as a `[game] …` message; nothing exits the process.
  *
  * @param argv - The arguments after the bin.

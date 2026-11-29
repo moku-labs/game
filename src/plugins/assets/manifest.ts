@@ -610,39 +610,73 @@ export function sumMb(parts: readonly { mb: number }[]): number {
 }
 
 /**
- * Turns the nine-slice metadata of a file into the options `renderer.sync.textures.create` takes.
+ * Tells whether the code runs in a dev build: the dev warning of the drawn size lives only there, so its input is
+ * passed only there too.
+ *
+ * @returns True with `__MOKU_GAME_DEV__`.
+ */
+function isDevelopmentBuild(): boolean {
+  return typeof __MOKU_GAME_DEV__ !== "undefined" && __MOKU_GAME_DEV__;
+}
+
+/**
+ * Turns the metadata of a file packed in an atlas into the options `renderer.sync.textures.slice` takes: its
+ * nine-slice borders and, in a dev build, its drawn size.
  *
  * @param file - One file of a bundle.
  * @returns The options, or `undefined` for a plain file.
  * @example
  * ```ts
- * nineOf({ key: "ui.panel", path: "p.png", width: 256, height: 128, mb: 0.125,
+ * sliceOptionsOf({ key: "ui.panel", width: 256, height: 128, mb: 0,
  *   nine: { left: 48, top: 48, right: 48, bottom: 48 } }); // { nine: [48, 48, 48, 48] }
  * ```
  */
-export function nineOf(file: ManifestFile): CreateTextureOptions | undefined {
+export function sliceOptionsOf(file: ManifestFile): CreateTextureOptions | undefined {
   const nine = file.nine;
+  const drawn = isDevelopmentBuild() ? file.drawn : undefined;
 
-  if (nine === undefined) return undefined;
+  if (nine === undefined && drawn === undefined) return undefined;
 
-  return { nine: [nine.left, nine.top, nine.right, nine.bottom] };
+  return {
+    ...(nine === undefined
+      ? {}
+      : { nine: [nine.left, nine.top, nine.right, nine.bottom] as const }),
+    ...(drawn === undefined ? {} : { drawn })
+  };
 }
 
 /**
- * Turns the metadata of a loose texture into the options `io.createTexture` takes: its
- * nine-slice borders and whether it carries mipmaps.
+ * Turns the metadata of a loose texture into the options of a source the dev server serves: its nine-slice borders,
+ * whether it carries mipmaps and, in a dev build, its drawn size. No `size`: dev serves the sources, never shrunk, and
+ * a file the artist saved at another size must answer the new image (the hot swap of `swap.ts` loads through this).
  *
  * @param file - One file of a bundle.
- * @returns The options, or `undefined` for a file with neither.
+ * @returns The options.
  * @example
  * ```ts
- * textureOptionsOf({ key: "ep01.items.cup", path: "p.png", width: 336, height: 288, mb: 0.492, mips: true }); // { mips: true }
+ * sourceOptionsOf({ key: "ep01.items.cup", path: "p.png", width: 336, height: 288, mb: 0.492, mips: true });
+ * // { mips: true }
  * ```
  */
-export function textureOptionsOf(file: ManifestFile): CreateTextureOptions | undefined {
-  const nine = nineOf(file);
+export function sourceOptionsOf(file: ManifestFile): CreateTextureOptions {
+  return {
+    ...sliceOptionsOf(file),
+    ...(file.mips === true ? { mips: true as const } : {})
+  };
+}
 
-  if (file.mips !== true) return nine;
-
-  return { ...nine, mips: true };
+/**
+ * Turns the metadata of a loose texture into the options `io.createTexture` takes: `sourceOptionsOf` plus the size it
+ * answers, which is its source size whatever size the pack wrote the image at.
+ *
+ * @param file - One file of a bundle.
+ * @returns The options.
+ * @example
+ * ```ts
+ * textureOptionsOf({ key: "ep01.items.cup", path: "p.png", width: 336, height: 288, mb: 0.492, mips: true });
+ * // { mips: true, size: { width: 336, height: 288 } }
+ * ```
+ */
+export function textureOptionsOf(file: ManifestFile): CreateTextureOptions {
+  return { ...sourceOptionsOf(file), size: { width: file.width, height: file.height } };
 }
