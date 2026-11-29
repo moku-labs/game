@@ -325,6 +325,53 @@ export async function startArcs(): Promise<ArcStage> {
   return { mock, ring: ring as ShapeValue };
 }
 
+/** A started renderer with the album's pager: twelve dots, and the stored `Shape` of the one a frame tweens. */
+export type DotStage = {
+  mock: MockRenderer;
+  /** The `Shape` the world holds for the tweened dot, writable in place. */
+  dot: ShapeValue;
+};
+
+/**
+ * Starts the mock renderer with the album's pager dots (hot path 5): twelve rounded rectangles of 8 × 8 with a 1 u
+ * stroke, shape views. The pass that builds them has run and every change set is cleared; then one dot's change mark is
+ * made once, so every pass after it syncs that dot, as its width tween does from 8 to 18.
+ *
+ * @returns The stage.
+ */
+export async function startDots(): Promise<DotStage> {
+  const mock = createMockRenderer();
+
+  await mock.start();
+  mock.world.projection.setLayers([{ name: "items", sort: "none" }]);
+
+  const entities: Entity[] = [];
+
+  for (let index = 0; index < 12; index += 1) {
+    entities.push(
+      mock.world.ecs.spawn(OWNER, [
+        Layer({ name: "items" }),
+        Transform({ x: index * 24, y: 0 }),
+        Shape({ w: 8, h: 8, radius: 4, fill: 0xf4_ee_f0, stroke: 0xc7_9a_8f, strokeWidth: 1 })
+      ])
+    );
+  }
+
+  mock.modules.sync.pass();
+  mock.world.clearChanges();
+
+  const entity = entities[5] ?? 0;
+
+  mock.world.ecs.set(entity, Shape, { w: 12 });
+  mock.modules.sync.pass();
+
+  const dot = mock.world.ecs.get(entity, Shape);
+
+  if (dot === undefined) throw new Error("perf fixture: the dot has no Shape");
+
+  return { mock, dot: dot as ShapeValue };
+}
+
 /** A started renderer with hollow frames: twelve rim-only panels, and the stored `NineSlice` of the one a frame syncs. */
 export type HollowStage = {
   mock: MockRenderer;

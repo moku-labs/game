@@ -14,7 +14,7 @@ describe("a slot timer's ring among twelve", () => {
   );
 
   bench(
-    "a pass whose ring sweeps on: its arc built again",
+    "a pass whose ring sweeps on: its shape view moves its vertices",
     () => {
       ring.sweep = ring.sweep === 0.42 ? 0.43 : 0.42;
       moving.mock.modules.sync.pass();

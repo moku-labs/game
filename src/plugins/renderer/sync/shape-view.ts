@@ -16,7 +16,8 @@ import {
   rectPoints,
   roundRectPoints,
   strokeIndices,
-  strokeVertices
+  strokeVertices,
+  strokeWidthInto
 } from "./shape-mesh";
 
 /** The key of a shape view's parts: the registry symbol the host's pipe reads. */
@@ -68,6 +69,7 @@ type ShapeInput = {
 export type ShapeView = PixiContainer & {
   [PARTS]: Parts;
   tint: number;
+  readonly bounds: { minX: number; minY: number; maxX: number; maxY: number };
   draw(value: Readonly<ShapeInput>, fillColor: number): void;
   clear(): void;
 };
@@ -153,7 +155,9 @@ export function shapeViewClass(
 
     const floats = arcPoints(probePoints, sized.w, sized.h, sized.strokeWidth, OPEN_CIRCLE);
 
-    return strokeVertices(probePoints, floats, false, sized.strokeWidth, sizedCap, probe);
+    strokeWidthInto(probePoints, sized.strokeWidth);
+
+    return strokeVertices(probePoints, floats, false, sizedCap, probe);
   };
 
   /**
@@ -214,10 +218,10 @@ export function shapeViewClass(
 
     const vertices = geometry.vertices;
     const floats = used * 2;
-    const lastX = scratch[floats - 2] ?? 0;
-    const lastY = scratch[floats - 1] ?? 0;
+    const lastX = scratch[floats - 2] as number;
+    const lastY = scratch[floats - 1] as number;
 
-    for (let at = 0; at < floats; at++) vertices[at] = scratch[at] ?? 0;
+    for (let at = 0; at < floats; at++) vertices[at] = scratch[at] as number;
     for (let at = floats; at < vertices.length; at += 2) {
       vertices[at] = lastX;
       vertices[at + 1] = lastY;
@@ -238,6 +242,7 @@ export function shapeViewClass(
     private minY = 0;
     private maxX = 0;
     private maxY = 0;
+    private pad = 0;
 
     /** An empty view. */
     public constructor() {
@@ -265,7 +270,9 @@ export function shapeViewClass(
       let changed = false;
 
       parts.count = 0;
-      this.boundsOf(floats, hasStroke ? value.strokeWidth / 2 : 0);
+      // Half the stroke, in a field: a double handed to a call that is not inlined is boxed.
+      this.pad = hasStroke ? value.strokeWidth / 2 : 0;
+      this.boundsOf(floats);
 
       if (!arc && value.fillAlpha > 0 && floats > 0) {
         const used = fillVertices(points, floats, rect, scratch);
@@ -278,7 +285,9 @@ export function shapeViewClass(
       if (hasStroke) {
         const cap: LineCap = value.cap ?? "round";
         const closed = !arc || sweep >= 1;
-        const used = strokeVertices(points, floats, closed, value.strokeWidth, cap, scratch);
+        strokeWidthInto(points, value.strokeWidth);
+
+        const used = strokeVertices(points, floats, closed, cap, scratch);
 
         sized = arc ? value : undefined;
         sizedCap = cap;
@@ -323,7 +332,8 @@ export function shapeViewClass(
 
       if (parts.count > 0) parts.changed = true;
       parts.count = 0;
-      this.boundsOf(0, 0);
+      this.pad = 0;
+      this.boundsOf(0);
       this.onViewUpdate();
     }
 
@@ -331,17 +341,17 @@ export function shapeViewClass(
      * Keeps the bounds of the points, padded by half the stroke.
      *
      * @param floats - The floats of the points, from index 2.
-     * @param pad - Half the stroke width.
      */
-    private boundsOf(floats: number, pad: number): void {
+    private boundsOf(floats: number): void {
+      const pad = this.pad;
       let minX = Number.POSITIVE_INFINITY;
       let minY = Number.POSITIVE_INFINITY;
       let maxX = Number.NEGATIVE_INFINITY;
       let maxY = Number.NEGATIVE_INFINITY;
 
       for (let at = 2; at < floats + 2; at += 2) {
-        const x = points[at] ?? 0;
-        const y = points[at + 1] ?? 0;
+        const x = points[at] as number;
+        const y = points[at + 1] as number;
 
         if (x < minX) minX = x;
         if (y < minY) minY = y;

@@ -578,4 +578,57 @@ describe("sync shapes", () => {
     expect(mock.ctx.state.sync.pools.get("Shape:")).toContain(graphics);
     expect(graphics.tint).toBe(0xff_ff_ff);
   });
+
+  // Bug: a pooled shape view keeps its tint, or its parts and bounds, and the next shape drawn on it inherits them.
+  it("gives a pooled shape view back white and empty, and draws it again on reuse", async () => {
+    const mock = await started();
+    const pill = mock.world.ecs.spawn(owner, [
+      Layer({ name: "items" }),
+      Transform(),
+      Shape({ w: 40, h: 20, radius: 10, fill: 0x12_34_56 })
+    ]);
+
+    mock.modules.sync.pass();
+
+    const { object } = shapeViewOf(mock, pill);
+
+    mock.world.ecs.despawn(pill);
+    mock.modules.sync.pass();
+
+    expect(mock.ctx.state.sync.pools.get("Shape.hollow:")).toContain(object);
+    expect(object.tint).toBe(0xff_ff_ff);
+    expect(object.bounds.maxX).toBe(0);
+
+    const next = mock.world.ecs.spawn(owner, [
+      Layer({ name: "items" }),
+      Transform(),
+      Shape({ w: 18, h: 8, radius: 4, stroke: 0xc7_9a_8f, strokeWidth: 1 })
+    ]);
+
+    mock.modules.sync.pass();
+
+    expect(shapeViewOf(mock, next).object).toBe(object);
+    expect(shapeViewOf(mock, next).parts.map(part => part.layout)).toEqual(["fan", "strip"]);
+    expect(shapeViewOf(mock, next).bounds.maxX).toBe(18.5);
+  });
+
+  // Bug: a rounded fill-only shape that gets a dash stays a shape view, which draws no dash, or moves to a Graphics that
+  // is never drawn.
+  it("draws the Graphics a rounded shape moves to when it gets a dash", async () => {
+    const mock = await started();
+    const pill = mock.world.ecs.spawn(owner, [
+      Layer({ name: "items" }),
+      Transform(),
+      Shape({ w: 40, h: 20, radius: 10, fill: 0x12_34_56 })
+    ]);
+
+    mock.modules.sync.pass();
+    mock.world.ecs.set(pill, Shape, { dash: 6 });
+    mock.modules.sync.pass();
+
+    expect(graphicsOf(mock, pill).ops).toEqual([
+      { op: "roundRect", x: 0, y: 0, width: 40, height: 20, radius: 10 }
+    ]);
+    expect(graphicsOf(mock, pill).tint).toBe(0x12_34_56);
+  });
 });

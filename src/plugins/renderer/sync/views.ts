@@ -1180,7 +1180,8 @@ function drawShapeView(
  * Gives a shape view the other object when a write moved its shape across `drawnByShapeView` (a dash, a triangle, a
  * plain rectangle one way; an arc, a radius or a stroke the other): the view gets its wrapper first, then the other
  * kind takes the old object's place in it, out of its pool or new, and the old one goes back to its own pool, as
- * `swapSlice` does for a nine-slice. The caller draws the new object in full.
+ * `swapSlice` does for a nine-slice. The field that moved it differs from the drawn copy, so the caller draws the new
+ * object in full.
  *
  * @param sctx - Domain context of the sync module.
  * @param entity - The entity.
@@ -1207,11 +1208,24 @@ function swapShape(sctx: SyncCtx, entity: Entity, view: View, toView: boolean): 
   state.entityOf.delete(old);
   state.entityOf.set(next, entity);
   view.object = next;
-  view.drawn = undefined;
   releaseObject(sctx, old, view.poolKey);
   view.poolKey = poolKey;
   writeRenderable(view);
   applyTransform(sctx, entity, view);
+}
+
+/**
+ * Writes a shape's box into the hit box its view owns, from the value itself: a width or a height handed to a call
+ * that is not inlined is boxed when it is a fraction, as a pager dot's tween is (hot path 5).
+ *
+ * @param box - The hit box of the view.
+ * @param value - The shape value.
+ */
+function writeShapeBox(box: HitBox, value: Readonly<ShapeValue>): void {
+  box.x = 0;
+  box.y = 0;
+  box.width = value.w;
+  box.height = value.h;
 }
 
 /**
@@ -1257,7 +1271,7 @@ export function applyShape(sctx: SyncCtx, entity: Entity, view: View): void {
   else if (!empty && isGraphics(object)) drawShape(sctx, entity, view, object, value);
 
   applyAlpha(sctx, entity, view, value);
-  writeHitBox(view.hitBox, value.w, value.h);
+  writeShapeBox(view.hitBox, value);
   applyClip(sctx, entity, view, value);
 }
 
