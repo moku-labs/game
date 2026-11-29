@@ -1030,7 +1030,10 @@ export function createSyncApi(ctx: RendererCtx, deps: SyncDeps): SyncModule {
 
     releaseStep: (): void => releaseStep(sctx),
 
-    checkDrawnSize: (now: number): void => checkDrawnSize(sctx, now),
+    checkDrawnSize: (now: number): void => {
+      // Inline and positive: a production `define` folds the guard, and `drawn.ts` leaves the bundle.
+      if (typeof __MOKU_GAME_DEV__ !== "undefined" && __MOKU_GAME_DEV__) checkDrawnSize(sctx, now);
+    },
 
     freedCount: (): number => state.release.freed.size,
 

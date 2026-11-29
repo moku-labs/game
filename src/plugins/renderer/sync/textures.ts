@@ -163,13 +163,14 @@ function noteDrawn(state: SyncState, texture: PixiTexture, drawn: number | undef
 }
 
 /**
- * Tells whether a loose image needs a wrapper that answers another size: the packer wrote it smaller than `size`.
+ * Tells whether a loose image needs a wrapper that answers another size: the packer wrote it smaller than `size`, so
+ * it is no larger than `size` on either axis and smaller on at least one.
  *
  * @param image - The size of the decoded image.
  * @param image.width - Its width in pixels.
  * @param image.height - Its height in pixels.
  * @param size - The size the texture answers, when given.
- * @returns True when the image is smaller on an axis.
+ * @returns True when the image is smaller on an axis and larger on none.
  * @example
  * ```ts
  * isPackedSmaller({ width: 600, height: 450 }, { width: 1600, height: 1200 }); // true
@@ -179,7 +180,12 @@ function isPackedSmaller(
   image: { width: number; height: number },
   size: { width: number; height: number } | undefined
 ): size is { width: number; height: number } {
-  return size !== undefined && (image.width < size.width || image.height < size.height);
+  return (
+    size !== undefined &&
+    image.width <= size.width &&
+    image.height <= size.height &&
+    (image.width < size.width || image.height < size.height)
+  );
 }
 
 /**

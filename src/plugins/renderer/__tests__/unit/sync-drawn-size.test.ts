@@ -1,5 +1,6 @@
 import * as pixi from "pixi.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { Layer } from "../../../world/ecs/define";
 import type { AnyComponentValue, Entity, LayerSpec } from "../../../world/types";
 import { Parent, Sprite, Transform } from "../../components";
 import type { PixiTexture } from "../../types";
@@ -188,7 +189,7 @@ describe("the dev warning of the drawn size", () => {
     expect(mock.world.projection.build([], OWNER, LAYERS, 4)).toBe(true);
 
     const spawn = (components: AnyComponentValue[]): Entity => {
-      const entity = mock.world.ecs.spawn(OWNER, components);
+      const entity = mock.world.ecs.spawn(OWNER, [Layer({ name: "items" }), ...components]);
 
       mock.world.projection.adopt(entity);
 
@@ -212,11 +213,17 @@ describe("the dev warning of the drawn size", () => {
 
     expect(stage.warnings()).toEqual([]);
 
-    // The control: the key itself is walked, a live view of it at the same scale warns.
-    stage.drawn.spawn(...sprite("items.bow", 2));
+    // The control: the same views on the stage are walked, and the key warns.
+    mock.world.projection.setLayers(LAYERS);
+    mock.world.projection.commit();
+    stage.frameAt(1000);
     stage.frameAt(1000);
 
     expect(stage.warnings()).toEqual([[MESSAGE, { key: "items.bow", drawn: 100, onScreen: 200 }]]);
+    // The views were attached, not dropped for a layer they lack.
+    expect(
+      vi.mocked(mock.log.warn).mock.calls.some(call => String(call[0]).includes("unknown layer"))
+    ).toBe(false);
   });
 
   // Bug: a view at alpha 0, drawn nowhere, warns.

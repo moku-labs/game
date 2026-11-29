@@ -56,7 +56,8 @@ export function withDeps(ctx: KernelSlice): RendererCtx {
  * @param modules - The modules.
  */
 function checkDrawnSizes(ctx: RendererCtx, modules: Modules): void {
-  // Inline and positive: a production `define` folds the guard, and `drawn.ts` leaves the bundle.
+  // The guard that drops `drawn.ts` from a release bundle is in the `sync` API's `checkDrawnSize`; this one keeps the
+  // clock read and the call out of a release frame.
   if (typeof __MOKU_GAME_DEV__ !== "undefined" && __MOKU_GAME_DEV__) {
     modules.sync.checkDrawnSize(ctx.deps.clock.now());
   }

@@ -21,7 +21,7 @@ const KEYS = 10;
  * @returns One walk of the dev check of the drawn size.
  */
 export async function drawnBoard(): Promise<() => void> {
-  const drawn = await startDrawn({ onDemand: false, builds: true });
+  const drawn = await startDrawn({ onDemand: false, builds: true, dev: true });
   const { mock } = drawn;
   const page = new pixi.Texture({ source: new pixi.TextureSource({ width: 1024, height: 1024 }) });
   const textures = new Map<string, PixiTexture>();
@@ -49,7 +49,12 @@ export async function drawnBoard(): Promise<() => void> {
 
   sync.checkDrawnSize(now);
 
-  if (state.byKey.size !== KEYS || state.views.size < VIEWS || state.drawnWarned.size > 0) {
+  if (
+    state.drawnCheckAt === 0 ||
+    state.byKey.size !== KEYS ||
+    state.views.size < VIEWS ||
+    state.drawnWarned.size > 0
+  ) {
     throw new Error(
       "perf fixture: the drawn board does not walk 200 views of 10 keys at a legal size"
     );

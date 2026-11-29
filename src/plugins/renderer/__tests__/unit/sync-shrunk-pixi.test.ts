@@ -184,6 +184,16 @@ describe("T15: a loose texture packed smaller", () => {
     // Pixi's own texture: its `orig` is its frame.
     expect(texture.orig).toBe(texture.frame);
   });
+
+  // Bug: a `size` smaller than the image on one axis still wraps, so the picture is drawn at a size that is not its source's.
+  it("makes no wrapper for an image larger than `size` on one axis", () => {
+    // The image is 336 x 288: smaller than 672 across, larger than 200 down.
+    const texture = createTexture(readyHost(), bitmap(), { size: { width: 672, height: 200 } });
+
+    expect(texture.width).toBe(336);
+    expect(texture.height).toBe(288);
+    expect(texture.orig).toBe(texture.frame);
+  });
 });
 
 describe("T16: the cover crop of a texture packed smaller", () => {
