@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Layer } from "../../../world/ecs/define";
-import type { Entity } from "../../../world/types";
 import { Shape, type ShapeValue, Transform } from "../../components";
 import { paintShape } from "../../sync/shape-path";
 import type { PixiGraphics } from "../../types";
 import { type FakeDrawOp, FakeGraphics } from "../fake-pixi";
 import { createMockRenderer, type MockRenderer } from "../mock-renderer";
+import { leftOf, partsOf, shapeViewOf } from "../shape-view-probe";
 
 // ---------------------------------------------------------------------------
 // Unit test: the arc of a `Shape` (F30). Its geometry on a recording graphics, and how the sync draws it: once, again
@@ -65,21 +65,6 @@ async function started(): Promise<MockRenderer> {
   mock.modules.sync.pass();
 
   return mock;
-}
-
-/**
- * The recording graphics of an entity's view.
- *
- * @param mock - The started renderer.
- * @param entity - The entity.
- * @returns Its graphics.
- */
-function graphicsOf(mock: MockRenderer, entity: Entity): FakeGraphics {
-  const object = mock.ctx.state.sync.views.get(entity)?.object;
-
-  if (object === undefined) throw new Error("the view is missing");
-
-  return object as unknown as FakeGraphics;
 }
 
 describe("the geometry of an arc", () => {
@@ -168,33 +153,33 @@ describe("the sync of an arc", () => {
 
     mock.modules.sync.pass();
 
-    const graphics = graphicsOf(mock, timer);
-
-    expect(graphics.clears).toBe(1);
+    expect(shapeViewOf(mock, timer).draws).toBe(1);
 
     mock.world.clearChanges();
     mock.modules.sync.pass();
     mock.world.ecs.set(timer, Shape, { alpha: 0.5 });
     mock.modules.sync.pass();
 
-    expect(graphics.clears).toBe(1);
-    expect(graphics.alpha).toBe(0.5);
+    expect(shapeViewOf(mock, timer).draws).toBe(1);
+    expect(shapeViewOf(mock, timer).alpha).toBe(0.5);
 
     mock.world.ecs.set(timer, Shape, { sweep: 0.5 });
     mock.modules.sync.pass();
     mock.modules.sync.pass();
 
-    expect(graphics.clears).toBe(2);
-    expect(pointsOf(graphics).at(-1)?.y).toBeCloseTo(95);
+    // Half the ring ends at 6 o'clock: (50, 95), half the stroke below it.
+    expect(shapeViewOf(mock, timer).draws).toBe(2);
+    expect(shapeViewOf(mock, timer).bounds.maxY).toBeCloseTo(100);
+    // A round end reaches half the stroke past 12 o'clock, to the left of the circle's top.
+    expect(leftOf(partsOf(mock, timer)[0])).toBeCloseTo(45);
 
     mock.world.ecs.set(timer, Shape, { cap: "butt" });
     mock.modules.sync.pass();
 
-    expect(graphics.clears).toBe(3);
-    expect(graphics.strokes).toEqual([{ color: 0xc8_a1_5a, width: 10, cap: "butt" }]);
+    expect(shapeViewOf(mock, timer).draws).toBe(3);
+    expect(leftOf(partsOf(mock, timer)[0])).toBeGreaterThan(49);
   });
 
-  // Bug: an arc is built again for a field it never draws (fill, fill alpha, radius, dash), or not for its stroke.
   it("builds an arc again for a new stroke, never for a new fill, fill alpha, radius or dash", async () => {
     const mock = await started();
     const timer = mock.world.ecs.spawn(owner, [
@@ -205,21 +190,23 @@ describe("the sync of an arc", () => {
 
     mock.modules.sync.pass();
 
-    const graphics = graphicsOf(mock, timer);
+    const drawn = shapeViewOf(mock, timer);
 
     mock.world.ecs.set(timer, Shape, { fill: 0x10_20_30, fillAlpha: 0.5, radius: 12, dash: 6 });
     mock.modules.sync.pass();
 
-    expect(graphics.clears).toBe(1);
+    expect(shapeViewOf(mock, timer).object).toBe(drawn.object);
+    expect(shapeViewOf(mock, timer).draws).toBe(1);
 
     mock.world.ecs.set(timer, Shape, { stroke: 0x33_66_99 });
     mock.modules.sync.pass();
 
-    expect(graphics.clears).toBe(2);
-    expect(graphics.strokes).toEqual([{ color: 0x33_66_99, width: 10, cap: "round" }]);
+    expect(shapeViewOf(mock, timer).draws).toBe(2);
+    expect(shapeViewOf(mock, timer).parts).toEqual([
+      { color: 0x33_66_99, alpha: 1, layout: "strip" }
+    ]);
   });
 
-  // Bug: an arc that draws nothing (sweep 0, no stroke width) stays in Pixi's build, or stays out of it once it draws.
   it("takes an arc that draws nothing out of the build, and puts it back when it sweeps again", async () => {
     const mock = await started();
     const timer = mock.world.ecs.spawn(owner, [
@@ -230,23 +217,22 @@ describe("the sync of an arc", () => {
 
     mock.modules.sync.pass();
 
-    const graphics = graphicsOf(mock, timer);
+    const { object } = shapeViewOf(mock, timer);
 
-    expect(graphics.renderable).toBe(false);
+    expect(object.renderable).toBe(false);
 
     mock.world.ecs.set(timer, Shape, { sweep: 0.3 });
     mock.modules.sync.pass();
 
-    expect(graphics.renderable).toBe(true);
-    expect(pointsOf(graphics).length).toBeGreaterThan(0);
+    expect(object.renderable).toBe(true);
+    expect(shapeViewOf(mock, timer).parts).toHaveLength(1);
 
     mock.world.ecs.set(timer, Shape, { strokeWidth: 0 });
     mock.modules.sync.pass();
 
-    expect(graphics.renderable).toBe(false);
+    expect(object.renderable).toBe(false);
   });
 
-  // Bug: the mask of a clipping arc is the arc's stroke path, or a rectangle rounded by the radius an arc ignores.
   it("clips the children of an arc to its box", async () => {
     const mock = await started();
     const frame = mock.world.ecs.spawn(owner, [

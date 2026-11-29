@@ -886,6 +886,67 @@ export type FakePaint = {
 };
 
 /** A fake Pixi graphics: it records what was drawn and how often it was cleared. */
+/**
+ * A fake Pixi view container, the base of the renderer's shape view: its bounds, filled by the subclass's
+ * `updateBounds` when they are read after a view update, its round-pixels switch, and how often its view updated.
+ */
+export class FakeViewContainer extends FakeContainer {
+  public tint = 0xff_ff_ff;
+  public blendMode = INHERIT_BLEND;
+  public readonly renderPipeId: string = "";
+  public _roundPixels: 0 | 1 = 0;
+  /** How often `onViewUpdate` ran: a write Pixi would pack again. */
+  public viewUpdates = 0;
+  protected _bounds = new FakeBounds();
+  private boundsDirty = true;
+
+  /** The local bounds, from `updateBounds` after a view update, as Pixi's getter reads them. */
+  public get bounds(): FakeBounds {
+    if (this.boundsDirty) {
+      this.updateBounds();
+      this.boundsDirty = false;
+    }
+
+    return this._bounds;
+  }
+
+  /** Whether the view rounds its vertices to pixels. */
+  public get roundPixels(): boolean {
+    return this._roundPixels === 1;
+  }
+
+  public set roundPixels(value: boolean) {
+    this._roundPixels = value ? 1 : 0;
+  }
+
+  /** Counts a view update and marks the bounds stale. */
+  protected onViewUpdate(): void {
+    this.viewUpdates += 1;
+    this.boundsDirty = true;
+  }
+
+  /** Nothing to bound in the base. */
+  protected updateBounds(): void {
+    // A subclass writes `_bounds`.
+  }
+}
+
+/** A fake of Pixi's batchable graphics element: the plain fields the default batcher reads. */
+export class FakeBatchableGraphics {
+  public renderable: unknown = null;
+  public texture: unknown = null;
+  public batcherName = "default";
+  public attributeOffset = 0;
+  public attributeSize = 0;
+  public indexOffset = 0;
+  public indexSize = 0;
+  public baseColor = 0xff_ff_ff;
+  public alpha = 1;
+  public roundPixels: 0 | 1 = 0;
+  public geometryData: unknown = null;
+  public _batcher: { updateElement(element: unknown): void } | null = null;
+}
+
 export class FakeGraphics extends FakeContainer {
   public tint = 0xff_ff_ff;
   public blendMode = INHERIT_BLEND;
@@ -2489,6 +2550,8 @@ export function createFakePixi(
     TexturePool: new FakeTexturePool(),
     Rectangle: FakeRectangle,
     Graphics: FakeGraphics,
+    ViewContainer: FakeViewContainer,
+    BatchableGraphics: FakeBatchableGraphics,
     BitmapFont: FakeBitmapFont,
     BitmapText: FakeBitmapText,
     Cache: fakeCache,

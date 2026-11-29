@@ -9,6 +9,7 @@ import { installRebindingRenderGroupPipe } from "./render-group";
 import { installLazyCanvasPass } from "./render-pass";
 import { devicePixels, targetResolution } from "./resolution";
 import { installSdfText } from "./sdf-text";
+import { installShapePipe } from "./shape-pipe";
 import { createPoolState } from "./state";
 import type { HostDeps, HostState, InstallCounting } from "./types";
 
@@ -245,6 +246,8 @@ export async function createApplication(
   // The engine's swaps of Pixi classes go in before `new Application()`: Pixi builds its systems inside `init`.
   state.pixi = pixi;
   installTextBatch(ctx, pixi);
+  // The pipe the shape views draw through (hot path 5): it has no fallback, a module that cannot take it fails here.
+  installShapePipe(pixi);
   installCounting(ctx, pixi, deps);
   installRenderGroup(ctx, pixi);
   installRenderPass(ctx, pixi);

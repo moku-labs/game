@@ -4,6 +4,7 @@ import type { Entity, LayerSort } from "../../../world/types";
 import { Parent, Shape, Sprite, Transform } from "../../components";
 import type { FakeContainer, FakeGraphics } from "../fake-pixi";
 import { createMockRenderer, type MockRenderer } from "../mock-renderer";
+import { shapeViewOf } from "../shape-view-probe";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -55,30 +56,26 @@ describe("sync shapes", () => {
 
     mock.modules.sync.pass();
 
-    const graphics = graphicsOf(mock, entity);
+    const drawn = shapeViewOf(mock, entity);
 
     expect(mock.ctx.state.sync.views.get(entity)?.kind).toBe("Shape");
-    expect(graphics.clears).toBe(1);
-    expect(graphics.ops).toEqual([
-      { op: "roundRect", x: 0, y: 0, width: 200, height: 100, radius: 12 }
-    ]);
-    // A fill-only shape is drawn white and coloured by its tint (spec 26 R2.1).
-    expect(graphics.fills).toEqual([{ color: 0xff_ff_ff }]);
-    expect(graphics.tint).toBe(0x10_20_30);
-    expect(graphics.alpha).toBe(0.5);
+    expect(drawn.draws).toBe(1);
+    // A fill-only shape is drawn white and coloured by its tint (spec 26 R2.1): one fan, Pixi's fill of a round rect.
+    expect(drawn.parts).toEqual([{ color: 0xff_ff_ff, alpha: 1, layout: "fan" }]);
+    expect(drawn.bounds).toEqual({ minX: 0, minY: 0, maxX: 200, maxY: 100 });
+    expect(drawn.tint).toBe(0x10_20_30);
+    expect(drawn.alpha).toBe(0.5);
 
     mock.world.clearChanges();
     mock.modules.sync.pass();
 
-    expect(graphics.clears).toBe(1);
+    expect(shapeViewOf(mock, entity).draws).toBe(1);
 
     mock.world.ecs.set(entity, Shape, { w: 210 });
     mock.modules.sync.pass();
 
-    expect(graphics.clears).toBe(2);
-    expect(graphics.ops).toEqual([
-      { op: "roundRect", x: 0, y: 0, width: 210, height: 100, radius: 12 }
-    ]);
+    expect(shapeViewOf(mock, entity).draws).toBe(2);
+    expect(shapeViewOf(mock, entity).bounds.maxX).toBe(210);
   });
 
   it("draws a plain rectangle without a radius and strokes only when asked", async () => {
@@ -98,7 +95,12 @@ describe("sync shapes", () => {
 
     expect(graphicsOf(mock, plain).ops[0]?.op).toBe("rect");
     expect(graphicsOf(mock, plain).strokes).toEqual([]);
-    expect(graphicsOf(mock, outlined).strokes).toEqual([{ color: 0xff_00_00, width: 4 }]);
+    // The stroked one is a shape view: the rectangle's two triangles, then the stroke's strip, half its width out.
+    expect(shapeViewOf(mock, outlined).parts).toEqual([
+      { color: 0xff_ff_ff, alpha: 1, layout: "rect" },
+      { color: 0xff_00_00, alpha: 1, layout: "strip" }
+    ]);
+    expect(shapeViewOf(mock, outlined).bounds).toEqual({ minX: -2, minY: -2, maxX: 66, maxY: 34 });
   });
 
   it("draws only the stroke of a shape whose fill alpha is 0", async () => {
@@ -111,14 +113,11 @@ describe("sync shapes", () => {
 
     mock.modules.sync.pass();
 
-    const graphics = graphicsOf(mock, ring);
+    const drawn = shapeViewOf(mock, ring);
 
-    expect(graphics.ops).toEqual([
-      { op: "roundRect", x: 0, y: 0, width: 140, height: 140, radius: 24 }
-    ]);
-    expect(graphics.fills).toEqual([]);
-    expect(graphics.strokes).toEqual([{ color: 0xff_c2_33, width: 6 }]);
-    expect(graphics.alpha).toBe(1);
+    expect(drawn.parts).toEqual([{ color: 0xff_c2_33, alpha: 1, layout: "strip" }]);
+    expect(drawn.bounds).toEqual({ minX: -3, minY: -3, maxX: 143, maxY: 143 });
+    expect(drawn.alpha).toBe(1);
   });
 
   it("fills with the fill alpha, apart from the alpha of the whole shape", async () => {
@@ -336,7 +335,10 @@ describe("sync shapes", () => {
     mock.modules.sync.pass();
 
     const view = mock.ctx.state.sync.views.get(frame);
-    expect(graphicsOf(mock, frame).strokes).toHaveLength(1);
+    expect(shapeViewOf(mock, frame).parts.at(-1)).toMatchObject({
+      color: 0xff_c2_33,
+      layout: "strip"
+    });
     expect(view?.object.parent).toBe(view?.wrapper);
     expect(masked(view?.object)).toBe(false);
     expect(graphicsOf(mock, child).parent).toBe(view?.clipped);
@@ -355,7 +357,7 @@ describe("sync shapes", () => {
 
     const mask = mock.ctx.state.sync.views.get(frame)?.mask as unknown as FakeGraphics | undefined;
 
-    expect(graphicsOf(mock, frame).fills).toEqual([]);
+    expect(shapeViewOf(mock, frame).parts.map(part => part.layout)).toEqual(["strip"]);
     expect(mask?.fills).toEqual([{ color: 0xff_ff_ff }]);
   });
 
@@ -469,15 +471,14 @@ describe("sync shapes", () => {
     ]);
 
     mock.modules.sync.pass();
-
-    const graphics = graphicsOf(mock, pill);
-
     mock.world.ecs.set(pill, Shape, { fill: 0x00_ff_00 });
     mock.modules.sync.pass();
 
-    expect(graphics.clears).toBe(1);
-    expect(graphics.tint).toBe(0x00_ff_00);
-    expect(graphics.fills).toEqual([{ color: 0xff_ff_ff }]);
+    const drawn = shapeViewOf(mock, pill);
+
+    expect(drawn.draws).toBe(1);
+    expect(drawn.tint).toBe(0x00_ff_00);
+    expect(drawn.parts).toEqual([{ color: 0xff_ff_ff, alpha: 1, layout: "fan" }]);
   });
 
   it("keeps the fill of a stroked shape in its path, under a white tint", async () => {
@@ -490,21 +491,21 @@ describe("sync shapes", () => {
 
     mock.modules.sync.pass();
 
-    const graphics = graphicsOf(mock, chip);
-
-    expect(graphics.fills).toEqual([{ color: 0x10_20_30 }]);
-    expect(graphics.strokes).toEqual([{ color: 0xff_00_00, width: 2 }]);
-    expect(graphics.tint).toBe(0xff_ff_ff);
+    expect(shapeViewOf(mock, chip).parts).toEqual([
+      { color: 0x10_20_30, alpha: 1, layout: "rect" },
+      { color: 0xff_00_00, alpha: 1, layout: "strip" }
+    ]);
+    expect(shapeViewOf(mock, chip).tint).toBe(0xff_ff_ff);
 
     mock.world.ecs.set(chip, Shape, { fill: 0x00_ff_00 });
     mock.modules.sync.pass();
 
-    expect(graphics.clears).toBe(2);
-    expect(graphics.fills).toEqual([{ color: 0x00_ff_00 }]);
-    expect(graphics.tint).toBe(0xff_ff_ff);
+    expect(shapeViewOf(mock, chip).draws).toBe(2);
+    expect(shapeViewOf(mock, chip).parts[0]?.color).toBe(0x00_ff_00);
+    expect(shapeViewOf(mock, chip).tint).toBe(0xff_ff_ff);
   });
 
-  it("redraws once when a shape switches between stroked and fill-only", async () => {
+  it("moves a plain rectangle to a shape view when it gets a stroke, and back to its Graphics without it", async () => {
     const mock = await started();
     const chip = mock.world.ecs.spawn(owner, [
       Layer({ name: "items" }),
@@ -520,16 +521,22 @@ describe("sync shapes", () => {
     mock.modules.sync.pass();
     mock.modules.sync.pass();
 
-    expect(graphics.clears).toBe(2);
-    expect(graphics.fills).toEqual([{ color: 0x10_20_30 }]);
-    expect(graphics.tint).toBe(0xff_ff_ff);
+    const stroked = shapeViewOf(mock, chip);
+
+    expect(stroked.draws).toBe(1);
+    expect(stroked.parts[0]).toEqual({ color: 0x10_20_30, alpha: 1, layout: "rect" });
+    expect(stroked.tint).toBe(0xff_ff_ff);
+    expect(mock.ctx.state.sync.pools.get("Shape:")).toContain(graphics);
 
     mock.world.ecs.set(chip, Shape, { strokeWidth: 0 });
     mock.modules.sync.pass();
 
+    // The graphics comes back out of its pool, drawn white again and tinted; the view goes to its own pool.
+    expect(graphicsOf(mock, chip)).toBe(graphics);
     expect(graphics.clears).toBe(3);
     expect(graphics.fills).toEqual([{ color: 0xff_ff_ff }]);
     expect(graphics.tint).toBe(0x10_20_30);
+    expect(mock.ctx.state.sync.pools.get("Shape.hollow:")).toContain(stroked.object);
   });
 
   it("writes the hit box of a changed shape into the object it had", async () => {
@@ -570,5 +577,80 @@ describe("sync shapes", () => {
 
     expect(mock.ctx.state.sync.pools.get("Shape:")).toContain(graphics);
     expect(graphics.tint).toBe(0xff_ff_ff);
+  });
+
+  // Bug: a pooled shape view keeps its tint, or its parts and bounds, and the next shape drawn on it inherits them.
+  it("gives a pooled shape view back white and empty, and draws it again on reuse", async () => {
+    const mock = await started();
+    const pill = mock.world.ecs.spawn(owner, [
+      Layer({ name: "items" }),
+      Transform(),
+      Shape({ w: 40, h: 20, radius: 10, fill: 0x12_34_56 })
+    ]);
+
+    mock.modules.sync.pass();
+
+    const { object } = shapeViewOf(mock, pill);
+
+    mock.world.ecs.despawn(pill);
+    mock.modules.sync.pass();
+
+    expect(mock.ctx.state.sync.pools.get("Shape.hollow:")).toContain(object);
+    expect(object.tint).toBe(0xff_ff_ff);
+    expect(object.bounds.maxX).toBe(0);
+
+    const next = mock.world.ecs.spawn(owner, [
+      Layer({ name: "items" }),
+      Transform(),
+      Shape({ w: 18, h: 8, radius: 4, stroke: 0xc7_9a_8f, strokeWidth: 1 })
+    ]);
+
+    mock.modules.sync.pass();
+
+    expect(shapeViewOf(mock, next).object).toBe(object);
+    expect(shapeViewOf(mock, next).parts.map(part => part.layout)).toEqual(["fan", "strip"]);
+    expect(shapeViewOf(mock, next).bounds.maxX).toBe(18.5);
+  });
+
+  // Bug: a rounded fill-only shape that gets a dash stays a shape view, which draws no dash, or moves to a Graphics that
+  // is never drawn.
+  it("draws the Graphics a rounded shape moves to when it gets a dash", async () => {
+    const mock = await started();
+    const pill = mock.world.ecs.spawn(owner, [
+      Layer({ name: "items" }),
+      Transform(),
+      Shape({ w: 40, h: 20, radius: 10, fill: 0x12_34_56 })
+    ]);
+
+    mock.modules.sync.pass();
+    mock.world.ecs.set(pill, Shape, { dash: 6 });
+    mock.modules.sync.pass();
+
+    expect(graphicsOf(mock, pill).ops).toEqual([
+      { op: "roundRect", x: 0, y: 0, width: 40, height: 20, radius: 10 }
+    ]);
+    expect(graphicsOf(mock, pill).tint).toBe(0x12_34_56);
+  });
+
+  // Bug: a shape that is empty when it moves to the other object keeps the old object's drawn copy, so when it comes
+  // back to the same value the cleared object is never drawn again.
+  it("draws an outline that left for a Graphics while empty when it comes back", async () => {
+    const mock = await started();
+    const ring = mock.world.ecs.spawn(owner, [
+      Layer({ name: "items" }),
+      Transform(),
+      Shape({ w: 60, h: 30, fillAlpha: 0, stroke: 0xff_00_00, strokeWidth: 2 })
+    ]);
+
+    mock.modules.sync.pass();
+    mock.world.ecs.set(ring, Shape, { strokeWidth: 0 });
+    mock.modules.sync.pass();
+    mock.world.ecs.set(ring, Shape, { strokeWidth: 2 });
+    mock.modules.sync.pass();
+
+    expect(shapeViewOf(mock, ring).parts).toEqual([
+      { color: 0xff_00_00, alpha: 1, layout: "strip" }
+    ]);
+    expect(shapeViewOf(mock, ring).object.renderable).toBe(true);
   });
 });

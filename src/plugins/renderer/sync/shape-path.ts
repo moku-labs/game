@@ -32,7 +32,7 @@ const TWELVE = -Math.PI / 2;
  * radiusOf({ ...Shape.defaults, w: 100, h: 20, radius: 40 }); // 10
  * ```
  */
-function radiusOf(value: Readonly<ShapeValue>): number {
+export function radiusOf(value: Readonly<ShapeValue>): number {
   return Math.max(0, Math.min(value.radius, value.w / 2, value.h / 2));
 }
 

@@ -234,6 +234,14 @@ export const BUDGET = {
   // Change 2026-10-19-glass-arc, A2: a pass that syncs a still slot-timer ring (its Shape in the change set, nothing of
   // it changed). New, measured 0 B: the drawn fields are compared and no path is built; a sweep that moves builds it.
   arcStill: 0,
+  // Hot path 5: a pass whose ring sweeps on. Before, its `Graphics` was cleared and stroked again, Pixi's path and
+  // polyline built anew (and the stage's draw list rebuilt on the GPU side). Now its shape view writes Pixi's vertices
+  // into buffers made once. New, measured 0 B.
+  arcSweep: 0,
+  // Hot path 5: a pass whose pager dot tweens its width, a shape view's fill and stroke written in place. New, 0 B.
+  dotTween: 0,
+  // Hot path 5: one draw of a shape view of the real Pixi module, a dot's width moved: its points, fan and strip. 0 B.
+  shapeViewDraw: 0,
   // Change 2026-10-20-overlay-hold, H2: the asks of 20 endless loops under a resting sheet with `hold: true` over a
   // sharp ward. New, measured 0 B: the owner's record read from the map and one boolean written on the range.
   loopsHeldHold: 0,
