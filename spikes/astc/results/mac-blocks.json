@@ -1,0 +1,3 @@
+{"date":"2026-11-29","where":"Mac, Claude browser pane, Chrome 156, WebGPU","features":["texture-compression-bc","texture-compression-astc-sliced-3d","texture-compression-unaligned","texture-compression-astc","texture-compression-etc2","texture-compression-bc-sliced-3d"],
+"pixi_as_is":{"4x4 256":"ok","5x5 255":"writeTexture: data layout 51816 > 41616","6x6 252":"writeTexture: 42000 > 28224","6x6 256":"createTexture: size not a multiple of block","8x8 256":"writeTexture: 32256 > 16384","10x10 250":"writeTexture","12x12 252":"writeTexture"},
+"extension_uploader":{"4x4 256":"ok, 0 bad px","5x5 255":"ok, 0 bad px","6x6 252":"ok, 0 bad px","6x6 256":"createTexture: size not a multiple of block","8x8 256":"ok, 0 bad px","10x10 250":"ok, 0 bad px","12x12 252":"ok, 0 bad px"}}
