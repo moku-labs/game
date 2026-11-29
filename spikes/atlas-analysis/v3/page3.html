@@ -1,0 +1,725 @@
+<title>Графика игры: атласы и запечённое</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column of 76ch; galleries, tables and demos break out to a wider 1180px track. */
+:root {
+  --bg: #f5f7f6; --surface: #ffffff; --fg: #17201f; --muted: #5b6866; --line: #d9e0de; --accent: #1f6f70; --accent-soft: #e2efee;
+  --fact: #0f6b4f; --fact-bg: #dff3ea; --est: #8a5a00; --est-bg: #fbeed2; --warn: #a23b2a; --warn-bg: #fbe6e1;
+  --c-art: #2f9e5b; --c-panel: #c79a08; --c-light: #e07a2c; --c-shadow: #7c62d6; --c-dull: #3b82d6; --c-dup: #d6468e;
+  --board: #ebddbe; --ink: #2a3a40; --sheet: #2c2f36;
+  --display: "Manrope", "Inter", system-ui, sans-serif; --body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif; --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0f1514; --surface: #17201f; --fg: #e6eceb; --muted: #9aa8a5; --line: #2a3634; --accent: #5cc4c0; --accent-soft: #17302f;
+  --fact: #6fd6ae; --fact-bg: #123327; --est: #f0c36a; --est-bg: #3a2c0c; --warn: #f08a76; --warn-bg: #3a1a14;
+  --c-art: #4ade80; --c-panel: #facc15; --c-light: #fb923c; --c-shadow: #a78bfa; --c-dull: #60a5fa; --c-dup: #f472b6;
+  --board: #ebddbe; --ink: #2a3a40; --sheet: #2c2f36; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0f1514; --surface: #17201f; --fg: #e6eceb; --muted: #9aa8a5; --line: #2a3634; --accent: #5cc4c0; --accent-soft: #17302f;
+  --fact: #6fd6ae; --fact-bg: #123327; --est: #f0c36a; --est-bg: #3a2c0c; --warn: #f08a76; --warn-bg: #3a1a14;
+  --c-art: #4ade80; --c-panel: #facc15; --c-light: #fb923c; --c-shadow: #a78bfa; --c-dull: #60a5fa; --c-dup: #f472b6;
+  --board: #ebddbe; --ink: #2a3a40; --sheet: #2c2f36; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font: 400 16px/1.6 var(--body); padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 32px 80px; }
+main { max-width: 1180px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+main > * { min-width: 0; }
+h1, h2, h3, h4 { font-family: var(--display); text-wrap: balance; line-height: 1.2; margin: 0; }
+h1 { font-size: clamp(28px, 4.5vw, 42px); font-weight: 800; letter-spacing: -0.02em; }
+h2 { font-size: 26px; font-weight: 800; margin-top: 36px; padding-top: 24px; border-top: 2px solid var(--fg); }
+h3 { font-size: 19px; font-weight: 700; margin-top: 16px; }
+h4 { font-size: 15px; font-weight: 700; }
+p, ul, ol { max-width: 76ch; margin: 0; }
+li { margin: 4px 0; }
+.lede { font-size: 18px; color: var(--muted); max-width: 70ch; }
+.kicker { font: 600 12px var(--body); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+code { font: 500 0.86em var(--mono); background: var(--accent-soft); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+pre { margin: 0; font: 400 13px/1.55 var(--mono); background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; overflow-x: auto; }
+pre code { background: none; padding: 0; font: inherit; overflow-wrap: normal; }
+pre .c { color: var(--muted); } pre .n { color: var(--accent); font-weight: 500; }
+.fact, .est { font: 600 11px/1 var(--body); letter-spacing: 0.04em; text-transform: uppercase; padding: 3px 6px; border-radius: 4px; white-space: nowrap; vertical-align: 1px; }
+.fact { color: var(--fact); background: var(--fact-bg); } .est { color: var(--est); background: var(--est-bg); }
+.tw { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 14px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+th, td { padding: 8px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+th { font: 600 12px/1.3 var(--body); color: var(--muted); letter-spacing: 0.02em; background: var(--bg); }
+td.n, th.n { text-align: right; white-space: nowrap; }
+tr.total td { font-weight: 600; border-top: 2px solid var(--fg); border-bottom: 0; }
+tbody tr:last-child td { border-bottom: 0; }
+td.k { font: 500 12.5px var(--mono); overflow-wrap: anywhere; min-width: 150px; }
+.answers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 14px; }
+.answers > div { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.answers h3 { margin: 0; font-size: 16px; }
+.answers p { font-size: 15px; }
+.answers .q { font: 600 12px var(--body); color: var(--accent); letter-spacing: .04em; text-transform: uppercase; }
+.nums { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; }
+.nums div { border-top: 3px solid var(--accent); padding-top: 8px; }
+.nums b { display: block; font: 800 28px/1.1 var(--display); letter-spacing: -0.02em; }
+.nums span { font-size: 13px; color: var(--muted); }
+.note { border-left: 4px solid var(--est); background: var(--est-bg); padding: 12px 16px; border-radius: 0 10px 10px 0; max-width: 76ch; }
+.ask { border: 2px solid var(--accent); background: var(--accent-soft); padding: 14px 18px; border-radius: 10px; max-width: 76ch; display: flex; flex-direction: column; gap: 6px; }
+nav { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 14px; }
+nav a { color: var(--accent); text-decoration: none; border-bottom: 1px solid transparent; } nav a:hover { border-bottom-color: var(--accent); }
+a { color: var(--accent); }
+.verdict-yes { color: var(--fact); font-weight: 600; } .verdict-no { color: var(--warn); font-weight: 600; } .verdict-mid { color: var(--est); font-weight: 600; }
+details { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+details > summary { cursor: pointer; padding: 12px 16px; font-weight: 600; }
+details > .in { padding: 0 16px 16px; display: flex; flex-direction: column; gap: 14px; }
+button, input, select { font: inherit; }
+button:focus-visible, summary:focus-visible, .tile:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.btn { border: 1px solid var(--line); background: var(--surface); color: var(--fg); border-radius: 8px; padding: 7px 12px; cursor: pointer; font-size: 14px; }
+.btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+.row { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; }
+
+/* classes */
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--muted); max-width: none; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i, .bar i { display: block; height: 100%; }
+.legend i { width: 14px; height: 14px; border-radius: 3px; }
+.bar { display: flex; width: 100%; height: 8px; border-radius: 3px; overflow: hidden; background: var(--line); }
+.b-art { background: var(--c-art); } .b-panel { background: var(--c-panel); } .b-light { background: var(--c-light); } .b-shadow { background: var(--c-shadow); } .b-dull { background: var(--c-dull); } .b-dup { background: var(--c-dup); }
+
+/* atlas gallery */
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 14px; }
+.tile { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; min-width: 0; cursor: zoom-in; text-align: left; padding: 0; color: inherit; font: inherit; }
+.tile .pic { background: var(--sheet); aspect-ratio: 1 / 1; display: flex; align-items: center; justify-content: center; }
+.tile img { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; }
+.tile .cap { padding: 10px 12px 12px; font-size: 13px; line-height: 1.45; color: var(--muted); display: flex; flex-direction: column; gap: 6px; }
+.tile .cap b { color: var(--fg); font: 500 12.5px var(--mono); overflow-wrap: anywhere; }
+.groupbar { display: flex; flex-wrap: wrap; gap: 8px; }
+/* viewer */
+#viewer { position: fixed; inset: 0; z-index: 50; background: #0b1110; display: flex; flex-direction: column; color: #e6eceb; }
+#viewer .top { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; padding: calc(10px + env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) 10px max(12px, env(safe-area-inset-left, 0px)); background: #101817; border-bottom: 1px solid #2a3634; }
+#viewer .top b { font: 500 13px var(--mono); margin-right: auto; overflow-wrap: anywhere; }
+#viewer .btn { background: #17201f; border-color: #2a3634; color: #e6eceb; }
+#viewer .btn[aria-pressed="true"] { background: #5cc4c0; border-color: #5cc4c0; color: #0f1514; }
+#viewer .stage { flex: 1; overflow: auto; min-height: 0; -webkit-overflow-scrolling: touch; display: flex; }
+#viewer .wrap { position: relative; margin: auto; flex: none; background: #2c2f36; }
+#viewer .wrap img { display: block; width: 100%; height: auto; }
+#viewer .fr { position: absolute; box-sizing: border-box; border: 1.5px solid; cursor: pointer; }
+#viewer .fr.sel { box-shadow: 0 0 0 3px #fff; z-index: 2; }
+#viewer .info { padding: 10px max(12px, env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px)); background: #101817; border-top: 1px solid #2a3634; font-size: 13.5px; line-height: 1.45; min-height: 44px; }
+#viewer .info code { background: #17302f; color: #e6eceb; }
+
+/* examples */
+.strip { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-end; }
+.strip figure { margin: 0; display: flex; flex-direction: column; gap: 6px; max-width: 220px; font-size: 13px; color: var(--muted); }
+.strip figure img { border-radius: 6px; align-self: flex-start; image-rendering: auto; }
+.strip figure b { color: var(--fg); }
+.pairs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 16px; }
+.pair { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
+.pair .pic { background: var(--board); display: flex; align-items: center; justify-content: center; padding: 6px; }
+.pair img { display: block; max-width: 100%; height: auto; }
+.pair figcaption { padding: 10px 12px 12px; font-size: 13.5px; line-height: 1.45; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
+.pair figcaption b { color: var(--fg); }
+.shot { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.shot img { display: block; width: 100%; height: auto; }
+.shot figcaption { padding: 10px 12px; font-size: 13.5px; color: var(--muted); }
+.cmp { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.cmp img { display: block; width: 100%; height: auto; }
+.cmp figcaption { padding: 10px 12px; font-size: 13px; color: var(--muted); }
+.hist { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; align-items: center; font-size: 14px; max-width: 760px; font-variant-numeric: tabular-nums; }
+.hist .b { height: 12px; background: var(--accent); border-radius: 3px; min-width: 2px; }
+.hist .m { grid-column: 2; color: var(--muted); font-size: 13px; margin-bottom: 6px; }
+
+/* demos */
+.demo { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+.demo .views { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 14px; }
+.demo .view { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: 13px; color: var(--muted); }
+.demo .view b { color: var(--fg); font-size: 14px; }
+.demo .stagebox { border-radius: 8px; overflow: hidden; display: flex; align-items: center; justify-content: center; background: var(--board); aspect-ratio: 4 / 3; }
+.demo .stagebox.dark { background: var(--ink); }
+.demo .stagebox.sq { aspect-ratio: 1 / 1; width: 280px; max-width: 100%; align-self: center; }
+.demo .stagebox.sq canvas { width: 100%; height: 100%; }
+.demo canvas, .demo .stagebox img { display: block; max-width: 100%; }
+.demo label { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--muted); min-width: 150px; flex: 1; }
+.demo input[type=range] { width: 100%; accent-color: var(--accent); }
+.demo .msg { font-size: 13px; color: var(--warn); }
+
+/* audit table tools */
+.tools { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.tools input[type=search] { border: 1px solid var(--line); background: var(--surface); color: var(--fg); border-radius: 8px; padding: 7px 10px; min-width: 0; flex: 1 1 220px; max-width: 360px; }
+.tools select { border: 1px solid var(--line); background: var(--surface); color: var(--fg); border-radius: 8px; padding: 7px 10px; }
+.tag { font: 600 11px/1 var(--body); padding: 3px 6px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); white-space: nowrap; }
+.tag.s-seen { background: var(--fact-bg); color: var(--fact); } .tag.s-sibling, .tag.s-family, .tag.s-rule { background: var(--est-bg); color: var(--est); } .tag.s-none { background: var(--line); color: var(--muted); }
+</style>
+<main>
+<header style="display:flex;flex-direction:column;gap:12px">
+<p class="kicker">A Memory Missing · версия 3 · 28 ноября 2026</p>
+<h1>Графика игры: атласы и запечённое</h1>
+<p class="lede">Все атласы можно открыть и рассмотреть. Посчитано, какие картинки лежат в памяти крупнее, чем игра их рисует. Есть черновик того, как движок будет уменьшать их при сборке, разбор сжатия текстур и новый взгляд на шейдеры.</p>
+<p>Игра на коммите <code>44f643811</code>, движок 0.15.182. Метки: <span class="fact">A26</span> — снято с телефона, <span class="fact">файлы</span> — посчитано точно по файлам игры, <span class="est">оценка</span> — формула «ширина × высота × 4 байта» или расчёт.</p>
+<nav><a href="#brief">Бриф</a><a href="#atlases">Атласы</a><a href="#oversize">Лишние пиксели</a><a href="#api">Предложение движку</a><a href="#dups">Дубликаты</a><a href="#astc">Сжатие текстур</a><a href="#shaders">Шейдеры</a><a href="#inventory">Опись бандлов</a><a href="#classes">Арт и запечённое</a><a href="#why">История</a><a href="#method">Как считали</a></nav>
+</header>
+
+<h2 id="brief">Бриф</h2>
+<div class="nums">{{BRIEF_NUMS}}</div>
+<div class="answers">
+<div><span class="q">Атласы</span><h3>119 страниц, каждая открывается</h3><p>Нажатие на страницу открывает её в полном размере, кнопка «Разметка» красит рамки по классам.</p><p><a href="#atlases">К атласам</a></p></div>
+<div><span class="q">2. Лишние пиксели</span><h3>Да, они есть почти везде</h3><p>{{BRIEF_OVERSIZE}}</p><p><a href="#oversize">К таблице</a></p></div>
+<div><span class="q">3. Движок уменьшает сам</span><h3>Черновик готов, нужно «да»</h3><p>В описании бандла игра пишет самый крупный размер на экране. Упаковщик кладёт в атлас уменьшенную копию. Оригиналы и код игры не меняются.</p><p><a href="#api">К черновику</a></p></div>
+<div><span class="q">4. Гибридное сжатие</span><h3>Память в 4 раза меньше, файлы в 5 раз больше</h3><p>{{BRIEF_ASTC}}</p><p><a href="#astc">К разбору</a></p></div>
+<div><span class="q">5. Шейдеры</span><h3>Стоит там, где картинка должна меняться</h3><p>Серые копии и свечения шейдером дают состояния и движение без новых картинок. Панели и тени предметов лучше оставить картинками.</p><p><a href="#shaders">К демонстрациям</a></p></div>
+<div><span class="q">6. Дубликаты</span><h3>{{BRIEF_DUP_TITLE}}</h3><p>{{BRIEF_DUP}}</p><p><a href="#dups">К дубликатам</a></p></div>
+</div>
+<div class="ask"><h4>Что нужно решить</h4>
+<ol>
+<li><b>До какой плотности паковать.</b> 2,0 px на единицу хватает A26. Самым большим телефонам нужно 2,3. Планшетам — 3,0. Мой совет: 2,3.</li>
+<li><b>«Да» или правки к черновику API</b> в разделе «Предложение движку». Кода пока нет.</li>
+<li><b>Нужен ли спайк по ASTC.</b> Мой совет: после уменьшения картинок и только если памяти всё ещё мало.</li>
+<li><b>Дубликаты: убирать ли их в игре</b> тремя шагами из раздела «Дубликаты». Нового API они не требуют.</li>
+</ol></div>
+
+<h2 id="atlases">Атласы</h2>
+<p>В игре 119 страниц атласов в 71 бандле и ещё 271 отдельная картинка. Ниже все страницы: нажмите на любую, чтобы открыть её в полном размере.</p>
+
+<p class="legend"><span><i class="b-art"></i>арт</span><span><i class="b-panel"></i>панели и поверхности (запечено)</span><span><i class="b-light"></i>свет, блики, дымка (запечено)</span><span><i class="b-shadow"></i>тени (запечено)</span><span><i class="b-dull"></i>серые копии (запечено)</span><span><i class="b-dup"></i>точный дубль другой картинки</span></p>
+<div class="groupbar" id="groupbar" role="group" aria-label="Какие атласы показать"></div>
+<div class="gallery" id="gallery"></div>
+<p id="gallery-note" style="font-size:13px;color:var(--muted)">Полоска под миниатюрой: доля площади рамок по классам. МБ в GPU — оценка по формуле.</p>
+
+<h3>Что именно запечено: примеры</h3>
+<p>Один предмет поля — это пять картинок. Ниже они в настоящем размере: 1 пиксель картинки = 1 пиксель на экране с обычной плотностью.</p>
+<div class="strip">
+<figure><img src="ex/item-art.webp" width="204" height="204" alt="Цветной арт предмета"><span><b>Арт</b> · 192 × 192 px. Рисунок художника.</span></figure>
+<figure><img src="ex/item-dull.webp" width="204" height="204" alt="Серая копия предмета"><span><b>Серая копия</b> · 192 × 192 px. Тот же арт с насыщенностью −70 %, запечён скриптом. Показывает закрытую клетку.</span></figure>
+<figure><img src="ex/item-shadow.webp" width="118" height="118" alt="Тень предмета"><span><b>Тень</b> · 106 × 106 px. Размытый силуэт, запечён.</span></figure>
+<figure><img src="ex/item-shelf.webp" width="53" height="53" alt="Тень на полке"><span><b>Тень на полке</b> · 41 px.</span></figure>
+<figure><img src="ex/item-fly42.webp" width="43" height="43" alt="Тень в полёте"><span><b>Тень в полёте</b> · 31 px.</span></figure>
+<figure><img src="ex/item-drawn84.webp" width="96" height="96" alt="Предмет в размере поля"><span><b>Так предмет стоит на поле</b>: 42 единицы = 84 px при 2 px на единицу.</span></figure>
+</div>
+<div class="strip">
+<figure style="max-width:260px"><img src="ex/panel-dock.webp" width="212" height="288" alt="Панель с запечённой тенью"><span><b>Панель</b> <code>ui.panels.dock-r28</code>, здесь в половину размера. Градиент, белая кромка и две мягкие тени нарисованы скриптом по числам макета. Тёмный фон мой, чтобы тень было видно. Растягивается за середину (9-slice).</span></figure>
+<figure style="max-width:280px"><img src="ex/glow-gold.webp" width="256" height="210" alt="Золотое свечение"><span><b>Свечение</b> <code>board.fx.gold-glow</code> · 236 × 190 px. Радиальный градиент из четырёх цветов, запечён.</span></figure>
+<figure style="max-width:420px"><img src="ex/padding.webp" style="width:100%;max-width:420px;height:auto" alt="Угол страницы атласа с рамками"><span><b>Отступы</b>. Угол страницы предметов, увеличен в 5 раз, жёлтым обведены рамки. Между рамками 2 px пустоты и по 1 px повторённого края, чтобы соседи не просвечивали. Прозрачные поля картинок обрезаны.</span></figure>
+</div>
+
+<h2 id="oversize">Лишние пиксели: картинка больше, чем её рисуют</h2>
+<p>В визуальных тестах игры сохранено <b>849 состояний экранов</b>. В каждом записано, какая картинка каким размером стоит на экране. Для каждой картинки я взял самый крупный размер из всех состояний и сравнил с размером её файла. <span class="fact">файлы</span></p>
+{{AUDIT_SOURCES}}
+<h3>Сколько пикселей нужно экрану</h3>
+<p>Размеры в игре заданы в единицах макета 390 × 763. Движок растягивает макет на экран и рисует не больше 2 пикселей холста на один пиксель страницы (<code>maxResolution: 2</code>). Сколько пикселей холста приходится на единицу, зависит от телефона.</p>
+<div class="tw"><table>
+<thead><tr><th>Устройство</th><th class="n">Пикселей на единицу</th><th>Откуда число</th></tr></thead>
+<tbody>
+<tr><td>Samsung A26</td><td class="n">1,90</td><td><span class="fact">A26</span> холст 768 px на 403,5 единицы</td></tr>
+<tr><td>iPhone 16 Pro Max</td><td class="n">2,25</td><td><span class="est">оценка</span> расчёт по правилу движка</td></tr>
+<tr><td>Pixel 9 Pro XL</td><td class="n">2,30</td><td><span class="est">оценка</span> расчёт по правилу движка</td></tr>
+<tr><td>iPad 11″</td><td class="n">3,0</td><td><span class="est">оценка</span> расчёт; не знаю, нужны ли нам планшеты</td></tr>
+</tbody></table></div>
+<p>Дальше «нужно» посчитано для 2,0 px на единицу, как просили, и рядом для 2,3.</p>
+
+<h3>Предметы поля</h3>
+<p>Арт предмета лежит в атласе квадратом 192 × 192 px. Вот где и каким размером его рисуют во всех 849 состояниях:</p>
+<div class="hist">{{ITEM_HIST}}</div>
+<ul>
+<li><b>На поле предмет занимает 42 единицы</b>: 80 px на A26, 84 px при 2,0 и 97 px при 2,3. В файле 192 px: пикселей в 4–5 раз больше, чем попадает на экран.</li>
+<li><b>Крупно предмет показывают редко</b>: 88 единиц в призе пазла, 116 в карточке награды, 128 в окне нового генератора. Для 88 единиц 192 px как раз хватает. Для 116 и 128 уже нет: там картинка растянута.</li>
+<li><b>Серую копию рисуют только на поле и в слоте заказа</b>, не крупнее 42 единиц. Ей 192 px не нужны нигде.</li>
+<li>Тени в порядке: 106 px на 46–53 единицы, это 2,0–2,3 px на единицу.</li>
+</ul>
+<p><b>Вывод по предметам.</b> Сам арт нельзя просто уменьшить: он нужен крупным в окнах. Можно держать два размера: «полевой» около 96 px в атласе семейства и крупный, который грузится только для окна. Серые копии можно уменьшить сразу. <span class="est">оценка</span> при всех загруженных семействах: арт 27,1 → 6,9 МБ, серые копии 17,9 → 4,6 МБ.</p>
+{{A26_ITEMS}}
+
+<h3>Самые заметные случаи</h3>
+<p>Слева картинка в размере файла, справа — в размере, которого хватает экрану при 2 px на единицу. Масштаб в паре общий.</p>
+<div class="pairs">{{OFFENDERS}}</div>
+
+<h3>По семействам бандлов</h3>
+<p>«Лишнее» — на сколько МБ уменьшится память GPU, если каждую картинку упаковать под её самый крупный размер на экране. <span class="est">оценка</span> по формуле; для всей игры сразу, а не для одного экрана.</p>
+<div class="tw"><table>
+<thead><tr><th>Семейство</th><th class="n">Картинок</th><th class="n">Сейчас, МБ</th><th class="n">Лишнее при 2,0</th><th class="n">Лишнее при 2,3</th><th class="n">px на единицу сейчас (середина)</th></tr></thead>
+<tbody>{{FAMILY_TABLE}}</tbody></table></div>
+
+<h3 id="by-screen">По экранам</h3>
+<p>Сколько графики держит экран сейчас и сколько останется после уменьшения. Списки бандлов экрана взяты из кода игры и манифеста. <span class="est">оценка</span></p>
+<div class="tw"><table>
+<thead><tr><th>Экран</th><th class="n">Сейчас, МБ</th><th class="n">При 2,0</th><th class="n">При 2,3</th><th class="n">При 3,0</th><th>Где основная экономия</th></tr></thead>
+<tbody>{{STATE_TABLE}}</tbody></table></div>
+<p>Для сверки с телефоном: 27 ноября на A26 четыре текстуры 2048 × 2048 добавили 55–70 МБ к строке Graphics при 64 МБ по формуле, а четыре текстуры 1024 × 1024 — от 0,3 до 6 МБ при 16 по формуле. <span class="fact">A26</span> Формула близка к телефону для больших текстур.</p>
+
+<h3>Вся таблица</h3>
+<div class="tools">
+<input type="search" id="audit-q" placeholder="Имя картинки или бандла" aria-label="Поиск по имени картинки или бандла">
+<select id="audit-src" aria-label="Откуда известен размер"><option value="">Любой источник размера</option><option value="seen">Встретилась в тестах</option><option value="sibling">По соседям в семействе</option><option value="family">По картинкам того же размера</option><option value="rule">По правилу в коде</option><option value="none">Не встретилась</option></select>
+<select id="audit-sort" aria-label="Порядок"><option value="waste">Сначала самое лишнее</option><option value="dens">Сначала самые плотные</option><option value="under">Сначала те, кому не хватает пикселей</option><option value="mb">Сначала самые тяжёлые</option></select>
+<span id="audit-count" style="font-size:13px;color:var(--muted)"></span>
+</div>
+<div class="tw"><table id="audit">
+<thead><tr><th>Картинка</th><th class="n">В файле, px</th><th class="n">На экране, единиц</th><th class="n">px на единицу</th><th class="n">Нужно при 2,0, px</th><th class="n">Лишнее, МБ</th><th>Размер известен</th></tr></thead>
+<tbody>{{TOP_TABLE}}</tbody></table></div>
+<div class="row"><button class="btn" id="audit-more" type="button">Показать ещё 100</button><span id="audit-msg" style="font-size:13px;color:var(--muted)"></span></div>
+<div class="note"><b>Чего этот способ не видит.</b> Тесты снимают экран в покое. Если картинка где-то растёт во время анимации или стоит крупнее на экране, которого в тестах нет, её настоящий максимум больше. Поэтому каждое уменьшение надо проверить глазами, а в движок я предлагаю добавить предупреждение: «картинку рисуют крупнее, чем она упакована».</div>
+
+<h2 id="api">Предложение движку: уменьшать картинки при сборке</h2>
+<div class="ask"><h4>Статус: черновик нового публичного API. Кода нет. Нужен ответ «да» или правки.</h4></div>
+<p>Игра говорит, каким самым крупным размером рисует картинку. Упаковщик кладёт в атлас копию под этот размер. Оригиналы в репозитории остаются большими. Код экранов не меняется.</p>
+<h3>Как это выглядит в игре</h3>
+<pre><code><span class="c">// config.ts: одна строка на всю игру</span>
+assets: {
+  layers: { shared: "ui" },
+  <span class="n">density: 2.3</span>            <span class="c">// до скольких px холста на единицу пакуем</span>
+}
+
+<span class="c">// features/board/assets.ts</span>
+export const boardAssets = defineBundles({
+  "board.family.echo": {
+    tier: "scene",
+    release: "leave",
+    files: filesOf("board.family.echo"),
+    <span class="n">drawn</span>: {                    <span class="c">// самый крупный размер на экране, в единицах</span>
+      "items/*-dull.png": 42,    <span class="c">// серые копии: только поле</span>
+      "items/*.png": 128         <span class="c">// арт: до окна нового генератора</span>
+    }
+  }
+});
+
+<span class="c">// shared/assets.ts: панель, нарисованная под 4 px на единицу</span>
+ui: {
+  tier: "boot",
+  <span class="n">drawn</span>: { "panels/*.png": { perUnit: 4 } }
+}</code></pre>
+<h3>Что делает движок</h3>
+<ul>
+<li><b>При упаковке</b> (<code>moku-game pack</code> и <code>build</code>): нужный размер = <code>drawn × density</code>. Если файл крупнее, в атлас идёт уменьшенная копия. Крупнее оригинала картинка не делается никогда.</li>
+<li><b>Для 9-slice и картинок «в свой размер»</b> пишется, под сколько px на единицу нарисован файл (<code>perUnit</code>). Упаковщик сжимает его до <code>density</code> и сам пересчитывает края 9-slice.</li>
+<li><b>В манифесте</b> остаётся исходный размер картинки. Экраны, которые пишут <code>width</code> и <code>height</code> или полагаются на размер файла, работают как раньше.</li>
+<li><b>Картинка без <code>drawn</code></b> пакуется как сейчас. Ничего не меняется, пока игра не попросит.</li>
+<li><b>Новая команда <code>moku-game sizes</code></b> читает сохранённые состояния визуальных тестов и печатает готовые строки <code>drawn</code> по бандлам. Это тот же подсчёт, что в таблице выше. Человек смотрит и вносит.</li>
+<li><b>Предупреждение в dev-сборке</b>: один раз в лог, если картинку рисуют крупнее её <code>drawn</code>. Ошибка в числе видна строкой в логе, а не мылом в релизе.</li>
+</ul>
+<h3>Три способа задать размер</h3>
+<div class="tw"><table>
+<thead><tr><th>Способ</th><th>Пример</th><th>За</th><th>Против</th></tr></thead>
+<tbody>
+<tr><td><b>А. В описании бандла</b> (мой совет)</td><td><code>drawn: { "items/*.png": 128 }</code></td><td>Видно в одном файле на фичу. Рядом с <code>tier</code> и <code>mipmaps</code>, тот же стиль. Правка числа проходит ревью.</td><td>Числа надо вписать один раз. Команда <code>sizes</code> их подскажет.</td></tr>
+<tr><td><b>Б. Движок сам берёт из тестов</b></td><td><code>moku-game pack --sizes tests/visual</code></td><td>Ничего не надо писать.</td><td>Экран, которого нет в тестах, молча получит мыльную картинку. Сборка начинает зависеть от тестов.</td></tr>
+<tr><td><b>В. В имени файла</b></td><td><code>bow{max=56}.png</code></td><td>Как уже работает <code>{nine=…}</code>.</td><td>Переименовать сотни файлов. Число для целого семейства повторяется в каждом имени.</td></tr>
+</tbody></table></div>
+<h3>Что не решается этим шагом</h3>
+<p>Предмет поля нужен в двух размерах: мелком на поле и крупном в окне. Один <code>drawn: 128</code> его не уменьшит. Для этого нужен второй шаг — два размера одной картинки, движок выбирает по месту. Предлагаю решать его отдельно, после первого.</p>
+<h3>Сколько это работы</h3>
+<div class="tw"><table>
+<thead><tr><th>Кусок</th><th class="n">Оценка</th><th>Что на выходе</th></tr></thead>
+<tbody>
+<tr><td>Спайк</td><td class="n">0,5 дня</td><td>Проверка, что Pixi рисует рамку, которая меньше исходного размера, без правок Pixi: спрайт, 9-slice, обрезанные края. Движок уже хранит исходный размер отдельно от рамки (обрезка прозрачных краёв, F198).</td></tr>
+<tr><td>Первый срез</td><td class="n">1–1,5 дня</td><td><code>density</code>, <code>drawn</code> числом, уменьшение в упаковщике, манифест. Только обычные спрайты.</td></tr>
+<tr><td>9-slice и «свой размер»</td><td class="n">1 день</td><td><code>perUnit</code>, пересчёт краёв.</td></tr>
+<tr><td>Команда <code>sizes</code></td><td class="n">1 день</td><td>Строки <code>drawn</code> из состояний тестов.</td></tr>
+<tr><td>Предупреждение</td><td class="n">0,5 дня</td><td>Строка в логе dev-сборки.</td></tr>
+<tr><td>Игра</td><td class="n">1 день</td><td>Вписать <code>drawn</code>, посмотреть затронутые экраны, один проход на A26.</td></tr>
+</tbody></table></div>
+<p>Все сроки — <span class="est">оценка</span>. Первым срезом предлагаю взять то, где много лишнего и мало риска: ежедневную награду, портреты на плашке поля, круги пазлов, карточки альбома. Экономия по экранам — в <a href="#by-screen">таблице выше</a>.</p>
+
+<h2 id="dups">Дубликаты</h2>
+<p>Я сравнил пиксели всех 2841 картинки. Одинаковыми считаются картинки, у которых совпал каждый пиксель. <span class="fact">файлы</span></p>
+<div class="nums">{{DUP_NUMS}}</div>
+<ul>
+<li><b>Упаковщик сам ничего не удваивает.</b> Ни один ключ не входит в два бандла, я проверил манифест. Дубль — это один и тот же файл, который лежит в двух папках игры под двумя именами.</li>
+<li><b>Упаковщик содержимое не сравнивает.</b> Поэтому обе копии попадают в атласы, даже когда они в одном бандле.</li>
+<li><b>Большая часть копий не лежит в памяти одновременно.</b> Они стоят места в установке и повторной загрузки, а не памяти экрана.</li>
+</ul>
+<h3>Почему они появились</h3>
+<div class="tw"><table>
+<thead><tr><th>Семейство дублей</th><th class="n">Групп</th><th class="n">Лишних копий</th><th class="n">МБ, если загрузить всё</th><th class="n">Лишних файлов, МБ</th><th>Вместе в памяти</th><th>Причина</th></tr></thead>
+<tbody>{{DUP_FAMILIES}}</tbody></table></div>
+<h3>Сколько дублей лежит в памяти одновременно</h3>
+<p>Для каждого экрана: копии, чьи бандлы загружены вместе, минус одна. <span class="est">оценка</span> по формуле. На телефоне это отдельно не снять: дубль не отличить от остальной памяти бандла.</p>
+<div class="tw"><table>
+<thead><tr><th>Экран</th><th class="n">Всего графики, МБ</th><th class="n">Из них дубли, МБ</th><th>Какие</th></tr></thead>
+<tbody>{{DUP_STATES}}</tbody></table></div>
+<p>В первой версии отчёта в колонке «точные дубли» стояло 4,3 МБ дома и 34,2 МБ в воспоминании эпизода 2. Там считался вес всех картинок экрана, у которых где-то в игре есть близнец. В этой таблице — только то, что загружено дважды в одно и то же время.</p>
+<h3>Как они выглядят</h3>
+<div class="pairs">{{DUP_PICS}}</div>
+<h3>Самые тяжёлые группы</h3>
+<div class="tw"><table>
+<thead><tr><th>Картинка и её копии</th><th class="n">Размер, px</th><th class="n">Копий</th><th class="n">МБ на копию</th><th>Бандлы</th><th>Вместе загружены</th></tr></thead>
+<tbody>{{DUP_TOP}}</tbody></table></div>
+<details><summary>Все {{DUP_COUNT}} групп</summary><div class="in"><div class="tw"><table>
+<thead><tr><th>Картинка и её копии</th><th class="n">Размер, px</th><th class="n">Копий</th><th class="n">МБ на копию</th><th>Бандлы</th><th>Вместе загружены</th></tr></thead>
+<tbody>{{DUP_ALL}}</tbody></table></div></div></details>
+<h3>Почти-дубли</h3>
+<p>Здесь сравнение грубое: уменьшенные копии картинок сличаются по форме и цвету. В группы попадает и лишнее, например разные лица одного героя. Глазами проверены только примеры ниже. <span class="est">оценка</span></p>
+<div class="tw"><table>
+<thead><tr><th>Вид</th><th class="n">Групп</th><th class="n">Картинок</th><th>Что это</th><th>Что с этим делать</th></tr></thead>
+<tbody>{{NEAR_TABLE}}</tbody></table></div>
+<div class="pairs">{{NEAR_PICS}}</div>
+<h3>Что можно сделать</h3>
+<div class="tw"><table>
+<thead><tr><th>Шаг</th><th>Чья работа</th><th>Что даёт</th><th class="n">Оценка</th><th>Риск</th></tr></thead>
+<tbody>
+<tr><td><b>1. Брать ключ, а не копию</b>, там где оригинал всегда загружен: лица Миры из <code>ui.portraits</code>, крестик <code>close-36</code>, лучи и золотое свечение из <code>progression</code>.</td><td>Игра</td><td>−{{DUP_ALWAYS}} МБ на каждом экране.</td><td class="n">0,5 дня</td><td>Нет: картинка та же.</td></tr>
+<tr><td><b>2. Одна картинка на окно воспоминания и на материал дела.</b> Сцена воспоминания называет маленький бандл с крупными планами, дело — его же.</td><td>Игра</td><td>До −{{DUP_PAGES}} МБ, когда дело открыто при загруженном воспоминании. −1,7 МБ исходных файлов.</td><td class="n">1 день</td><td>Перегруппировка бандлов эпизодов: проверить загрузку каждого воспоминания.</td></tr>
+<tr><td><b>3. Общий бандл эпизодов</b>: комната палаты, портреты, лица — один раз на все шесть эпизодов.</td><td>Игра</td><td>−2,9 МБ исходных файлов и нет повторной загрузки тех же картинок при смене эпизода. Память экрана не меняется.</td><td class="n">1 день</td><td>Общий бандл живёт дольше, чем бандл одного эпизода.</td></tr>
+<tr><td><b>4. Одинаковые картинки в одном бандле — одна рамка.</b> Упаковщик сравнивает пиксели и кладёт рамку один раз, оба ключа указывают на неё.</td><td>Движок, без нового API</td><td>−0,8 МБ сегодня. Закрывает класс ошибок.</td><td class="n">0,5 дня</td><td>Нет.</td></tr>
+<tr><td><b>5. Предупреждение при сборке ключей</b>: «одинаковая картинка под двумя ключами».</td><td>Движок, новый вывод команды</td><td>Новые дубли видны в день появления.</td><td class="n">0,5 дня</td><td>Нет.</td></tr>
+<tr><td><b>6. Ссылки между бандлами в движке</b>: ключ одного бандла указывает на картинку другого, движок сам догружает нужное.</td><td>Движок, новый API</td><td>То же, что шаги 1–3, но без правки раскладки игры.</td><td class="n">2–3 дня</td><td>Бандл начинает тянуть за собой другой. Легко загрузить большой бандл ради одной картинки.</td></tr>
+</tbody></table></div>
+<p><b>Мой совет:</b> шаги 1 и 2 в игре, шаги 4 и 5 в движке. Шаг 3 — если важен размер установки. Шаг 6 не делать: шаги 1–3 дают то же без нового API.</p>
+<h4>Черновик для шагов 5 и 6. Кода нет, нужен ответ «да».</h4>
+<pre><code><span class="c"># Шаг 5: новая строка в выводе moku-game keys --check</span>
+duplicate  ep05.pages.hide = ep05.window.hide   768 × 1024, 3,0 МБ
+           бандлы ep05.pages и ep05.memory.greenhouse
+
+<span class="c">// Шаг 6, если всё же делать: features/episodes/ep02/assets.ts</span>
+defineBundles({
+  ep02: {
+    tier: "scene",
+    <span class="n">same</span>: { "ward/room.webp": "ep01.ward.room" }   <span class="c">// не паковать, брать картинку ep01</span>
+  }
+});</code></pre>
+
+<h2 id="astc">Гибридное сжатие текстур</h2>
+<p>Как я понял вопрос: часть картинок лежит в памяти GPU сжатой (формат ASTC), часть — как сейчас, по 4 байта на пиксель (RGBA). Сжатая текстура занимает в 4 раза меньше при блоке 4 × 4.</p>
+<h3>Что известно точно</h3>
+<ul>
+<li><span class="fact">A26</span> Телефон поддерживает ASTC и ETC2 в WebGPU.</li>
+<li><span class="fact">A26</span> Память: четыре текстуры 2048 × 2048 в RGBA добавили 55–70 МБ, те же четыре в ASTC 4 × 4 — от −1,5 до +12 МБ (замер 27 ноября, три повтора).</li>
+<li><span class="fact">A26</span> Скорость та же: 4,31 мс кадра против 4,31–4,36 мс, разница в пределах шума.</li>
+<li><span class="fact">файлы</span> Из блоков ASTC Pixi 8.22 умеет загружать только 4 × 4. Блоков 6 × 6 и 8 × 8 в его таблице нет, текстура выходит цветом ошибки. Без правки Pixi нам доступен один вариант: 4 × 4.</li>
+<li><span class="fact">файлы</span> На диске ASTC 4 × 4 занимает 1 байт на пиксель и почти не жмётся. Пример: кусок карточки альбома 256 × 256 — 4,4 КБ в WebP и 52 КБ в ASTC после gzip.</li>
+</ul>
+<h3>Как это выглядит</h3>
+{{A26_ASTC}}
+<div class="tw"><table>
+<thead><tr><th>Картинка 256 × 256</th><th class="n">ASTC 4 × 4: средняя ошибка</th><th class="n">пикселей с ошибкой &gt; 16</th><th class="n">ASTC 8 × 8: средняя ошибка</th><th class="n">пикселей с ошибкой &gt; 16</th><th class="n">WebP, КБ</th><th class="n">ASTC 4 × 4 + gzip, КБ</th></tr></thead>
+<tbody>{{ASTC_STATS}}</tbody></table></div>
+<p style="font-size:13px;color:var(--muted)">Ошибка — в уровнях из 255, сравнение файлов на Mac. Кодировщик — системный, от Apple; у <code>astcenc</code> качество может быть немного выше, я его не ставил.</p>
+<h3>Что куда</h3>
+<div class="tw"><table>
+<thead><tr><th>Класс</th><th>Формат</th><th>Почему</th></tr></thead>
+<tbody>
+<tr><td>Панорамы воспоминаний, страницы дела, карточки альбома, места коллег, комнаты и портреты эпизодов</td><td><b>ASTC 4 × 4</b></td><td>Крупный арт без тонких линий интерфейса. На снимках выше разницы не видно. Это {{ASTC_N}} картинок и {{ASTC_MB}} МБ из 1575.</td></tr>
+<tr><td>Интерфейс: панели, кнопки, плашки, иконки</td><td>RGBA</td><td>Мелкие и уже небольшие по памяти. Резкие края и текст на них заметнее всего теряют.</td></tr>
+<tr><td>Свечения, тени, дымка</td><td>RGBA</td><td>Маленькие картинки, растянутые на большой размер: любая ошибка растягивается вместе с ними.</td></tr>
+<tr><td>Предметы поля</td><td>RGBA, проверить позже</td><td>Мелкие, с прозрачным краем. В образце ошибка выше, чем у арта (2,5 % пикселей).</td></tr>
+<tr><td>Шрифты</td><td>RGBA</td><td>Поле расстояний нельзя сжимать с потерями.</td></tr>
+</tbody></table></div>
+<h3>Память по экранам</h3>
+<div class="tw"><table>
+<thead><tr><th>Экран</th><th class="n">Сейчас, МБ</th><th class="n">Только ASTC</th><th class="n">Только уменьшение до 2,3</th><th class="n">Оба шага</th></tr></thead>
+<tbody>{{HYBRID_STATES}}</tbody></table></div>
+<p><span class="est">оценка</span> по формуле: арт в ASTC считается в четверть.</p>
+<h3>Чем рискуем</h3>
+<ul>
+<li><b>Размер игры.</b> Набор для ASTC сегодня занимает 53 МБ в исходных файлах. В ASTC 4 × 4 это 249 МБ, и архив их почти не сжимает. Чтобы не раздувать установку, нужен формат с перекодированием на телефоне (Basis / KTX2). Его я не проверял.</li>
+<li><b>Вид.</b> На 4 × 4 арт выглядит так же. На лицах и мелких предметах ошибка выше; 8 × 8 для них не годится, и Pixi его всё равно не загружает.</li>
+<li><b>Сборка.</b> Нужен кодировщик в упаковщике и отдельные страницы атласа под сжатый формат.</li>
+<li><b>Не мерил:</b> время загрузки, iPhone, запасной путь WebGL.</li>
+</ul>
+<p><b>Мой совет.</b> Сначала уменьшение до нужного размера: экономия того же порядка, файлы становятся меньше, вид не меняется. ASTC — второй шаг, для воспоминаний и альбома, если памяти всё ещё мало. Перед ним нужен спайк про размер установки.</p>
+
+<h2 id="shaders">Шейдеры: где они дают больше, чем картинка</h2>
+<p>По скорости и памяти картинки уже работают. Шейдер стоит брать там, где он даёт то, чего у картинки нет: состояние без новой картинки, движение, резкий край при любом размере, меньше работы художнику. Ниже три кандидата. Демонстрации живые, они считаются в вашем браузере; это показ идеи, а не замер.</p>
+
+<h3>1. Состояния предмета одним шейдером</h3>
+<div class="demo" id="demo-item">
+<div class="views">
+<div class="view"><b>Картинка: запечённая серая копия</b><div class="stagebox"><img src="demo/item-dull.png" width="192" height="192" alt="Запечённая серая копия предмета"></div><span>Одна картинка — одно состояние. Сейчас их 122, на 17,9 МБ.</span></div>
+<div class="view"><b>Шейдер: цветной арт и три числа</b><div class="stagebox"><canvas id="cv-item" width="384" height="384" style="width:192px;height:192px" aria-label="Предмет, раскрашенный шейдером"></canvas></div><span id="item-state">Тусклый, как в игре: насыщенность 0,3.</span></div>
+</div>
+<div class="row" role="group" aria-label="Состояние предмета">
+<button class="btn" type="button" data-item="normal">Обычный</button>
+<button class="btn" type="button" data-item="dull" aria-pressed="true">Тусклый, как в игре</button>
+<button class="btn" type="button" data-item="locked">Заблокирован</button>
+<button class="btn" type="button" data-item="picked">Выбран</button>
+<button class="btn" type="button" data-item="sepia">Воспоминание</button>
+</div>
+<div class="row"><label>Насыщенность <input type="range" id="item-sat" min="0" max="1.5" step="0.01" value="0.3"></label><label>Яркость <input type="range" id="item-bri" min="-0.3" max="0.4" step="0.01" value="0"></label></div>
+<p class="msg" id="item-msg" hidden>Живая демонстрация не запустилась в этом браузере.</p>
+</div>
+<ul>
+<li><b>Что даёт.</b> Любое состояние предмета без новой картинки: закрыт, выбран, недоступен, «из воспоминания». Переход между состояниями можно сделать плавным. Художнику не нужно пересобирать копии при правке арта.</li>
+<li><b>Память и скорость.</b> Уходят 122 серые копии, 17,9 МБ <span class="est">оценка</span>. На A26 кадр с серыми копиями шейдером на 1 мс дешевле: 3,0–3,2 против 4,0 мс <span class="fact">A26</span>. Картинка совпадает с запечённой: на телефоне на глаз не отличить.</li>
+<li><b>Чего не хватает в движке.</b> Сейчас у спрайта есть только оттенок-умножение. Насыщенность меняет фильтр, а это отдельный проход и своя картинка на каждый предмет. Нужно новое: цвет прямо на спрайте, в общей пачке отрисовки.</li>
+<li><b>Вердикт:</b> <span class="verdict-yes">стоит</span>. Единственный кандидат, который выигрывает сразу по виду, памяти и скорости.</li>
+</ul>
+
+<h3>2. Свечение, которое живёт</h3>
+<div class="demo" id="demo-glow">
+<div class="views">
+<div class="view"><b>Картинка: запечённое свечение</b><div class="stagebox dark"><img src="demo/glow.png" width="236" height="190" alt="Запечённое золотое свечение"></div><span>Цвет и форма нарисованы навсегда. Двигать можно только размер и прозрачность.</span></div>
+<div class="view"><b>Шейдер: тот же градиент, считается на лету</b><div class="stagebox dark"><canvas id="cv-glow" width="472" height="380" style="width:236px;height:190px" aria-label="Свечение, нарисованное шейдером"></canvas></div><span>Цвет, размер ядра и пульс — числа.</span></div>
+</div>
+<div class="row" role="group" aria-label="Цвет свечения">
+<button class="btn" type="button" data-glow="gold" aria-pressed="true">Золото</button>
+<button class="btn" type="button" data-glow="teal">Бирюза</button>
+<button class="btn" type="button" data-glow="coral">Коралл</button>
+<button class="btn" type="button" id="glow-pulse" aria-pressed="false">Пульс</button>
+</div>
+<div class="row"><label>Размер ядра <input type="range" id="glow-core" min="0.15" max="0.7" step="0.01" value="0.38"></label></div>
+<p class="msg" id="glow-msg" hidden>Живая демонстрация не запустилась в этом браузере.</p>
+</div>
+<ul>
+<li><b>Что даёт.</b> Пульс, дыхание, смена цвета по состоянию, плавный переход между цветами. Сейчас на каждый цвет и размер своя картинка: колец и свечений в игре 225 штук.</li>
+<li><b>Память и скорость.</b> Свечения и кольца занимают 54 МБ, если загружены все <span class="est">оценка</span>. На A26 кадр со свечением шейдером на 1,2 мс дешевле: 3,1–3,2 против 4,4 мс <span class="fact">A26</span>. Разница с запечённым — до 8 уровней из 255.</li>
+<li><b>Чего не хватает в движке.</b> Примитива «градиентная заливка»: круг или эллипс с остановками цвета.</li>
+<li><b>Вердикт:</b> <span class="verdict-yes">стоит там, где свечение должно двигаться или менять цвет</span>. Неподвижные свечения можно оставить картинками.</li>
+</ul>
+
+<h3>3. Панель с резким краем при любом размере</h3>
+<div class="demo" id="demo-panel">
+<div class="views">
+<div class="view"><b>Картинка: 9-slice под 2 px на единицу</b><div class="stagebox sq"><canvas id="cv-nine" width="560" height="560" aria-label="Панель из картинки"></canvas></div><span>При увеличении край и тень расплываются.</span></div>
+<div class="view"><b>Шейдер: форма считается по формуле</b><div class="stagebox sq"><canvas id="cv-sdf" width="560" height="560" aria-label="Панель, нарисованная шейдером"></canvas></div><span>Край остаётся резким. Радиус и тень — числа.</span></div>
+</div>
+<div class="row"><label>Увеличение <input type="range" id="panel-zoom" min="1" max="8" step="0.1" value="1"></label><label>Радиус угла (только шейдер) <input type="range" id="panel-radius" min="0" max="55" step="1" value="28"></label><label>Мягкость тени (только шейдер) <input type="range" id="panel-soft" min="2" max="20" step="0.5" value="8"></label></div>
+<p class="msg" id="panel-msg" hidden>Живая демонстрация не запустилась в этом браузере.</p>
+</div>
+{{A26_ZOOM}}
+<ul>
+<li><b>Что даёт.</b> Один шейдер вместо 258 панелей-картинок: любой радиус, цвет и тень без новой картинки. Резкий край на планшете и при увеличении в анимации.</li>
+<li><b>Где это не нужно.</b> Во всех 849 состояниях ни одна резкая панель не стоит крупнее своей плотности. В обычном размере картинка и шейдер выглядят одинаково.</li>
+<li><b>Память и скорость.</b> Панели занимают 64,5 МБ, если загружены все; уменьшение до 2,3 px на единицу убирает большую часть этого и без шейдера. На A26 скорость та же: 4,0 против 4,4 мс, разница на границе шума <span class="fact">A26</span>. Кромка отличается у 1,5 % пикселей.</li>
+<li><b>Чего не хватает в движке.</b> Примитива «скруглённый прямоугольник с градиентом, кромкой и тенью». Это самая большая работа из трёх. «Жемчужную» бумагу с зерном формулой не повторить.</li>
+<li><b>Вердикт:</b> <span class="verdict-mid">не сейчас</span>. Вернуться, если понадобятся планшеты или панели, которые меняют форму на лету.</li>
+</ul>
+
+<h3>Что оставить картинками</h3>
+<ul>
+<li><b>Тени предметов</b>: <span class="verdict-no">не стоит</span>. Тень повторяет силуэт арта, шейдеру для неё нужно размытие, от которого ушли в F126. Картинки теней маленькие: 12 МБ на все 643 штуки.</li>
+<li><b>Размытые копии фона, дымка, блики по форме</b>: <span class="verdict-no">не стоит</span>, причина та же.</li>
+</ul>
+
+{{OLD_INVENTORY}}
+{{OLD_CLASSES}}
+{{OLD_WHY}}
+<h2 id="speed">Замеры скорости на A26, 27 ноября</h2>
+{{OLD_SHADERS}}
+<h2 id="other">Остальные меры из первой версии</h2>
+<p>Эти пункты не про размер картинок, они остаются в силе. Оценка по панелям из этого списка теперь уточнена таблицей «По экранам» выше.</p>
+{{OLD_OPTIMISE}}
+<h2 id="method">Как считали и чего не меряли</h2>
+<ul>
+<li><b>Размеры на экране</b> взяты из файлов <code>describe.json</code> в <code>tests/visual/baselines</code> игры: 849 состояний, обычный кадр 390 × 844 и короткий 390 × 693. У каждого спрайта есть ключ картинки, ширина, высота и способ вписывания; масштабы родителей перемножены.</li>
+<li><b>«Нужно»</b> = самый крупный размер на экране × плотность, с округлением вверх. <b>«Лишнее»</b> = (пиксели файла − нужные пиксели) × 4 байта; для карточек альбома ещё плюс треть на mip-уровни.</li>
+<li><b>Размер известен не для всех.</b> {{METHOD_SOURCES}}</li>
+<li><b>Дубликаты</b>: хеш пикселей каждой исходной картинки, прозрачные пиксели приравнены. «Вместе в памяти» — по спискам бандлов 21 экрана. Почти-дубли — сравнение копий, уменьшенных до 12 × 12, по форме и цвету; это грубый способ.</li>
+<li><b>Плотность на устройствах</b> кроме A26 посчитана по правилу движка (<code>scaleOf</code>: меньшее из «ширина / 390» и «высота без вырезов / 763», затем × 2), а не снята.</li>
+<li><b>Снимки 28 ноября</b>: {{METHOD_SHOTS}}</li>
+<li><b>Не меряли:</b> анимации между состояниями, WebGL, iPhone, ASTC на всей игре, время загрузки, размер установки с Basis / KTX2.</li>
+</ul>
+{{OLD_METHOD}}
+</main>
+
+<div id="viewer" hidden role="dialog" aria-modal="true" aria-label="Страница атласа">
+<div class="top"><b id="v-title"></b>
+<button class="btn" type="button" id="v-marks" aria-pressed="false">Разметка</button>
+<button class="btn" type="button" id="v-fit" aria-pressed="true">Вписать</button>
+<button class="btn" type="button" id="v-prev" aria-label="Предыдущая страница">←</button>
+<button class="btn" type="button" id="v-next" aria-label="Следующая страница">→</button>
+<button class="btn" type="button" id="v-close">Закрыть</button></div>
+<div class="stage" id="v-stage"><div class="wrap" id="v-wrap"><img id="v-img" alt=""></div></div>
+<div class="info" id="v-info"></div>
+</div>
+
+<script>
+const PAGES = {{PAGES_JSON}};
+const GROUPS = {{GROUPS_JSON}};
+const SUBS = { "panel-nine": "panel", surface: "panel", "surface?": "panel", gradient: "panel", glow: "light", "glow?": "light", ring: "light", "ring?": "light", gloss: "light", "gloss?": "light", veil: "light", "veil?": "light", "blur-copy": "light", "shadow-cast": "shadow", "shadow-fly": "shadow", "shadow-shelf": "shadow", shadow: "shadow", "shadow?": "shadow", "dull-twin": "dull" };
+const CLS_NAME = { art: "арт", panel: "панель или поверхность, запечено", light: "свет или блик, запечено", shadow: "тень, запечено", dull: "серая копия, запечено", dup: "точный дубль другой картинки" };
+const SRC_NAME = { seen: "встретилась в тестах", sibling: "по соседям", family: "по тому же размеру", rule: "по правилу в коде", none: "не встретилась" };
+const groupOf = (cls, sub) => (cls === "dup" ? "dup" : cls === "art" ? "art" : SUBS[sub] || "panel");
+const num = (v, d = 1) => v.toFixed(d).replace(".", ",");
+const el = (tag, props = {}, kids = []) => { const n = document.createElement(tag); Object.assign(n, props); for (const k of kids) n.append(k); return n; };
+
+/* ---- gallery ---- */
+const gallery = document.getElementById("gallery");
+let shown = PAGES;
+function tile(p) {
+  const img = el("img", { src: "data:image/webp;base64," + p.t, alt: "Страница атласа " + p.id, width: p.tw, height: p.th });
+  const bar = el("div", { className: "bar" });
+  for (const [g, share] of p.bar) { const i = el("i", { className: "b-" + g }); i.style.width = share * 100 + "%"; bar.append(i); }
+  const cap = el("div", { className: "cap" }, [el("b", { textContent: p.id }), el("span", { textContent: `${p.w} × ${p.h} px · ${num(p.mb)} МБ · ${p.n} карт.` }), bar, el("span", { textContent: p.c })]);
+  const t = el("button", { className: "tile", type: "button" }, [el("div", { className: "pic" }, [img]), cap]);
+  t.addEventListener("click", () => openViewer(p));
+  return t;
+}
+function renderGallery(group) {
+  shown = group === "all" ? PAGES : PAGES.filter(p => p.g === group);
+  gallery.replaceChildren(...shown.map(tile));
+}
+const groupbar = document.getElementById("groupbar");
+for (const [id, label, count] of GROUPS) {
+  const b = el("button", { className: "btn", type: "button", textContent: `${label} · ${count}` });
+  b.setAttribute("aria-pressed", id === "all" ? "true" : "false");
+  b.addEventListener("click", () => { for (const o of groupbar.children) o.setAttribute("aria-pressed", "false"); b.setAttribute("aria-pressed", "true"); renderGallery(id); });
+  groupbar.append(b);
+}
+renderGallery("all");
+
+/* ---- viewer ---- */
+const viewer = document.getElementById("viewer"), vImg = document.getElementById("v-img"), vWrap = document.getElementById("v-wrap"), vInfo = document.getElementById("v-info"), vTitle = document.getElementById("v-title");
+const vMarks = document.getElementById("v-marks"), vFit = document.getElementById("v-fit"), vStage = document.getElementById("v-stage");
+let current = null, frames = null, framesAsked = null, lastFocus = null;
+function loadFrames() { framesAsked ??= fetch("data/frames.json").then(r => r.json()).then(j => (frames = j)).catch(() => (frames = {})); return framesAsked; }
+function layout() {
+  if (!current) return;
+  if (vFit.getAttribute("aria-pressed") === "true") {
+    const k = Math.min((vStage.clientWidth - 8) / current.w, (vStage.clientHeight - 8) / current.h, 1);
+    vWrap.style.width = Math.max(120, current.w * k) + "px";
+  } else vWrap.style.width = current.w + "px";
+}
+function pageInfo(p) { if (p.plain) return p.c; return `${p.w} × ${p.h} px, ${num(p.mb)} МБ в GPU (оценка), ${Math.round(p.d / 1024)} КБ на диске, ${p.n} картинок, рамками занято ${Math.round(p.f * 100)} %. ${p.c}`; }
+function drawMarks() {
+  for (const n of vWrap.querySelectorAll(".fr")) n.remove();
+  if (vMarks.getAttribute("aria-pressed") !== "true" || !current || current.plain) return;
+  loadFrames().then(() => {
+    const list = frames[current.name] || [];
+    if (!list.length) { vInfo.textContent = "Разметка не загрузилась."; return; }
+    for (const f of list) {
+      const g = groupOf(f[5], f[6]);
+      const d = el("div", { className: "fr", title: f[0] });
+      d.style.cssText = `left:${(f[1] / current.w) * 100}%;top:${(f[2] / current.h) * 100}%;width:${(f[3] / current.w) * 100}%;height:${(f[4] / current.h) * 100}%;border-color:var(--c-${g});background:color-mix(in srgb, var(--c-${g}) 16%, transparent)`;
+      d.addEventListener("click", () => {
+        for (const n of vWrap.querySelectorAll(".fr.sel")) n.classList.remove("sel");
+        d.classList.add("sel");
+        const size = f[9] == null ? "размер на экране не известен" : f[10] ? `на экране до ${Math.round(f[10][0])} × ${Math.round(f[10][1])} единиц, это ${num(f[9], 2)} px на единицу; при 2 px на единицу хватит ${f[11][0]} × ${f[11][1]} px, лишнее ${num(f[12], 2)} МБ (${SRC_NAME[f[13]]})` : `9-slice, нарисован под ${num(f[9], 2)} px на единицу; лишнее ${num(f[12], 2)} МБ (${SRC_NAME[f[13]]})`;
+        vInfo.replaceChildren(el("code", { textContent: f[0] }), ` · в файле ${f[7]} × ${f[8]} px · ${CLS_NAME[g]} · ${size}.`);
+      });
+      vWrap.append(d);
+    }
+  });
+}
+function openViewer(p) {
+  if (!current) lastFocus = document.activeElement;
+  current = p; viewer.hidden = false; document.documentElement.style.overflow = "hidden";
+  vTitle.textContent = p.id; vInfo.textContent = pageInfo(p);
+  for (const b of [vMarks, document.getElementById("v-prev"), document.getElementById("v-next")]) b.hidden = !!p.plain;
+  vImg.onerror = p.plain ? null : () => { vImg.onerror = null; vImg.src = "data:image/webp;base64," + p.t; vInfo.textContent = "Полный размер не загрузился, показана миниатюра. " + pageInfo(p); };
+  vImg.alt = p.plain ? p.id : "Страница атласа " + p.id; vImg.src = p.plain ? p.src : "full/" + p.name + ".webp";
+  layout(); drawMarks(); document.getElementById("v-close").focus();
+}
+function closeViewer() { viewer.hidden = true; current = null; document.documentElement.style.overflow = ""; vImg.removeAttribute("src"); if (lastFocus) lastFocus.focus(); }
+function step(d) { if (!current || current.plain) return; const i = shown.indexOf(current); openViewer(shown[(i + d + shown.length) % shown.length]); }
+document.getElementById("v-close").addEventListener("click", closeViewer);
+document.getElementById("v-prev").addEventListener("click", () => step(-1));
+document.getElementById("v-next").addEventListener("click", () => step(1));
+vMarks.addEventListener("click", () => { vMarks.setAttribute("aria-pressed", vMarks.getAttribute("aria-pressed") === "true" ? "false" : "true"); if (current) vInfo.textContent = pageInfo(current); drawMarks(); });
+vFit.addEventListener("click", () => { const on = vFit.getAttribute("aria-pressed") !== "true"; vFit.setAttribute("aria-pressed", on ? "true" : "false"); vFit.textContent = on ? "Вписать" : "Размер 1:1"; layout(); });
+addEventListener("resize", layout);
+/* comparison pictures open in the same viewer, at their own pixel size */
+for (const img of document.querySelectorAll(".shot img, .pair img, .cmp img")) {
+  img.style.cursor = "zoom-in"; img.tabIndex = 0; img.setAttribute("role", "button");
+  const open = () => openViewer({ plain: true, id: "Снимок в полном размере", src: img.currentSrc || img.src, w: img.naturalWidth, h: img.naturalHeight, c: (img.closest("figure")?.querySelector("figcaption")?.textContent || "").trim() });
+  img.addEventListener("click", open);
+  img.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
+}
+addEventListener("keydown", e => { if (viewer.hidden) return; if (e.key === "Escape") closeViewer(); if (e.key === "ArrowLeft") step(-1); if (e.key === "ArrowRight") step(1); });
+
+/* ---- audit table ---- */
+(() => {
+  const body = document.querySelector("#audit tbody"), q = document.getElementById("audit-q"), src = document.getElementById("audit-src"), sort = document.getElementById("audit-sort");
+  const more = document.getElementById("audit-more"), count = document.getElementById("audit-count"), msg = document.getElementById("audit-msg");
+  let rows = null, limit = 40, asked = null;
+  const load = () => (asked ??= fetch("data/audit.json").then(r => r.json()).then(j => (rows = j)).catch(() => { msg.textContent = "Полная таблица не загрузилась; выше первые 40 строк."; }));
+  const cell = (text, cls) => el("td", { className: cls || "", textContent: text });
+  function render() {
+    if (!rows) return;
+    const text = q.value.trim().toLowerCase(), s = src.value;
+    let list = rows.filter(r => (!text || r[0].toLowerCase().includes(text) || r[1].toLowerCase().includes(text)) && (!s || r[9] === s));
+    const key = sort.value;
+    if (key === "dens") list = list.filter(r => r[4] != null).sort((a, b) => b[4] - a[4]);
+    else if (key === "under") list = list.filter(r => r[4] != null && r[14] === "sprite" && r[11] === "art").sort((a, b) => a[4] - b[4]);
+    else if (key === "mb") list = [...list].sort((a, b) => b[13] - a[13]);
+    else list = [...list].sort((a, b) => b[7] - a[7]);
+    count.textContent = `${list.length} из ${rows.length}`;
+    body.replaceChildren(...list.slice(0, limit).map(r => {
+      const tr = el("tr");
+      const on = r[4] == null ? "—" : r[14] === "nine" ? "9-slice" : r[5] ? `${r[5][0]} × ${r[5][1]}` : "свой размер";
+      const tag = el("span", { className: "tag s-" + r[9], textContent: SRC_NAME[r[9]] });
+      const where = el("td"); where.append(tag); if (r[10]) where.append(" " + r[10]);
+      tr.append(cell(r[0], "k"), cell(`${r[2]} × ${r[3]}`, "n"), cell(on, "n"), cell(r[4] == null ? "—" : num(r[4], 2), "n"), cell(r[6] ? `${r[6][0]} × ${r[6][1]}` : "—", "n"), cell(r[4] == null ? "—" : num(r[7], 2), "n"), where);
+      return tr;
+    }));
+    more.hidden = list.length <= limit;
+  }
+  const go = () => load().then(render);
+  q.addEventListener("input", () => { limit = 40; go(); });
+  src.addEventListener("change", () => { limit = 40; go(); });
+  sort.addEventListener("change", () => { limit = 40; go(); });
+  more.addEventListener("click", () => { limit += 100; go(); });
+})();
+
+/* ---- live demos (WebGL) ---- */
+function program(canvas, frag) {
+  const gl = canvas.getContext("webgl", { premultipliedAlpha: true, alpha: true, antialias: false });
+  if (!gl) return null;
+  const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
+  const p = gl.createProgram();
+  gl.attachShader(p, sh(gl.VERTEX_SHADER, "attribute vec2 a; varying vec2 uv; void main(){ uv = vec2(a.x * .5 + .5, .5 - a.y * .5); gl_Position = vec4(a, 0., 1.); }"));
+  gl.attachShader(p, sh(gl.FRAGMENT_SHADER, "precision highp float; varying vec2 uv;\n" + frag));
+  gl.linkProgram(p); gl.useProgram(p);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  const a = gl.getAttribLocation(p, "a"); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
+  const u = {};
+  return { gl, set: (name, ...v) => { u[name] ??= gl.getUniformLocation(p, name); gl["uniform" + v.length + "f"](u[name], ...v); }, draw: () => { gl.viewport(0, 0, canvas.width, canvas.height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); } };
+}
+const image = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
+const press = (list, on) => { for (const b of list) b.setAttribute("aria-pressed", b === on ? "true" : "false"); };
+
+/* 1. item states: saturation, brightness and tint on the colour art */
+(async () => {
+  try {
+    const cv = document.getElementById("cv-item");
+    const g = program(cv, "uniform sampler2D t; uniform float sat; uniform float bri; uniform vec3 tint; void main(){ vec4 c = texture2D(t, uv); float avg = (c.r + c.g + c.b) / 3.; vec3 rgb = mix(vec3(avg), c.rgb, sat) * tint + bri * c.a; gl_FragColor = vec4(clamp(rgb, 0., 1.) * step(0., c.a), c.a); }");
+    if (!g) throw new Error("no webgl");
+    const { gl } = g, img = await image("demo/item.png");
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const sat = document.getElementById("item-sat"), bri = document.getElementById("item-bri"), label = document.getElementById("item-state");
+    const STATES = { normal: [1, 0, [1, 1, 1], "Обычный: арт как есть."], dull: [0.3, 0, [1, 1, 1], "Тусклый, как в игре: насыщенность 0,3."], locked: [0, -0.12, [0.82, 0.88, 0.95], "Заблокирован: без цвета, темнее, холодный оттенок."], picked: [1.2, 0.14, [1, 1, 1], "Выбран: ярче и сочнее."], sepia: [0.15, 0.03, [1.08, 0.95, 0.78], "Воспоминание: почти без цвета, тёплый оттенок."] };
+    let tint = [1, 1, 1];
+    const draw = () => { g.set("sat", +sat.value); g.set("bri", +bri.value); g.set("tint", ...tint); g.draw(); };
+    const buttons = [...document.querySelectorAll("[data-item]")];
+    for (const b of buttons) b.addEventListener("click", () => { const s = STATES[b.dataset.item]; sat.value = s[0]; bri.value = s[1]; tint = s[2]; label.textContent = s[3]; press(buttons, b); draw(); });
+    for (const r of [sat, bri]) r.addEventListener("input", () => { press(buttons, null); label.textContent = `Насыщенность ${num(+sat.value, 2)}, яркость ${num(+bri.value, 2)}.`; draw(); });
+    draw();
+  } catch { document.getElementById("item-msg").hidden = false; }
+})();
+
+/* 2. glow: the baked four-stop radial gradient, with a colour, a core size and a pulse */
+(() => {
+  try {
+    const cv = document.getElementById("cv-glow");
+    const g = program(cv, "uniform vec3 hot; uniform vec3 mid; uniform vec3 rim; uniform float core; uniform float k; void main(){ float t = length(uv * 2. - 1.) / k; vec4 c0 = vec4(hot, 1.); vec4 c1 = vec4(mid, 1.) * .9; vec4 c2 = vec4(rim, 1.) * .4; float far = core + .32; vec4 c = mix(c0, c1, clamp(t / core, 0., 1.)); c = mix(c, c2, clamp((t - core) / .32, 0., 1.)); c = mix(c, vec4(0.), clamp((t - far) / max(1. - far, .05), 0., 1.)); gl_FragColor = c; }");
+    if (!g) throw new Error("no webgl");
+    const COLORS = { gold: [[1, .973, .878], [1, .886, .588], [.949, .765, .369]], teal: [[.88, 1, .98], [.45, .9, .86], [.12, .62, .62]], coral: [[1, .93, .9], [1, .62, .52], [.93, .36, .3]] };
+    const core = document.getElementById("glow-core"), pulse = document.getElementById("glow-pulse");
+    let color = COLORS.gold, raf = 0;
+    const draw = time => { const on = pulse.getAttribute("aria-pressed") === "true"; g.set("hot", ...color[0]); g.set("mid", ...color[1]); g.set("rim", ...color[2]); g.set("core", +core.value); g.set("k", on ? 0.92 + 0.08 * Math.sin(time / 380) : 1); g.draw(); raf = on ? requestAnimationFrame(draw) : 0; };
+    const buttons = [...document.querySelectorAll("[data-glow]")];
+    for (const b of buttons) b.addEventListener("click", () => { color = COLORS[b.dataset.glow]; press(buttons, b); if (!raf) draw(0); });
+    core.addEventListener("input", () => { if (!raf) draw(0); });
+    pulse.addEventListener("click", () => { const on = pulse.getAttribute("aria-pressed") !== "true"; pulse.setAttribute("aria-pressed", on ? "true" : "false"); cancelAnimationFrame(raf); raf = 0; draw(performance.now()); });
+    draw(0);
+  } catch { document.getElementById("glow-msg").hidden = false; }
+})();
+
+/* 3. panel: a nine-slice of the 2 px-a-unit picture against a distance-field shader, the same corner of the same panel */
+(async () => {
+  try {
+    const OUT = { l: 16, t: 22 }, BODY = { w: 150, h: 110 }, PW = 182, PH = 156, VIEW = 280;
+    const nine = document.getElementById("cv-nine"), ctx = nine.getContext("2d");
+    const img = await image("demo/panel-2x.png");
+    const sdf = program(document.getElementById("cv-sdf"), "uniform float zoom; uniform float radius; uniform float soft; uniform float dpr; float box(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + vec2(r); return length(max(q, vec2(0.))) + min(max(q.x, q.y), 0.) - r; } float shade(vec2 p, vec2 b, float r, float s){ float t = clamp(box(p, b, r) / (s * 2.2), -1., 1.); return .5 - .5 * t * (1.5 - .5 * t * t); } void main(){ vec2 unit = uv * " + VIEW + ". / zoom - vec2(" + (OUT.l + 6) + "., " + (OUT.t + 6) + ".); vec2 half_ = vec2(" + BODY.w / 2 + "., " + BODY.h / 2 + ".); vec2 p = unit - half_; float r = min(radius, 55.); float d = box(p, half_, r); float aa = .5 / (zoom * dpr); float body = clamp(.5 - d / (2. * aa), 0., 1.); float rimw = .5; float rim = clamp(.5 - (abs(d + rimw) - rimw) / (2. * aa), 0., 1.) * .95; vec3 ink = vec3(30., 58., 63.) / 255.; float s1 = shade(p - vec2(0., -6.), half_, r, soft) * .07; float s2 = shade(p - vec2(0., 8.), half_, r, soft) * .10; float sa = s1 + s2 * (1. - s1); vec3 fill = mix(vec3(253., 248., 236.) / 255., vec3(246., 234., 209.) / 255., clamp(unit.y / " + BODY.h + "., 0., 1.)); fill = mix(fill, vec3(1.), rim); gl_FragColor = vec4(fill * body + ink * sa * (1. - body), body + sa * (1. - body)); }");
+    if (!sdf) throw new Error("no webgl");
+    const zoom = document.getElementById("panel-zoom"), radius = document.getElementById("panel-radius"), soft = document.getElementById("panel-soft");
+    const dpr = nine.width / VIEW;
+    /* the picture is 2 px a unit: 96 x 134 units, borders 44, 50, 44, 52 units */
+    const L = 44, T = 50, Rr = 44, B = 52, IW = img.width / 2, IH = img.height / 2;
+    function drawNine() {
+      const z = +zoom.value;
+      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, nine.width, nine.height);
+      ctx.setTransform(dpr * z, 0, 0, dpr * z, dpr * z * 6, dpr * z * 6); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "low";
+      const xs = [0, L, PW - Rr, PW], ys = [0, T, PH - B, PH], sx = [0, L, IW - Rr, IW], sy = [0, T, IH - B, IH];
+      for (let j = 0; j < 3; j += 1) for (let i = 0; i < 3; i += 1) ctx.drawImage(img, sx[i] * 2, sy[j] * 2, (sx[i + 1] - sx[i]) * 2, (sy[j + 1] - sy[j]) * 2, xs[i], ys[j], xs[i + 1] - xs[i], ys[j + 1] - ys[j]);
+    }
+    const draw = () => { drawNine(); sdf.set("zoom", +zoom.value); sdf.set("radius", +radius.value); sdf.set("soft", +soft.value); sdf.set("dpr", dpr); sdf.draw(); };
+    for (const r of [zoom, radius, soft]) r.addEventListener("input", draw);
+    draw();
+  } catch { document.getElementById("panel-msg").hidden = false; }
+})();
+</script>

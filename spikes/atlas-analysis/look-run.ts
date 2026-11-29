@@ -1,0 +1,230 @@
+#!/usr/bin/env bun
+/**
+ * @file Atlas analysis on the A26: `bun look-run.ts <out-dir> <apk> <scenes-dir>`. Installs the throwaway build
+ * (studio.kitto.memorymissing.assets.debug), forwards DevTools on tcp:9444, injects `bench.js`, runs every variant in
+ * the look scenes (look.js), takes the shots, then uninstalls and removes the
+ * forward. Stops at once when another session's forward or app is in the way.
+ */
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+
+const SERIAL = "R5CY32V0J9M";
+const PORT = 9444;
+const APP = "studio.kitto.memorymissing.assets.debug";
+const [out, apk, scenes] = process.argv.slice(2);
+const ROUNDS = Number(process.env.ROUNDS ?? 3);
+const RUN_MS = Number(process.env.RUN_MS ?? 7000);
+const COOL = 33.5;
+
+if (out === undefined || apk === undefined || scenes === undefined) {
+  console.error("Usage: bun look-run.ts <out-dir> <apk> <scenes-dir>");
+  process.exit(2);
+}
+
+mkdirSync(out, { recursive: true });
+
+const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
+const log = (line: string): void => {
+  console.log(`${new Date().toISOString().slice(11, 19)} ${line}`);
+};
+
+async function adb(...words: string[]): Promise<string> {
+  const child = Bun.spawn(["adb", "-s", SERIAL, ...words], { stderr: "pipe" });
+  const text = await new Response(child.stdout).text();
+
+  await child.exited;
+
+  return text;
+}
+
+/** The AP, skin and battery temperatures, °C, as the thermal service reports them. */
+async function thermal(): Promise<{ ap: number; skin: number; battery: number; raw: string }> {
+  const text = await adb("shell", "dumpsys", "thermalservice");
+  const current = text.slice(text.indexOf("Current temperatures from HAL"));
+  const read = (name: string): number => Number(new RegExp(`mValue=([\\d.]+), mType=\\d+, mName=${name}`).exec(current)?.[1] ?? Number.NaN);
+
+  return { ap: read("AP"), skin: read("SKIN"), battery: read("BAT"), raw: current.slice(0, 600) };
+}
+
+/** The app's memory as Android reports it, MB: total PSS, the GL and EGL trackers, the Graphics line of the summary. */
+async function meminfo(): Promise<Record<string, number>> {
+  const text = await adb("shell", "dumpsys", "meminfo", APP);
+  const mb = (pattern: RegExp): number => Math.round((Number(pattern.exec(text)?.[1] ?? Number.NaN) / 1024) * 10) / 10;
+
+  return {
+    pss: mb(/TOTAL PSS:\s+(\d+)/),
+    gl: mb(/GL mtrack\s+(\d+)/),
+    egl: mb(/EGL mtrack\s+(\d+)/),
+    graphics: mb(/Graphics:\s+(\d+)/),
+    nativeHeap: mb(/Native Heap:\s+(\d+)/)
+  };
+}
+
+const clock = async (): Promise<string> => (await adb("shell", "cat /sys/kernel/gpu/gpu_clock /sys/kernel/gpu/gpu_busy")).trim().replaceAll("\n", " ");
+
+type Socket = { ws: WebSocket; next: number; waiting: Map<number, (m: Record<string, unknown>) => void> };
+
+async function connect(): Promise<Socket> {
+  const pages = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()) as Array<{ type: string; webSocketDebuggerUrl: string }>;
+  const target = pages.find(entry => entry.type === "page");
+
+  if (target === undefined) throw new Error("no page on 9444");
+
+  const socket: Socket = { ws: new WebSocket(target.webSocketDebuggerUrl), next: 0, waiting: new Map() };
+
+  socket.ws.addEventListener("message", event => {
+    const message = JSON.parse(String(event.data)) as Record<string, unknown>;
+
+    if (typeof message.id === "number") {
+      socket.waiting.get(message.id)?.(message);
+      socket.waiting.delete(message.id);
+    }
+  });
+  await new Promise(resolve => socket.ws.addEventListener("open", resolve, { once: true }));
+
+  return socket;
+}
+
+function send(socket: Socket, method: string, params: object = {}): Promise<Record<string, unknown>> {
+  socket.next += 1;
+
+  const id = socket.next;
+
+  return new Promise(resolve => {
+    socket.waiting.set(id, resolve);
+    socket.ws.send(JSON.stringify({ id, method, params }));
+  });
+}
+
+async function js<T>(socket: Socket, expression: string): Promise<T> {
+  const answer = (await send(socket, "Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })) as {
+    result?: { result?: { value?: T }; exceptionDetails?: unknown };
+  };
+
+  if (answer.result?.exceptionDetails !== undefined) throw new Error(JSON.stringify(answer.result.exceptionDetails).slice(0, 800));
+
+  return answer.result?.result?.value as T;
+}
+
+/** Stops the run when the phone is not free: a forward of someone else, or a foreign app in front. */
+async function guard(): Promise<void> {
+  const child = Bun.spawn(["adb", "forward", "--list"]);
+  const forwards = (await new Response(child.stdout).text()).trim();
+  const reverse = (await adb("reverse", "--list")).trim();
+  const focus = (await adb("shell", "dumpsys window | grep mCurrentFocus")).trim();
+
+  log(`forwards: [${forwards}] reverse: [${reverse}] focus: ${focus}`);
+
+  if (forwards !== "" || reverse !== "") throw new Error("the phone has a forward or a reverse: not free");
+  // FRONT_OK=1: the coordinator said another game may stand in front and this pass only launches its own app over it.
+  if (process.env.FRONT_OK !== "1" && /memorymissing|ticktoe/.test(focus) && !focus.includes(APP)) throw new Error("another game is in front: not free");
+  if (/NotificationShade|Bouncer|Keyguard/i.test(focus)) throw new Error("the phone is locked");
+}
+
+async function cleanup(): Promise<void> {
+  await adb("uninstall", APP);
+  Bun.spawnSync(["adb", "-s", SERIAL, "forward", "--remove", `tcp:${PORT}`]);
+
+  const child = Bun.spawn(["adb", "forward", "--list"]);
+  const forwards = (await new Response(child.stdout).text()).trim();
+  const packages = (await adb("shell", "pm list packages | grep -i -E 'kitto|moku'")).trim().replaceAll("\n", " ");
+
+  log(`cleanup: forwards [${forwards}] packages [${packages}]`);
+  await adb("shell", "input", "keyevent", "KEYCODE_HOME");
+}
+
+const results: Record<string, unknown> = { started: new Date().toISOString() };
+const save = (): void => writeFileSync(path.join(out, "look.json"), JSON.stringify(results, null, 1));
+let waker: ReturnType<typeof setInterval> | undefined;
+
+try {
+  await guard();
+  results.thermalStart = await thermal();
+  log(`thermal AP ${(results.thermalStart as { ap: number }).ap}`);
+
+  log((await adb("install", "-r", apk)).trim().split("\n").pop() ?? "");
+  await adb("shell", "input", "keyevent", "KEYCODE_WAKEUP");
+  await adb("shell", "monkey", "-p", APP, "-c", "android.intent.category.LAUNCHER", "1");
+  waker = setInterval(() => void adb("shell", "input", "keyevent", "KEYCODE_WAKEUP"), 50_000);
+
+  let pid = "";
+
+  for (let attempt = 0; attempt < 30 && pid === ""; attempt += 1) {
+    await sleep(1000);
+    pid = (await adb("shell", "pidof", APP)).trim();
+  }
+
+  if (pid === "") throw new Error("the app did not start");
+
+  await sleep(3000);
+  await adb("forward", `tcp:${PORT}`, `localabstract:webview_devtools_remote_${pid}`);
+
+  let page: Socket | undefined;
+
+  for (let attempt = 0; attempt < 30 && page === undefined; attempt += 1) {
+    try {
+      page = await connect();
+    } catch {
+      await sleep(1000);
+    }
+  }
+
+  if (page === undefined) throw new Error("no DevTools page");
+
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    if (await js<boolean>(page, "typeof game === 'object' && game.renderer.host.ready()")) break;
+    await sleep(1000);
+  }
+
+  await sleep(8000);
+  // The splash waits for a tap.
+  await adb("shell", "input", "tap", "540", "1300");
+  await sleep(20_000);
+  log(`path ${await js<string>(page, "game.flow.state().path")}`);
+
+  await js(page, readFileSync(path.join(import.meta.dir, "bench.js"), "utf8"));
+  await js(page, readFileSync(path.join(import.meta.dir, "look.js"), "utf8"));
+  results.facts = await js(page, "__ab.findEntity(), __ab.facts()");
+  results.built = await js(page, "__ab.build({ layers: 1 })");
+  // Pixi 8.22 knows the block of ASTC 4x4 only; the 8x8 row of this look needs its size in Pixi's own table.
+  results.blockTable = await js(page, "(() => { const P = game.renderer.host.pixi(); if (!P.blockDataMap) return 'no table'; const had = Object.keys(P.blockDataMap); P.blockDataMap['astc-8x8-unorm'] = { blockBytes: 16, blockWidth: 8, blockHeight: 8 }; return had; })()");
+  log(`block table ${JSON.stringify(results.blockTable)}`);
+
+  const shot = async (name: string, box: number[]): Promise<void> => {
+    const url = await js<string>(page as Socket, `__ab.shot(${JSON.stringify(name)}, ${JSON.stringify(box)})`);
+
+    if (url === "") log(`  shot ${name}: empty`);
+    writeFileSync(path.join(out, `a26-${name}.png`), Buffer.from(url.slice(url.indexOf(",") + 1), "base64"));
+    log(`  shot ${name}: ${Math.round(url.length / 1024)} KB`);
+  };
+
+  for (const [name, height] of [["items", 1130], ["astc", 1280]] as const) {
+    const scene = readFileSync(path.join(scenes, `${name}.json`), "utf8");
+
+    results[`look-${name}`] = await js(page, `__ab.look("look-${name}", ${scene})`);
+    log(`scene ${name}: ${JSON.stringify(results[`look-${name}`])}`);
+    await shot(`look-${name}`, [0, 0, 768, height]);
+  }
+
+  for (const name of ["panel-nine-4x", "panel-nine-2x", "panel-sdf"]) {
+    await shot(name, [0, 0, 768, 500]);
+    await js(page, `__ab.zoom(${JSON.stringify(name)}, 3)`);
+    await shot(`${name}-x3`, [0, 0, 768, 700]);
+    await js(page, `__ab.zoom(${JSON.stringify(name)}, 1)`);
+  }
+
+  for (const name of ["dull-baked", "dull-shader-1mesh", "glow-baked", "glow-shader"]) await shot(name, [0, 0, 768, 500]);
+
+  await js(page, "__ab.hide(), __ab.backdrop(false)");
+  results.thermalEnd = await thermal();
+  results.meminfo = await meminfo();
+  save();
+} catch (error) {
+  log(`FAILED: ${String(error)}`);
+  results.error = String(error);
+  save();
+} finally {
+  if (waker !== undefined) clearInterval(waker);
+  if (results.error === undefined || !String(results.error).includes("not free")) await cleanup();
+  process.exit(results.error === undefined ? 0 : 1);
+}

@@ -1,0 +1,197 @@
+{
+ "started": "2026-11-28T08:38:50.851Z",
+ "thermalStart": {
+  "ap": 33.2,
+  "skin": 30.7,
+  "battery": 29.4,
+  "raw": "Current temperatures from HAL:\n\tTemperature{mValue=33.2, mType=0, mName=AP, mStatus=0}\n\tTemperature{mValue=29.4, mType=2, mName=BAT, mStatus=0}\n\tTemperature{mValue=29.4, mType=2, mName=MAINBATRAW, mStatus=0}\n\tTemperature{mValue=32.4, mType=5, mName=PA, mStatus=0}\n\tTemperature{mValue=30.7, mType=3, mName=SKIN, mStatus=0}\n\tTemperature{mValue=0.0, mType=2, mName=SUBBAT, mStatus=0}\n\tTemperature{mValue=29.7, mType=4, mName=USB, mStatus=0}\nCurrent cooling devices from HAL:\nTemperature static thresholds from HAL:\nTemperature headroom thresholds:\n[NaN, 0.8666667, 0.93333334, NaN, 1.1333333, 1.4333333,"
+ },
+ "facts": {
+  "kind": "webgpu",
+  "resolution": 2,
+  "canvas": [
+   768,
+   1664
+  ],
+  "css": [
+   384,
+   832
+  ],
+  "dpr": 2.8125,
+  "units": {
+   "width": 403.5270605336041,
+   "height": 874.3086311561422,
+   "scale": 0.9516090432503276,
+   "orientation": "portrait",
+   "safeArea": {
+    "top": 56.868627283278364,
+    "right": 0,
+    "bottom": 54.44000387286378,
+    "left": 0
+   }
+  },
+  "features": [
+   "rg11b10ufloat-renderable",
+   "texture-formats-tier1",
+   "bgra8unorm-storage",
+   "texture-compression-astc",
+   "texture-compression-etc2",
+   "timestamp-query",
+   "core-features-and-limits",
+   "indirect-first-instance"
+  ],
+  "stats": {
+   "fps": 120,
+   "drawn": 120,
+   "frameMs": 1.63,
+   "textures": 41,
+   "textureMb": 121.6,
+   "textureMbSplit": {
+    "art": 109.59,
+    "text": 5.15,
+    "targets": 5.9,
+    "kept": 0.95,
+    "other": 0,
+    "idle": {
+     "targets": 0.5,
+     "kept": 0
+    }
+   },
+   "views": 247,
+   "pooled": 28,
+   "renderPasses": 1,
+   "renderPassesMax": 1,
+   "canvasPasses": 1,
+   "canvasPassesMax": 1,
+   "kept": {
+    "pictures": 2,
+    "mb": 0.95,
+    "retakes": 0,
+    "evicted": 0,
+    "refused": 0
+   },
+   "sources": {
+    "count": 0,
+    "takes": 0,
+    "mb": 0,
+    "mpx": 0
+   },
+   "drawCalls": 37,
+   "redraws": 0,
+   "rebuilds": 0,
+   "counts": {
+    "entities": 254,
+    "views": 247,
+    "timers": 0,
+    "frameListeners": 23,
+    "clockListeners": 1,
+    "inputListeners": 7
+   }
+  },
+  "path": "promo/play",
+  "limits": {
+   "maxTextureDimension2D": 8192
+  }
+ },
+ "built": {
+  "items-192": {
+   "mpx": 1.05164431640625,
+   "n": 200,
+   "what": "item art, page as shipped (4.57 px/unit), Pixi batch"
+  },
+  "items-96": {
+   "mpx": 1.05164431640625,
+   "n": 200,
+   "what": "item art, page at half size (2.29 px/unit), Pixi batch"
+  },
+  "dull-baked": {
+   "mpx": 1.05164431640625,
+   "n": 200,
+   "what": "baked dull twins, Pixi batch"
+  },
+  "dull-shader-1mesh": {
+   "mpx": 1.05164431640625,
+   "n": 1,
+   "what": "colour art + saturation in the fragment shader, one mesh, one draw"
+  },
+  "plain-shader-1mesh": {
+   "mpx": 1.05164431640625,
+   "n": 1,
+   "what": "colour art through a plain mesh shader, one mesh (the mesh path's own cost)"
+  },
+  "dull-shader-54mesh": {
+   "mpx": 1.05164431640625,
+   "n": 54,
+   "what": "the same fill split over 54 meshes: 54 draws, as 54 dull cells of a board would be"
+  },
+  "panel-nine-4x": {
+   "mpx": 2.044224,
+   "n": 18,
+   "what": "dock panel, nine-slice of the shipped 4 px/unit picture"
+  },
+  "panel-nine-2x": {
+   "mpx": 2.044224,
+   "n": 18,
+   "what": "dock panel, nine-slice of the page at half size (2 px/unit)"
+  },
+  "panel-sdf": {
+   "mpx": 2.044224,
+   "n": 1,
+   "what": "dock panel drawn by a distance-field shader: gradient, rim, two soft shadows, no texture"
+  },
+  "glow-baked": {
+   "mpx": 1.7936,
+   "n": 10,
+   "what": "gold glow, the shipped 236 x 190 picture"
+  },
+  "glow-shader": {
+   "mpx": 1.7936,
+   "n": 1,
+   "what": "gold glow, the radial gradient computed in the fragment shader"
+  },
+  "room-full": {
+   "mpx": 1.277952,
+   "n": 1,
+   "what": "ward room 1448 x 1086 stretched over the canvas"
+  },
+  "room-half": {
+   "mpx": 1.277952,
+   "n": 1,
+   "what": "the same picture at half size"
+  }
+ },
+ "blockTable": [
+  "bc1-rgba-unorm",
+  "bc2-rgba-unorm",
+  "bc3-rgba-unorm",
+  "bc7-rgba-unorm",
+  "etc1-rgb-unorm",
+  "etc2-rgba8unorm",
+  "astc-4x4-unorm"
+ ],
+ "look-items": {
+  "name": "look-items",
+  "k": 1.9032180865006552,
+  "tiles": 34,
+  "textures": 25
+ },
+ "look-astc": {
+  "name": "look-astc",
+  "k": 1.9032180865006552,
+  "tiles": 15,
+  "textures": 15
+ },
+ "thermalEnd": {
+  "ap": 39.6,
+  "skin": 32.5,
+  "battery": 29.5,
+  "raw": "Current temperatures from HAL:\n\tTemperature{mValue=39.6, mType=0, mName=AP, mStatus=0}\n\tTemperature{mValue=29.5, mType=2, mName=BAT, mStatus=0}\n\tTemperature{mValue=29.6, mType=2, mName=MAINBATRAW, mStatus=0}\n\tTemperature{mValue=36.9, mType=5, mName=PA, mStatus=0}\n\tTemperature{mValue=32.5, mType=3, mName=SKIN, mStatus=0}\n\tTemperature{mValue=0.0, mType=2, mName=SUBBAT, mStatus=0}\n\tTemperature{mValue=29.8, mType=4, mName=USB, mStatus=0}\nCurrent cooling devices from HAL:\nTemperature static thresholds from HAL:\nTemperature headroom thresholds:\n[NaN, 0.8666667, 0.93333334, NaN, 1.1333333, 1.4333333,"
+ },
+ "meminfo": {
+  "pss": 609.1,
+  "gl": 47.1,
+  "egl": 47.1,
+  "graphics": 409.5,
+  "nativeHeap": 47.9
+ }
+}
