@@ -1,0 +1,213 @@
+<title>ASTC: вердикт и план</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Mono:wght@400;600&family=Unbounded:wght@500;700&display=swap">
+<style>
+/* Layout: one reading column; numbers in mono tables; facts and estimates marked by a chip. */
+:root {
+  --bg: #f6f5f2; --panel: #ffffff; --fg: #1e2328; --muted: #5e6670; --line: #dcdad4;
+  --accent: #2f5d8a; --fact: #2c7a4b; --est: #9a6a12; --bad: #b0412e;
+  --bar-rgba: #b0412e; --bar-a4: #2f5d8a; --bar-a6: #4f86b8; --bar-a8: #8fb4d6;
+  --display: "Unbounded", "Helvetica Neue", Arial, sans-serif;
+  --body: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #15181b; --panel: #1d2126; --fg: #e7e9ec; --muted: #9aa3ad; --line: #30363d;
+  --accent: #7fb0e0; --fact: #6cc28f; --est: #e0b45c; --bad: #e57c68;
+  --bar-rgba: #e57c68; --bar-a4: #7fb0e0; --bar-a6: #5c8fbf; --bar-a8: #3f6a92; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #15181b; --panel: #1d2126; --fg: #e7e9ec; --muted: #9aa3ad; --line: #30363d;
+  --accent: #7fb0e0; --fact: #6cc28f; --est: #e0b45c; --bad: #e57c68;
+  --bar-rgba: #e57c68; --bar-a4: #7fb0e0; --bar-a6: #5c8fbf; --bar-a8: #3f6a92; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 16px; line-height: 1.55; }
+.wrap { max-width: 860px; margin: 0 auto; padding-block: 32px 64px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 28px; }
+h1 { font-family: var(--display); font-weight: 700; font-size: 1.9rem; line-height: 1.2; margin: 0; text-wrap: balance; }
+h2 { font-family: var(--display); font-weight: 500; font-size: 1.2rem; margin: 0 0 10px; text-wrap: balance; }
+p, li { max-width: 68ch; }
+p { margin: 0 0 10px; }
+ul, ol { margin: 0 0 10px; padding-left: 1.3em; }
+.meta { color: var(--muted); font-size: .9rem; }
+section { display: block; }
+.verdict { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; }
+.verdict ol { margin: 0; display: grid; gap: 8px; }
+.chip { display: inline-block; font-family: var(--mono); font-size: .72rem; letter-spacing: .04em; text-transform: uppercase; padding: 1px 7px; border-radius: 4px; border: 1px solid currentColor; vertical-align: 2px; margin-right: 4px; }
+.fact { color: var(--fact); } .est { color: var(--est); } .bad { color: var(--bad); }
+.tbl { overflow-x: auto; }
+table { border-collapse: collapse; font-size: .92rem; width: 100%; min-width: 520px; }
+th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 600; color: var(--muted); font-size: .82rem; }
+td.n, th.n { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+code { font-family: var(--mono); font-size: .86em; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+pre { font-family: var(--mono); font-size: .84rem; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; overflow-x: auto; margin: 0 0 10px; }
+.bars { display: grid; gap: 6px; max-width: 640px; }
+.bar { display: grid; grid-template-columns: 7.5em 1fr 4.5em; gap: 10px; align-items: center; font-size: .9rem; }
+.bar .track { height: 16px; background: var(--line); border-radius: 3px; overflow: hidden; }
+.bar .fill { height: 100%; }
+.bar .v { font-family: var(--mono); text-align: right; font-variant-numeric: tabular-nums; }
+figure { margin: 0 0 14px; }
+figure img { display: block; border: 1px solid var(--line); border-radius: 6px; width: 100%; max-width: 784px; height: auto; image-rendering: pixelated; }
+figcaption { font-size: .88rem; color: var(--muted); margin-top: 4px; }
+.cols { display: grid; grid-template-columns: repeat(3, 1fr); max-width: 784px; font-size: .8rem; color: var(--muted); font-family: var(--mono); }
+.ask { border-left: 3px solid var(--accent); padding: 4px 0 4px 14px; }
+</style>
+
+<div class="wrap">
+<header>
+  <p class="meta">Движок @moku-labs/game · 29 ноября 2026 · ветка <code>moku/astc-spike-752a54</code>, папка <code>spikes/astc</code> · не слито в main</p>
+  <h1>Сжатые текстуры ASTC: стоит ли и как</h1>
+</header>
+
+<section>
+  <p><span class="chip fact">замер</span> — это измерил телефон A26 или Mac. <span class="chip est">оценка</span> — посчитано формулой или взято из чужих данных, у нас не проверено.</p>
+</section>
+
+<section class="verdict">
+  <h2>Вердикт</h2>
+  <ol>
+    <li><b>Делать, но только для крупных картинок.</b> Это карточки альбома, панорамы воспоминаний, места коллег. Альбом с 27 открытыми карточками на A26 занял на 101 МБ меньше видеопамяти: +52 МБ вместо +153 <span class="chip fact">замер</span>. На поле выигрыша нет: там интерфейс и предметы.</li>
+    <li><b>Для начала хватит ASTC 4×4.</b> Он даёт бо́льшую часть выигрыша, Pixi его рисует без всяких добавок, а градиенты и мягкая прозрачность на A26 выглядят как оригинал <span class="chip fact">замер</span>.</li>
+    <li><b>Главная цена — размер игры.</b> 477 больших картинок сейчас весят 53 МБ. В ASTC 4×4 в APK они займут 170 МБ <span class="chip fact">замер на Mac</span>. Сжатие zstd (KTX2) почти не помогает: 162 МБ. Блок 6×6 займёт около 78 МБ <span class="chip est">оценка</span>.</li>
+    <li><b>Блоки крупнее 4×4 можно грузить без правки Pixi</b> через публичную точку расширения. На A26 все размеры блоков рисуются пиксель в пиксель <span class="chip fact">замер</span>. Нужно ли это, решаешь ты, вопрос ниже.</li>
+    <li><b>Кодировщик нужен настоящий.</b> Встроенный в macOS (ImageIO) дал цветные точки на резком краю прозрачности. Нужен astcenc от ARM: его установка на Mac требует твоего «да».</li>
+  </ol>
+</section>
+
+<section>
+  <h2>Вопросы к тебе</h2>
+  <div class="ask">
+    <p><b>1. Можно ли заменить загрузчик сжатых текстур Pixi своим через публичное расширение?</b> Нужно, только если берём блоки крупнее 4×4 (6×6, 8×8). Для 4×4 ничего не нужно.</p>
+    <p>Как это устроено. Ничего в Pixi не правится и не записывается в его таблицы. Движок один раз до создания рендерера вызывает:</p>
+<pre>import { extensions, ExtensionType } from "pixi.js";   // оба — публичные экспорты из корня pixi.js
+extensions.add({
+  extension: { type: ExtensionType.TextureUploaderWebGPU, name: "compressed" },
+  upload(source, gpuTexture, gpu) { /* writeTexture с правильным размером блока */ }
+});</pre>
+    <p>Тип <code>TextureUploaderWebGPU</code> в Pixi описан как «регистрирует загрузчик WebGPU по имени». Наш загрузчик берёт имя <code>"compressed"</code> и заменяет встроенный. Есть две зависимости от устройства Pixi. Первая: замена работает, потому что Pixi добавляет расширения после своих загрузчиков; это написано в комментарии к полю, помеченному как внутреннее. Вторая: размер текстуры Pixi считает сам, поэтому сторона страницы должна делиться на размер блока (для 6×6 это 2046 или 2052, а не 2048). Об этом заботится упаковщик.</p>
+    <p>Варианты: <b>А</b> — только 4×4, расширение не нужно. <b>Б</b> — разрешить расширение и взять 6×6 для больших фонов. <b>Я советую А сейчас.</b> Б стоит обсуждать, когда увидим 6×6 настоящим кодировщиком и решим, нужен ли выигрыш в весе.</p>
+  </div>
+  <div class="ask">
+    <p><b>2. Можно ли поставить astcenc на Mac</b> (<code>brew install astc-encoder</code>, официальный кодировщик ARM)? Без него нет честной картинки 6×6, а 4×4 даёт брак на краях. Установку через pip ранее не пропустила защита; обходить её не стали.</p>
+  </div>
+  <div class="ask">
+    <p><b>3. Размер игры +117 МБ — это допустимо?</b> Если нет, пути такие: 6×6 для фонов, или кодировать ASTC на самом телефоне при первом запуске из WebP. Ни то, ни другое ещё не измерено.</p>
+  </div>
+</section>
+
+<section>
+  <h2>1. Блоки крупнее 4×4 без правки Pixi</h2>
+  <p>Проверка: текстура из блоков, где у каждого блока свой известный цвет. Рисуем 1:1, читаем пиксели и сравниваем с ожидаемыми <span class="chip fact">замер</span>.</p>
+  <div class="tbl"><table>
+    <tr><th>Блок, размер</th><th>Pixi как есть (A26 и Mac)</th><th>С загрузчиком-расширением (A26 и Mac)</th></tr>
+    <tr><td>4×4, 256</td><td>верно</td><td>верно, 0 неверных пикселей</td></tr>
+    <tr><td>5×5, 255</td><td class="bad">ошибка writeTexture</td><td>верно, 0</td></tr>
+    <tr><td>6×6, 252</td><td class="bad">ошибка writeTexture</td><td>верно, 0</td></tr>
+    <tr><td>6×6, 256</td><td class="bad">размер не кратен блоку</td><td class="bad">размер не кратен блоку: нужна страница кратного размера</td></tr>
+    <tr><td>8×8, 256</td><td class="bad">ошибка writeTexture</td><td>верно, 0</td></tr>
+    <tr><td>10×10, 250</td><td class="bad">ошибка writeTexture</td><td>верно, 0</td></tr>
+    <tr><td>12×12, 252</td><td class="bad">ошибка writeTexture</td><td>верно, 0</td></tr>
+  </table></div>
+  <p>A26 сообщает о поддержке <code>texture-compression-astc</code> и <code>texture-compression-etc2</code>. На WebGL Pixi загружает любые блоки ASTC своим путём; это прочитано в коде Pixi, не измерено.</p>
+</section>
+
+<section>
+  <h2>2. Видеопамять на A26</h2>
+  <p>Набор крупных картинок экрана «Альбом, открыто 27 карточек»: 79 картинок, 108,9 МБ в RGBA8. Каждый формат загружался в новом процессе игры. Прирост строки Graphics в <code>dumpsys meminfo</code> через 3 секунды <span class="chip fact">замер</span>:</p>
+  <div class="bars" role="img" aria-label="Прирост Graphics: RGBA8 153 МБ, ASTC 4×4 52, 6×6 30, 8×8 12">
+    <div class="bar"><span>RGBA8 (сейчас)</span><div class="track"><div class="fill" style="width:100%;background:var(--bar-rgba)"></div></div><span class="v">+153 МБ</span></div>
+    <div class="bar"><span>ASTC 4×4</span><div class="track"><div class="fill" style="width:34%;background:var(--bar-a4)"></div></div><span class="v">+52 МБ</span></div>
+    <div class="bar"><span>ASTC 6×6</span><div class="track"><div class="fill" style="width:19.6%;background:var(--bar-a6)"></div></div><span class="v">+30 МБ</span></div>
+    <div class="bar"><span>ASTC 8×8</span><div class="track"><div class="fill" style="width:7.8%;background:var(--bar-a8)"></div></div><span class="v">+12 МБ</span></div>
+  </div>
+  <p>Наборы экранов «Палата» и «Воспоминание, эпизод 1» мерились в одном процессе подряд, поэтому эти цифры грубее. Палата: RGBA8 +56, 4×4 +14, 6×6 +2, 8×8 −6 МБ. Воспоминание: +60, +20, +4, −12 МБ <span class="chip fact">замер</span>. Шум такого замера около ±10 МБ. Попутно видно, что освобождённая память RGBA8 в Graphics не возвращается: после одного набора альбома строка выросла с 309 до 463 МБ и так и осталась.</p>
+  <p>Весь экран по формуле: «сейчас» — это учёт движка, крупное искусство заменено на ASTC <span class="chip est">оценка</span>. Для альбома формула сходится с замером: 111 МБ RGBA8 против 28 МБ в 4×4.</p>
+  <div class="tbl"><table>
+    <tr><th>Экран</th><th class="n">Сейчас, МБ</th><th class="n">4×4</th><th class="n">6×6</th><th class="n">8×8</th></tr>
+    <tr><td>Палата (дом), эпизод 1</td><td class="n">121,5</td><td class="n">96,9</td><td class="n">92,3</td><td class="n">90,8</td></tr>
+    <tr><td>Палата после фоновой подгрузки</td><td class="n">233,9</td><td class="n">193,6</td><td class="n">186,1</td><td class="n">183,5</td></tr>
+    <tr><td>Поле, новое сохранение</td><td class="n">124,1</td><td class="n">120,5</td><td class="n">119,8</td><td class="n">119,6</td></tr>
+    <tr><td>Воспоминание, эпизод 1</td><td class="n">167,0</td><td class="n">118,4</td><td class="n">109,4</td><td class="n">106,2</td></tr>
+    <tr><td>Воспоминание, эпизод 5</td><td class="n">181,4</td><td class="n">131,0</td><td class="n">121,7</td><td class="n">118,4</td></tr>
+    <tr><td>Альбом, страница набора</td><td class="n">137,4</td><td class="n">105,2</td><td class="n">99,2</td><td class="n">97,2</td></tr>
+    <tr><td>Альбом, 27 карточек</td><td class="n">205,5</td><td class="n">122,2</td><td class="n">106,8</td><td class="n">101,4</td></tr>
+    <tr><td>Ежедневная награда поверх палаты</td><td class="n">149,3</td><td class="n">109,0</td><td class="n">101,5</td><td class="n">98,9</td></tr>
+    <tr><td>Кабинет Артура</td><td class="n">133,8</td><td class="n">101,1</td><td class="n">95,1</td><td class="n">92,9</td></tr>
+  </table></div>
+  <p>После 4×4 следующий шаг (6×6) даёт ещё только 5–15 МБ на экран.</p>
+</section>
+
+<section>
+  <h2>3. Как выглядит на A26: градиенты и прозрачность</h2>
+  <p>Восемь кропов 256 px нарисованы на телефоне 1:1 и прочитаны обратно. В каждой строке слева оригинал, посередине ASTC 4×4, справа 8×8 <span class="chip fact">замер</span>. Кодировщик — ImageIO на Mac; 6×6 он не умеет, поэтому 6×6 не показан.</p>
+  <div class="tbl"><table>
+    <tr><th>Кроп</th><th class="n">4×4: пикселей с ошибкой &gt;16 уровней</th><th class="n">макс.</th><th class="n">8×8: пикселей &gt;16</th><th class="n">макс.</th></tr>
+    <tr><td>Плавный градиент неба (синтетика)</td><td class="n">0 %</td><td class="n">1</td><td class="n">0 %</td><td class="n">1</td></tr>
+    <tr><td>Мягкое свечение с прозрачностью (синтетика)</td><td class="n">0 %</td><td class="n">3</td><td class="n">0 %</td><td class="n">7</td></tr>
+    <tr><td>Панорама зала, эпизод 1 (дверь)</td><td class="n">0 %</td><td class="n">19</td><td class="n">0,05 %</td><td class="n">23</td></tr>
+    <tr><td>Туман зала с прозрачностью</td><td class="n">0 %</td><td class="n">5</td><td class="n">0 %</td><td class="n">7</td></tr>
+    <tr><td>Размытая основа молнии</td><td class="n">0 %</td><td class="n">13</td><td class="n">0,05 %</td><td class="n">25</td></tr>
+    <tr><td>Портрет Миры: волосы на прозрачном</td><td class="n">0,4 %</td><td class="n">49</td><td class="n bad">6,5 %</td><td class="n">102</td></tr>
+    <tr><td>Свечение подсказки (резкий край)</td><td class="n bad">0,4 %</td><td class="n">182</td><td class="n">0,9 %</td><td class="n">68</td></tr>
+    <tr><td>Свечение пирамиды</td><td class="n">0 %</td><td class="n">3</td><td class="n">0 %</td><td class="n">11</td></tr>
+  </table></div>
+  <p>Полос в градиентах не видно даже в 8×8: ошибка не больше одного уровня. 8×8 ломает только мелкие детали (волосы). У 4×4 есть брак на резком краю свечения подсказки: красные и зелёные точки. Это брак кодировщика ImageIO, у 8×8 из того же файла его нет. Поэтому для работы нужен astcenc.</p>
+  <div class="cols"><span>оригинал</span><span>ASTC 4×4</span><span>ASTC 8×8</span></div>
+  <figure><img src="img/sky-zoom.png" alt="Градиент неба, увеличено в 4 раза: оригинал, 4×4, 8×8"><figcaption>Градиент неба, увеличено ×4: полос нет.</figcaption></figure>
+  <figure><img src="img/glow-synthetic.png" alt="Мягкое свечение на сером: оригинал, 4×4, 8×8"><figcaption>Мягкое свечение на сером, 1:1.</figcaption></figure>
+  <figure><img src="img/mira-edge.png" alt="Портрет Миры: оригинал, 4×4, 8×8"><figcaption>Портрет Миры, 1:1.</figcaption></figure>
+  <figure><img src="img/mira-zoom.png" alt="Портрет Миры, увеличено в 4 раза"><figcaption>Портрет, увеличено ×4: в 8×8 волосы распадаются на блоки.</figcaption></figure>
+  <figure><img src="img/hint-zoom.png" alt="Свечение подсказки, увеличено в 2 раза"><figcaption>Свечение подсказки, ×2: цветные точки у 4×4 на краю (брак ImageIO).</figcaption></figure>
+  <figure><img src="img/hall-fog.png" alt="Туман зала: оригинал, 4×4, 8×8"><figcaption>Туман с прозрачностью, 1:1.</figcaption></figure>
+</section>
+
+<section>
+  <h2>4. Размер игры на диске</h2>
+  <p>477 крупных картинок вне интерфейса (то же правило, что в разборе атласов), 135 из них с мипами. Все закодированы на Mac <span class="chip fact">замер</span>, кроме строк с пометкой.</p>
+  <div class="tbl"><table>
+    <tr><th>Вариант</th><th class="n">МБ</th></tr>
+    <tr><td>Сейчас: исходники WebP/PNG</td><td class="n">53,3</td></tr>
+    <tr><td>RGBA8 в памяти (для сравнения)</td><td class="n">996,5</td></tr>
+    <tr><td>ASTC 4×4, сырые данные</td><td class="n">249,3</td></tr>
+    <tr><td>ASTC 4×4 в APK (deflate, как пакует zip)</td><td class="n">170,3</td></tr>
+    <tr><td>ASTC 4×4 + zstd −19 (то, что даёт KTX2)</td><td class="n">161,6</td></tr>
+    <tr><td>ASTC 6×6, сырые</td><td class="n">111,4</td></tr>
+    <tr><td>ASTC 6×6 в APK <span class="chip est">оценка</span> (сырые × 0,70, как у 4×4 и 8×8)</td><td class="n">≈ 78</td></tr>
+    <tr><td>ASTC 8×8 в APK</td><td class="n">46,1</td></tr>
+    <tr><td>Basis UASTC + RDO + zstd <span class="chip est">оценка</span> по данным Binomial: 4–6 бит на пиксель</td><td class="n">≈ 125–190</td></tr>
+  </table></div>
+  <ul>
+    <li><b>KTX2 + zstd</b> экономит 5 %: блоки ASTC почти не сжимаются.</li>
+    <li><b>Basis UASTC</b> по чужим данным даёт те же 4–6 бит на пиксель, что у нас deflate (≈5,4). Выигрыша не видно, а это ещё один формат и транскодер. Не советую.</li>
+    <li><b>Отдельная загрузка под устройство</b> для телефонов ничего не даёт: и A26, и iPhone берут ASTC. Разделение нужно только для веба на ПК без ASTC, там остаётся WebP.</li>
+    <li><b>Уменьшение под размер на экране</b> (соседняя ветка pack-drawn-size) почти не трогает этот набор: при 3,0 px на единицу уменьшаются 58 картинок из 477, сырые 4×4 падают с 228 до 217 МБ.</li>
+    <li><b>Кодирование на телефоне при первом запуске</b> (везём WebP, ASTC делаем и кладём в кэш) убирает рост размера. Не измерено: скорость кодировщика в браузере на A26 неизвестна.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>5. iPhone</h2>
+  <p>Не измерено, iPhone ещё нет. По документам <span class="chip est">не проверено</span>: WebGPU есть в Safari с iOS 26, а минимальная версия у нас iOS 26. ASTC поддерживают все GPU Apple, начиная с A8. По сводке web3dsurvey, <code>texture-compression-astc</code> есть почти на 100 % iOS-устройств с WebGPU. WebGPU внутри WKWebView (там живёт игра) подтверждён только ответом на форуме Apple. Нужна одна проверка на iPhone тем же скриптом <code>spikes/astc/astc.js</code>: блоки, память, вид.</p>
+</section>
+
+<section>
+  <h2>Что не измерено</h2>
+  <ul>
+    <li><b>Время загрузки</b> (декодировать WebP и залить против залить ASTC). На Mac 2048×1024: 16–32 мс против 3 мс <span class="chip est">только Mac</span>. На A26 прогон остановился по правилу охлаждения: запуск игры греет телефон до 42 °C.</li>
+    <li><b>Вид 6×6</b>: нужен astcenc.</li>
+    <li>iPhone, WebGL.</li>
+    <li>Попутная находка: <code>extract</code> из Pixi в отдельном рендерере на A26 падает (копия BGRA8 в RGBA8). Для проверок пиксели читались через 2D-холст. Движка это не касается, но для будущих тестов на телефоне стоит знать.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>План</h2>
+  <p>Часы — <span class="chip est">оценка</span>.</p>
+  <ol>
+    <li><b>Твои решения</b>: вопросы 1–3 выше.</li>
+    <li><b>Кодировщик.</b> Ставим astcenc, кодируем те же кропы в 4×4 и 6×6 и проверяем на A26 один раз. Около 2 часов и одно окно телефона.</li>
+    <li><b>Упаковщик и движок, только 4×4.</b> В <code>defineBundles</code> опция <code>astc</code> по маске, как у <code>mipmaps</code> и <code>drawn</code>. Упаковщик пишет файл ASTC с мипами рядом с WebP. Движок берёт ASTC, если у устройства есть <code>texture-compression-astc</code>, иначе WebP. Счётчик памяти движка начинает считать ASTC по его настоящему размеру (сейчас считает как RGBA8). Сначала тесты, потом код; стенды и тесты на выделения там, где код на горячем пути. Через станции рельсов, с HTML-черновиком API до кода. Около 1,5–2 дней.</li>
+    <li><b>Игра.</b> Пометить семейства album.art, album.thumbs, ep*.memory, colleagues.places. Один проход A26 по экранам: альбом, воспоминание, палата, плюс время первого открытия по реальному тапу. Потом iPhone. Около полудня плюс телефон.</li>
+    <li><b>Если понадобится вес</b> (вопросы 1Б и 3): 6×6 для больших фонов через загрузчик-расширение и кратный размер страниц. Около полудня.</li>
+  </ol>
+  <p class="meta">Скрипты и данные: <code>spikes/astc</code> — uploader.ts (загрузчик), astc.js и astc-run.ts (прогон на A26), disk.py (диск), prep.py (кропы), lookstats.py (сравнение), results/ (все ответы телефона и снимки). Телефонные прогоны 29.11, 10:53–11:04, приложение studio.kitto.memorymissing.assets.debug удалено.</p>
+</section>
+</div>
