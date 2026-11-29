@@ -5,6 +5,7 @@
 import type { PixiContainer, PixiGraphics, PixiSprite } from "../types";
 import { clearArea, clearFilters } from "./filters";
 import { clearHidden } from "./hidden";
+import { isShapeView } from "./shape-view";
 import type { HollowSlice, SliceLike, SyncCtx, SyncState, View, ViewKind } from "./types";
 
 /**
@@ -162,6 +163,12 @@ function resetNode(object: PixiContainer): void {
   object.pivot.set(0, 0);
   object.scale.set(1);
   if (isSprite(object)) object.tint = 0xff_ff_ff;
+
+  if (isShapeView(object)) {
+    // A shape view comes back with no part and no bounds, as a graphics without a path (hot path 5).
+    object.tint = 0xff_ff_ff;
+    object.clear();
+  }
 
   if (isGraphics(object)) {
     object.tint = 0xff_ff_ff;

@@ -1,5 +1,5 @@
 /**
- * @file renderer/sync — SPIKE (hot path 5, second try): the vertices of a shape the way Pixi 8.22 builds them, written
+ * @file renderer/sync — the vertices of a shape the way Pixi 8.22 builds them (hot path 5), written
  * into arrays made once. The points of a rounded rectangle (`buildCircle`), of a rectangle (`buildRectangle`) and of an
  * arc (the path `shape-path.ts` strokes), the fan or the two triangles of a fill, and the strip of a stroke
  * (`buildLine`: alignment 0.5, miter joins, limit 10). Every vertex is Pixi's own, so the picture is Pixi's; the

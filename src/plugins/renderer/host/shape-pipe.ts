@@ -1,9 +1,12 @@
 /**
- * @file renderer/host — SPIKE (hot path 5, second try): the render pipe of a shape view (`renderPipeId` `mokuShape`).
+ * @file renderer/host — the render pipe of a shape view (`renderPipeId` `mokuShape`, hot path 5).
  * A shape view carries up to two batchable parts under the registry symbol `moku-shape-parts`, its fill and its
  * stroke, the way Pixi's graphics pipe hands a graphics' batches to the default batcher, so they batch with sprites.
  * Unlike Pixi's graphics pipe it asks for a rebuild of the stage's instructions only when the parts or the size of
- * their buffers changed; a shape that moved its vertices is packed again in place.
+ * their buffers changed; a shape that moved its vertices is packed again in place. It is a pipe of Pixi's extension
+ * registry, as Pixi's own are; no Pixi class is patched. What it reads of Pixi's internals, pinned by the guard test
+ * `host-shape-pipe-pixi.test.ts`: a `BatchableGraphics` element's plain fields, the `_batcher` Pixi's batcher sets on
+ * an element it holds, and the `renderPipeId` a view container's collect step looks its pipe up by.
  */
 import type { PixiModule } from "../types";
 
@@ -25,6 +28,9 @@ type Renderer = {
   renderPipes: { batch: { addToBatch(element: Part, instructionSet: unknown): void } };
 };
 
+/** The name of the pipe in Pixi's registry, the `renderPipeId` of a shape view. */
+export const SHAPE_PIPE = "mokuShape";
+
 /**
  * Builds the shape pipe class for the loaded Pixi module.
  *
@@ -36,7 +42,7 @@ export function createShapePipe(pixi: PixiModule): unknown {
   class ShapePipe {
     public static readonly extension = {
       type: [pixi.ExtensionType.WebGLPipes, pixi.ExtensionType.WebGPUPipes],
-      name: "mokuShape"
+      name: SHAPE_PIPE
     };
 
     private readonly renderer: Renderer;
@@ -103,4 +109,20 @@ export function createShapePipe(pixi: PixiModule): unknown {
   }
 
   return ShapePipe;
+}
+
+/**
+ * Puts the shape pipe into Pixi's extension registry, before `app.init()` collects the pipes.
+ *
+ * @param pixi - The loaded Pixi module.
+ * @returns The remover.
+ */
+export function installShapePipe(pixi: PixiModule): () => void {
+  const pipe = createShapePipe(pixi) as Parameters<PixiModule["extensions"]["add"]>[0];
+
+  pixi.extensions.add(pipe);
+
+  return (): void => {
+    pixi.extensions.remove(pipe);
+  };
 }

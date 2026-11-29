@@ -263,11 +263,11 @@ export function visualOf(sctx: SyncCtx, entity: Entity): Visual | undefined {
   }
 
   if (ecs.has(entity, Shape)) {
-    // SPIKE hot path 5: `hollow` marks a shape drawn as a shape view.
+    // `hollow` marks a shape the shape view draws (hot path 5).
     found.push({
       kind: "Shape",
       textureKey: "",
-      hollow: drawnBySdf(ecs.get(entity, Shape)),
+      hollow: drawnByShapeView(ecs.get(entity, Shape)),
       display: undefined
     });
   }
@@ -1122,31 +1122,29 @@ function drawShape(
   }
 }
 
-/** SPIKE hot path 5: what the shape views wrote, for the walk. */
-const sdfStats = { writes: 0, made: 0 };
-
-(globalThis as { __hpShapeStats?: () => typeof sdfStats }).__hpShapeStats = () => sdfStats;
-
 /**
- * SPIKE hot path 5: whether a shape is drawn as a shape view: the walk's switch is on, and it is an arc or a
- * rounded or stroked rectangle without a dash.
+ * Whether the shape view draws a shape (hot path 5): an arc (it has no dash to draw), or a rounded or stroked
+ * rectangle without a dash. Their
+ * width, height and sweep move often (a pager dot's tween, a timer's ring), and the view moves its vertices where a
+ * `Graphics` would be built again with the stage's draw list. A triangle, a dashed shape and a plain filled rectangle
+ * stay a `Graphics`.
  *
  * @param value - The shape value.
- * @returns True for a shape a shape view draws.
+ * @returns True for a shape the shape view draws.
+ * @example
+ * ```ts
+ * drawnByShapeView({ ...Shape.defaults, kind: "rect", w: 18, h: 8, radius: 4 }); // true
+ * ```
  */
-function drawnBySdf(value: Readonly<ShapeValue> | undefined): boolean {
-  const flags = globalThis as { __hpShape?: boolean; location?: { search: string } };
-
-  flags.__hpShape ??= flags.location?.search.includes("hpShape") === true;
-  if (!flags.__hpShape || value === undefined) return false;
-  if (value.dash > 0) return false;
+export function drawnByShapeView(value: Readonly<ShapeValue> | undefined): boolean {
+  if (value === undefined) return false;
   if (value.kind === "arc") return true;
 
-  return value.kind === "rect" && (value.radius > 0 || value.strokeWidth > 0);
+  return value.kind === "rect" && value.dash <= 0 && (value.radius > 0 || value.strokeWidth > 0);
 }
 
 /**
- * SPIKE hot path 5: writes a shape onto its view when it differs from the one drawn last, and its tint.
+ * Writes a shape onto its shape view when it differs from the one drawn last, and its tint.
  *
  * @param sctx - Domain context of the sync module.
  * @param entity - The entity.
@@ -1154,7 +1152,7 @@ function drawnBySdf(value: Readonly<ShapeValue> | undefined): boolean {
  * @param object - Its shape view.
  * @param value - The shape value.
  */
-function drawSdfShape(
+function drawShapeView(
   sctx: SyncCtx,
   entity: Entity,
   view: View,
@@ -1166,7 +1164,7 @@ function drawSdfShape(
   if (!sameShape(view.drawn, value, tinted)) {
     markView(sctx, entity);
     object.draw(value, tinted ? WHITE : value.fill);
-    sdfStats.writes += 1;
+    sctx.ctx.state.sync.redraws += 1;
     view.drawn = copyShape(view.drawn, value, tinted);
   }
 
@@ -1176,6 +1174,44 @@ function drawSdfShape(
     markView(sctx, entity);
     object.tint = tint;
   }
+}
+
+/**
+ * Gives a shape view the other object when a write moved its shape across `drawnByShapeView` (a dash, a triangle, a
+ * plain rectangle one way; an arc, a radius or a stroke the other): the view gets its wrapper first, then the other
+ * kind takes the old object's place in it, out of its pool or new, and the old one goes back to its own pool, as
+ * `swapSlice` does for a nine-slice. The caller draws the new object in full.
+ *
+ * @param sctx - Domain context of the sync module.
+ * @param entity - The entity.
+ * @param view - Its view, drawn by a shape object.
+ * @param toView - True for the shape view, false for a `Graphics`.
+ */
+function swapShape(sctx: SyncCtx, entity: Entity, view: View, toView: boolean): void {
+  const pixi = sctx.deps.host.pixi();
+  const wrapper = ensureWrapper(sctx, entity);
+
+  if (pixi === undefined || wrapper === undefined) return;
+
+  const state = sctx.ctx.state.sync;
+  const old = view.object;
+  const poolKey = poolKeyOf("Shape", "", toView);
+  const next =
+    acquire(state, poolKey) ?? (toView ? new (shapeViewClass(state, pixi))() : new pixi.Graphics());
+
+  // Structural: another object draws the shape.
+  markView(sctx, entity);
+  next.label = old.label;
+  next.zIndex = old.zIndex;
+  wrapper.addChildAt(next, Math.max(0, wrapper.children.indexOf(old)));
+  state.entityOf.delete(old);
+  state.entityOf.set(next, entity);
+  view.object = next;
+  view.drawn = undefined;
+  releaseObject(sctx, old, view.poolKey);
+  view.poolKey = poolKey;
+  writeRenderable(view);
+  applyTransform(sctx, entity, view);
 }
 
 /**
@@ -1205,29 +1241,20 @@ function writeHitBox(box: HitBox, width: number, height: number): void {
  */
 export function applyShape(sctx: SyncCtx, entity: Entity, view: View): void {
   const value = sctx.ctx.deps.world.ecs.get(entity, Shape);
-  const object = view.object;
 
   if (value === undefined) return;
 
-  if (isShapeView(object)) {
-    const blank = isEmptyShape(value);
+  const toView = drawnByShapeView(value);
 
-    setHidden(sctx, entity, view, "empty", blank);
-    if (!blank) drawSdfShape(sctx, entity, view, object, value);
+  if (isShapeView(view.object) !== toView) swapShape(sctx, entity, view, toView);
 
-    applyAlpha(sctx, entity, view, value);
-    writeHitBox(view.hitBox, value.w, value.h);
-    applyClip(sctx, entity, view, value);
-
-    return;
-  }
-
-  if (!isGraphics(object)) return;
-
+  const object = view.object;
   const empty = isEmptyShape(value);
 
   setHidden(sctx, entity, view, "empty", empty);
-  if (!empty) drawShape(sctx, entity, view, object, value);
+
+  if (!empty && isShapeView(object)) drawShapeView(sctx, entity, view, object, value);
+  else if (!empty && isGraphics(object)) drawShape(sctx, entity, view, object, value);
 
   applyAlpha(sctx, entity, view, value);
   writeHitBox(view.hitBox, value.w, value.h);

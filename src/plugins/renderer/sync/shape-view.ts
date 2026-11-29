@@ -1,9 +1,11 @@
 /**
- * @file renderer/sync — SPIKE (hot path 5, second try): the view a `Shape` is drawn as when its numbers change often,
- * an arc or a rounded or stroked rectangle. Its fill and its stroke are two batchable parts of the default batcher,
- * with Pixi's own vertices (`shape-mesh.ts`) in buffers that keep their size: a changed shape moves vertices, and the
- * host's `mokuShape` pipe packs them again in place. The buffers grow, and the stage's instructions are built again,
- * only when a shape needs more vertices than they hold.
+ * @file renderer/sync — the view a `Shape` is drawn as when its numbers change often (hot path 5): an arc, or a
+ * rounded or stroked rectangle. Its fill and its stroke are two batchable parts of Pixi's default batcher, as a
+ * `Graphics`' are, so they batch with sprites; their vertices are Pixi's own (`shape-mesh.ts`) in buffers that keep
+ * their size. A changed shape moves vertices and the host's `mokuShape` pipe packs them again in place, where a
+ * `Graphics` is triangulated again and the stage's draw list rebuilt. The buffers grow, and the list is built again,
+ * only when a shape needs more vertices than they hold; an arc's are sized for its open circle at once, so a timer that
+ * fills never grows them. The vertices past a shape's own repeat its last one: triangles of no area.
  */
 import type { PixiContainer, PixiModule } from "../types";
 import {
@@ -28,6 +30,9 @@ const VERTEX_FLOATS = 32_768;
 
 /** Vertices a buffer grows by past what a shape needs. */
 const SLACK = 16;
+
+/** The sweep an arc's buffer is sized for: the open circle of 48 segments, ends and caps, the most an arc holds. */
+const OPEN_CIRCLE = 0.999;
 
 /** A part of the default batcher. */
 type Part = InstanceType<PixiModule["BatchableGraphics"]>;
@@ -62,11 +67,22 @@ type ShapeInput = {
 /** A view that draws a shape. */
 export type ShapeView = PixiContainer & {
   [PARTS]: Parts;
+  tint: number;
   draw(value: Readonly<ShapeInput>, fillColor: number): void;
+  clear(): void;
 };
 
-/** The made class and the scratch it shares. */
+/** The made class, with the module it was made for. */
 type Made = { pixi: object; made: new () => PixiContainer };
+
+/**
+ * No floor for a new buffer: a fill, or a rectangle's stroke.
+ *
+ * @returns 0.
+ */
+function nothing(): number {
+  return 0;
+}
 
 /**
  * The share of the circle an arc sweeps, clamped to 0..1; a whole ring without one.
@@ -119,6 +135,26 @@ export function shapeViewClass(
 
   const points = new Float64Array(POINT_FLOATS);
   const scratch = new Float64Array(VERTEX_FLOATS);
+  // The arc a buffer is sized for is written apart, so the shape's own vertices stay in the scratch.
+  const probePoints = new Float64Array(POINT_FLOATS);
+  const probe = new Float64Array(VERTEX_FLOATS);
+
+  // The arc being drawn, read by `openCircle` only when its buffer grows: set before, so no closure is made a draw.
+  let sized: Readonly<ShapeInput> | undefined;
+  let sizedCap: LineCap = "round";
+
+  /**
+   * The vertices of the drawn arc's open circle: the most its stroke holds at any sweep.
+   *
+   * @returns The vertices, 0 for no arc.
+   */
+  const openCircle = (): number => {
+    if (sized === undefined) return 0;
+
+    const floats = arcPoints(probePoints, sized.w, sized.h, sized.strokeWidth, OPEN_CIRCLE);
+
+    return strokeVertices(probePoints, floats, false, sized.strokeWidth, sizedCap, probe);
+  };
 
   /**
    * A part with buffers for `capacity` vertices.
@@ -154,14 +190,15 @@ export function shapeViewClass(
    * @param part - The part.
    * @param used - The vertices written to the scratch.
    * @param layout - A rectangle's two triangles, a fan, or a stroke's strip.
+   * @param least - The vertices a new buffer holds at least.
    * @returns True when the buffers grew.
    */
-  const fillPart = (part: Part, used: number, layout: Layout): boolean => {
+  const fillPart = (part: Part, used: number, layout: Layout, least: () => number): boolean => {
     const geometry = part.geometryData as unknown as PartGeometry;
     let grew = false;
 
     if (used > part.attributeSize || geometry.layout !== layout) {
-      const capacity = layout === "rect" ? 4 : used + SLACK + (used >> 2);
+      const capacity = layout === "rect" ? 4 : Math.max(used, least()) + SLACK + (used >> 2);
 
       geometry.vertices = new Float64Array(capacity * 2);
       geometry.uvs = new Float32Array(capacity * 2);
@@ -191,6 +228,7 @@ export function shapeViewClass(
 
   /** A container of Pixi's view type whose render pipe is the host's `mokuShape`. */
   class Drawn extends pixi.ViewContainer {
+    // The host's `SHAPE_PIPE`: a module of the sync never imports the host's code, the pipe test ties the two.
     public override readonly renderPipeId = "mokuShape";
     public batched = true;
     public [PARTS]: Parts;
@@ -232,7 +270,8 @@ export function shapeViewClass(
       if (!arc && value.fillAlpha > 0 && floats > 0) {
         const used = fillVertices(points, floats, rect, scratch);
 
-        changed = this.use(this.fillPart, used, rect ? "rect" : "fan", fillColor) || changed;
+        changed =
+          this.use(this.fillPart, used, rect ? "rect" : "fan", fillColor, nothing) || changed;
         this.fillPart.alpha = Math.min(value.fillAlpha, 1);
       }
 
@@ -241,7 +280,10 @@ export function shapeViewClass(
         const closed = !arc || sweep >= 1;
         const used = strokeVertices(points, floats, closed, value.strokeWidth, cap, scratch);
 
-        changed = this.use(this.strokePart, used, "strip", value.stroke) || changed;
+        sized = arc ? value : undefined;
+        sizedCap = cap;
+        changed = this.use(this.strokePart, used, "strip", value.stroke, openCircle) || changed;
+        sized = undefined;
         this.strokePart.alpha = 1;
       }
 
@@ -256,16 +298,33 @@ export function shapeViewClass(
      * @param used - The vertices in the scratch.
      * @param layout - How they make triangles.
      * @param color - The part's colour.
+     * @param least - The vertices a new buffer holds at least.
      * @returns True when the list or the buffers changed.
      */
-    private use(part: Part, used: number, layout: Layout, color: number): boolean {
+    private use(
+      part: Part,
+      used: number,
+      layout: Layout,
+      color: number,
+      least: () => number
+    ): boolean {
       const parts = this[PARTS];
       const moved = parts.list[parts.count] !== part;
 
       parts.list[parts.count++] = part;
       part.baseColor = color;
 
-      return fillPart(part, used, layout) || moved;
+      return fillPart(part, used, layout, least) || moved;
+    }
+
+    /** Draws nothing: no part, empty bounds, as a cleared `Graphics`; the next draw builds the list again. */
+    public clear(): void {
+      const parts = this[PARTS];
+
+      if (parts.count > 0) parts.changed = true;
+      parts.count = 0;
+      this.boundsOf(0, 0);
+      this.onViewUpdate();
     }
 
     /**

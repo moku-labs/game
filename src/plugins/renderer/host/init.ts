@@ -9,6 +9,7 @@ import { installRebindingRenderGroupPipe } from "./render-group";
 import { installLazyCanvasPass } from "./render-pass";
 import { devicePixels, targetResolution } from "./resolution";
 import { installSdfText } from "./sdf-text";
+import { installShapePipe } from "./shape-pipe";
 import { createPoolState } from "./state";
 import type { HostDeps, HostState, InstallCounting } from "./types";
 
@@ -132,6 +133,17 @@ function installTextBatch(ctx: RendererCtx, pixi: PixiModule): void {
 }
 
 /**
+ * Installs the pipe the shape views draw through (hot path 5), before `new Application()` as the text pipes are: one
+ * entry of Pixi's registry, once per host state.
+ *
+ * @param ctx - Domain context of the renderer plugin.
+ * @param pixi - The module the application is built from.
+ */
+function installShapes(ctx: RendererCtx, pixi: PixiModule): void {
+  ctx.state.host.uninstallShapePipe ??= installShapePipe(pixi);
+}
+
+/**
  * Swaps Pixi's render-group pipe for the renderer's, which binds a filter's input again after a group cached as a
  * texture was refreshed inside the filter (F10). Like the batched text it runs before `new Application()`, once per
  * host state, in every build. A Pixi without the pieces draws on with its own pipe, with a warning.
@@ -245,6 +257,7 @@ export async function createApplication(
   // The engine's swaps of Pixi classes go in before `new Application()`: Pixi builds its systems inside `init`.
   state.pixi = pixi;
   installTextBatch(ctx, pixi);
+  installShapes(ctx, pixi);
   installCounting(ctx, pixi, deps);
   installRenderGroup(ctx, pixi);
   installRenderPass(ctx, pixi);
@@ -337,6 +350,8 @@ export function stopHost(state: HostState): void {
   state.uninstallPasses = undefined;
   state.uninstallSdfText?.();
   state.uninstallSdfText = undefined;
+  state.uninstallShapePipe?.();
+  state.uninstallShapePipe = undefined;
   state.uninstallRenderGroup?.();
   state.uninstallRenderGroup = undefined;
   state.uninstallRenderPass?.();

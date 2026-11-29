@@ -2455,7 +2455,7 @@ export type HitWalk = {
  * sync module state.
  */
 export type SyncState = {
-  /** SPIKE hot path 5: the shape view class, made for the Pixi module it was first asked for. */
+  /** The shape view class (hot path 5), made for the Pixi module it was first asked for. */
   shapeView: { pixi: object; made: new () => PixiContainer } | undefined;
   /** The container the viewport transform is written on. Its children are the layers. */
   root: PixiContainer | undefined;
