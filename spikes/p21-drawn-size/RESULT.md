@@ -46,4 +46,12 @@ is red around the frames, with the packer's 1 px extrude (F105), so a neighbour 
 - `hollow.ts` (own nine-slice mesh) uses `texture.width` and `trim`, both source pixels — same
   arithmetic as Pixi, should hold; covered by a test in the build.
 
-Not measured here: the A26 (goes through the engine coordinator).
+## A26 (Galaxy A26, Chrome, 2026-11-29, battery 27.4 °C, through the coordinator's queue)
+
+- WebGL, k=0.5: the same as the Mac. At the drawn size Δmax 1 (sprite, trimmed sprite), 5 (nine-slice);
+  upscaled ×2 mean 3.25; no bleed. k=1 baseline: 0 for sprites, 4–5 for nine-slices, trimmed
+  nine-slice 93.6 as on the Mac (not the downscale).
+- WebGPU, k=0.5: sizes and bounds equal in every case. The extract readback gave Δ 0 even for the
+  trimmed nine-slice that differs by 93 on every other run, so readback on this phone's WebGPU is not
+  a valid comparison; by eye on the screen the reference and the downscaled column look the same, the
+  ×2 upscaled one slightly softer, as on the Mac.
