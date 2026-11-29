@@ -611,7 +611,8 @@ export function sumMb(parts: readonly { mb: number }[]): number {
 
 /**
  * Tells whether the code runs in a dev build: the dev warning of the drawn size lives only there, so its input is
- * passed only there too.
+ * passed only there too. The bundler replaces `__MOKU_GAME_DEV__` with a literal at build time, so in a release
+ * bundle the branch on this function is dead code and leaves the bundle.
  *
  * @returns True with `__MOKU_GAME_DEV__`.
  */

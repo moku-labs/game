@@ -1160,6 +1160,7 @@ async function describeFile(
 
   if (note !== undefined) scan.notes.push(note);
 
+  // A font costs its pages: it has no size of its own, its megabytes are the sum of its page images.
   if (kind === "font") {
     const pages = await describePages(scan, pass, relative);
 
@@ -1168,6 +1169,7 @@ async function describeFile(
     return { key, path: file, kind, width: 0, height: 0, mb: sumMb(pages), pages };
   }
 
+  // A sound costs its bytes: nothing of it is decoded to pixels, so the file size is its megabytes.
   if (kind === "audio") {
     const { size } = await stat(absolute);
 
@@ -1176,6 +1178,7 @@ async function describeFile(
     return { key, path: file, kind, width: 0, height: 0, mb: bytesMb(size) };
   }
 
+  // A texture costs its pixels (and its mip chain), carries its tags (nine-slice) and its drawn size.
   const size = readImageSize(await readHead(absolute), file);
 
   checkNine(nine, size, file);

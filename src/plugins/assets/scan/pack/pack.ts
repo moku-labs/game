@@ -18,7 +18,7 @@ import { type Boxed, type LayoutFrame, layoutGroup, type SourceSize, type Trim }
 import { contentHash, looseName, pageId, pageName } from "./names";
 import { recordTwin, type Twins, twinNotes } from "./notes";
 import { splitRepeats, withRepeats } from "./repeats";
-import { scaleOf, targetOf } from "./shrink";
+import { SCALE_PARTS, scaleOf, targetOf } from "./shrink";
 import { cropPixels, TRIM_MARGIN, trimBox } from "./trim";
 
 /**
@@ -258,7 +258,7 @@ type Cut = { source: Source; pixels: Pixels; trim?: Trim; shrunk?: SourceSize };
  * ```
  */
 function marginOf(scale: number): number {
-  return Math.max(TRIM_MARGIN, Math.ceil(Math.round(1e6 / scale) / 1e6));
+  return Math.max(TRIM_MARGIN, Math.ceil(Math.round(SCALE_PARTS / scale) / SCALE_PARTS));
 }
 
 /**

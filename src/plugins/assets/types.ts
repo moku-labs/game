@@ -7,7 +7,13 @@ import type { PluginCtx } from "@moku-labs/core";
 import type { Events as GlobalEvents, Require } from "../../config";
 import type { Descriptor, Api as FlowApi, FlowGraph, FlowState, NodeInfo } from "../flow/types";
 import type { Api as ModelApi } from "../model/types";
-import type { PixiTexture, Api as RendererApi, SliceFrame } from "../renderer/types";
+import type {
+  PixiTexture,
+  Api as RendererApi,
+  CreateTextureOptions as RendererCreateTextureOptions,
+  NineBorders as RendererNineBorders,
+  SliceFrame
+} from "../renderer/types";
 import type { NamedMemo, SceneDefinition } from "../scenes/types";
 import type { Api as TimeApi } from "../time/types";
 import type { Api as WorldApi } from "../world/types";
@@ -54,7 +60,7 @@ export type DecodedImage = ImageBitmap | HTMLImageElement;
  * const borders: NineBorders = [48, 48, 48, 48];
  * ```
  */
-export type NineBorders = readonly [number, number, number, number];
+export type NineBorders = RendererNineBorders;
 
 /**
  * Options of `io.createTexture`. Same shape as `renderer.sync.textures.create`: `nine` gives the
@@ -70,14 +76,7 @@ export type NineBorders = readonly [number, number, number, number];
  * const room: CreateTextureOptions = { size: { width: 1024, height: 768 }, drawn: 128 };
  * ```
  */
-export type CreateTextureOptions = {
-  nine?: NineBorders;
-  mips?: true;
-  /** The size the texture answers, in source px, when its image is smaller. */
-  size?: { width: number; height: number };
-  /** The largest size the game draws the texture at, in units of its longer side. */
-  drawn?: number;
-};
+export type CreateTextureOptions = RendererCreateTextureOptions;
 
 /**
  * The part of a fetch response the plugin reads: the manifest is `json`, a texture is a `blob`,
@@ -145,7 +144,9 @@ export type AssetsIo = {
    *
    * @param image - The decoded image.
    * @param options - `nine` becomes the default nine-slice borders of the texture; `mips` uploads
-   *   it with its full mip chain.
+   *   it with its full mip chain; `size` is the size, in source px, the texture must answer when the
+   *   image is smaller (the packer shrank it); `drawn` is the largest size the game draws it at, read
+   *   by dev builds only for the drawn-size warning, and an implementation may ignore it.
    * @returns The new texture.
    */
   createTexture(image: DecodedImage, options?: CreateTextureOptions): Texture;
@@ -159,7 +160,9 @@ export type AssetsIo = {
    * @param frame - Where the file lies on the page, in page pixels. A trimmed file's frame also
    *   carries `offsetX`, `offsetY`, `origWidth` and `origHeight`: the slice then answers the size of
    *   the original and draws the cut at its offset.
-   * @param options - `nine` becomes the default nine-slice borders of the slice.
+   * @param options - `nine` becomes the default nine-slice borders of the slice. `drawn` is the
+   *   largest size the game draws it at, read by dev builds only, and may be ignored. `size` is
+   *   not needed here: a shrunk frame carries it as `sourceWidth` and `sourceHeight`.
    * @returns The new texture over the page's source.
    */
   sliceTexture(page: Texture, frame: SliceFrame, options?: CreateTextureOptions): Texture;
@@ -226,24 +229,9 @@ export type NineSlice = { left: number; top: number; right: number; bottom: numb
  * };
  * ```
  */
-export type AtlasFrame = {
+export type AtlasFrame = SliceFrame & {
+  /** The id of the page of the same bundle the frame lies on. */
   page: string;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  /** x of the frame's first column inside the original image. */
-  offsetX?: number;
-  /** y of the frame's first row inside the original image. */
-  offsetY?: number;
-  /** Width of the original image (the file's own `width`). */
-  origWidth?: number;
-  /** Height of the original image (the file's own `height`). */
-  origHeight?: number;
-  /** Width in source px of what a shrunk frame holds: the trimmed cut, or the whole image. */
-  sourceWidth?: number;
-  /** Height in source px of what a shrunk frame holds. */
-  sourceHeight?: number;
 };
 
 /**

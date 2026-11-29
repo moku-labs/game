@@ -14,6 +14,7 @@ import type { NineSlice } from "../../types";
 import { WEBP_ALPHA_QUALITY, WEBP_QUALITY } from "./encode";
 import { LOOSE_SIDE } from "./groups";
 import { BORDER, EXTRUDE, type LayoutFrame, PACKER_SIZE, PADDING, PAGE_SIZE } from "./layout";
+import { SCALE_PARTS } from "./shrink";
 import { TRIM_MARGIN } from "./trim";
 
 /** The cache folder under the working directory. */
@@ -34,9 +35,6 @@ const TRIM_FIELDS = [
   "sourceWidth",
   "sourceHeight"
 ] as const;
-
-/** Decimals the scale of a member is keyed by. */
-const SCALE_PARTS = 1_000_000;
 
 /**
  * One member of a cache entry: a texture by its key, the hash of its source, its borders and the

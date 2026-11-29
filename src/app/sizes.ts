@@ -516,6 +516,7 @@ function blockOf(name: string, bundle: BundleSizes): string[] {
  * @throws {Error} When the scan fails or a baseline is not a describe file.
  */
 export async function runSizes(run: SizesRun, deps: CliDeps): Promise<number> {
+  // Find the baselines first: without a checkpoint there is nothing to measure.
   const files = describeFiles(path.join(run.root, BASELINES));
 
   if (files.length === 0) {
@@ -524,6 +525,7 @@ export async function runSizes(run: SizesRun, deps: CliDeps): Promise<number> {
     return 1;
   }
 
+  // Scan the assets in memory (no file written) to know every picture's source size.
   const manifest = await deps.scanManifest({
     root: run.root,
     manifest: path.join(run.root, DEV_MANIFEST),
@@ -531,6 +533,7 @@ export async function runSizes(run: SizesRun, deps: CliDeps): Promise<number> {
     layers: run.layers,
     write: false
   });
+  // Read the baselines: the largest size each picture is drawn at across all checkpoints.
   const pictures = picturesOf(manifest);
   const seen = new Map<string, Seen>();
   const ui = new Set<string>();
@@ -544,6 +547,7 @@ export async function runSizes(run: SizesRun, deps: CliDeps): Promise<number> {
     collectUi(baseline.ui, pictures, ui);
   }
 
+  // Print: the sizes grouped by bundle, as JSON or as paste-ready `drawn` blocks.
   const bundles = bundlesOf(pictures, seen, ui);
 
   if (run.json) {

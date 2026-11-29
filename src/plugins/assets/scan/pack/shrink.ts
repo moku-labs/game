@@ -12,6 +12,13 @@ import { groupOf } from "./groups";
  */
 export const SHRINK_AT = 0.95;
 
+/**
+ * A scale, or the inverse of one, is rounded to this many parts of 1 (6 decimals) wherever it is
+ * compared or keyed: the cache key of a member and the margin a cut keeps. It keeps a float such as
+ * `1 / 0.3333333` from landing on the wrong side of a whole number.
+ */
+export const SCALE_PARTS = 1_000_000;
+
 /** What the scale of a texture reads of its scanned entry. */
 type Drawable = Pick<ManifestFile, "key" | "width" | "height" | "mips" | "drawn">;
 
