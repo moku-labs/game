@@ -302,6 +302,29 @@ export type CreateTextureOptions = {
 };
 
 /**
+ * ASTC 4×4 levels of one picture, as `textures.createCompressed` takes them: `width` and `height` are the padded
+ * level-0 size (a multiple of 4, the size Pixi sizes the GPU texture with), `levels[0]` is the largest, and
+ * `frameWidth` and `frameHeight` are the content size the texture draws.
+ *
+ * @example
+ * ```ts
+ * const file: CompressedFile = { width: 704, height: 704, levels: [level0, level1], frameWidth: 703, frameHeight: 701 };
+ * ```
+ */
+export type CompressedFile = {
+  /** Width of level 0 in pixels, padded to a multiple of 4. */
+  width: number;
+  /** Height of level 0 in pixels, padded to a multiple of 4. */
+  height: number;
+  /** The block bytes of each level, level 0 first; each is `ceil(w / 4) × ceil(h / 4) × 16` bytes. */
+  levels: readonly Uint8Array[];
+  /** Width of the picture inside level 0, in pixels. */
+  frameWidth: number;
+  /** Height of the picture inside level 0, in pixels. */
+  frameHeight: number;
+};
+
+/**
  * Where `textures.slice` cuts a texture out of an atlas page, in page pixels. The manifest `atlas`
  * field of `assets` carries it with the page id next to it, and passes as it is.
  *
@@ -404,6 +427,25 @@ export type TexturesApi = {
    * ```
    */
   create(image: ImageBitmap | HTMLImageElement, options?: CreateTextureOptions): PixiTexture;
+
+  /**
+   * A texture from ASTC 4×4 levels, through Pixi's own `CompressedSource`. The level bytes are dropped after upload.
+   *
+   * @param file - Padded size, levels (largest first) and the content frame.
+   * @param options - As for `create`: `mips`, `nine`, drawn-size's `size`.
+   * @returns The texture; its source is marked as art.
+   * @throws {Error} When the renderer does not draw.
+   * @example
+   * ```ts
+   * // the assets plugin, for ep01.memory.hall (2048 × 1024, one level):
+   * const texture = ctx.require(rendererPlugin).sync.textures.createCompressed(
+   *   { width: 2048, height: 1024, levels: [blocks], frameWidth: 2048, frameHeight: 1024 }
+   * );
+   * texture.width; // 2048
+   * // after its first drawn frame: app.renderer.stats().textureMbSplit.art has grown by 2 (MB), not 8
+   * ```
+   */
+  createCompressed(file: CompressedFile, options?: CreateTextureOptions): PixiTexture;
 
   /**
    * Cuts a texture out of an atlas page, so `assets` never imports Pixi. The slice shares the
@@ -2093,12 +2135,13 @@ export type UploadState = {
  * The decoded images of `textures.create` (F189): a source made from an `ImageBitmap` waits in `pending` until Pixi
  * has it on the GPU of the drawing renderer; then its bitmap is closed and a 1x1 stand-in takes its place, so no
  * upload ever reads a closed bitmap (WebGPU throws on one). A freed source cannot be uploaded again: after a lost
- * device the page reloads. Not public.
+ * device the page reloads. The level bytes of a `textures.createCompressed` source wait in `pending` the same way and
+ * are replaced by zero-length arrays after the upload. Not public.
  */
 export type ReleaseState = {
-  /** The sources whose bitmap is still open, in the order they were made. */
+  /** The sources whose bitmap or level bytes are still held, in the order they were made. */
   pending: PixiTextureSource[];
-  /** The sources that hold the stand-in, until they are destroyed. */
+  /** The sources that hold the stand-in or empty levels, until they are destroyed. */
   freed: Set<PixiTextureSource>;
   /** The transparent 1x1 image every freed source holds; made at the first release. */
   standIn: OffscreenCanvas | undefined;

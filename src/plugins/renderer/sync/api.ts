@@ -49,10 +49,17 @@ import { destroyPools, detach, dropPooled } from "./pools";
 import { parentOf } from "./pose";
 import { releaseStep } from "./release";
 import { createSyncSystem } from "./system";
-import { clearFrames, createTexture, destroyTexture, sliceTexture } from "./textures";
+import {
+  clearFrames,
+  createCompressed,
+  createTexture,
+  destroyTexture,
+  sliceTexture
+} from "./textures";
 import { afterLeave, captureLeave, handBody } from "./transition";
 import { checkTree } from "./tree-check";
 import type {
+  CompressedFile,
   CreateTextureOptions,
   DebugSwitches,
   DisplayAdapter,
@@ -857,6 +864,9 @@ export function createSyncApi(ctx: RendererCtx, deps: SyncDeps): SyncModule {
         image: ImageBitmap | HTMLImageElement,
         options?: CreateTextureOptions
       ): PixiTexture => createTexture(sctx, image, options),
+
+      createCompressed: (file: CompressedFile, options?: CreateTextureOptions): PixiTexture =>
+        createCompressed(sctx, file, options),
 
       slice: (page: PixiTexture, frame: SliceFrame, options?: CreateTextureOptions): PixiTexture =>
         sliceTexture(sctx, page, frame, options),

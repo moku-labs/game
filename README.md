@@ -230,7 +230,7 @@ createApp({ plugins: [...screen, effectsPlugin, audioPlugin, platformPlugin] });
 | [`world`](./src/plugins/world/README.md) | screen | A small ECS and projections from committed state |
 | [`renderer`](./src/plugins/renderer/README.md) | screen | Pixi v8, loaded lazily, synced from the ECS |
 | [`input`](./src/plugins/input/README.md) | screen | Gestures as data: tap, press, drag, swipe |
-| [`assets`](./src/plugins/assets/README.md) | screen | Manifest, load tiers, typed keys, the production pack; bundles per feature and sub-feature, `release: "leave"`, `mipmaps`, `drawn` (a picture packed at the size it is drawn at) |
+| [`assets`](./src/plugins/assets/README.md) | screen | Manifest, load tiers, typed keys, the production pack; bundles per feature and sub-feature, `release: "leave"`, `mipmaps`, `drawn` (a picture packed at the size it is drawn at), `astc` (a picture also packed as ASTC 4×4 KTX2 for a phone, WebP elsewhere; needs ARM astcenc, or `--no-astc`) |
 | [`scenes`](./src/plugins/scenes/README.md) | screen | A scene as a declaration: bundle, `bundles(state)`, layers, music |
 | [`anim`](./src/plugins/anim/README.md) | screen | Choreography as data: tweens, timelines, motions |
 | [`i18n`](./src/plugins/i18n/README.md) | screen | Strings as data, ICU messages, compiled per locale; a sub-feature's strings travel with its bundle |

@@ -16,10 +16,10 @@
 export type Group = "fx" | "main";
 
 /**
- * What the group rules read of a texture: its key, its size in pixels and whether it carries
- * mipmaps.
+ * What the group rules read of a texture: its key, its size in pixels, whether it carries
+ * mipmaps and whether it is marked for ASTC.
  */
-export type Sized = { key: string; width: number; height: number; mips?: true };
+export type Sized = { key: string; width: number; height: number; mips?: true; astc?: true };
 
 /** The textures of one bundle, sorted: the atlas groups by name, and what stays loose. */
 export type GroupPlan<Texture extends Sized> = {
@@ -51,7 +51,8 @@ const GROUP_ORDER: readonly Group[] = ["fx", "main"];
  * Picks the atlas group of one texture. A mipmapped texture stays loose whatever its key: Pixi
  * builds its full chain, and from the second level on the neighbours on a page would bleed into
  * it. A key whose last segment starts with `fx-`, or with a folder segment `fx` between the bundle
- * name and the stem, goes to `fx` whatever its size: the frames of an animation in `fx/` too. Any
+ * name and the stem, goes to `fx` whatever its size: the frames of an animation in `fx/` too. A
+ * texture marked for ASTC stays loose whatever its size: its KTX2 is a file of its own. Any
  * other texture goes to `main` when no header side is above `LOOSE_SIDE` (1018 px). The header
  * size decides: nothing is decoded before the groups are made, so a cache hit decodes nothing.
  *
@@ -64,21 +65,38 @@ const GROUP_ORDER: readonly Group[] = ["fx", "main"];
  * groupOf({ key: "ui.fx", width: 64, height: 64 }); // "main": a stem, no folder
  * groupOf({ key: "ui.panel", width: 600, height: 600 }); // "main"
  * groupOf({ key: "ep01.items.cup", width: 336, height: 288, mips: true }); // undefined: loose
+ * groupOf({ key: "album.card-01", width: 300, height: 300, astc: true }); // undefined: loose
  * ```
  */
 export function groupOf(texture: Sized): Group | undefined {
   if (texture.mips === true) return undefined;
-
-  const segments = texture.key.split(".");
-  const name = segments.at(-1) ?? "";
-  // The folders sit between the bundle name and the stem.
-  const folders = segments.slice(1, -1);
-
-  if (name.startsWith(FX_PREFIX) || folders.includes(FX_FOLDER)) return "fx";
+  if (isFxKey(texture.key)) return "fx";
+  if (texture.astc === true) return undefined;
 
   const fitsLooseSide = texture.width <= LOOSE_SIDE && texture.height <= LOOSE_SIDE;
 
   return fitsLooseSide ? "main" : undefined;
+}
+
+/**
+ * Tells whether a key names a particle texture by the name rule of the `fx` group: a stem that starts with `fx-`, or
+ * a folder segment `fx` between the bundle name and the stem. The rule reads the name only, so a mipmapped texture
+ * with such a name is an fx texture too.
+ *
+ * @param key - The asset key.
+ * @returns True for an fx texture.
+ * @example
+ * ```ts
+ * isFxKey("ui.fx.leaf"); // true
+ * ```
+ */
+export function isFxKey(key: string): boolean {
+  const segments = key.split(".");
+  const name = segments.at(-1) ?? "";
+  // The folders sit between the bundle name and the stem.
+  const folders = segments.slice(1, -1);
+
+  return name.startsWith(FX_PREFIX) || folders.includes(FX_FOLDER);
 }
 
 /**

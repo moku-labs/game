@@ -61,3 +61,31 @@ jobs:
             bun run bench:perf 2>&1
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # T13 of the ASTC change: the real ARM astcenc encodes an 8×8 picture and the test checks its blocks are top-down.
+  # The shared `ci / test` job has no astcenc, so T13 skips there with its reason; here MOKU_ASTCENC_REQUIRED=1 makes a
+  # missing encoder a failure. The release zip is pinned by its sha256 (the digest GitHub lists for the asset).
+  astc:
+    runs-on: ubuntu-latest
+    env:
+      ASTCENC_ZIP: astcenc-5.7.1-linux-x64.zip
+      ASTCENC_SHA256: f1d576f0801e7701548da78d782f4bf70dfde3673a238d1a2ac0ebd3511b2f37
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.3"
+      - run: bun install --frozen-lockfile
+      - name: ARM astcenc 5.7.1
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/$ASTCENC_ZIP" "https://github.com/ARM-software/astc-encoder/releases/download/5.7.1/$ASTCENC_ZIP"
+          echo "$ASTCENC_SHA256  $RUNNER_TEMP/$ASTCENC_ZIP" | sha256sum --check --strict
+          unzip -q -j "$RUNNER_TEMP/$ASTCENC_ZIP" bin/astcenc-avx2 -d "$RUNNER_TEMP/astcenc"
+          chmod +x "$RUNNER_TEMP/astcenc/astcenc-avx2"
+          echo "$RUNNER_TEMP/astcenc" >> "$GITHUB_PATH"
+      - run: bunx vitest run src/plugins/assets/__tests__/integration/astcenc.test.ts
+        env:
+          MOKU_ASTCENC_REQUIRED: "1"

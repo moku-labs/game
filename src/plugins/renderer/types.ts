@@ -65,6 +65,7 @@ export type PixiModule = Pick<
   | "BufferUsage"
   | "Cache"
   | "ColorMatrixFilter"
+  | "CompressedSource"
   | "Container"
   | "DefaultBatcher"
   | "DisplacementFilter"
@@ -749,6 +750,7 @@ export type {
 export type { CanvasRestart } from "./reasons";
 export type { ShotPipes, ShotsApi, ShotsConfig, ShotsInternal, ShotsState } from "./shots/types";
 export type {
+  CompressedFile,
   CoverFrame,
   CreateTextureOptions,
   DebugApi,

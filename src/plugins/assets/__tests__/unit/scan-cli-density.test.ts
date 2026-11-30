@@ -29,7 +29,8 @@ vi.mock("../../scan/pack/pack", async importOriginal => {
         cacheHits: 0,
         notes: [],
         shrunk: 2,
-        savedMb: 1.5
+        savedMb: 1.5,
+        astc: { pictures: 0, ktx2Mb: 0 }
       });
     }
   };

@@ -12,39 +12,54 @@ import type {
 } from "../types";
 import type { SourceKind, SourceKinds, TextureUsage } from "./types";
 
-/** Bytes of one pixel: the engine loads PNG and WebP only, so every source is 8-bit RGBA. */
+/** Bytes of one pixel of an image source: PNG and WebP decode to 8-bit RGBA. */
 const BYTES_PER_PIXEL = 4;
 
+/** The edge of one ASTC block in pixels: the engine ships ASTC 4x4 only. */
+const BLOCK_EDGE = 4;
+
+/** Bytes of one ASTC block, whatever its size. */
+const BYTES_PER_BLOCK = 16;
+
 /**
- * Estimates the GPU bytes of one texture source: 4 bytes per pixel, every mip level, a level never
- * smaller than one pixel.
+ * Estimates the GPU bytes of one texture source, every mip level, a level never smaller than one pixel. An image
+ * source (PNG, WebP, a target) is 4 bytes a pixel. A compressed source (`uploadMethodId` `"compressed"`: the ASTC 4x4
+ * pictures of `textures.createCompressed`) is 16 bytes a 4 x 4 block, a level rounded up to whole blocks on each axis;
+ * the size fields say it, never its level bytes, which leave the heap after the upload. One indexed loop, no
+ * allocation.
  *
  * @param source - The size fields of a Pixi `TextureSource`.
  * @param source.pixelWidth - Width in real pixels.
  * @param source.pixelHeight - Height in real pixels.
  * @param source.mipLevelCount - Mip levels, 1 without mipmaps.
+ * @param source.uploadMethodId - How Pixi uploads it; `"compressed"` counts by block, any other or none by pixel.
  * @returns The estimated bytes.
  * @example
  * ```ts
  * sourceBytes({ pixelWidth: 4, pixelHeight: 4, mipLevelCount: 3 }); // 84: 16 + 4 + 1 pixels
+ * sourceBytes({ pixelWidth: 2048, pixelHeight: 1024, mipLevelCount: 1, uploadMethodId: "compressed" }); // 2_097_152
  * ```
  */
 export function sourceBytes(source: {
   pixelWidth: number;
   pixelHeight: number;
   mipLevelCount: number;
+  uploadMethodId?: string;
 }): number {
-  let pixels = 0;
+  const blocks = source.uploadMethodId === "compressed";
+  let units = 0;
   let width = source.pixelWidth;
   let height = source.pixelHeight;
 
   for (let level = 0; level < Math.max(1, source.mipLevelCount); level += 1) {
-    pixels += width * height;
+    units += blocks
+      ? Math.ceil(width / BLOCK_EDGE) * Math.ceil(height / BLOCK_EDGE)
+      : width * height;
     width = Math.max(1, Math.floor(width / 2));
     height = Math.max(1, Math.floor(height / 2));
   }
 
-  return pixels * BYTES_PER_PIXEL;
+  return units * (blocks ? BYTES_PER_BLOCK : BYTES_PER_PIXEL);
 }
 
 /**

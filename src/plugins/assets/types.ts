@@ -8,6 +8,7 @@ import type { Events as GlobalEvents, Require } from "../../config";
 import type { Descriptor, Api as FlowApi, FlowGraph, FlowState, NodeInfo } from "../flow/types";
 import type { Api as ModelApi } from "../model/types";
 import type {
+  CompressedFile,
   PixiTexture,
   Api as RendererApi,
   CreateTextureOptions as RendererCreateTextureOptions,
@@ -118,6 +119,13 @@ export type FetchResponse = {
  * };
  *
  * createApp({ plugins: [...screen], pluginConfigs: { assets: { io, manifest } } });
+ *
+ * // The same io on a device with ASTC: a packed file with `astc` loads its KTX2 through the second member.
+ * const astcIo: AssetsIo = {
+ *   ...io,
+ *   compressed: () => true,
+ *   createCompressedTexture: file => ({ id: "c1", width: file.frameWidth }) as unknown as Texture
+ * };
  * ```
  */
 export type AssetsIo = {
@@ -174,6 +182,32 @@ export type AssetsIo = {
    * @param texture - The texture to free.
    */
   destroyTexture(texture: Texture): void;
+
+  /**
+   * Whether the device can draw ASTC 4×4. Absent = false.
+   *
+   * @returns True when the WebGPU device has `texture-compression-astc`.
+   * @example
+   * ```ts
+   * io.compressed?.(); // true on a Galaxy A26 under WebGPU, false under WebGL
+   * ```
+   */
+  compressed?(): boolean;
+
+  /**
+   * Creates a texture from ASTC 4×4 levels (largest first). Absent = the WebP is loaded instead.
+   *
+   * @param file - The padded size, the levels and the content frame.
+   * @param options - As for `createTexture` (`mips`, `nine`, drawn-size's `size`).
+   * @returns The texture, drawing the frame `frameWidth × frameHeight`.
+   * @throws {Error} When the renderer is not ready (as `createTexture`).
+   * @example
+   * ```ts
+   * io.createCompressedTexture?.({ width: 704, height: 704, levels, frameWidth: 703, frameHeight: 701 }, { mips: true });
+   * // a 703 × 701 texture whose source holds 10 levels
+   * ```
+   */
+  createCompressedTexture?(file: CompressedFile, options?: CreateTextureOptions): Texture;
 };
 
 /**
@@ -336,6 +370,14 @@ export type ManifestFile = {
    */
   drawn?: number;
   atlas?: AtlasFrame;
+  /**
+   * `true` in a scanned manifest: the picture is marked for ASTC 4×4 (`BundleSpec.astc`). In a packed one: its KTX2
+   * path, the real GPU MB of all its levels (block bytes / 2^20, 3 decimals like every manifest `mb`), and the content
+   * size of the encoded pixels (`width × height`, smaller than the file's own when drawn-size shrank it). `mb` of the
+   * file stays its RGBA size. Example:
+   * `{ path: "album.art.romance-01/album.art.romance-01.card-01-3b1d55a0c9.ktx2", mb: 0.473, width: 704, height: 704 }`.
+   */
+  astc?: true | { path: string; mb: number; width: number; height: number };
 };
 
 /**
@@ -437,6 +479,23 @@ export type BundleSpec = {
   release?: BundleRelease;
   mipmaps?: true | readonly string[];
   drawn?: Readonly<Record<string, number | { perUnit: number }>>;
+  /**
+   * Pictures of this bundle that also ship as ASTC 4×4 (a quarter of the memory on a phone). `true` marks every
+   * picture of the bundle, a list marks those matching a glob relative to `assets/`. fx textures stay WebP. A marked
+   * picture is packed on its own (never on an atlas page); devices without ASTC load its WebP. Packing needs ARM
+   * astcenc (or `--no-astc`).
+   *
+   * @example
+   * ```ts
+   * // features/album/assets.ts
+   * export const bundles = defineBundles({
+   *   "album.art.romance-01": { tier: "scene", release: "leave", files: ["art/romance-01/**"], astc: true }
+   * });
+   * // `moku-game build` writes dist/assets/album.art.romance-01/album.art.romance-01.card-01-<hash>.webp
+   * // and album.art.romance-01.card-01-<hash>.ktx2; an A26 loads the .ktx2.
+   * ```
+   */
+  astc?: true | readonly string[];
 };
 
 /**
@@ -751,6 +810,8 @@ export type State = {
   useCounter: number;
   /** Keys reported missing since their bundle last loaded, so one key warns once per miss before a load. */
   warned: Set<string>;
+  /** Keys whose ASTC file did not load and fell back to the WebP, so a dev build warns once per key. */
+  astcWarned: Set<string>;
   /**
    * `onEnter`, the `load` and `ready` handlers, the texture provider, the start and the end of an exit in `world`,
    * and the systems `assets.leave` and `assets.ready` of phase `sync`.

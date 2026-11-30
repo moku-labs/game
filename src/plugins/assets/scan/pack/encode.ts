@@ -15,7 +15,15 @@ export const WEBP_ALPHA_QUALITY = 80;
 /** Bytes per pixel of the decoded images: RGBA, 8 bits each. */
 const CHANNELS = 4;
 
-/** The decoded pixels of one image: RGBA, row after row, no padding. */
+/**
+ * The decoded pixels of one image: RGBA, 8 bits a channel, row after row from the top, no padding. An
+ * `AstcEncoder` gets one level in this shape, premultiplied.
+ *
+ * @example
+ * ```ts
+ * const level: Pixels = { width: 4, height: 4, data: new Uint8Array(4 * 4 * 4) }; // 4×4 clear pixels
+ * ```
+ */
 export type Pixels = { width: number; height: number; data: Uint8Array };
 
 /** One decoded texture and where its top-left pixel goes on the page. */
@@ -70,6 +78,14 @@ export type Encoder = {
    * @returns The WebP bytes.
    */
   webpOf(pixels: Pixels): Promise<Uint8Array>;
+  /**
+   * Encodes decoded pixels as a lossless PNG, byte for byte the values given: the input file of ARM astcenc for one
+   * ASTC level.
+   *
+   * @param pixels - The RGBA pixels.
+   * @returns The PNG bytes.
+   */
+  png(pixels: Pixels): Promise<Uint8Array>;
 };
 
 /** The default export of the `sharp` module: the factory and its version table. */
@@ -200,7 +216,10 @@ function encoderOf(sharp: SharpFactory): Encoder {
 
     webpOf: async (pixels: Pixels): Promise<Uint8Array> => {
       return new Uint8Array(await sharp(pixels.data, rawOf(pixels)).webp(webpOptions).toBuffer());
-    }
+    },
+
+    png: async (pixels: Pixels): Promise<Uint8Array> =>
+      new Uint8Array(await sharp(pixels.data, rawOf(pixels)).png().toBuffer())
   };
 }
 

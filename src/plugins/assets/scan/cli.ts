@@ -156,6 +156,8 @@ type Options = {
   layers: Layers;
   /** Canvas px a unit of `--density`, read by a pack run only; `undefined` when not given. */
   density: number | undefined;
+  /** False after `--no-astc`: a pack writes marked pictures as WebP only. */
+  astc: boolean;
 };
 
 /** The flags that take a value: a path, or the locale of `--source`. */
@@ -170,7 +172,7 @@ type ValueFlag =
   | "--density";
 
 /** The flags that stand alone. */
-type Switch = "--check" | "--no-cache" | "--pseudo";
+type Switch = "--check" | "--no-cache" | "--pseudo" | "--no-astc";
 
 /** The flags as they were given, before anything is resolved. */
 type Flags = {
@@ -243,10 +245,10 @@ function valueWord(flag: ValueFlag): string {
  * Tells whether an argument is one of the flags that stand alone.
  *
  * @param flag - The argument.
- * @returns True for `--check`, `--no-cache` and `--pseudo`.
+ * @returns True for `--check`, `--no-cache`, `--pseudo` and `--no-astc`.
  */
 function isSwitch(flag: string | undefined): flag is Switch {
-  return flag === "--check" || flag === "--no-cache" || flag === "--pseudo";
+  return flag === "--check" || flag === "--no-cache" || flag === "--pseudo" || flag === "--no-astc";
 }
 
 /**
@@ -434,7 +436,7 @@ function resolveGiven(given: string | undefined): string | undefined {
 /**
  * Reads the flags. `--keys` defaults to `generated/assets.ts` inside the root; `--manifest` to
  * `manifest.json` inside the root, or inside the pack folder with `--pack`; `--source` to `"en"`.
- * `--density` is read by a pack run only; a dev run ignores it.
+ * `--density` and `--no-astc` are read by a pack run only; a dev run ignores them.
  *
  * @param argv - The arguments after the script name.
  * @returns The resolved paths, the folders of the three modes, the switches, the layers and the
@@ -463,7 +465,8 @@ function parseArgv(argv: readonly string[]): Options {
     exportDir: resolveGiven(values["--export"]),
     importDir: resolveGiven(values["--import"]),
     layers: parseLayers(flags.layers),
-    density: densityOf(values["--density"])
+    density: densityOf(values["--density"]),
+    astc: !switches.has("--no-astc")
   };
 }
 
@@ -601,6 +604,44 @@ function shrunkPart(result: PackResult): string {
 }
 
 /**
+ * The line of a pack about ASTC: the pictures and MB of KTX2 it wrote, or, after `--no-astc`, how many marked
+ * pictures went out as WebP only. No line for a pack that marks nothing.
+ *
+ * @param result - What the pack wrote.
+ * @param astc - False after `--no-astc`.
+ * @param marked - How many pictures the scan marked.
+ * @returns The line, or `undefined`.
+ * @example
+ * ```ts
+ * astcLine({ ...result, astc: { pictures: 2, ktx2Mb: 1.25 } }, true, 2); // "astc: 2 pictures, 1.25 MB of KTX2"
+ * ```
+ */
+function astcLine(result: PackResult, astc: boolean, marked: number): string | undefined {
+  if (!astc) {
+    return marked > 0
+      ? `astc: off (--no-astc), ${plural(marked, "marked picture")} packed as WebP only`
+      : undefined;
+  }
+
+  const { pictures, ktx2Mb } = result.astc;
+
+  return pictures > 0 ? `astc: ${plural(pictures, "picture")}, ${ktx2Mb} MB of KTX2` : undefined;
+}
+
+/**
+ * Counts the pictures a scan marked for ASTC.
+ *
+ * @param manifest - The manifest of the scan.
+ * @returns How many files carry `astc: true`.
+ */
+function markedCount(manifest: Manifest): number {
+  return Object.values(manifest.bundles).reduce(
+    (count, bundle) => count + bundle.files.filter(file => file.astc === true).length,
+    0
+  );
+}
+
+/**
  * Tells whether a scan gave any texture a drawn size.
  *
  * @param manifest - The manifest of the scan.
@@ -681,7 +722,7 @@ async function runKeys(options: Options, compile: StringsCompiler, ui: ScanUi): 
 
 /**
  * The `--pack` run: the same scan and key list as a dev run, the strings compile, then the packer
- * at the density of `--density`. The keys are written as a dev run writes them; the dev manifest
+ * at the density of `--density`, with ASTC unless `--no-astc`. The keys are written as a dev run writes them; the dev manifest
  * is not touched, the packed one goes to `--manifest`. Drawn sizes without a density are one
  * note: nothing shrinks.
  *
@@ -724,7 +765,8 @@ async function runPack(
     out: pack,
     manifestFile: options.manifest,
     cache: options.cache ? path.join(process.cwd(), CACHE_FOLDER) : false,
-    density: options.density
+    density: options.density,
+    astc: options.astc
   });
 
   for (const [name, bundle] of Object.entries(result.manifest.bundles)) {
@@ -732,6 +774,10 @@ async function runPack(
   }
 
   ui.info(packSummary(options.manifest, result, options.cache));
+
+  const astc = astcLine(result, options.astc, markedCount(scan.manifest));
+
+  if (astc !== undefined) ui.info(astc);
   for (const note of result.notes) ui.warn(note);
 
   return 0;
@@ -804,6 +850,7 @@ async function runImport(
  * `--layer <folder>[=<name>]` (repeatable) scans a folder under the root like one more feature,
  * its keys and bundles under `<name>` (`<folder>` by default); it goes with every mode.
  * `--density <n>` (canvas px a unit) makes a pack shrink every texture with a drawn size to it.
+ * `--no-astc` makes a pack write the pictures marked for ASTC as WebP only (no astcenc needed).
  * Nothing here calls `process.exit`; the caller does.
  *
  * @param argv - The arguments after the script name.

@@ -66,6 +66,8 @@ export type BuildRun = {
   servePlugins: readonly string[];
   /** Absent: a release page. `full` or `read`: a debug page with the editor agent and that control profile. */
   debug?: DebugLevel;
+  /** True after `--no-astc`: the pack step writes the pictures marked for ASTC as WebP only. */
+  noAstc?: true;
   /** The `host:port` of `--editor`; debug only. Left out, the page agent dials `DEFAULT_EDITOR`, a test app's none (`EDITOR_OFF`). */
   editor?: string;
 };
@@ -200,23 +202,26 @@ export function keysArguments(
 
 /**
  * The flags of the asset scan for `moku-game pack` and the first step of `build`: the pack into
- * `<game>/dist/assets`, `--density <n>` when the config sets `assets.density`, and `--no-cache`
- * for a cold run.
+ * `<game>/dist/assets`, `--density <n>` when the config sets `assets.density`, `--no-cache`
+ * for a cold run and `--no-astc` for a pack that writes marked pictures as WebP only.
  *
  * @param root - The game folder.
  * @param settings - The resolved config.
  * @param noCache - True to pack without the cache.
+ * @param noAstc - True to pack without ASTC (no astcenc needed).
  * @returns The flags for the scanner's command line.
  * @example
  * ```ts
  * packArguments("/g", resolveConfig({ page: { title: "T" } }), false).slice(4); // ["--pack", "/g/dist/assets"]
  * packArguments("/g", resolveConfig({ page: { title: "T" }, assets: { density: 3 } }), false).slice(6); // ["--density", "3"]
+ * packArguments("/g", resolveConfig({ page: { title: "T" } }), false, true).at(-1); // "--no-astc"
  * ```
  */
 export function packArguments(
   root: string,
   settings: ResolvedGameConfig,
-  noCache: boolean
+  noCache: boolean,
+  noAstc = false
 ): string[] {
   const density = settings.assets.density;
 
@@ -225,7 +230,8 @@ export function packArguments(
     "--pack",
     path.join(root, "dist", "assets"),
     ...(density === undefined ? [] : ["--density", String(density)]),
-    ...(noCache ? ["--no-cache"] : [])
+    ...(noCache ? ["--no-cache"] : []),
+    ...(noAstc ? ["--no-astc"] : [])
   ];
 }
 
@@ -821,7 +827,7 @@ export async function runBuild(run: BuildRun, deps: CliDeps): Promise<number> {
 
   // A debug run resolves the agent before anything is written.
   const debug = run.debug === undefined ? undefined : debugPageOf(run, run.debug, settings, deps);
-  const packed = await deps.assets(packArguments(run.root, settings, false));
+  const packed = await deps.assets(packArguments(run.root, settings, false, run.noAstc === true));
 
   if (packed !== 0) return packed;
 
