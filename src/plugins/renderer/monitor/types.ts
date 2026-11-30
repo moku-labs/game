@@ -912,16 +912,20 @@ export type PerfMonitorApi = {
    */
   mark(label: string): void;
   /**
-   * Writes an event into the log at the frame it happens in. The engine's own plugins call it for a scene switch and a
-   * bundle load or unload; the diagnostic switches for a switch; the editor for a command it ran and its recorder. A
-   * thermal reading is not an event: it is its own `thermal` line. Agent builds only; nothing otherwise.
+   * Writes an event into the log at the frame it happens in. The engine's own plugins call it for a scene switch, a
+   * bundle load or unload and each file a load fetched (`action: "file"`, which marks no frame and gets `boot` here);
+   * the diagnostic switches for a switch; the editor for a command it ran and its recorder. A thermal reading is not an
+   * event: it is its own `thermal` line. Agent builds only; nothing otherwise.
    *
    * @param name - What happened.
    * @param detail - Plain JSON about it; `{}` when left out.
    * @example
    * ```ts
-   * // assets, right after a bundle of the episode finished loading:
-   * ctx.require(rendererPlugin).monitor.event("bundle", { bundle: "ep01", action: "load", tier: "lazy", mb: 12.5, reason: "enter" });
+   * // assets, right after a bundle of the episode finished loading: 14 files, 9.4 MiB read in 412.5 ms
+   * ctx.require(rendererPlugin).monitor.event("bundle", {
+   *   bundle: "ep01", action: "load", tier: "lazy", mb: 12.5, reason: "enter",
+   *   files: 14, bytes: 9_830_400, ms: 412.5, startT: 2310.2
+   * });
    * ```
    */
   event(name: PerfEventName, detail?: Readonly<Record<string, Json>>): void;

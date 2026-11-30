@@ -628,9 +628,9 @@ function commitSystems(pc: PerfCtx, slot: number): void {
 }
 
 /**
- * The end of the commit: the problem rules' run of the frame while `problems` is on (a lap of its own), the pending spike, the first drawn frame, a `display`
+ * The end of the commit: the problem rules' run of the frame while `problems` is on (a lap of its own), the pending spike, the first drawn frame, the two frame phases of the boot marks while they are watched, a `display`
  * event after a resize, a restore, a turn or a display rate `time` learned, and the frame closes, the next one starting
- * with clean flags. The last lap of the base.
+ * with clean flags and the upload ring told its number. The last lap of the base.
  *
  * @param pc - The perf context.
  * @param measure - What `time` measured of the frame.
