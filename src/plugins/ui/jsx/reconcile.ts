@@ -1796,7 +1796,7 @@ export function createReconciler(
    * @param patch - The fields this render writes.
    * @returns The whole value to store.
    */
-  function withoutDetail(entity: Entity, patch: object): SpriteValue {
+  function withoutDetail(entity: Entity, patch: Partial<SpriteValue>): SpriteValue {
     // Once per removal of the prop: the stored fields but `detail`.
     // eslint-disable-next-line sonarjs/no-unused-vars -- named only to leave it out of `kept`.
     const { detail: _dropped, ...kept } = ecs.get(entity, Sprite) ?? Sprite.defaults;
