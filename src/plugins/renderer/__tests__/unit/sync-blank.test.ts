@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Layer, Order } from "../../../world/ecs/define";
 import type { Entity } from "../../../world/types";
 import { Parent, Shape, type ShapeValue, Sprite, Transform } from "../../components";
+import { hiddenBy } from "../../sync/hidden";
 import { isShapeView } from "../../sync/shape-view";
 import type { View } from "../../sync/types";
 import { VISUAL_DEPTH } from "../../sync/views";
@@ -240,6 +241,10 @@ describe("sync: a Shape built empty (spec 26 R1.3a)", () => {
     const container = viewOf(mock, box).object as unknown as FakeContainer;
     const child = spawnChild(mock, box);
 
+    // Before the fill the one container carries the view's label and names the entity (rule 1).
+    expect(container.label).toMatch(new RegExp(`^Shape#${box}`));
+    expect(mock.ctx.state.sync.entityOf.get(viewOf(mock, box).object)).toBe(box);
+
     mock.modules.sync.pass();
     mock.world.ecs.set(box, Shape, shape);
     mock.modules.sync.pass();
@@ -301,6 +306,79 @@ describe("sync: a Shape built empty (spec 26 R1.3a)", () => {
     expect(mock.ctx.state.sync.pooled).toBe(1);
     expect(container.renderable).toBe(true);
     expect(container.label).toBe("");
+  });
+
+  // Bug: a blank goes back to the wrapper pool before its clip and its filters are stripped (`releaseWrapper` takes
+  // them as off already): the next view that takes the container draws a stale filter, or the mask and the masked
+  // container of the clip are never freed.
+  it("gives a blank with a clip and a blank with a filter back clean to the wrapper pool", async () => {
+    const mock = await started();
+    const clipping = spawnBox(mock, { w: 400, h: 300, fillAlpha: 0, clip: true });
+    const glowing = spawnBox(mock);
+
+    spawnChild(mock, clipping);
+    mock.modules.sync.pass();
+    mock.api.sync.filters.set(glowing, [
+      { filter: new FakeFilter() as unknown as PixiFilter, passes: 1 }
+    ]);
+    mock.modules.sync.pass();
+
+    const clipView = viewOf(mock, clipping);
+    const clipped = clipView.clipped as unknown as FakeContainer;
+    const mask = clipView.mask as unknown as FakeContainer;
+    const containers = [clipView.object, viewOf(mock, glowing).object].map(
+      object => object as unknown as FakeContainer
+    );
+
+    // What each carries before it leaves: the clip, and the filter on a childless blank that is not drawn.
+    expect([clipped.mask, mask.parent]).toEqual([mask, containers[0]]);
+    expect(containers[1]?.filters?.length).toBe(1);
+    expect(containers[1]?.renderable).toBe(false);
+
+    mock.world.ecs.despawn(clipping);
+    mock.world.ecs.despawn(glowing);
+    mock.modules.sync.pass();
+
+    const pool = mock.ctx.state.sync.pools.get("wrapper") ?? [];
+
+    expect([clipped.destroyed, mask.destroyed]).toEqual([true, true]);
+
+    for (const container of containers) {
+      expect(pool).toContain(container);
+      expect(container.mask).toBeNull();
+      expect(container.filters ?? []).toEqual([]);
+      expect(container.children).toEqual([]);
+      expect(container.renderable).toBe(true);
+      expect(container.label).toBe("");
+    }
+  });
+
+  // Bug (rule 2): a view that was filled and empties again turns blank (its drawing object dropped, a new container
+  // made at every toggle of an arc timer or a fill tween), or stays drawn with its old path.
+  it("keeps the drawing object of a filled blank that empties again, hidden by empty, and never blank again", async () => {
+    const mock = await started();
+    const box = spawnBox(mock);
+    const child = spawnChild(mock, box);
+
+    mock.modules.sync.pass();
+    mock.world.ecs.set(box, Shape, { fillAlpha: 1 });
+    mock.modules.sync.pass();
+
+    const filled = viewOf(mock, box);
+    const [object, wrapper] = [filled.object, filled.wrapper];
+
+    mock.world.ecs.set(box, Shape, { fillAlpha: 0 });
+    mock.modules.sync.pass();
+
+    const view = viewOf(mock, box);
+
+    expect(view.blank).toBe(false);
+    expect([view.object, view.wrapper]).toEqual([object, wrapper]);
+    expect(object instanceof FakeGraphics).toBe(true);
+    expect(hiddenBy(view, "empty")).toBe(true);
+    expect([object.renderable, wrapper?.renderable]).toEqual([false, true]);
+    expect(topOf(mock, child).renderable).toBe(true);
+    expect(mock.ctx.state.sync.pooled).toBe(0);
   });
 
   // Bug: the children of a blank that left are released with it, or stay hung in its pooled container.

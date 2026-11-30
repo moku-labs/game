@@ -1,5 +1,5 @@
 /**
- * @file Root integration — equal draw lists of spec 26 R1.3a: a tree whose boxes are built empty (one plain container
+ * @file Renderer integration — equal draw lists of spec 26 R1.3a: a tree whose boxes are built empty (one plain container
  * each, the blank path) hands Pixi's pipes the same draw list as the same tree with its boxes built with a fill and
  * written empty before the first frame (a hidden drawing object in a wrapper, the path rule 2 keeps). This proves the
  * lists equal, not the pixels: no GPU runs in this process, so a list is what Pixi hands its pipes, read with Pixi's
@@ -11,20 +11,13 @@
  */
 import * as pixi from "pixi.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type Drawn, OWNER, startDrawn } from "../../src/plugins/renderer/__tests__/demand-harness";
-import {
-  Display,
-  Parent,
-  Shape,
-  type ShapeValue,
-  Sprite,
-  Transform
-} from "../../src/plugins/renderer/components";
-import { SHAPE_PARTS } from "../../src/plugins/renderer/shape-parts";
-import { isShapeView, type ShapeView } from "../../src/plugins/renderer/sync/shape-view";
-import type { View } from "../../src/plugins/renderer/sync/types";
-import { Order } from "../../src/plugins/world/ecs/define";
-import type { Entity } from "../../src/plugins/world/types";
+import { Order } from "../../../world/ecs/define";
+import type { Entity } from "../../../world/types";
+import { Display, Parent, Shape, type ShapeValue, Sprite, Transform } from "../../components";
+import { SHAPE_PARTS } from "../../shape-parts";
+import { isShapeView, type ShapeView } from "../../sync/shape-view";
+import type { View } from "../../sync/types";
+import { type Drawn, OWNER, startDrawn } from "../demand-harness";
 
 /** The renderers the running test started, stopped by `afterEach`. */
 const running: Drawn[] = [];
@@ -378,9 +371,16 @@ async function treeOn(path: Path): Promise<Tree> {
  *
  * @param tree - The tree.
  * @returns Their views, in the order the boxes were spawned.
+ * @throws {Error} When a box has no view: a lost view would otherwise pass the checks on `blank` as `undefined`.
  */
 function viewsOf(tree: Tree): View[] {
-  return tree.boxes.map(box => tree.drawn.mock.ctx.state.sync.views.get(box) as View);
+  return tree.boxes.map(box => {
+    const view = tree.drawn.mock.ctx.state.sync.views.get(box);
+
+    if (view === undefined) throw new Error(`box ${box} has no view`);
+
+    return view;
+  });
 }
 
 describe("a tree of boxes built empty hands Pixi the draw list of the same boxes hidden (spec 26 R1.3a)", () => {

@@ -142,12 +142,17 @@ function hostOf(app: DrawnApp, entity: Entity): Shown | undefined {
  * R1.3a), so it is found by the entity, not by a `parent#` label.
  *
  * @param app - The running app.
- * @returns The top, or `undefined` while the field is not mounted.
+ * @returns The top.
+ * @throws {Error} When the field is not mounted or has no view: `hostOf(…) === fieldTopOf(…)` must never pass as two
+ *   `undefined`s.
  */
-function fieldTopOf(app: DrawnApp): Shown | undefined {
+function fieldTopOf(app: DrawnApp): Shown {
   const field = app.ui.find("field");
+  const top = field === undefined ? undefined : app.renderer.sync.displayOf(field);
 
-  return field === undefined ? undefined : (app.renderer.sync.displayOf(field) as Shown);
+  if (top === undefined) throw new Error("the field has no view");
+
+  return top as Shown;
 }
 
 /** The label `sync` gives the container the viewport is written on: the top of every drawn view. */
@@ -275,6 +280,7 @@ describe("the views a slot hosts, in the frame the slot comes (F14, K4)", () => 
     const { app } = await startWatched();
     const firsts = await enterBoard(app);
 
+    // An assertion, not a leftover: `entityOf` fails the test when the field is not mounted after the board came.
     entityOf(app, "field");
     // Under the field's top, found by its entity: a fill-less stack hosts in its own container (spec 26 R1.3a).
     expect([...firsts.values()]).toEqual([true, true, true]);
@@ -332,6 +338,7 @@ describe("the views a slot hosts, in the frame the slot comes (F14, K4)", () => 
 
     const firsts = await enterBoard(app);
 
+    // An assertion, not a leftover: `entityOf` fails the test when the field is not mounted after the board came back.
     entityOf(app, "field");
     expect([...firsts.values()].every(Boolean)).toBe(true);
     expect(await dropOnSecondCell(app, pixi)).toBe("c2");
@@ -364,8 +371,8 @@ describe("the views a slot hosts, in the frame the slot comes (F14, K4)", () => 
     await app.flow.walk([]);
     await settle(app, 2);
 
-    const field = entityOf(app, "field");
-    const fieldTop = app.renderer.sync.displayOf(field);
+    // Throws when the field has no view, so the comparison below never passes as two `undefined`s.
+    const fieldTop = fieldTopOf(app);
 
     // Drawn only under the field's top, found by its entity (spec 26 R1.3a), never alone in a layer.
     expect([...underField]).toEqual([true]);

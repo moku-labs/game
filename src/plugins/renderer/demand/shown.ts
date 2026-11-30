@@ -229,7 +229,9 @@ export function unseenBy(
 
   if (pad === HIDDEN) return alphaStop(state.stop.node, top, alphaHidden);
   // A blank that got this far hosts (spec 26 R1.3a): a host is shown as a wrapper is, also after its children left.
-  if (view.wrapper !== undefined || view.blank || top.children.length > 0) return "shown";
+  const hosts = view.wrapper !== undefined || view.blank;
+
+  if (hosts || top.children.length > 0) return "shown";
 
   return onScreen(state, host, top, pad) ? "shown" : "off-screen";
 }

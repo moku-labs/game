@@ -75,14 +75,24 @@ function dropClipped(view: View): void {
   // eslint-disable-next-line unicorn/no-null -- `null` is how Pixi clears a mask.
   clipped.mask = null;
 
-  // A blank's own container hosts its children (spec 26 R1.3a).
-  const wrapper = view.wrapper ?? (view.blank ? view.object : undefined);
+  const wrapper = wrapperOf(view);
 
   if (wrapper !== undefined) for (const child of clipped.children) wrapper.addChild(child);
 
   detach(clipped);
   clipped.destroy();
   view.clipped = undefined;
+}
+
+/**
+ * The container a view's children hang in when it has no masked container: its wrapper, or a blank's own container
+ * (spec 26 R1.3a), which hosts its children with no wrapper. Reads two fields, makes nothing.
+ *
+ * @param view - The view.
+ * @returns The wrapper or the blank's container; `undefined` for a leaf, which hosts no child.
+ */
+export function wrapperOf(view: View): PixiContainer | undefined {
+  return view.wrapper ?? (view.blank ? view.object : undefined);
 }
 
 /**

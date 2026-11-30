@@ -157,8 +157,11 @@ export function watchFrames(app: StageApplication, pixi: PixiClasses): FrameOrac
   const standInRenders = new WeakMap<object, StandInRender>();
   /** The texture of each source a render drew into: a mesh's shader names the source. */
   const targets = new WeakMap<object, Pixi.Texture>();
-  /** Every top a filter output was drawn from: a view kept as a quad. */
-  const pictured = new Set<Pixi.Container>();
+  /**
+   * Every top a filter output was drawn from, a view kept as a quad, with the label it had then: a pooled wrapper that
+   * another view takes again carries that view's label.
+   */
+  const pictured = new Map<Pixi.Container, string>();
   /** The tops the quads of the last check drew: walked as drawn by the frame oracle. */
   let throughTops = new Set<Pixi.Container>();
   const counts = { frames: 0, drawn: 0 };
@@ -647,15 +650,16 @@ export function watchFrames(app: StageApplication, pixi: PixiClasses): FrameOrac
           filters: filtersText(sprite),
           transform: IDENTITY
         });
-        pictured.add(rendered.container);
+        pictured.set(rendered.container, rendered.container.label);
       } else if (rendered !== undefined) {
         checkRange(sprite, rendered);
         noteRange(rendered, inRanges);
       }
     }
 
-    for (const top of pictured) {
-      if (unseenTop(top, inRanges)) fail(top.label, "hidden for a picture that no quad shows");
+    for (const [top, label] of pictured) {
+      if (unseenTop(top, label, inRanges))
+        fail(top.label, "hidden for a picture that no quad shows");
     }
   };
 
@@ -701,15 +705,22 @@ export function watchFrames(app: StageApplication, pixi: PixiClasses): FrameOrac
    * shows it: the frame shows neither the view nor its picture.
    *
    * @param top - A top a filter output was drawn from.
+   * @param label - The label it had when its picture was drawn.
    * @param inRanges - What the shown range pictures draw.
    * @returns True when the player sees nothing of it.
    */
-  const unseenTop = (top: Pixi.Container, inRanges: ReadonlySet<object>): boolean => {
+  const unseenTop = (
+    top: Pixi.Container,
+    label: string,
+    inRanges: ReadonlySet<object>
+  ): boolean => {
     if (top.destroyed || top.renderable || throughTops.has(top) || inRanges.has(top)) return false;
-    // A plain container with no child draws nothing, hidden or not (spec 26 R1.3a: a box built empty is one, hidden by
-    // "empty"). `pictured` keeps a container for good, and a pooled wrapper that once was the top of a picture comes
-    // back as such a blank of another view: there is no picture of it, and nothing for the player to miss.
-    if (top.children.length === 0 && !drawsByItself(top)) return false;
+    // `pictured` keeps a container for good, and a pooled wrapper that once was the top of a picture comes back as the
+    // one container of another view's blank (spec 26 R1.3a), hidden by "empty" with no child: no picture of it is
+    // kept, and it draws nothing. Only such a node is skipped: a plain container with no child that no longer carries
+    // the label of its picture, so it went through the pool (which unnames it) to another view. A kept top that lost
+    // its children keeps its label and is still checked: hidden for a picture that no quad shows is a fault there.
+    if (top.children.length === 0 && !drawsByItself(top) && top.label !== label) return false;
     if (top.parent === null || !top.visible || top.alpha <= 0) return false;
     // A quad drawn direct at its stack's alpha 0 (F54) shows the top as the alpha pass would: not at all.
     if (top.parent.children.some(sibling => fadedOut(sibling, top))) return false;
@@ -750,7 +761,7 @@ export function watchFrames(app: StageApplication, pixi: PixiClasses): FrameOrac
         filters: filtersText(container),
         transform
       });
-      pictured.add(picture.container);
+      pictured.set(picture.container, picture.container.label);
 
       return;
     }

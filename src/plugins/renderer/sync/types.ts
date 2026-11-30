@@ -1775,7 +1775,9 @@ export type SyncApi = {
    * the view's own label for a blank after its fill and for a view the kept cache wrapped (a fill builds no label).
    *
    * @param entity - The entity to ask about.
-   * @returns The display object, or `undefined` when the entity draws nothing.
+   * @returns The display object, or `undefined` when the entity has no view: no visual component, a renderer that is
+   *   inert (no Pixi), or a view not built yet or already gone. A blank `Shape` draws nothing and still answers its
+   *   container.
    * @example
    * ```ts
    * // An e2e test reads the label the renderer wrote, to find the view in the Pixi tree.

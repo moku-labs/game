@@ -54,7 +54,8 @@ import {
   poolKeyOf,
   release,
   releaseObject,
-  WRAPPER_POOL
+  WRAPPER_POOL,
+  wrapperOf
 } from "./pools";
 import { isLeaving, parentOf } from "./pose";
 import { drawShapePath, isEmptyArc, paintShape } from "./shape-path";
@@ -141,8 +142,10 @@ const NINE_CLIP: ShapeValue = { ...Shape.defaults };
  */
 export const VISUAL_DEPTH = -0.5;
 
-/** The pools of a `Shape`'s drawing object, a `Graphics` and a shape view: made once, so a fill builds no string. */
+/** The pool of a `Shape`'s `Graphics`: its key made once, so a fill builds no string. */
 const SHAPE_GRAPHICS_POOL = poolKeyOf("Shape", "", false);
+
+/** The pool of a `Shape`'s shape view: its key made once, so a fill builds no string. */
 const SHAPE_VIEW_POOL = poolKeyOf("Shape", "", true);
 
 /**
@@ -1287,6 +1290,7 @@ export function fillBlank(
   next.label = container.label;
   next.zIndex = VISUAL_DEPTH;
   container.addChildAt(next, 0);
+
   // The entity moves to the drawing object; the container stays the view's top.
   state.entityOf.delete(container);
   state.entityOf.set(next, entity);
@@ -1296,6 +1300,7 @@ export function fillBlank(
   view.poolKey = poolKey;
   view.drawn = undefined;
   setHidden(sctx, entity, view, "empty", false);
+
   // A new visual under the top: the answers kept per entity are taken again.
   state.passesVersion += 1;
   state.structureVersion += 1;
@@ -1324,8 +1329,13 @@ export function applyShape(sctx: SyncCtx, entity: Entity, view: View): void {
 
   if (value === undefined) return;
 
-  // A blank before the swap check: its container is no shape view, and an empty arc would hand it to `swapShape`.
-  if (view.blank && (isEmptyShape(value) || !fillBlank(sctx, entity, view, value))) {
+  // Read once: `value` is the component as stored, and neither `fillBlank` nor `swapShape` writes it.
+  const empty = isEmptyShape(value);
+  // A blank before the swap check: its container is no shape view, and an empty arc would hand it to `swapShape`. A
+  // blank whose shape draws now gets its drawing object here; it stays blank while empty, or while the renderer is inert.
+  const stillBlank = view.blank && (empty || !fillBlank(sctx, entity, view, value));
+
+  if (stillBlank) {
     // per write of a box that stays empty (a layout box's tween): no "empty" write, nothing made.
     applyAlpha(sctx, entity, view, value);
     writeShapeBox(view.hitBox, value);
@@ -1339,7 +1349,6 @@ export function applyShape(sctx: SyncCtx, entity: Entity, view: View): void {
   if (isShapeView(view.object) !== toView) swapShape(sctx, entity, view, toView);
 
   const object = view.object;
-  const empty = isEmptyShape(value);
 
   setHidden(sctx, entity, view, "empty", empty);
 
@@ -1737,6 +1746,7 @@ export function attach(sctx: SyncCtx, entity: Entity, view: View): void {
  * @param visual.kind - Which component gives the entity its object.
  * @param visual.textureKey - The asset key the object draws.
  * @param visual.hollow - True for the rim-only object of a hollow `NineSlice`.
+ * @param visual.display - The registration behind an adapter view; `undefined` for a built-in one.
  * @returns The object, or `undefined` while inert.
  */
 function makeObject(sctx: SyncCtx, entity: Entity, visual: Visual): BuiltObject | undefined {
@@ -2020,8 +2030,7 @@ export function dropView(sctx: SyncCtx, entity: Entity): void {
   // Its picture goes before the object returns to the pool (P9.3): no quad, no reason, no render group left.
   sctx.deps.kept.forget(entity);
 
-  // A blank's own container hosts its children (R1.3a).
-  const host = view.clipped ?? view.wrapper ?? (view.blank ? view.object : undefined);
+  const host = view.clipped ?? wrapperOf(view);
 
   if (host !== undefined) detachChildren(sctx, entity, host);
 

@@ -140,6 +140,74 @@ describe("a blank host in the hit test (spec 26 R1.3a, rule 5)", () => {
     expect(drawn.mock.api.sync.hitAll(150, 150)).toEqual([top, inner, low, outer, bottom]);
   });
 
+  // Bug: a hidden child below the box takes the box's own test with it (the box is never found), or the box is tested
+  // at that child and again by its parent's walk. The test of the box stands before the hidden skip: the hidden child
+  // still places it. (Where it stands, before or after that skip, gives the same order: the hidden child adds no hit.)
+  it("presses the box of a blank whose child below it is hidden, as a filled box's", async () => {
+    const drawn = await started();
+    const trees = [0, 0.001].map((fillAlpha, at) => {
+      const box = drawn.spawn(
+        Transform({ x: 100 + at * 500, y: 100 }),
+        Shape({ w: 200, h: 200, fillAlpha })
+      );
+
+      return { box, above: childOf(drawn, box), hidden: childOf(drawn, box, -1, { alpha: 0 }) };
+    });
+
+    drawn.frames(2);
+
+    const [blank, filled] = trees;
+
+    if (blank === undefined || filled === undefined) throw new Error("two trees");
+
+    expect(viewOf(drawn, blank.box).blank).toBe(true);
+    expect(drawn.mock.api.sync.hitAll(150, 150)).toEqual([blank.above, blank.box]);
+    expect(drawn.mock.api.sync.hitAll(650, 150)).toEqual([filled.above, filled.box]);
+    expect(drawn.mock.api.sync.hitTest(150, 150, entity => entity !== blank.above)).toBe(blank.box);
+  });
+
+  // Bug: a clipping blank is taken for a host, or the host flag a blank under its clip leaves on the walk skips the
+  // clipping box's own test: its children hang in `children#N` above where its visual would sit, so its box is tested
+  // once and last, as a clipping drawn box's is.
+  it("presses the box of a clipping blank once and last, as a clipping filled box's", async () => {
+    const drawn = await started();
+    const trees = [0, 0.001].map((fillAlpha, at) => {
+      const box = drawn.spawn(
+        Transform({ x: 100 + at * 500, y: 100 }),
+        Shape({ w: 200, h: 200, fillAlpha, clip: true })
+      );
+      // A blank host under the clip, with a child below its own box: its walk leaves the host flag set.
+      const inner = childOf(drawn, box, 0, { fillAlpha: 0 });
+
+      return {
+        box,
+        inner,
+        innerTop: childOf(drawn, inner),
+        innerLow: childOf(drawn, inner, -1),
+        under: childOf(drawn, box, -1)
+      };
+    });
+
+    drawn.frames(2);
+
+    const [blank, filled] = trees;
+
+    if (blank === undefined || filled === undefined) throw new Error("two trees");
+
+    const order = (tree: typeof blank): Entity[] => [
+      tree.innerTop,
+      tree.inner,
+      tree.innerLow,
+      tree.under,
+      tree.box
+    ];
+
+    expect(viewOf(drawn, blank.box).blank).toBe(true);
+    expect(viewOf(drawn, blank.box).clipped).toBeDefined();
+    expect(drawn.mock.api.sync.hitAll(150, 150)).toEqual(order(blank));
+    expect(drawn.mock.api.sync.hitAll(650, 150)).toEqual(order(filled));
+  });
+
   // Bug: after the fill the container still names the entity: a hit-all lists the box twice, once for its new visual.
   it("finds a box once after its first fill", async () => {
     const drawn = await started();

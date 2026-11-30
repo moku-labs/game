@@ -8,6 +8,7 @@ import { Layer } from "../../world/ecs/define";
 import type { Entity } from "../../world/types";
 import type { PixiContainer } from "../types";
 import { layerContainer } from "./layers";
+import { wrapperOf } from "./pools";
 import { parentOf } from "./pose";
 import type { SyncCtx } from "./types";
 
@@ -31,8 +32,7 @@ function expectedHostOf(sctx: SyncCtx, entity: Entity, parent: Entity): PixiCont
 
   if (view === undefined) return undefined;
 
-  // A blank's own container hosts its children (spec 26 R1.3a).
-  return view.clipped ?? view.wrapper ?? (view.blank ? view.object : undefined);
+  return view.clipped ?? wrapperOf(view);
 }
 
 /**
