@@ -228,7 +228,8 @@ export function unseenBy(
   const pad = chainPadding(top, stage, through, transparent, state.stop);
 
   if (pad === HIDDEN) return alphaStop(state.stop.node, top, alphaHidden);
-  if (view.wrapper !== undefined || top.children.length > 0) return "shown";
+  // A blank that got this far hosts (spec 26 R1.3a): a host is shown as a wrapper is, also after its children left.
+  if (view.wrapper !== undefined || view.blank || top.children.length > 0) return "shown";
 
   return onScreen(state, host, top, pad) ? "shown" : "off-screen";
 }

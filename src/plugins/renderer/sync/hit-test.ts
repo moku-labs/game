@@ -11,6 +11,7 @@ import { NineSlice, Shape } from "../components";
 import type { PixiContainer, Point } from "../types";
 import { parentOf, rootPoseInto } from "./pose";
 import type { HitBox, SyncCtx, HitWalk as Walk } from "./types";
+import { VISUAL_DEPTH } from "./views";
 
 /** How deep a parent chain or a container tree is followed. */
 const MAX_DEPTH = 32;
@@ -36,7 +37,8 @@ function takeWalk(sctx: SyncCtx): Walk {
       y: 0,
       accept: undefined,
       out: undefined,
-      found: undefined
+      found: undefined,
+      ownTested: false
     }
   );
 }
@@ -352,9 +354,25 @@ function testObject(sctx: SyncCtx, walk: Walk, object: PixiContainer, depth: num
 }
 
 /**
+ * Tells whether a container is the one node of a blank view that hosts children outside a clip (spec 26 R1.3a): its
+ * own box is tested among its children, where its visual would sit.
+ *
+ * @param sctx - Domain context of the sync module.
+ * @param container - A container the walk enters.
+ * @returns True for a blank host without a masked container.
+ */
+function isBlankHost(sctx: SyncCtx, container: PixiContainer): boolean {
+  const view = sctx.ctx.state.sync.viewOfTop.get(container);
+
+  return view?.blank === true && view.clipped === undefined;
+}
+
+/**
  * Walks the children of a container in draw order from the top: by `zIndex` descending, then by
  * insertion descending. The children of a wrapper come before the wrapper's own visual. A hidden
- * object or a HUD part an overlay fades takes its whole subtree out; the alpha is carried down.
+ * object or a HUD part an overlay fades takes its whole subtree out; the alpha is carried down. A blank host has no
+ * visual among its children: its own box is tested just before its first child below the visual's depth, hidden or
+ * not, and `walk.ownTested` tells the caller it was, so the caller does not test it again.
  *
  * @param sctx - Domain context of the sync module.
  * @param walk - The walk.
@@ -370,33 +388,71 @@ function walkChildren(
   depth: number,
   steps: number
 ): boolean {
+  walk.ownTested = false;
   // An object farther than `MAX_DEPTH` steps from the root never reaches it in `effectiveAlpha`.
   if (depth >= MAX_DEPTH || steps + 1 >= MAX_DEPTH) return false;
 
-  const off = sctx.ctx.state.sync.overlay.offTops;
   const children = container.children;
   const order = orderOf(walk, children, depth);
-  const alphas = walk.alphas;
-  const alpha = alphas[depth] ?? 0;
+  const isHost = isBlankHost(sctx, container);
+  let ownPending = isHost;
 
   for (let index = children.length - 1; index >= 0; index -= 1) {
     const child = children[order === undefined ? index : (order[index] ?? index)];
 
-    if (child === undefined || !child.visible || off.has(child)) continue;
+    if (child === undefined) continue;
 
-    const shown = alpha * child.alpha;
-
-    if (shown === 0) continue;
-
-    // The subtree's walk writes only the depths below this one.
-    alphas[depth + 1] = shown;
-    if (child.children.length > 0 && walkChildren(sctx, walk, child, depth + 1, steps + 1)) {
-      return true;
+    // The host's own box where its visual would sit: under the children at its depth and above, over the ones below.
+    if (ownPending && child.zIndex < VISUAL_DEPTH) {
+      ownPending = false;
+      if (testObject(sctx, walk, container, depth)) return true;
     }
-    if (testObject(sctx, walk, child, depth + 1)) return true;
+
+    if (walkChild(sctx, walk, child, depth, steps)) return true;
   }
 
+  // Written last: the walks of the children above overwrote it.
+  walk.ownTested = isHost && !ownPending;
+
   return false;
+}
+
+/**
+ * Walks one child of a container: its subtree first, then its own box, unless a blank host tested that among its
+ * children. A hidden child or a HUD part an overlay fades takes its subtree out; the alpha is carried down in the walk,
+ * never handed to a call.
+ *
+ * @param sctx - Domain context of the sync module.
+ * @param walk - The walk.
+ * @param child - The child.
+ * @param depth - The depth of the container the child hangs in.
+ * @param steps - How many objects that container is from the root.
+ * @returns True when `hitTest` accepted a hit and the walk ends.
+ */
+function walkChild(
+  sctx: SyncCtx,
+  walk: Walk,
+  child: PixiContainer,
+  depth: number,
+  steps: number
+): boolean {
+  if (!child.visible || sctx.ctx.state.sync.overlay.offTops.has(child)) return false;
+
+  const alphas = walk.alphas;
+  const shown = (alphas[depth] ?? 0) * child.alpha;
+
+  if (shown === 0) return false;
+
+  // The subtree's walk writes only the depths below this one.
+  alphas[depth + 1] = shown;
+
+  if (child.children.length > 0) {
+    if (walkChildren(sctx, walk, child, depth + 1, steps + 1)) return true;
+    // A blank host tested its own box among its children already.
+    if (walk.ownTested) return false;
+  }
+
+  return testObject(sctx, walk, child, depth + 1);
 }
 
 /**

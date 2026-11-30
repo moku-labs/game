@@ -99,9 +99,10 @@ type Visual = {
 };
 
 /**
- * A display object and, for an adapter view, the component value it was built from.
+ * A display object and, for an adapter view, the component value it was built from; `blank` for the plain container
+ * of a `Shape` built while it draws nothing (spec 26 R1.3a).
  */
-type BuiltObject = { object: PixiContainer; value: Readonly<object> | undefined };
+type BuiltObject = { object: PixiContainer; value: Readonly<object> | undefined; blank: boolean };
 
 /** A point of Pixi that `sync` writes: a position, a scale, a pivot, an anchor. */
 type WritablePoint = { x: number; y: number; set(x: number, y?: number): void };
@@ -136,8 +137,13 @@ const NINE_CLIP: ShapeValue = { ...Shape.defaults };
 /**
  * The depth of a wrapper's own visual among the wrapper's children: a child at `Order` 0 or more draws above it, one
  * at −1 or less below it, and a ui child at `zIndex` 0 (an `Order` between −0.5 and 0) above it too (spec 16 U1.8).
+ * The hit test reads it too: a blank host's own box is tested where its visual would sit (spec 26 R1.3a).
  */
-const VISUAL_DEPTH = -0.5;
+export const VISUAL_DEPTH = -0.5;
+
+/** The pools of a `Shape`'s drawing object, a `Graphics` and a shape view: made once, so a fill builds no string. */
+const SHAPE_GRAPHICS_POOL = poolKeyOf("Shape", "", false);
+const SHAPE_VIEW_POOL = poolKeyOf("Shape", "", true);
 
 /**
  * Marks an entity before a write that changes what Pixi holds for its view: the demand module judges the view as it
@@ -1243,11 +1249,68 @@ function writeHitBox(box: HitBox, width: number, height: number): void {
 }
 
 /**
+ * Gives a blank view its drawing object, the first time its shape draws something (spec 26 R1.3a): a `Graphics` or a
+ * shape view, out of its pool or new, hangs in the blank's container as child 0 at the visual's depth, and the
+ * container becomes the view's wrapper. The top does not change: the pose, the alpha, the filters, the filter area, the
+ * clip and the children stay where they hang. The step is one way; the caller draws the new object in full. Exported
+ * for its perf fixture only; `applyShape` is its one caller.
+ *
+ * @param sctx - Domain context of the sync module.
+ * @param entity - The entity.
+ * @param view - Its blank view.
+ * @param value - The shape value, not empty.
+ * @returns True when the view has its drawing object; false while inert.
+ */
+export function fillBlank(
+  sctx: SyncCtx,
+  entity: Entity,
+  view: View,
+  value: Readonly<ShapeValue>
+): boolean {
+  const pixi = sctx.deps.host.pixi();
+
+  if (pixi === undefined) return false;
+
+  const state = sctx.ctx.state.sync;
+  const container = view.object;
+  const toView = drawnByShapeView(value);
+  const poolKey = toView ? SHAPE_VIEW_POOL : SHAPE_GRAPHICS_POOL;
+  const next =
+    acquire(state, poolKey) ?? (toView ? new (shapeViewClass(state, pixi))() : new pixi.Graphics());
+
+  // Structural: a new node draws the shape.
+  markView(sctx, entity);
+  next.label = container.label;
+  container.label = `parent#${entity}`;
+  next.zIndex = VISUAL_DEPTH;
+  container.addChildAt(next, 0);
+  // The entity moves to the drawing object; the container stays the view's top.
+  state.entityOf.delete(container);
+  state.entityOf.set(next, entity);
+  view.object = next;
+  view.wrapper = container;
+  view.blank = false;
+  view.poolKey = poolKey;
+  view.drawn = undefined;
+  setHidden(sctx, entity, view, "empty", false);
+  // A new visual under the top: the answers kept per entity are taken again.
+  state.passesVersion += 1;
+  state.structureVersion += 1;
+  writeRenderable(view);
+  applyTransform(sctx, entity, view);
+
+  return true;
+}
+
+/**
  * Writes the `Shape` component onto its graphics object and recomputes the hit box. The path is
  * drawn here and nowhere else, and only when it differs from the one drawn last, so a still shape
  * costs nothing per frame and an alpha-only change draws no path. A shape that draws nothing is not
  * drawn at all (spec 26 B7): its visual leaves Pixi's build and its bounds, while its children, its
- * clip mask and its hit box stay.
+ * clip mask and its hit box stay. A view built empty has no drawing object at all (spec 26 R1.3a): while the shape
+ * stays empty only its alpha, its hit box and its clip are written, and the first write that draws gives it its
+ * drawing object (`fillBlank`), drawn from then on like every wrapped view. A view that was drawn keeps its object
+ * when its shape empties again, hidden by `"empty"`.
  *
  * @param sctx - Domain context of the sync module.
  * @param entity - The entity.
@@ -1257,6 +1320,16 @@ export function applyShape(sctx: SyncCtx, entity: Entity, view: View): void {
   const value = sctx.ctx.deps.world.ecs.get(entity, Shape);
 
   if (value === undefined) return;
+
+  // A blank before the swap check: its container is no shape view, and an empty arc would hand it to `swapShape`.
+  if (view.blank && (isEmptyShape(value) || !fillBlank(sctx, entity, view, value))) {
+    // per write of a box that stays empty (a layout box's tween): no "empty" write, nothing made.
+    applyAlpha(sctx, entity, view, value);
+    writeShapeBox(view.hitBox, value);
+    applyClip(sctx, entity, view, value);
+
+    return;
+  }
 
   const toView = drawnByShapeView(value);
 
@@ -1460,7 +1533,8 @@ function writeRotation(
  * wrapper sorts its children by their `Order`; the visual is child 0 at depth −0.5, so a child at
  * `Order` 0, and a ui child at `zIndex` 0, draws above it. A clipping parent hangs its children one level down, in the
  * masked container `applyClip` adds. The filters and the alpha of a built-in visual move up to
- * the wrapper, so they cover the children too.
+ * the wrapper, so they cover the children too. A blank view (spec 26 R1.3a) needs no wrapper: its own container
+ * hosts, and from that moment it is drawn as a wrapper is (its `"empty"` reason comes off).
  *
  * @param sctx - Domain context of the sync module.
  * @param parentEntity - The entity named as a parent.
@@ -1472,6 +1546,13 @@ export function ensureWrapper(sctx: SyncCtx, parentEntity: Entity): PixiContaine
 
   if (view === undefined || pixi === undefined) return undefined;
   if (view.wrapper !== undefined) return view.wrapper;
+
+  // A blank hosts in its own container: no new node, no new top, nothing moves.
+  if (view.blank) {
+    setHidden(sctx, parentEntity, view, "empty", false);
+
+    return view.object;
+  }
 
   // A new level in the tree: structural, marked before it is built.
   markView(sctx, parentEntity);
@@ -1644,7 +1725,8 @@ export function attach(sctx: SyncCtx, entity: Entity, view: View): void {
 
 /**
  * Builds the display object of a view: the game's own object for a `Display`, otherwise one out
- * of the pool or a fresh one.
+ * of the pool or a fresh one. A `Shape` that draws nothing gets no drawing object (spec 26 R1.3a): a plain container
+ * out of the wrapper pool, sorting its children as a wrapper does, which hosts them and carries the view's pose.
  *
  * @param sctx - Domain context of the sync module.
  * @param entity - The entity.
@@ -1658,7 +1740,7 @@ function makeObject(sctx: SyncCtx, entity: Entity, visual: Visual): BuiltObject 
   if (visual.kind === "Display") {
     const object = displayObjectOf(sctx, entity);
 
-    return object === undefined ? undefined : { object, value: undefined };
+    return object === undefined ? undefined : { object, value: undefined, blank: false };
   }
 
   const pixi = sctx.deps.host.pixi();
@@ -1666,23 +1748,42 @@ function makeObject(sctx: SyncCtx, entity: Entity, visual: Visual): BuiltObject 
   if (pixi === undefined) return undefined;
   if (visual.display !== undefined) return adapterObject(sctx, entity, visual.display);
 
-  const pooled = acquire(
-    sctx.ctx.state.sync,
-    poolKeyOf(visual.kind, visual.textureKey, visual.hollow)
-  );
+  const state = sctx.ctx.state.sync;
 
-  if (pooled !== undefined) return { object: pooled, value: undefined };
+  if (visual.kind === "Shape" && drawsNothing(sctx, entity)) {
+    const container = acquire(state, WRAPPER_POOL) ?? new pixi.Container();
+
+    container.sortableChildren = true;
+
+    return { object: container, value: undefined, blank: true };
+  }
+
+  const pooled = acquire(state, poolKeyOf(visual.kind, visual.textureKey, visual.hollow));
+
+  if (pooled !== undefined) return { object: pooled, value: undefined, blank: false };
   if (visual.kind === "Sprite")
-    return { object: new pixi.Sprite(pixi.Texture.WHITE), value: undefined };
+    return { object: new pixi.Sprite(pixi.Texture.WHITE), value: undefined, blank: false };
   if (visual.kind === "Shape")
     return {
-      object: visual.hollow
-        ? new (shapeViewClass(sctx.ctx.state.sync, pixi))()
-        : new pixi.Graphics(),
-      value: undefined
+      object: visual.hollow ? new (shapeViewClass(state, pixi))() : new pixi.Graphics(),
+      value: undefined,
+      blank: false
     };
 
-  return { object: newSlice(sctx, pixi, visual.hollow), value: undefined };
+  return { object: newSlice(sctx, pixi, visual.hollow), value: undefined, blank: false };
+}
+
+/**
+ * Tells whether an entity's `Shape` draws nothing now, so its view is built blank.
+ *
+ * @param sctx - Domain context of the sync module.
+ * @param entity - The entity.
+ * @returns True for a shape `isEmptyShape` calls empty.
+ */
+function drawsNothing(sctx: SyncCtx, entity: Entity): boolean {
+  const value = sctx.ctx.deps.world.ecs.get(entity, Shape);
+
+  return value !== undefined && isEmptyShape(value);
 }
 
 /**
@@ -1702,7 +1803,7 @@ function adapterObject(
   const built = createAdapterObject(sctx, entity, entry);
 
   if (built !== undefined && isDisplayObject(built.object)) {
-    return { object: built.object, value: built.value };
+    return { object: built.object, value: built.value, blank: false };
   }
 
   sctx.ctx.log.warn("renderer: adapter built no display object", {
@@ -1767,7 +1868,8 @@ export function createView(sctx: SyncCtx, entity: Entity): boolean {
     hudWalking: false,
     hudTurned: false,
     hudTurn: 0,
-    held: false
+    held: false,
+    blank: built.blank
   };
 
   object.label = labelOf(sctx, nameOf(visual), entity);
@@ -1775,6 +1877,8 @@ export function createView(sctx: SyncCtx, entity: Entity): boolean {
   state.entityOf.set(object, entity);
   state.viewOfTop.set(object, view);
   if (visual.textureKey !== "") trackKey(state, entity, visual.textureKey);
+  // A childless blank is drawn as a hidden leaf is (R1.3a): before the first write, whose clip may take it off again.
+  if (view.blank) setHidden(sctx, entity, view, "empty", true);
 
   writeVisual(sctx, entity, view);
   // An adapter's object built at alpha 0 is not drawn (B9); the built-in visuals do it in `applyAlpha`.
@@ -1913,7 +2017,8 @@ export function dropView(sctx: SyncCtx, entity: Entity): void {
   // Its picture goes before the object returns to the pool (P9.3): no quad, no reason, no render group left.
   sctx.deps.kept.forget(entity);
 
-  const host = view.clipped ?? view.wrapper;
+  // A blank's own container hosts its children (R1.3a).
+  const host = view.clipped ?? view.wrapper ?? (view.blank ? view.object : undefined);
 
   if (host !== undefined) detachChildren(sctx, entity, host);
 

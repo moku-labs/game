@@ -184,7 +184,9 @@ function layerOfRoot(ecs: OverlayTarget["ecs"], entity: Entity): string | undefi
 
 /**
  * The visuals of the Shapes that draw nothing (spec 26 B7: no stroke, and no fill alpha or no area). They are hidden by
- * `renderable` and change no pixel, whether the object was drawn live before or not.
+ * `renderable` and change no pixel, whether the object was drawn live before or not. A box built empty (spec 26
+ * R1.3a) is collected too: `displayOf` answers its one container, hidden while it hosts nothing, as the hidden
+ * drawing object of a box that was drawn before.
  *
  * @param target - The watched app.
  * @returns Their display objects.

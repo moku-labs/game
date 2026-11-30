@@ -75,7 +75,8 @@ function dropClipped(view: View): void {
   // eslint-disable-next-line unicorn/no-null -- `null` is how Pixi clears a mask.
   clipped.mask = null;
 
-  const wrapper = view.wrapper;
+  // A blank's own container hosts its children (spec 26 R1.3a).
+  const wrapper = view.wrapper ?? (view.blank ? view.object : undefined);
 
   if (wrapper !== undefined) for (const child of clipped.children) wrapper.addChild(child);
 
@@ -222,7 +223,7 @@ function oldestPool(state: SyncState): PixiContainer[] | undefined {
  * configured limit. A `Display` object belongs to the game and is only detached. The filters and the
  * filter area the renderer hung on the object or its wrapper come off first, so a pooled object never
  * carries a filter into its next life; the filter instances themselves belong to `effects`. A parent's wrapper goes
- * back to the wrapper pool too, for the next parent (hot path 2в).
+ * back to the wrapper pool too, for the next parent (hot path 2в), and so does the one container of a blank view.
  *
  * @param sctx - Domain context of the sync module.
  * @param view - The view that left.
@@ -258,6 +259,14 @@ export function release(sctx: SyncCtx, view: View): void {
     detach(view.object);
     clearHidden(view);
     view.display?.adapter.destroy(view.object);
+
+    return;
+  }
+
+  // A blank's one container is a wrapper of its own (spec 26 R1.3a): back to the wrapper pool, never to a `Shape` pool.
+  if (view.blank) {
+    clearHidden(view);
+    releaseWrapper(sctx, view.object);
 
     return;
   }

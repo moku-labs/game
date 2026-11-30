@@ -219,6 +219,13 @@ export type View = {
    * in the stage, is listed in `SyncState.heldViews`, and is attached in the pass after the commit or the open.
    */
   held: boolean;
+  /**
+   * The view of a `Shape` built while its shape draws nothing, and never drawn since (spec 26 R1.3a): `object` is a
+   * plain `Container` out of the wrapper pool that carries the pose, the alpha, the filters, the clip and the children,
+   * and there is no wrapper and no drawing object. The first write that draws gives it its drawing object (child 0 of
+   * that container, which becomes the wrapper) and clears this for good. False for every other view.
+   */
+  blank: boolean;
 };
 
 /**
@@ -1758,7 +1765,11 @@ export type SyncApi = {
   loopsHeld(entity: Entity, reveals?: "alpha" | "place" | "both"): boolean;
 
   /**
-   * The Pixi object of an entity, for debugging and for the plugins that draw their own thing.
+   * The Pixi object of an entity, for debugging and for the plugins that draw their own thing: the view's own visual.
+   * A `Shape` built while it draws nothing (a `ui` box without a fill) has no visual yet (spec 26 R1.3a): it answers
+   * the plain `Container` that is the view's top and hosts its children, and from its first fill on the `Graphics`
+   * (or shape view) inside that container. A reader of the view's top takes the parent labelled `parent#<entity>` when
+   * there is one, and the answer otherwise.
    *
    * @param entity - The entity to ask about.
    * @returns The display object, or `undefined` when the entity draws nothing.
@@ -1767,6 +1778,9 @@ export type SyncApi = {
    * // An e2e test reads the label the renderer wrote, to find the view in the Pixi tree.
    * const object = app.renderer.sync.displayOf(entity);
    * (object as { label: string }).label; // "Sprite#1048576 board.items:i5"
+   * // A layout box a game spawned without a fill, `Shape({ w: 1080, h: 400, fillAlpha: 0 })`, with two rows under it:
+   * const box = app.renderer.sync.displayOf(1_048_590) as { label: string; renderable: boolean; children: unknown[] };
+   * [box.label, box.renderable, box.children.length]; // ["Shape#1048590", true, 2]: its one container hosts the rows
    * ```
    */
   displayOf(entity: Entity): unknown | undefined;
@@ -2538,6 +2552,11 @@ export type HitWalk = {
   out: Entity[] | undefined;
   /** The entity `hitTest` accepted. */
   found: Entity | undefined;
+  /**
+   * Written by the walk of a container just before it answers: true when it tested the container's own box among its
+   * children (a blank host, spec 26 R1.3a), so the caller does not test it a second time.
+   */
+  ownTested: boolean;
 };
 
 /**

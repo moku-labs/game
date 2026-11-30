@@ -29,7 +29,10 @@ function expectedHostOf(sctx: SyncCtx, entity: Entity, parent: Entity): PixiCont
 
   const view = state.views.get(parent);
 
-  return view?.clipped ?? view?.wrapper;
+  if (view === undefined) return undefined;
+
+  // A blank's own container hosts its children (spec 26 R1.3a).
+  return view.clipped ?? view.wrapper ?? (view.blank ? view.object : undefined);
 }
 
 /**
