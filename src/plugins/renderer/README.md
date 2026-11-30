@@ -2099,6 +2099,23 @@ clear. Nothing else changes; the engine never caches a group itself (its kept pi
 textures). A unit test against the real module pins the bug: it fails the day Pixi restores the
 bind itself, and the subclass may go. Reported upstream.
 
+### A filter whose area is off its target
+
+A filter with an area (`filterArea`, from a kind's `area` in `effects`) draws only inside that area. Pixi 8.22's
+`FilterSystem.push` skips a filter whose bounds on the target come out empty and leaves the target bound, so when the
+area lies wholly off the target the content between push and pop draws unfiltered: a lens window whose area stood off
+the screen showed its whole sharp picture for the frames before the game placed it (F252, the splash of A Memory
+Missing). The renderer installs a subclass of `FilterSystem` the same way as the render-group pipe
+(`host/filter-skip.ts`, every build, once per host state, swapped back at stop): when Pixi skipped a filter that has an
+area and would otherwise run, its content goes to a 1 × 1 scratch target and the target found at the push is bound
+again at the pop, so the filter draws nothing, as its area on the target would. Pixi's way stays for a filter with no
+area (its bounds are its content's), every filter off, a filter the renderer cannot run, and a blend filter without a
+back buffer. It goes in before the counting classes of a dev or agent build, whose counting filter system extends it,
+so a counted build draws as a release one. A diverted filter costs one switch of target and back; nothing is
+allocated (alloc test, bench). A unit
+test against the real module pins Pixi's skip: it fails the day Pixi draws nothing there itself, and the subclass may
+go.
+
 ### The canvas pass on WebGPU
 
 Pixi 8.22 begins the canvas's render pass when a render starts, with a clear and a store. A frame
@@ -2185,7 +2202,7 @@ At the next start a record that is not `"closed"` is a run cut short: `"visible"
 ## Lifecycle
 
 - **onStart** `startRenderer` resolves the mount, loads Pixi, in a dev build swaps in the
-  draw-counting classes, in every build the bitmap text and render-group pipes and the lazy canvas
+  draw-counting classes, in every build the bitmap text and render-group pipes, the filter system and the lazy canvas
   pass's render target and pipeline systems, creates the
   application and appends the canvas; then, in the `onReady` callback, `viewport` creates the two safe-area probes, the
   two resize observers and the `moku-native:insets` listener, `sync` creates the root, the world hooks and the `renderer.sync` system, and the

@@ -59,6 +59,7 @@ export function createHostState(): HostState {
     uninstallPasses: undefined,
     uninstallSdfText: undefined,
     uninstallRenderGroup: undefined,
+    uninstallFilterSkip: undefined,
     uninstallRenderPass: undefined,
     resolution: { dpr: 1, cap: 2, override: undefined, pending: undefined, scale: 1, floor: 1 },
     onResolutionChange: [],
