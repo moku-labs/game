@@ -25,6 +25,23 @@ one-pixel readback. Synthetic picture, so the webp is smaller than real art; tim
 Harness note: sprites that sat on the stage read back differently from fresh ones even without a swap
 (a readback quirk), so (2) compares sprites that never sat on the stage.
 
+## Measured (A26, Chrome through tcp:9444, 2026-11-30, 28.1 °C, two passes each, median of 5 per pass)
+
+| | WebGPU | WebGL |
+|---|---|---|
+| Bounds and scale, swap mid-tween | 0 | 0 |
+| Pixels after the swap vs large from the start | readback not valid on this phone's WebGPU (as P21) | Δ 0 / max 0 |
+| Small copy at 128 units vs large | — | Δ mean 4.96 / max 139 |
+| Page 512 px: decode / upload + first draw | 5.3–5.6 / 10.0–10.1 ms | 5.0–5.3 / 3.2–3.3 ms |
+| Page 1024 px | 10.2–10.4 / 13.2–14.4 ms | 10.1–10.3 / 5.3–5.6 ms |
+| Page 2048 px | 26.0–26.2 / 33.3–34.3 ms | 25.7–29.7 / 11.9–31.8 ms |
+
+On the A26 a 1024 px large page costs ~14 ms of upload + first draw on WebGPU on the frame it lands: close to
+a whole 16.7 ms frame. Decode (`createImageBitmap`) runs off that frame. So a large page landing during the
+window's grow can cost one visible frame drop; 2048 px pages cost two frames. The plan must land the upload
+through the engine's upload queue (`sync/upload.ts`) and keep large pages ≤ 1024 px, or measure the
+window open with real pages.
+
 ## Answer
 
 - A swap between two copies with the same `orig` changes nothing but the pixels: no jump in size, bounds or
