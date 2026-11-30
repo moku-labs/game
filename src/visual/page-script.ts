@@ -11,6 +11,7 @@
  * Two runs of a test see the same game time, so time-driven pixels are the same. The pictures
  * leave the page as lossless WebP.
  */
+import type { Warming } from "../plugins/assets/types";
 import type { commands } from "../plugins/flow/doors/commands";
 import type { read } from "../plugins/flow/doors/read";
 import type { run } from "../plugins/flow/doors/run";
@@ -197,28 +198,98 @@ async function pageTick(handles: PageHandles): Promise<void> {
 }
 
 /**
+ * Reads what the warms of the assets in flight still wait for, through the door `game.warming` (F248). Doors
+ * that list no such source warm nothing.
+ *
+ * @param handles - The game and the doors.
+ * @returns The bundles still loading, the bundles waiting for the upload, and whether a `ready` waits for the warm view.
+ */
+function pageWarming(handles: PageHandles): Warming {
+  const { game, doors } = handles;
+
+  if (!("warming" in doors.sources)) return { loading: [], uploading: [], posting: false };
+
+  return doors.read(game, doors.sources.warming);
+}
+
+/**
+ * Waits in real time while a warm of the assets loads (F248): fetch and decode take the disk's, the cache's and the
+ * CPU's time, not frames. No frame is stepped, so the game time stands, and the frames of the upload after it are the
+ * same in every run. The browser's frames let the load progress.
+ *
+ * @param handles - The game and the doors.
+ * @param readyMs - The most real time to wait, in milliseconds.
+ * @param place - The test and the step, for the message.
+ * @returns The error message when a warm still loads after `readyMs`, `undefined` once none loads.
+ */
+async function pageAwaitLoads(
+  handles: PageHandles,
+  readyMs: number,
+  place: Place
+): Promise<string | undefined> {
+  let warming = pageWarming(handles);
+
+  if (warming.loading.length === 0) return undefined;
+
+  const since = performance.now();
+
+  for (; warming.loading.length > 0; warming = pageWarming(handles)) {
+    if (performance.now() - since >= readyMs) {
+      const names = warming.loading.join(", ");
+
+      return `[game] Visual test "${place.test}", ${place.where} did not settle: the warm of ${names} still loads after ${readyMs / 1000} s.\n  The graph stands at "${handles.game.flow.state().path}"; check that the dev server serves the files of ${names}.`;
+    }
+
+    await pageFrame();
+  }
+
+  return undefined;
+}
+
+/**
+ * Tells whether a gate still owes its `ready` (F248): a warm loads or waits for its upload, or the post waits for the
+ * warm view in work (F202). The gate then takes its edge after more frames, so the graph has not settled.
+ *
+ * @param handles - The game and the doors.
+ * @returns True while the assets still owe a `ready`.
+ */
+function pageOwesReady(handles: PageHandles): boolean {
+  const warming = pageWarming(handles);
+
+  return warming.loading.length > 0 || warming.uploading.length > 0 || warming.posting;
+}
+
+/**
  * Runs frames until the graph rests at a gate or stops: at least one frame, at most `limit`, then
  * one frame more so the ui of a screen the gate opened is built. The settle of the headless leg,
- * on the same stepped frames.
+ * on the same stepped frames. A gate the assets still owe a `ready` is no rest (F248): while a warm
+ * loads no frame is stepped, at most `readyMs` of real time; its upload and the wait for the warm
+ * view step frames as usual, until the gate takes its edge and the graph rests again.
  *
  * @param handles - The game and the doors.
  * @param limit - The most frames to run, `settleFrames` of the run.
  * @param place - The test and the step, for the message.
+ * @param readyMs - The most real time a warm may load, in milliseconds.
  * @returns The error message when the graph did not rest, `undefined` when it did.
  */
 async function pageSettle(
   handles: PageHandles,
   limit: number,
-  place: Place
+  place: Place,
+  readyMs: number
 ): Promise<string | undefined> {
   const { game } = handles;
 
   for (let frame = 0; frame < limit; frame += 1) {
+    const loading = await pageAwaitLoads(handles, readyMs, place);
+
+    if (loading !== undefined) return loading;
+
     await pageTick(handles);
 
     const state = game.flow.state();
 
-    if (state.pending.gate !== undefined || !state.running) {
+    if ((state.pending.gate !== undefined || !state.running) && !pageOwesReady(handles)) {
       await pageTick(handles);
 
       return undefined;
@@ -469,20 +540,29 @@ function pageMissed(handles: PageHandles): string | undefined {
  * too, as the command `restore`. With the frame check on, a missed frame or mark logged in the
  * meantime fails the step.
  *
- * @param argument - The test and the step, the command by its short name, its input, and the most
- *   frames to settle.
+ * @param argument - The test and the step, the command by its short name, its input, the most
+ *   frames to settle, and the most real time a warm may load.
  * @param argument.name - The short name of the command.
  * @param argument.input - Its input.
  * @param argument.settleFrames - The most frames to settle.
+ * @param argument.readyMs - The most real time a warm of the assets may load while the settle
+ *   waits for it (F248), in milliseconds; 15 s, the leg's `READY_MS`, when left out.
  * @returns Nothing, or why the command or the settle failed.
  */
 export async function pageStep(
-  argument: Place & { name: StepCommand; input: StepInput; settleFrames: number }
+  argument: Place & {
+    name: StepCommand;
+    input: StepInput;
+    settleFrames: number;
+    readyMs?: number;
+  }
 ): Promise<PageAnswer<undefined>> {
   try {
     const handles = pageHandles();
     const unfinished = await pageRun(handles, argument, argument.settleFrames, argument);
-    const unsettled = unfinished ?? (await pageSettle(handles, argument.settleFrames, argument));
+    const unsettled =
+      unfinished ??
+      (await pageSettle(handles, argument.settleFrames, argument, argument.readyMs ?? 15_000));
 
     if (unsettled !== undefined) return { ok: false, error: unsettled };
 
@@ -501,19 +581,26 @@ export async function pageStep(
  * paused, so the picture is the stage after the last stepped frame. With the frame check on, a
  * missed frame or mark logged in the meantime fails the checkpoint.
  *
- * @param argument - The test and the step, the most frames to settle, and whether to land the
- *   motions.
+ * @param argument - The test and the step, the most frames to settle, whether to land the
+ *   motions, and the most real time a warm may load.
  * @param argument.settleFrames - The most frames to settle.
  * @param argument.finish - True to land every motion before the picture.
+ * @param argument.readyMs - The most real time a warm of the assets may load while the settle
+ *   waits for it (F248), in milliseconds; 15 s, the leg's `READY_MS`, when left out.
  * @returns The state and the picture, or why the checkpoint failed.
  */
 export async function pageCheckpoint(
-  argument: Place & { settleFrames: number; finish: boolean }
+  argument: Place & { settleFrames: number; finish: boolean; readyMs?: number }
 ): Promise<PageAnswer<PageShot>> {
   try {
     const handles = pageHandles();
     const { game, doors } = handles;
-    const unsettled = await pageSettle(handles, argument.settleFrames, argument);
+    const unsettled = await pageSettle(
+      handles,
+      argument.settleFrames,
+      argument,
+      argument.readyMs ?? 15_000
+    );
 
     if (unsettled !== undefined) return { ok: false, error: unsettled };
 
@@ -733,6 +820,9 @@ const pageFunctions: ReadonlyArray<{ readonly name: string }> = [
   pageMessage,
   pageStepFrame,
   pageTick,
+  pageWarming,
+  pageAwaitLoads,
+  pageOwesReady,
   pageSettle,
   pageRun,
   pageStart,

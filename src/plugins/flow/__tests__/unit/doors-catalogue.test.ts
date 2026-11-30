@@ -40,7 +40,8 @@ describe("the base catalogue", () => {
       "diff",
       "schema",
       "at",
-      "timelines"
+      "timelines",
+      "warming"
     ]);
     expect(Object.keys(commands)).toEqual([
       "answer",
