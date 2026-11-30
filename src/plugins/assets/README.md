@@ -845,8 +845,10 @@ own `CompressedSource`; the level bytes are freed after the upload); the texture
 the file's source size, exactly as its WebP. Without it, or when the KTX2 is missing, refused by the reader or by the
 renderer, the WebP loads instead; a dev or agent build warns once per key:
 `assets: the ASTC file of "<key>" did not load (<reason>); using WebP.` A cancelled load is not a fallback. An io of
-its own (`AssetsIo`) without `compressed` and `createCompressedTexture` loads WebP, as before. Dev (`moku-game dev`,
-the editor, the hot swap) serves the sources and never sees a KTX2.
+its own (`AssetsIo`) without `compressed` and `createCompressedTexture` loads WebP, as before. The KTX2 is recognised
+by its identifier, not its content type (a native asset server may serve it as `text/html`); an HTML page served for
+its path is refused by the reader and falls back to the WebP. Dev (`moku-game dev`, the editor, the hot swap) serves
+the sources and never sees a KTX2.
 
 **The budget.** File and bundle `mb` stay RGBA sizes, and `textureBudgetMb` and `usage()` read them: on an ASTC device
 the budget counts a marked picture at four times its real cost, so it evicts earlier than it must. The renderer's

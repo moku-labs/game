@@ -285,13 +285,16 @@ export function emptyAssets(): LoadedAssets {
  *
  * @param run - The running load.
  * @param path - Path of the file, relative to the folder of the manifest's files.
+ * @param byIdentifier - True for a file the reader recognises by its own bytes (a KTX2): only the status counts, not
+ * the `content-type`, because a native asset server may serve it as `text/html`.
  * @returns The response.
- * @throws {Error} When the file is missing: not ok, or `text/html` for a file that is not html.
+ * @throws {Error} When the file is missing: not ok, or (unless `byIdentifier`) `text/html` for a file that is not html.
  */
-async function fetchFile(run: Loading, path: string): Promise<FetchResponse> {
+async function fetchFile(run: Loading, path: string, byIdentifier = false): Promise<FetchResponse> {
   const response = await run.io.fetch(fileUrl(run.base, path), { signal: run.signal });
+  const missing = byIdentifier ? !response.ok : isMissing(response, path);
 
-  if (isMissing(response, path)) throw failure(run.bundle, path, response);
+  if (missing) throw failure(run.bundle, path, response);
 
   return response;
 }
@@ -380,7 +383,8 @@ async function loadCompressed(
   astc: { path: string; width: number; height: number }
 ): Promise<Texture | undefined> {
   try {
-    const response = await fetchFile(run, astc.path);
+    // The KTX2 is recognised by its identifier (`readKtx2`), not by its type: a native server may say `text/html`.
+    const response = await fetchFile(run, astc.path, true);
     const levels = readKtx2(new Uint8Array(await response.arrayBuffer()));
 
     return run.io.createCompressedTexture?.(

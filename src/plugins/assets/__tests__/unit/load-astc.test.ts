@@ -235,6 +235,59 @@ describe("T11: the load of a marked picture", () => {
     }
   });
 
+  // Bug caught: a native asset server (Tauri on Android) answers a KTX2 with 200 and `text/html`; the content-type
+  // guard took it for a missing file and every marked picture loaded as WebP, so ASTC was never used.
+  it("loads a KTX2 served as text/html: no WebP fetch, no warning", async () => {
+    vi.stubGlobal("__MOKU_GAME_DEV__", true);
+
+    const { mock, io, made } = harness();
+
+    io.contentTypes.set(url(CARD_KTX2), "text/html");
+    io.contentTypes.set(url(HALL_KTX2), "text/html");
+    await mock.start();
+    await mock.api.load("ui");
+
+    expect(fetchedFiles(io).toSorted()).toEqual([url(CARD_KTX2), url(HALL_KTX2)]);
+    expect(made).toHaveLength(2);
+    expect(mock.log.warn).not.toHaveBeenCalled();
+  });
+
+  // Bug caught: without the content-type guard on the KTX2, a dev server's index.html for the .ktx2 path reaches
+  // Pixi, or breaks the bundle instead of falling back to the WebP.
+  it("falls back to the WebP for an HTML page served for the .ktx2 path, with the reader's reason", async () => {
+    vi.stubGlobal("__MOKU_GAME_DEV__", true);
+
+    const { mock, io, made } = harness();
+    const page = new TextEncoder().encode(`<!doctype html>${"<p>moku</p>".repeat(20)}`);
+
+    io.contentTypes.set(url(CARD_KTX2), "text/html");
+    io.bodies.set(url(CARD_KTX2), page.buffer as ArrayBuffer);
+    await mock.start();
+    await mock.api.load("ui");
+
+    // The page never reaches the renderer: only the hall made a compressed texture.
+    expect(made).toHaveLength(1);
+    expect(made[0]?.file.width).toBe(600);
+    expect(fetchedFiles(io)).toContain(url(CARD_WEBP));
+    expect(io.created).toHaveLength(1);
+    expect(mock.api.texture("ui.card")).toBe(io.created[0]);
+    expect(mock.log.warn).toHaveBeenCalledTimes(1);
+    expect(mock.log.warn).toHaveBeenCalledWith(
+      'assets: the ASTC file of "ui.card" did not load (ktx2: not a KTX 2.0 file); using WebP.'
+    );
+  });
+
+  // Bug caught: skipping the guard for every file would hand a dev server's index.html to the image decoder as a
+  // WebP; the guard stays for everything but the KTX2.
+  it("still counts a WebP served as text/html as missing", async () => {
+    const { mock, io } = harness({ device: false });
+
+    io.contentTypes.set(url(CARD_WEBP), "text/html");
+    await mock.start();
+
+    await expect(mock.api.load("ui")).rejects.toThrow(/failed at "ui\/ui\.card-1111111111\.webp"/);
+  });
+
   // Bug caught: a release build logs the fallback, which only a developer can act on.
   it("falls back without a warning in a release build", async () => {
     vi.stubGlobal("__MOKU_GAME_DEV__", false);
