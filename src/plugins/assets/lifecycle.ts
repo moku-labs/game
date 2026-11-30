@@ -15,7 +15,7 @@ import { createBrowserIo } from "./browser";
 import { releaseAssets, releaseLeftBundles, releaseSceneLeft } from "./budget";
 import { bundlesOfNode } from "./preload";
 import { answerReady, isWarm, passReadyNode, stepReady } from "./ready";
-import { bootTiers, loadBundle, noAstcWarning, touch } from "./tiers";
+import { bootTiers, loadBundle, touch } from "./tiers";
 import type { AssetsCtx, AssetsIo, Deps, KernelSlice, LoadResult, State } from "./types";
 
 /** What `onEnter` and an effect handler both hand over. */
@@ -45,37 +45,6 @@ export function resolveDeps(ctx: KernelSlice): Deps {
  */
 export function withDeps(ctx: KernelSlice): AssetsCtx {
   return { ...ctx, deps: resolveDeps(ctx) };
-}
-
-/**
- * Tells whether the code runs in a dev or an agent build: the fallback of a KTX2 is told there only. The bundler
- * replaces both flags with literals, so a release bundle keeps only the no-op.
- *
- * @returns True with `__MOKU_GAME_DEV__` or `__MOKU_GAME_AGENT__`.
- */
-function isDevelopmentOrAgentBuild(): boolean {
-  return (
-    (typeof __MOKU_GAME_DEV__ !== "undefined" && __MOKU_GAME_DEV__) ||
-    (typeof __MOKU_GAME_AGENT__ !== "undefined" && __MOKU_GAME_AGENT__)
-  );
-}
-
-/**
- * Builds the `warnAstc` of one load (L4): in a dev or agent build one `ctx.log.warn` per key, remembered in
- * `state.astcWarned` until the plugin stops; a no-op in a release build.
- *
- * @param ctx - Domain context of the plugin.
- * @returns The warner of the load.
- */
-export function astcWarner(ctx: AssetsCtx): (key: string, reason: string) => void {
-  if (!isDevelopmentOrAgentBuild()) return noAstcWarning;
-
-  return (key: string, reason: string): void => {
-    if (ctx.state.astcWarned.has(key)) return;
-
-    ctx.state.astcWarned.add(key);
-    ctx.log.warn(`assets: the ASTC file of "${key}" did not load (${reason}); using WebP.`);
-  };
 }
 
 /**

@@ -23,7 +23,7 @@ import { type Copied, copyAudio, copyFont, copyLoose, extensionOf, readSource } 
 import { type Encoder, loadEncoder, type PagePart, type Pixels } from "./encode";
 import { type Group, planGroups } from "./groups";
 import { type Boxed, type LayoutFrame, layoutGroup, type SourceSize, type Trim } from "./layout";
-import { type AstcRun, packMarked } from "./marked";
+import { type AstcRun, bytesToMb, packMarked, roundMb } from "./marked";
 import { contentHash, looseName, pageId, pageName } from "./names";
 import { recordTwin, type Twins, twinNotes } from "./notes";
 import { splitRepeats, withRepeats } from "./repeats";
@@ -212,7 +212,7 @@ function sumMb(entries: readonly { mb: number }[]): number {
 
   for (const entry of entries) total += entry.mb;
 
-  return Math.round(total * 1000) / 1000;
+  return roundMb(total);
 }
 
 /**
@@ -1273,8 +1273,8 @@ export async function packAssets(options: PackOptions): Promise<PackResult> {
 
   const astcOn = options.astc !== false;
   // Found before sharp loads and anything is read: a pack that needs astcenc without it writes nothing.
-  const binary =
-    astcOn && options.astcEncoder === undefined ? lookUpAstcenc(options.manifest) : undefined;
+  const needsAstcenc = astcOn && options.astcEncoder === undefined;
+  const binary = needsAstcenc ? lookUpAstcenc(options.manifest) : undefined;
   const encoder = await loadEncoder();
   const owned =
     binary === undefined ? undefined : await createAstcenc(binary, runProcess, encoder.png);
@@ -1354,6 +1354,7 @@ function lookUpAstcenc(manifest: Manifest): string | undefined {
 async function packRun(run: PackRun, options: PackOptions, astcOn: boolean): Promise<PackResult> {
   const bundles: Record<string, ManifestBundle> = {};
 
+  // Pack every bundle, in name order.
   for (const name of Object.keys(options.manifest.bundles).toSorted((left, right) =>
     left.localeCompare(right)
   )) {
@@ -1374,6 +1375,7 @@ async function packRun(run: PackRun, options: PackOptions, astcOn: boolean): Pro
 
   if (run.problems.length > 0) throw collected(run.problems);
 
+  // Write the pack folder, then report what was written.
   const bytes = await writePack(options, run.outputs, emitManifest(manifest));
   const all = Object.values(bundles);
 
@@ -1385,10 +1387,10 @@ async function packRun(run: PackRun, options: PackOptions, astcOn: boolean): Pro
     cacheHits: run.cacheHits,
     notes: twinNotes(run.twins),
     shrunk: run.shrunk,
-    savedMb: Math.round(run.savedMb * 1000) / 1000,
+    savedMb: roundMb(run.savedMb),
     astc: {
       pictures: run.astc?.pictures ?? 0,
-      ktx2Mb: Math.round(((run.astc?.ktx2Bytes ?? 0) / 1_048_576) * 1000) / 1000
+      ktx2Mb: bytesToMb(run.astc?.ktx2Bytes ?? 0)
     }
   };
 }

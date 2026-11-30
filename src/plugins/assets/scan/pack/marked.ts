@@ -23,6 +23,37 @@ const BYTES_PER_MB = 1_048_576;
 /** Megabytes are kept to three decimals. */
 const PARTS_PER_MB = 1000;
 
+/** The largest value of one colour channel. */
+const MAX_CHANNEL = 255;
+
+/**
+ * Rounds a size in megabytes to three decimals, the precision the manifest and the report keep.
+ *
+ * @param megabytes - A size in MB.
+ * @returns The size to three decimals.
+ * @example
+ * ```ts
+ * roundMb(1.23456); // 1.235
+ * ```
+ */
+export function roundMb(megabytes: number): number {
+  return Math.round(megabytes * PARTS_PER_MB) / PARTS_PER_MB;
+}
+
+/**
+ * Turns bytes into megabytes kept to three decimals.
+ *
+ * @param bytes - A size in bytes.
+ * @returns The size in MB, rounded to three decimals.
+ * @example
+ * ```ts
+ * bytesToMb(1_572_864); // 1.5
+ * ```
+ */
+export function bytesToMb(bytes: number): number {
+  return roundMb(bytes / BYTES_PER_MB);
+}
+
 /** Pixels on a side of an ASTC block. */
 const BLOCK_SIDE = 4;
 
@@ -121,9 +152,9 @@ export function premultiply(pixels: Pixels): Pixels {
   for (let at = 0; at < data.length; at += CHANNELS) {
     const alpha = pixels.data[at + 3] ?? 0;
 
-    data[at] = Math.round(((pixels.data[at] ?? 0) * alpha) / 255);
-    data[at + 1] = Math.round(((pixels.data[at + 1] ?? 0) * alpha) / 255);
-    data[at + 2] = Math.round(((pixels.data[at + 2] ?? 0) * alpha) / 255);
+    data[at] = Math.round(((pixels.data[at] ?? 0) * alpha) / MAX_CHANNEL);
+    data[at + 1] = Math.round(((pixels.data[at + 1] ?? 0) * alpha) / MAX_CHANNEL);
+    data[at + 2] = Math.round(((pixels.data[at + 2] ?? 0) * alpha) / MAX_CHANNEL);
     data[at + 3] = alpha;
   }
 
@@ -226,10 +257,12 @@ async function encodeMarked(
   context: MarkedContext,
   source: MarkedSource
 ): Promise<{ entry: AstcEntry; ktx2: Uint8Array } | undefined> {
+  // Decode the picture and build its levels.
   const straight = await straightOf(context.encoder, source);
   const levels = await astcLevels(context.encoder, straight, source.mips === true);
   const blocks: Uint8Array[] = [];
 
+  // Encode each level, stopping at the first problem.
   for (const [index, level] of levels.entries()) {
     let encoded: Uint8Array;
 
@@ -254,6 +287,7 @@ async function encodeMarked(
     blocks.push(encoded);
   }
 
+  // Assemble the cache entry and the KTX2 file.
   const base = levels[0] ?? straight;
   const entry: AstcEntry = {
     width: base.width,
@@ -280,6 +314,7 @@ export async function packMarked(
   bundle: string,
   source: MarkedSource
 ): Promise<{ astc: PackedAstc; output: PackOutput } | undefined> {
+  // Look the entry up in the cache, else encode it through the pack's one queue and store it.
   const key = astcCacheKey({
     sharp: context.encoder.version,
     encoder: context.astc.encoder.version,
@@ -293,14 +328,16 @@ export async function packMarked(
     (await context.astc.serial(async () => {
       const encoded = await encodeMarked(context, source);
 
-      if (encoded !== undefined)
+      if (encoded !== undefined) {
         await writeAstcCache(context.cache, key, encoded.entry, encoded.ktx2);
+      }
 
       return encoded;
     }));
 
   if (made === undefined) return undefined;
 
+  // Count the picture in the run and describe its entry.
   const { entry, ktx2 } = made;
   const path = looseName(bundle, source.key, contentHash(ktx2), "ktx2");
   const bytes = entry.levels.reduce((sum, length) => sum + length, 0);
@@ -311,7 +348,7 @@ export async function packMarked(
   return {
     astc: {
       path,
-      mb: Math.round((bytes / BYTES_PER_MB) * PARTS_PER_MB) / PARTS_PER_MB,
+      mb: bytesToMb(bytes),
       width: entry.contentWidth,
       height: entry.contentHeight
     },

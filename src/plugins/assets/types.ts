@@ -198,7 +198,7 @@ export type AssetsIo = {
    * Creates a texture from ASTC 4×4 levels (largest first). Absent = the WebP is loaded instead.
    *
    * @param file - The padded size, the levels and the content frame.
-   * @param options - As for `createTexture` (`mips`, `nine`, drawn-size's `size`).
+   * @param options - `nine`, `size` and `drawn` as for `createTexture`; `mips` is ignored, the chain is `file.levels`.
    * @returns The texture, drawing the frame `frameWidth × frameHeight`.
    * @throws {Error} When the renderer is not ready (as `createTexture`).
    * @example

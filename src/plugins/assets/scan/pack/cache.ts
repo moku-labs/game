@@ -12,6 +12,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { NineSlice } from "../../types";
+import { ASTC_BLOCK, ASTC_PRESET } from "./astc";
 import { WEBP_ALPHA_QUALITY, WEBP_QUALITY } from "./encode";
 import { LOOSE_SIDE } from "./groups";
 import { BORDER, EXTRUDE, type LayoutFrame, PACKER_SIZE, PADDING, PAGE_SIZE } from "./layout";
@@ -288,7 +289,7 @@ export function astcCacheKey(input: AstcKeyInput): string {
       format: FORMAT,
       kind: "astc",
       sharp: input.sharp,
-      astc: { encoder: input.encoder, preset: "thorough", block: "4x4" },
+      astc: { encoder: input.encoder, preset: ASTC_PRESET, block: ASTC_BLOCK },
       mips: input.mips,
       scale: Math.round(input.scale * SCALE_PARTS) / SCALE_PARTS,
       members: [[input.key, input.source]]

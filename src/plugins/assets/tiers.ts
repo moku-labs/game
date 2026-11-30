@@ -7,7 +7,6 @@
 import { bundleKeys, enforceBudget, releaseAssets } from "./budget";
 import { loadCompanions, unloadCompanions } from "./companions";
 import { readKtx2 } from "./ktx2";
-import { astcWarner } from "./lifecycle";
 import {
   fileUrl,
   indexKeys,
@@ -321,6 +320,30 @@ export async function loadImage(
  */
 export function noAstcWarning(): void {
   // Deliberately empty: nothing to tell.
+}
+
+/**
+ * Builds the `warnAstc` of one load (L4): in a dev or agent build one `ctx.log.warn` per key, remembered in
+ * `state.astcWarned` until the plugin stops; a no-op in a release build.
+ *
+ * @param ctx - Domain context of the plugin.
+ * @returns The warner of the load.
+ */
+export function astcWarner(ctx: AssetsCtx): (key: string, reason: string) => void {
+  // Inline and positive: a production `define` folds the guard, and the closure with its text goes.
+  if (
+    (typeof __MOKU_GAME_DEV__ !== "undefined" && __MOKU_GAME_DEV__) ||
+    (typeof __MOKU_GAME_AGENT__ !== "undefined" && __MOKU_GAME_AGENT__)
+  ) {
+    return (key: string, reason: string): void => {
+      if (ctx.state.astcWarned.has(key)) return;
+
+      ctx.state.astcWarned.add(key);
+      ctx.log.warn(`assets: the ASTC file of "${key}" did not load (${reason}); using WebP.`);
+    };
+  }
+
+  return noAstcWarning;
 }
 
 /**

@@ -432,7 +432,7 @@ export type TexturesApi = {
    * A texture from ASTC 4×4 levels, through Pixi's own `CompressedSource`. The level bytes are dropped after upload.
    *
    * @param file - Padded size, levels (largest first) and the content frame.
-   * @param options - As for `create`: `mips`, `nine`, drawn-size's `size`.
+   * @param options - `nine`, `size` and `drawn` as for `create`; `mips` is ignored, the chain is `file.levels`.
    * @returns The texture; its source is marked as art.
    * @throws {Error} When the renderer does not draw.
    * @example

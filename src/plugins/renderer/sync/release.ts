@@ -75,19 +75,18 @@ export function holdLevels(state: SyncState, source: PixiTextureSource): void {
   state.release.pending.push(source);
 }
 
+/** The one zero-length level every freed compressed source shares; Pixi never writes into it after the upload. */
+const NO_BYTES = new Uint8Array(0);
+
 /**
- * Gives a compressed source zero-length arrays in place of its levels, the same count: the source keeps its size and
- * its level count, which Pixi and the memory counter read, and drops the bytes.
+ * Overwrites every level of a compressed source with the shared zero-length array, in place, the same count: the source
+ * keeps its size and its level count, which Pixi and the memory counter read, and drops the bytes. The array is the
+ * engine's own copy, so the caller's array is untouched.
  *
- * @param source - A compressed source on the GPU.
- * @param count - How many levels it holds.
+ * @param levels - The level array of a compressed source on the GPU.
  */
-function emptyLevels(source: PixiTextureSource, count: number): void {
-  const empty: Uint8Array[] = [];
-
-  for (let index = 0; index < count; index += 1) empty.push(new Uint8Array(0));
-
-  source.resource = empty;
+function emptyLevels(levels: unknown[]): void {
+  for (let index = 0; index < levels.length; index += 1) levels[index] = NO_BYTES;
 }
 
 /**
@@ -125,7 +124,7 @@ export function releaseStep(sctx: SyncCtx): void {
 
     // The levels of a compressed source: no stand-in, the upload never reads them again.
     if (Array.isArray(image)) {
-      emptyLevels(source, image.length);
+      emptyLevels(image);
       continue;
     }
 

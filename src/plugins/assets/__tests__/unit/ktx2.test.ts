@@ -108,4 +108,17 @@ describe("T7: writeKtx2 and readKtx2", () => {
     expect(() => readKtx2(withU32(good, 40, 0))).toThrow("ktx2: no level");
     expect(() => readKtx2(good.subarray(0, -16))).toThrow("ktx2: level 0 lies outside the file");
   });
+
+  // Bug caught: a file whose level 0 is not whole blocks (5×4, 8×6) is read, and WebGPU rejects the texture with a
+  // validation error at upload instead of the loader falling back to the WebP.
+  it("refuses a level 0 whose width or height is not a multiple of 4", () => {
+    const good = writeKtx2({ width: 8, height: 4, levels: chain() });
+
+    expect(() => readKtx2(withU32(good, 20, 5))).toThrow(
+      "ktx2: level 0 is 5×4, not a multiple of 4"
+    );
+    expect(() => readKtx2(withU32(good, 24, 6))).toThrow(
+      "ktx2: level 0 is 8×6, not a multiple of 4"
+    );
+  });
 });

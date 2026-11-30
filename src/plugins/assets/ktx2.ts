@@ -116,6 +116,11 @@ export function readKtx2(bytes: Uint8Array): Ktx2Levels {
   if (bytes.length < LEVEL_INDEX_AT + count * LEVEL_ENTRY_BYTES)
     throw refused("the level index is cut off");
 
+  // WebGPU refuses a block-compressed texture whose level 0 is not whole blocks: the loader falls back to WebP instead.
+  if (width % BLOCK_SIDE !== 0 || height % BLOCK_SIDE !== 0) {
+    throw refused(`level 0 is ${width}×${height}, not a multiple of ${BLOCK_SIDE}`);
+  }
+
   const levels: Uint8Array[] = [];
 
   for (let index = 0; index < count; index += 1) {

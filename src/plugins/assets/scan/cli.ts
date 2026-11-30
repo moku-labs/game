@@ -595,7 +595,7 @@ function bundleLine(name: string, bundle: ManifestBundle): string {
  * @returns `, shrunk N (−X MB)`, or `""` when nothing was shrunk.
  * @example
  * ```ts
- * shrunkPart({ manifest: { version: 2, bundles: {} }, pages: 0, loose: 0, bytes: 0, cacheHits: 0, notes: [], shrunk: 2, savedMb: 1.5 });
+ * shrunkPart({ manifest: { version: 2, bundles: {} }, pages: 0, loose: 0, bytes: 0, cacheHits: 0, notes: [], shrunk: 2, savedMb: 1.5, astc: { pictures: 0, ktx2Mb: 0 } });
  * // ", shrunk 2 (−1.5 MB)"
  * ```
  */
