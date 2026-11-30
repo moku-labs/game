@@ -76,10 +76,10 @@ function byName(left: string, right: string): number {
 
 /**
  * Writes one file entry in the field order of the manifest: `key`, `path`, `kind`, `width`,
- * `height`, `mb`, `mips`, `astc`, `pages`, `nine`, `drawn`, `drawnLarge`, `atlas`. A field the file does not carry is
- * left out: a
- * texture says nothing about its kind, which keeps a manifest written before fonts and audio
- * readable, and a texture packed in an atlas has no `path`. A font and a sound carry no size.
+ * `height`, `mb`, `mips`, `astc`, `pages`, `nine`, `drawn`, `drawnLarge`, `atlas`. A field the
+ * file does not carry is left out: a texture says nothing about its kind, which keeps a manifest
+ * written before fonts and audio readable, and a texture packed in an atlas has no `path`. A font
+ * and a sound carry no size.
  *
  * @param file - The file.
  * @returns The entry as JSON data.

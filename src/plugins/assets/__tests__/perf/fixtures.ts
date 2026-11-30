@@ -136,8 +136,9 @@ export async function lookupHit(): Promise<() => void> {
 
 /**
  * A board view's ask for the large copy of its picture while `board@large` is not loaded (change
- * 2026-11-30-two-sizes, R5): a quiet miss, no load. With the dev flag on, the one warning of the bundle is written here,
- * outside the measured window; the caller stubs the flag and unstubs it after the measure.
+ * 2026-11-30-two-sizes, delta-spec R5): a quiet miss, no load. With the dev flag on, the one warning of the bundle is
+ * written here, outside the measured window; the caller stubs the flag, and the `afterEach` of the test file
+ * (`lookup.perf.ts`) unstubs it.
  *
  * @returns The call the renderer makes.
  */

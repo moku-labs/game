@@ -27,17 +27,13 @@ const REFUSED = "assets: this bundle cannot be unloaded";
 /**
  * Answers the texture of one asset key. This is the function `renderer` gets through
  * `textures.provide`, and the one `app.assets.texture` calls: `onInit` has no access to the
- * plugin's own API, so both sides stand on the state. A miss of a large copy (`<key>#large`) starts no load and warns
- * per key never: only a dev build warns, once per `<bundle>@large` nobody named.
+ * plugin's own API, so both sides stand on the state.
+ * A miss of a large copy (`<key>#large`) starts no load; only a dev build warns, once per
+ * `<bundle>@large` nobody named.
  *
  * @param ctx - Domain context of the plugin.
  * @param key - Asset key.
  * @returns The texture, or `undefined` while its bundle is not loaded.
- * @example
- * ```ts
- * // A sprite of the board asks for its art before the bundle arrived.
- * lookupTexture(ctx, "board.cell"); // undefined, one warning, and the bundle starts loading
- * ```
  */
 export function lookupTexture(ctx: AssetsCtx, key: string): Texture | undefined {
   const state = ctx.state;
@@ -57,7 +53,7 @@ export function lookupTexture(ctx: AssetsCtx, key: string): Texture | undefined 
   }
 
   // A large copy is drawn only while the game names its `@large` bundle: a miss loads nothing, the view draws the
-  // small copy meanwhile (R5).
+  // small copy meanwhile (two sizes, delta-spec R5).
   if (key.endsWith(LARGE_KEY)) {
     warnLargeMissing(ctx, bundle, record);
 

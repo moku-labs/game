@@ -332,9 +332,10 @@ function parseAstc(value: unknown): ManifestFile["astc"] {
 }
 
 /**
- * Reads one file entry. Unknown fields are dropped; a `path` that is not a string is absent, as
- * on a texture packed in an atlas, `mips` is kept only when it is `true`, `astc` only as `parseAstc` reads it
- * `drawn` only when it is a number above 0, and `drawnLarge` only when it is a number above `drawn`.
+ * Reads one file entry. Unknown fields are dropped. A `path` that is not a string is absent, as on
+ * a texture packed in an atlas. `mips` is kept only when it is `true`. `astc` is kept only as
+ * `parseAstc` reads it. `drawn` is kept only when it is a number above 0. `drawnLarge` is kept only
+ * when it is a number above `drawn`.
  *
  * @param raw - One element of the `files` array.
  * @returns The file, or `undefined` when the element is not an object.

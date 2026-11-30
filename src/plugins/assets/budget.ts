@@ -505,15 +505,19 @@ type LeftOutcome = "unloaded" | "kept" | "drawn";
  * @param name - Name of the bundle.
  * @param onStack - The features on the stack, from `featuresOnStack`.
  * @returns `"unloaded"` when it went, `"drawn"` when only a view drawing it kept it, `"kept"` when it is not a
- * release candidate.
+ *   release candidate.
  */
 function unloadIfLeft(ctx: AssetsCtx, name: string, onStack: ReadonlySet<string>): LeftOutcome {
   const state = ctx.state;
   const entry = state.manifest.bundles[name];
 
   if (state.records.get(name)?.status !== "loaded" || entry?.release !== "leave") return "kept";
-  // A `<bundle>@large` lives while a view wants a large copy or the game names it, never with its feature (R5).
-  if (isHeld(ctx, name, entry, name.endsWith(LARGE_BUNDLE) ? NO_FEATURES : onStack)) return "kept";
+
+  // A `<bundle>@large` lives while a view wants a large copy or the game names it, never with its feature (two sizes,
+  // delta-spec R5).
+  const holders = name.endsWith(LARGE_BUNDLE) ? NO_FEATURES : onStack;
+
+  if (isHeld(ctx, name, entry, holders)) return "kept";
   if (ctx.deps.renderer.sync.textures.used(bundleKeys(state, name))) return "drawn";
 
   unloadBundle(ctx, name, "leave");

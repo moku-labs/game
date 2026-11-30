@@ -28,6 +28,7 @@ import {
   keyOf,
   LARGE_BUNDLE,
   LARGE_KEY,
+  type ParsedName,
   parseTags
 } from "./keys";
 import { isFxKey } from "./pack/groups";
@@ -698,10 +699,10 @@ function specOf(tier: Tier, raw: Record<string, unknown>): BundleSpec {
 }
 
 /**
- * Reads one declared bundle into the specs of its feature: the reserved suffix `@large`, the bundle-name rule against
- * the owner,
- * the tier, the release, the mipmaps, the astc marks and the drawn sizes. Each failure is one problem (one per bad
- * drawn size), and the bundle is then not recorded.
+ * Reads one declared bundle into the specs of its feature: the reserved suffix `@large`, the
+ * bundle-name rule against the owner, the tier, the release, the mipmaps, the astc marks and the
+ * drawn sizes. Each failure is one problem (one per bad drawn size), and the bundle is then not
+ * recorded.
  *
  * @param scan - State of the scan.
  * @param feature - Name of the feature: the inner folder name, or the mapped name of a layer.
@@ -716,7 +717,8 @@ function readSpec(
   raw: unknown,
   specs: Map<string, BundleSpec>
 ): void {
-  // The scan generates `<b>@large` for the large copies; a game's own bundle of that name would collide (R2).
+  // Reserved suffix: the scan generates `<b>@large` for the large copies, so a game's own bundle of that name would
+  // collide (two sizes, delta-spec R2).
   if (name.endsWith(LARGE_BUNDLE)) {
     scan.problems.push(
       `the bundle "${name}" ends with "${LARGE_BUNDLE}": "${LARGE_BUNDLE}" is reserved for generated bundles.`
@@ -725,6 +727,7 @@ function readSpec(
     return;
   }
 
+  // Bundle name: it is the feature's name, or a name below it.
   if (name !== feature && !name.startsWith(`${feature}.`)) {
     scan.problems.push(
       `the feature "${feature}" declares the bundle "${name}", which is neither "${feature}" ` +
@@ -736,6 +739,7 @@ function readSpec(
 
   const tier = isRecord(raw) ? raw.tier : undefined;
 
+  // Tier: the bundle is an object with one of the known tiers.
   if (!isRecord(raw) || typeof tier !== "string" || !TIERS.includes(tier)) {
     scan.problems.push(
       `the bundle "${name}" has the unknown tier "${String(tier)}". ` +
@@ -745,6 +749,7 @@ function readSpec(
     return;
   }
 
+  // Release: the tier of the bundle allows the release it asks for.
   const refusal = releaseProblem(name, tier, raw.release);
 
   if (refusal !== undefined) {
@@ -753,6 +758,7 @@ function readSpec(
     return;
   }
 
+  // Mipmaps: absent, a boolean or a list of globs.
   if (!isMipmapsValue(raw.mipmaps)) {
     scan.problems.push(
       `the bundle "${name}" has mipmaps ${JSON.stringify(raw.mipmaps)}: ` +
@@ -762,7 +768,7 @@ function readSpec(
     return;
   }
 
-  // `astc` takes the shape of `mipmaps`: absent, a boolean or a list of globs (A1, A2).
+  // Astc marks: `astc` takes the shape of `mipmaps`, absent, a boolean or a list of globs.
   if (!isMipmapsValue(raw.astc)) {
     scan.problems.push(
       `the bundle "${name}" has astc ${JSON.stringify(raw.astc)}: ` +
@@ -772,6 +778,7 @@ function readSpec(
     return;
   }
 
+  // Drawn sizes: every size is a number above 0, a `perUnit` or a valid pair; each bad one is a problem.
   const drawn = drawnProblems(name, raw.drawn);
 
   if (drawn.length > 0) {
@@ -1385,7 +1392,40 @@ async function describeFile(
     return { key, path: file, kind, width: 0, height: 0, mb: bytesMb(size) };
   }
 
-  // A texture costs its pixels (and its mip chain), carries its tags (nine-slice) and its drawn size.
+  // Anything else is a texture.
+  return describeTexture(scan, pass, { absolute, file, key, relative, bundle }, { nine, max });
+}
+
+/** Where a texture file is: its absolute path, its path from the root, its key, its path in `assets/`, its bundle. */
+type TextureAt = {
+  absolute: string;
+  file: string;
+  key: string;
+  relative: string;
+  bundle: string;
+};
+
+/**
+ * Reads one texture file into a manifest entry: it costs its pixels (and its mip chain), carries its tags
+ * (nine-slice) and its drawn size. The key is taken only by a texture that passed its checks, so a broken image or a
+ * refused pair never owns one.
+ *
+ * @param scan - State of the scan.
+ * @param pass - What this feature is read with.
+ * @param at - Where the file is.
+ * @param tags - The nine-slice borders and the drawn size its name carries.
+ * @returns The entry.
+ * @throws {Error} When the header bytes or the nine-slice are wrong, or a pair stands on a nine-slice or a picture
+ *   marked for ASTC.
+ */
+async function describeTexture(
+  scan: ScanState,
+  pass: FeaturePass,
+  at: TextureAt,
+  tags: Pick<ParsedName, "nine" | "max">
+): Promise<ManifestFile> {
+  const { absolute, file, key, relative, bundle } = at;
+  const { nine, max } = tags;
   const size = readImageSize(await readHead(absolute), file);
 
   checkNine(nine, size, file);

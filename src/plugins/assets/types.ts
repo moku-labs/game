@@ -155,7 +155,8 @@ export type AssetsIo = {
    * @param options - `nine` becomes the default nine-slice borders of the texture; `mips` uploads
    *   it with its full mip chain; `size` is the size, in source px, the texture must answer when the
    *   image is smaller (the packer shrank it); `drawn` is the largest size the game draws it at, read
-   *   by dev builds only for the drawn-size warning, and an implementation may ignore it.
+   *   by dev builds only for the drawn-size warning, and an implementation may ignore it. `pair` marks the small
+   *   copy of a picture with two drawn sizes; set only by `assets`.
    * @returns The new texture.
    */
   createTexture(image: DecodedImage, options?: CreateTextureOptions): Texture;
@@ -171,7 +172,8 @@ export type AssetsIo = {
    *   the original and draws the cut at its offset.
    * @param options - `nine` becomes the default nine-slice borders of the slice. `drawn` is the
    *   largest size the game draws it at, read by dev builds only, and may be ignored. `size` is
-   *   not needed here: a shrunk frame carries it as `sourceWidth` and `sourceHeight`.
+   *   not needed here: a shrunk frame carries it as `sourceWidth` and `sourceHeight`. `pair` marks the small copy of
+   *   a picture with two drawn sizes; set only by `assets`.
    * @returns The new texture over the page's source.
    */
   sliceTexture(page: Texture, frame: SliceFrame, options?: CreateTextureOptions): Texture;
@@ -962,7 +964,9 @@ export type Events = {
   "assets:bundle-progress": { bundle: string; loaded: number; total: number };
   /**
    * The textures of a bundle were destroyed. `keys` names every asset that went with it. `reason`
-   * "leave": its feature left, or a scene that named it finished its exit (release "leave").
+   * "leave": its feature left, or a scene that named it finished its exit (release "leave"). For a `<bundle>@large`,
+   * `keys` are the internal `<key>#large` of its large copies; a listener that keeps something per key ignores keys it
+   * does not know.
    */
   "assets:bundle-unloaded": {
     bundle: string;

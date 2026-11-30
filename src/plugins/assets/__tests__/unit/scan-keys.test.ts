@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { assetKindOf, isAssetFile, keyOf, parseTags } from "../../scan/keys";
+import { LARGE_BUNDLE as RUN_LARGE_BUNDLE, LARGE_KEY as RUN_LARGE_KEY } from "../../manifest";
+import {
+  assetKindOf,
+  isAssetFile,
+  keyOf,
+  LARGE_BUNDLE,
+  LARGE_KEY,
+  parseTags
+} from "../../scan/keys";
 
 describe("isAssetFile", () => {
   it("takes PNG and WebP", () => {
@@ -312,5 +320,16 @@ describe("keyOf with {max=N} (R12)", () => {
     expect(keyOf("ui", "items/bow{max=56}.png", "features/ui/assets/items/bow{max=56}.png")).toBe(
       keyOf("ui", "items/bow.png", "features/ui/assets/items/bow.png")
     );
+  });
+});
+
+describe("the large suffixes of the build side and the run side", () => {
+  it("are the same pair in scan/keys.ts and manifest.ts", () => {
+    // Bug caught: one side changes its suffix, so the pack writes `<key>#large` into `<bundle>@large` while the
+    // runtime looks for another name, and no large copy is ever found.
+    expect({ bundle: LARGE_BUNDLE, key: LARGE_KEY }).toEqual({
+      bundle: RUN_LARGE_BUNDLE,
+      key: RUN_LARGE_KEY
+    });
   });
 });

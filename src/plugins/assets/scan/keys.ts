@@ -230,10 +230,9 @@ function metadataOf(tags: readonly Tag[]): { nine: NineSlice | undefined; maxes:
 
 /**
  * Splits a file name into the name the key is built from and the metadata its tags carry: the
- * nine-slice borders of `{nine=…}` and the drawn size of `{max=N}` (or the pair of `{max=N,M}`, `0 < N < M`), in
- * either order. A malformed
- * tag, or `{max}` written twice, is not a problem: the name stays whole, so the key shows the
- * mistake, and one note says why.
+ * nine-slice borders of `{nine=…}` and the drawn size of `{max=N}` (or the pair of `{max=N,M}`,
+ * `0 < N < M`), in either order. A malformed tag, or `{max}` written twice, is not a problem: the
+ * name stays whole, so the key shows the mistake, and one note says why.
  *
  * @param fileName - Name of the file, with its extension.
  * @param file - Path of the file, for the messages.

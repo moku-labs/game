@@ -23,6 +23,14 @@ import { type CachedImage, cacheKey, readCache, sha256, writeCache } from "./cac
 import { type Copied, copyAudio, copyFont, copyLoose, extensionOf, readSource } from "./copy";
 import { type Encoder, loadEncoder, type PagePart, type Pixels } from "./encode";
 import { type Group, planGroups } from "./groups";
+import {
+  checkLargeBundles,
+  checkLargeCopy,
+  keepLargeCopies,
+  landingProblems,
+  type PackIndex,
+  withoutLarge
+} from "./large";
 import { type Boxed, type LayoutFrame, layoutGroup, type SourceSize, type Trim } from "./layout";
 import { type AstcRun, bytesToMb, packMarked, roundMb } from "./marked";
 import { contentHash, looseName, pageId, pageName } from "./names";
@@ -191,20 +199,6 @@ function emptyMap<Key, Value>(): Map<Key, Value> {
 }
 
 /**
- * Lists the keys of two maps once each, for the same reason as `emptyMap`.
- *
- * @param left - One map.
- * @param right - Another map.
- * @returns Every key of either, without repeats.
- */
-function keysOfBoth(
-  left: ReadonlyMap<string, unknown>,
-  right: ReadonlyMap<string, unknown>
-): string[] {
-  return [...new Set([...left.keys(), ...right.keys()])];
-}
-
-/**
  * Reads the message of anything that was thrown.
  *
  * @param failure - What the `catch` caught.
@@ -273,67 +267,6 @@ function isShrunk(source: Source): boolean {
 }
 
 /**
- * Copies a scanned entry without its `drawnLarge`: the small copy of a picture that gets no large copy.
- *
- * @param file - The texture of the scan.
- * @returns The entry, the same object when it carries no large size.
- */
-function withoutLarge(file: ManifestFile): ManifestFile {
-  if (file.drawnLarge === undefined) return file;
-
-  const copy: ManifestFile = { ...file };
-
-  delete copy.drawnLarge;
-
-  return copy;
-}
-
-/**
- * Makes the large copy of a picture with two drawn sizes from its small copy: the key `<key>#large`, `drawn` the large
- * size, no `drawnLarge`, the same source bytes and size, at the scale of `scaleOf` for the large size (1, the source,
- * above `SHRINK_AT`). A small copy at scale 1 has none.
- *
- * @param source - The small copy, as `readTextures` read it.
- * @param density - Canvas px a unit of the pack.
- * @returns The large copy, or `undefined` for a picture without one.
- */
-function largeCopyOf(source: Source, density: number | undefined): Source | undefined {
-  const { drawnLarge } = source.file;
-
-  // `readTextures` took `drawnLarge` off a small copy at scale 1: the picture is no larger than the small size.
-  if (drawnLarge === undefined) return undefined;
-
-  const file: ManifestFile = {
-    ...withoutLarge(source.file),
-    key: `${source.key}${LARGE_KEY}`,
-    drawn: drawnLarge
-  };
-  const scale = scaleOf(file, density);
-  const target = targetOf(file.width, file.height, scale);
-
-  return { ...source, key: file.key, width: target.width, height: target.height, file, scale };
-}
-
-/**
- * Keeps the large copies of a bundle's pictures with two sizes for its `<bundle>@large`, and counts them with their
- * decoded MB for the summary.
- *
- * @param run - The pack run.
- * @param name - Name of the bundle of the small copies.
- * @param sources - Its small copies.
- */
-function keepLargeCopies(run: PackRun, name: string, sources: readonly Source[]): void {
-  const copies = sources.flatMap(source => largeCopyOf(source, run.density) ?? []);
-
-  if (copies.length === 0) return;
-
-  run.largeCopies.set(`${name}${LARGE_BUNDLE}`, copies);
-  run.large += copies.length;
-
-  for (const copy of copies) run.largeMb += textureMb(copy.width, copy.height, copy.mips === true);
-}
-
-/**
  * Reads the source of every texture of a bundle and hashes it, with the scale it is packed at.
  *
  * @param run - The pack run.
@@ -359,7 +292,7 @@ async function readTextures(run: PackRun, bundle: ManifestBundle): Promise<Sourc
         height: target.height,
         ...(file.mips === true ? { mips: true } : {}),
         ...(file.astc === true ? { astc: true } : {}),
-        // A small copy at its source size needs no large one (R3): its entry stops announcing it.
+        // A small copy at its source size needs no large one (two sizes, delta-spec R3): its entry stops announcing it.
         file: scale === 1 ? withoutLarge(file) : file,
         bytes,
         sha: sha256(bytes),
@@ -1030,7 +963,7 @@ function checkTexture(
 }
 
 /**
- * Checks the original image of a packed texture (F198, R6): its size (`origWidth ?? sourceWidth ??
+ * Checks the original image of a packed texture (F198 spec, rule 6): its size (`origWidth ?? sourceWidth ??
  * width`) is the size of its source, a shrunk frame is no larger than what it holds, a trimmed
  * frame's cut (`sourceWidth ?? width` source px) lies inside its original, and a nine-slice is not
  * trimmed.
@@ -1135,14 +1068,6 @@ export function checkAstcOutputs(
   );
 }
 
-/** The scan and the pack indexed for `checkPacked`: every key to its entry and to its bundle, on both sides. */
-type PackIndex = {
-  scanned: Map<string, ManifestFile>;
-  scannedIn: Map<string, string>;
-  packedFiles: Map<string, ManifestFile>;
-  packedIn: Map<string, string>;
-};
-
 /**
  * Indexes the files of a manifest by key: the entry and the name of its bundle. A key that lands twice keeps its
  * first place; the landing count names it anyway.
@@ -1164,120 +1089,6 @@ function indexFiles(
       bundles.set(file.key, name);
     }
   }
-}
-
-/**
- * Tells the size a packed texture answers: its original (`origWidth ?? sourceWidth ?? width` of its frame), or the
- * size of a loose entry.
- *
- * @param file - One packed texture.
- * @returns Width and height in source px.
- */
-function answeredSize(file: ManifestFile): { width: number; height: number } {
-  const atlas = file.atlas;
-
-  if (atlas === undefined) return { width: file.width, height: file.height };
-
-  return {
-    width: atlas.origWidth ?? atlas.sourceWidth ?? atlas.width,
-    height: atlas.origHeight ?? atlas.sourceHeight ?? atlas.height
-  };
-}
-
-/**
- * Checks one large copy `<key>#large` (R4): its picture has two sizes in the scan, it lies in `<bundle>@large` of that
- * picture's bundle, the small copy is in that bundle and still announces it, and a loose copy answers the source size
- * (a frame is checked by `checkOriginal`). The landing count is checked by the caller.
- *
- * @param index - The scan and the pack by key.
- * @param name - The packed bundle the copy lies in.
- * @param file - The large copy.
- * @returns The problems, empty when it is right.
- */
-function checkLargeCopy(index: PackIndex, name: string, file: ManifestFile): string[] {
-  const key = file.key.slice(0, -LARGE_KEY.length);
-  const picture = index.scanned.get(key);
-  const bundle = index.scannedIn.get(key);
-
-  if (picture?.drawnLarge === undefined || bundle === undefined) {
-    return [
-      `the large copy "${file.key}" has no picture "${key}" with two drawn sizes in the scan.`
-    ];
-  }
-
-  const home = `${bundle}${LARGE_BUNDLE}`;
-
-  if (name !== home)
-    return [`the large copy "${file.key}" lies in bundle "${name}", not in "${home}".`];
-
-  const small = index.packedFiles.get(key);
-
-  if (small === undefined || index.packedIn.get(key) !== bundle) {
-    return [`the large copy "${file.key}" has no "${key}" in bundle "${bundle}".`];
-  }
-
-  if (small.drawnLarge === undefined) {
-    return [`the large copy "${file.key}" landed, but "${key}" keeps no drawnLarge.`];
-  }
-
-  const { width, height } = answeredSize(file);
-
-  if (file.atlas !== undefined || (width === picture.width && height === picture.height)) return [];
-
-  return [
-    `the large copy "${file.key}" is ${width}×${height}, its source ${picture.width}×${picture.height}.`
-  ];
-}
-
-/**
- * Checks what a `<bundle>@large` may hold and be: only large copies, and only when the scan generated it.
- *
- * @param source - The manifest of the scan.
- * @param packed - The packed manifest.
- * @returns The problems, empty when every `@large` bundle is right.
- */
-function checkLargeBundles(source: Manifest, packed: Manifest): string[] {
-  return Object.entries(packed.bundles).flatMap(([name, bundle]) => {
-    if (!name.endsWith(LARGE_BUNDLE)) return [];
-    if (source.bundles[name] === undefined) {
-      return [`the bundle "${name}" is in the pack but not in the scan.`];
-    }
-
-    return bundle.files
-      .filter(file => !file.key.endsWith(LARGE_KEY))
-      .map(file => `the bundle "${name}" holds "${file.key}", which is not a large copy.`);
-  });
-}
-
-/**
- * Says how often a key must land: once for a key of the scan; for a large copy, once when its small copy announces it
- * (`drawnLarge` kept) and never otherwise; `undefined` for a key the pack made up.
- *
- * @param index - The scan and the pack by key.
- * @param key - A key of either side.
- * @returns The count, or `undefined`.
- */
-function expectedLandings(index: PackIndex, key: string): number | undefined {
-  if (index.scanned.has(key)) return 1;
-  if (!key.endsWith(LARGE_KEY)) return undefined;
-
-  const small = index.packedFiles.get(key.slice(0, -LARGE_KEY.length));
-
-  return small?.drawnLarge === undefined ? 0 : 1;
-}
-
-/**
- * Lists the large copies the small copies of a pack announce (`drawnLarge` kept) that never landed.
- *
- * @param index - The scan and the pack by key.
- * @param landed - Every packed key to how often it landed.
- * @returns The keys `<key>#large` that are missing.
- */
-function announcedCopies(index: PackIndex, landed: ReadonlyMap<string, number>): string[] {
-  return [...index.packedFiles.values()]
-    .filter(file => file.drawnLarge !== undefined && !file.key.endsWith(LARGE_KEY))
-    .map(file => `${file.key}${LARGE_KEY}`)
-    .filter(key => !landed.has(key));
 }
 
 /**
@@ -1355,31 +1166,6 @@ function checkPackedTexture(
     ...checkAstc(file, scan, astc),
     ...(large ? checkLargeCopy(index, name, file) : [])
   ];
-}
-
-/**
- * Checks that every key of either side, and every large copy a small copy announces, landed as often as it must.
- *
- * @param index - The scan and the pack by key.
- * @param landed - Every packed key to how often it landed.
- * @returns One sentence per key that is wrong.
- */
-function landingProblems(index: PackIndex, landed: ReadonlyMap<string, number>): string[] {
-  const problems: string[] = [];
-
-  for (const key of [...keysOfBoth(index.scanned, landed), ...announcedCopies(index, landed)]) {
-    const count = landed.get(key) ?? 0;
-    const expected = expectedLandings(index, key);
-
-    // A large copy the small one does not announce has its own sentence (`checkLargeCopy`).
-    if (expected === undefined) {
-      problems.push(`the key "${key}" is in the pack but not in the scan.`);
-    } else if (count !== expected && expected !== 0) {
-      problems.push(`the key "${key}" landed ${count} times, not once.`);
-    }
-  }
-
-  return problems;
 }
 
 /**
