@@ -4,6 +4,7 @@
  */
 import type { RegisteredFeature } from "../../flow/types";
 import type { PixiModule, RendererCtx } from "../types";
+import { installOffTargetFilterSystem } from "./filter-skip";
 import { initTimed, startupMark } from "./gpu";
 import { installRebindingRenderGroupPipe } from "./render-group";
 import { installLazyCanvasPass } from "./render-pass";
@@ -153,6 +154,26 @@ function installRenderGroup(ctx: RendererCtx, pixi: PixiModule): void {
 }
 
 /**
+ * Swaps Pixi's filter system for the renderer's, which draws nothing for a filter whose area lies wholly off its target
+ * (F252): Pixi draws such a filter's content unfiltered. Like the render-group pipe it runs before `new Application()`,
+ * once per host state, in every build. A Pixi without the pieces runs its own system, with a warning.
+ *
+ * @param ctx - Domain context of the renderer plugin.
+ * @param pixi - The module the application is built from.
+ */
+function installFilterSkip(ctx: RendererCtx, pixi: PixiModule): void {
+  const state = ctx.state.host;
+
+  if (state.uninstallFilterSkip !== undefined) return;
+
+  try {
+    state.uninstallFilterSkip = installOffTargetFilterSystem(pixi);
+  } catch (error) {
+    ctx.log.warn("renderer: a filter whose area is off the screen may draw unfiltered", { error });
+  }
+}
+
+/**
  * Swaps Pixi's WebGPU render target and pipeline systems for the renderer's, which begin the canvas's render pass at
  * its first draw and keep the canvas's stencil and depth only where something reads them (B3). Like the batched text it
  * runs before `new Application()`, once per host state, in every build. A Pixi without the pieces draws on with its own
@@ -250,6 +271,7 @@ export async function createApplication(
   installShapePipe(pixi);
   installCounting(ctx, pixi, deps);
   installRenderGroup(ctx, pixi);
+  installFilterSkip(ctx, pixi);
   installRenderPass(ctx, pixi);
 
   state.resolution.dpr = devicePixels();
@@ -342,6 +364,8 @@ export function stopHost(state: HostState): void {
   state.uninstallSdfText = undefined;
   state.uninstallRenderGroup?.();
   state.uninstallRenderGroup = undefined;
+  state.uninstallFilterSkip?.();
+  state.uninstallFilterSkip = undefined;
   state.uninstallRenderPass?.();
   state.uninstallRenderPass = undefined;
   state.unsupported?.remove();
