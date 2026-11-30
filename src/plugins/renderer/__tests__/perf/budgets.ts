@@ -349,5 +349,11 @@ export const BUDGET = {
   filterOffTarget: 0,
   // F252: new. What the check of every push adds over Pixi's own push and pop of a filter it skips: a read and three
   // tests. Measured 0 B.
-  filterPushCheck: 0
+  filterPushCheck: 0,
+  // F260: new. One upload of the counting texture system of an agent build with the `passes` section on: two staged
+  // page-clock reads around Pixi's upload, one record of indexed stores and two references in the upload ring, and
+  // the count. Measured 0 B.
+  uploadRecordOn: 0,
+  // F260: new. The same upload with the `passes` section off: one bit test, Pixi's upload. Measured 0 B.
+  uploadRecordOff: 0
 } as const;

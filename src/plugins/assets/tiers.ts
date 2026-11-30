@@ -18,6 +18,16 @@ import {
   sliceOptionsOf,
   textureOptionsOf
 } from "./manifest";
+import {
+  clockOf,
+  type FileAs,
+  type LoadTrace,
+  loadTotals,
+  manifestDetail,
+  noteFile,
+  noteReady,
+  startTrace
+} from "./trace";
 import type {
   AssetsCtx,
   AssetsIo,
@@ -71,6 +81,8 @@ export type Loading = {
   astc: boolean;
   /** Tells the developer once per key that a KTX2 did not load and the WebP is used; a no-op in a release build. */
   warnAstc: (key: string, reason: string) => void;
+  /** The file lines of an agent build's performance log (F260); `undefined` in every other build. */
+  trace: LoadTrace | undefined;
 };
 
 /** A running load once its atlas pages are on the way: the promise of each page by its id. */
@@ -301,22 +313,45 @@ async function fetchFile(run: Loading, path: string, byIdentifier = false): Prom
 }
 
 /**
- * Fetches, decodes and uploads one image: a loose texture, a font page or an atlas page.
+ * Fetches, decodes and uploads one image: a loose texture, a font page or an atlas page. A traced load writes its file
+ * line once the texture is made: the fetch to the body read, the decode to the texture.
  *
  * @param run - The running load.
  * @param path - Path of the image.
  * @param options - The nine-slice borders and the mip chain of a loose texture; none for a page.
+ * @param as - The key and kind of its file line: the asset key, the page id of a page; the path as an `image` without.
  * @returns The texture of the image.
  * @throws {Error} When the response is not ok.
  */
 export async function loadImage(
   run: Loading,
   path: string,
-  options?: CreateTextureOptions
+  options?: CreateTextureOptions,
+  as?: FileAs
 ): Promise<Texture> {
+  const startT = clockOf(run.trace);
   const response = await fetchFile(run, path);
+  const blob = await response.blob();
+  const fetchEnd = clockOf(run.trace);
+  const texture = run.io.createTexture(await run.io.decode(blob), options);
 
-  return run.io.createTexture(await run.io.decode(await response.blob()), options);
+  if (run.trace !== undefined) {
+    noteFile(
+      run.trace,
+      {
+        key: as?.key ?? path,
+        kind: as?.kind ?? "image",
+        url: fileUrl(run.base, path),
+        startT,
+        fetchEnd,
+        bytes: blob.size,
+        decodeEnd: clockOf(run.trace)
+      },
+      texture
+    );
+  }
+
+  return texture;
 }
 
 /**
@@ -384,14 +419,34 @@ async function loadCompressed(
   astc: { path: string; width: number; height: number }
 ): Promise<Texture | undefined> {
   try {
+    const startT = clockOf(run.trace);
     // The KTX2 is recognised by its identifier (`readKtx2`), not by its type: a native server may say `text/html`.
     const response = await fetchFile(run, astc.path, true);
-    const levels = readKtx2(new Uint8Array(await response.arrayBuffer()));
-
-    return run.io.createCompressedTexture?.(
+    const body = await response.arrayBuffer();
+    const fetchEnd = clockOf(run.trace);
+    const levels = readKtx2(new Uint8Array(body));
+    const texture = run.io.createCompressedTexture?.(
       { ...levels, frameWidth: astc.width, frameHeight: astc.height },
       textureOptionsOf(file)
     );
+
+    if (run.trace !== undefined && texture !== undefined) {
+      noteFile(
+        run.trace,
+        {
+          key: file.key,
+          kind: "ktx2",
+          url: fileUrl(run.base, astc.path),
+          startT,
+          fetchEnd,
+          bytes: body.byteLength,
+          decodeEnd: clockOf(run.trace)
+        },
+        texture
+      );
+    }
+
+    return texture;
   } catch (error) {
     if (isAbortError(error)) throw error;
 
@@ -427,7 +482,13 @@ function hasKtx2(
 async function loadLoose(run: Loading, file: ManifestFile): Promise<Texture> {
   const compressed = hasKtx2(run, file) ? await loadCompressed(run, file, file.astc) : undefined;
 
-  return compressed ?? (await loadImage(run, pathOf(run.bundle, file), textureOptionsOf(file)));
+  return (
+    compressed ??
+    (await loadImage(run, pathOf(run.bundle, file), textureOptionsOf(file), {
+      key: file.key,
+      kind: "image"
+    }))
+  );
 }
 
 /**
@@ -479,7 +540,8 @@ function mimeOf(soundPath: string): AudioMime {
 
 /**
  * Loads one font: the `.fnt` file as text and every page it names as a texture. The pages go up
- * in parallel, the first one is what `text` installs.
+ * in parallel, the first one is what `text` installs. A traced load writes the `.fnt` as a `font` line with no decode
+ * (`text` parses and installs it later, at its first use) and each page as an `image` line under the font's key.
  *
  * @param run - The running load.
  * @param file - The font file of the manifest.
@@ -492,9 +554,26 @@ export async function loadFont(run: Loading, file: ManifestFile): Promise<Loaded
 
   if (entries.length === 0) throw pagelessFont(run.bundle, path);
 
+  const startT = clockOf(run.trace);
   const response = await fetchFile(run, path);
   const fnt = await response.text();
-  const pages = await Promise.all(entries.map(page => loadImage(run, page.path)));
+
+  if (run.trace !== undefined) {
+    noteFile(run.trace, {
+      key: file.key,
+      kind: "font",
+      url: fileUrl(run.base, path),
+      startT,
+      fetchEnd: clockOf(run.trace),
+      bytes: new TextEncoder().encode(fnt).byteLength,
+      // eslint-disable-next-line unicorn/no-null -- the log is JSON: the parse is not measured here.
+      decodeEnd: null
+    });
+  }
+
+  const pages = await Promise.all(
+    entries.map(page => loadImage(run, page.path, undefined, { key: file.key, kind: "image" }))
+  );
   const [first] = pages;
 
   if (first === undefined) throw pagelessFont(run.bundle, path);
@@ -504,7 +583,7 @@ export async function loadFont(run: Loading, file: ManifestFile): Promise<Loaded
 
 /**
  * Loads one sound: the bytes exactly as they were fetched, never decoded here, and the type of
- * their container.
+ * their container. A traced load writes its `audio` line with no decode.
  *
  * @param run - The running load.
  * @param file - The audio file of the manifest.
@@ -513,9 +592,24 @@ export async function loadFont(run: Loading, file: ManifestFile): Promise<Loaded
  */
 export async function loadSound(run: Loading, file: ManifestFile): Promise<AudioAsset> {
   const soundPath = pathOf(run.bundle, file);
+  const startT = clockOf(run.trace);
   const response = await fetchFile(run, soundPath);
+  const bytes = await response.arrayBuffer();
 
-  return { bytes: await response.arrayBuffer(), mime: mimeOf(soundPath) };
+  if (run.trace !== undefined) {
+    noteFile(run.trace, {
+      key: file.key,
+      kind: "audio",
+      url: fileUrl(run.base, soundPath),
+      startT,
+      fetchEnd: clockOf(run.trace),
+      bytes: bytes.byteLength,
+      // eslint-disable-next-line unicorn/no-null -- the log is JSON: a sound is not decoded here.
+      decodeEnd: null
+    });
+  }
+
+  return { bytes, mime: mimeOf(soundPath) };
 }
 
 /**
@@ -531,11 +625,13 @@ function startPages(run: Loading, pages: readonly AtlasPage[]): Map<string, Prom
   const started = new Map<string, Promise<Texture>>();
 
   for (const page of pages) {
-    const promise = loadImage(run, page.path).then(texture => {
-      run.assets.pages.set(page.id, texture);
+    const promise = loadImage(run, page.path, undefined, { key: page.id, kind: "page" }).then(
+      texture => {
+        run.assets.pages.set(page.id, texture);
 
-      return texture;
-    });
+        return texture;
+      }
+    );
 
     promise.catch(ignoreFailure);
     started.set(page.id, promise);
@@ -650,13 +746,15 @@ function reportSettled(ctx: AssetsCtx, progress: Progress, signal: AbortSignal):
  * @param entry - Its manifest entry.
  * @param assets - The textures, fonts, sounds and pages the load produced.
  * @param reason - Why the load was started.
+ * @param trace - The trace of an agent build's load: its totals join the `load` line.
  */
 function finish(
   ctx: AssetsCtx,
   bundle: string,
   entry: ManifestBundle,
   assets: LoadedAssets,
-  reason: LoadReason
+  reason: LoadReason,
+  trace: LoadTrace | undefined
 ): void {
   const record = recordOf(ctx.state, bundle);
 
@@ -687,7 +785,8 @@ function finish(
       action: "load",
       tier: entry.tier,
       mb: entry.mb,
-      reason
+      reason,
+      ...(trace === undefined ? {} : loadTotals(trace))
     });
   }
 
@@ -764,6 +863,11 @@ async function runLoad(
   const assets = emptyAssets();
   // A companion added while this load runs waits for the next load of the bundle.
   const companions = [...ctx.state.companions];
+  // Inline and positive: the file lines of an agent build's log (F260); a production `define` folds the guard.
+  const trace =
+    typeof __MOKU_GAME_AGENT__ !== "undefined" && __MOKU_GAME_AGENT__
+      ? startTrace(ctx, bundle)
+      : undefined;
 
   try {
     // The companions start first: what travels with the bundle comes in parallel with its files.
@@ -779,7 +883,8 @@ async function runLoad(
       signal: inflight.controller.signal,
       assets,
       astc,
-      warnAstc: astcWarner(ctx)
+      warnAstc: astcWarner(ctx),
+      trace
     };
     const run: Running = { ...loading, pages: startPages(loading, entry.pages ?? []) };
     // Load every file in parallel; each one that settles moves the progress on.
@@ -791,6 +896,8 @@ async function runLoad(
     );
     // A page no file waited for still lands before the load is published or rolled back.
     const pages = await Promise.allSettled(run.pages.values());
+
+    noteReady(trace);
     const companionsDone = await travelling;
 
     throwFirstFailure(files);
@@ -802,7 +909,7 @@ async function runLoad(
     return;
   }
 
-  finish(ctx, bundle, entry, assets, reason);
+  finish(ctx, bundle, entry, assets, reason, trace);
 }
 
 /**
@@ -1040,7 +1147,7 @@ function checkDeclaredBundles(ctx: AssetsCtx): void {
 
 /**
  * Fetches the manifest. Headless there is no io, so the global `fetch` is used: a headless test
- * that points at a file still reads it.
+ * that points at a file still reads it. An agent build writes its file line.
  *
  * @param ctx - Domain context of the plugin.
  * @param url - Where the manifest lives.
@@ -1048,6 +1155,10 @@ function checkDeclaredBundles(ctx: AssetsCtx): void {
  * @throws {Error} When the manifest is missing: not ok, or served as `text/html`.
  */
 async function fetchManifest(ctx: AssetsCtx, url: string): Promise<unknown> {
+  const startT =
+    typeof __MOKU_GAME_AGENT__ !== "undefined" && __MOKU_GAME_AGENT__
+      ? globalThis.performance.now()
+      : 0;
   const controller = new AbortController();
   const io = ctx.state.io;
   const response =
@@ -1064,7 +1175,14 @@ async function fetchManifest(ctx: AssetsCtx, url: string): Promise<unknown> {
     );
   }
 
-  return response.json();
+  const parsed: unknown = await response.json();
+
+  // Inline and positive: a production `define` folds the guard and the line goes.
+  if (typeof __MOKU_GAME_AGENT__ !== "undefined" && __MOKU_GAME_AGENT__) {
+    ctx.deps.renderer.monitor.event("bundle", manifestDetail(url, startT));
+  }
+
+  return parsed;
 }
 
 /**
@@ -1096,7 +1214,8 @@ async function readManifest(ctx: AssetsCtx): Promise<void> {
 /**
  * The boot sequence of `onStart`: read the manifest, check what the features declared, await the
  * `boot` tier and start the `core` tier without awaiting it, so a loading screen can show real
- * progress by joining the same loads.
+ * progress by joining the same loads. An agent build marks the page `moku:assets-ready` once the `boot` tier is in:
+ * the monitor's `boot:assets-ready` mark reads it.
  *
  * @param ctx - Domain context of the plugin.
  * @returns A promise that resolves once the manifest and the `boot` tier are there.
@@ -1109,6 +1228,11 @@ export async function bootTiers(ctx: AssetsCtx): Promise<void> {
   await Promise.all(
     bundlesOfTier(ctx.state.manifest, "boot").map(name => loadBundle(ctx, name, undefined, "boot"))
   );
+
+  // Inline and positive: a production `define` folds the guard (F260).
+  if (typeof __MOKU_GAME_AGENT__ !== "undefined" && __MOKU_GAME_AGENT__) {
+    globalThis.performance.mark("moku:assets-ready");
+  }
 
   for (const name of bundlesOfTier(ctx.state.manifest, "core")) {
     loadBundle(ctx, name, undefined, "boot").catch(ignoreFailure);
