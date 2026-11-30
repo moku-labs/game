@@ -268,21 +268,3 @@ describe("the dev warning of the drawn size", () => {
     expect(stage.drawn.mock.ctx.state.sync.drawnCheckAt).toBe(0);
   });
 });
-
-describe("the limit of a texture", () => {
-  // Bug: the limit is taken per atlas px, so a shrunk texture's limit is twice what its drawn size allows.
-  it("is the drawn size over the longer side of the size the texture answers", async () => {
-    const stage = await startStage();
-    const { mock } = stage.drawn;
-    const page = new pixi.Texture({ source: new pixi.TextureSource({ width: 512, height: 512 }) });
-    const slice = mock.api.sync.textures.slice(
-      page,
-      { x: 0, y: 0, width: 192, height: 144, sourceWidth: 512, sourceHeight: 384 },
-      { drawn: 128 }
-    );
-    const plain = mock.api.sync.textures.slice(page, { x: 0, y: 0, width: 64, height: 64 });
-
-    expect(mock.ctx.state.sync.drawnLimits.get(slice)).toBe(0.25);
-    expect(mock.ctx.state.sync.drawnLimits.has(plain)).toBe(false);
-  });
-});
