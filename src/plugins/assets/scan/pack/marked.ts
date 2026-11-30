@@ -5,7 +5,7 @@
  * level premultiplied last; then each level is encoded through the pack's one queue and the file is written by
  * `writeKtx2`, through the cache.
  */
-import { blockBytes, levelSize } from "../../ktx2";
+import { BLOCK_SIDE, blockBytes, levelSize } from "../../ktx2";
 import type { ManifestFile } from "../../types";
 import type { AstcEncoder, Serial } from "./astc";
 import { type AstcEntry, astcCacheKey, readAstcCache, writeAstcCache } from "./cache";
@@ -53,9 +53,6 @@ export function roundMb(megabytes: number): number {
 export function bytesToMb(bytes: number): number {
   return roundMb(bytes / BYTES_PER_MB);
 }
-
-/** Pixels on a side of an ASTC block. */
-const BLOCK_SIDE = 4;
 
 /** The ASTC part of one pack run: the encoder, its queue and what it wrote so far. */
 export type AstcRun = {

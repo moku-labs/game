@@ -1279,6 +1279,7 @@ export async function packAssets(options: PackOptions): Promise<PackResult> {
   const owned =
     binary === undefined ? undefined : await createAstcenc(binary, runProcess, encoder.png);
   const astcEncoder = options.astcEncoder ?? owned;
+  const hasAstcRun = astcOn && astcEncoder !== undefined;
 
   try {
     const run: PackRun = {
@@ -1292,10 +1293,9 @@ export async function packAssets(options: PackOptions): Promise<PackResult> {
       density: options.density,
       shrunk: 0,
       savedMb: 0,
-      astc:
-        astcOn && astcEncoder !== undefined
-          ? { encoder: astcEncoder, serial: createSerial(), pictures: 0, ktx2Bytes: 0 }
-          : undefined
+      astc: hasAstcRun
+        ? { encoder: astcEncoder, serial: createSerial(), pictures: 0, ktx2Bytes: 0 }
+        : undefined
     };
 
     return await packRun(run, options, astcOn);

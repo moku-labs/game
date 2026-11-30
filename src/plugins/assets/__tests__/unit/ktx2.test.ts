@@ -121,4 +121,13 @@ describe("T7: writeKtx2 and readKtx2", () => {
       "ktx2: level 0 is 8×6, not a multiple of 4"
     );
   });
+
+  // Bug caught: a file with a zero side passes the multiple-of-4 check (0 % 4 is 0) and reaches the GPU as an empty
+  // texture instead of the loader falling back to the WebP.
+  it("refuses a level 0 with a zero width or height", () => {
+    const good = writeKtx2({ width: 8, height: 4, levels: chain() });
+
+    expect(() => readKtx2(withU32(good, 20, 0))).toThrow("ktx2: level 0 is 0×4");
+    expect(() => readKtx2(withU32(good, 24, 0))).toThrow("ktx2: level 0 is 8×0");
+  });
 });

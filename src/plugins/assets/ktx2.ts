@@ -23,7 +23,25 @@ export const LEVEL_ENTRY_BYTES = 24;
 const BLOCK_BYTES = 16;
 
 /** Pixels on a side of an ASTC 4×4 block. */
-const BLOCK_SIDE = 4;
+export const BLOCK_SIDE = 4;
+
+/** Where `vkFormat` sits in the header. */
+const FORMAT_AT = 12;
+
+/** Where `pixelWidth` sits in the header. */
+const WIDTH_AT = 20;
+
+/** Where `pixelHeight` sits in the header. */
+const HEIGHT_AT = 24;
+
+/** Where `levelCount` sits in the header. */
+const LEVEL_COUNT_AT = 40;
+
+/** Where `supercompressionScheme` sits in the header. */
+const SCHEME_AT = 44;
+
+/** Where the length of a level sits inside its entry of the level index, after the 8 bytes of its offset. */
+const LENGTH_AT = 8;
 
 /** What a KTX2 file of the pack holds: the padded size of level 0 and the block bytes of every level, largest first. */
 export type Ktx2Levels = { width: number; height: number; levels: Uint8Array[] };
@@ -85,8 +103,8 @@ function hasIdentifier(bytes: Uint8Array): boolean {
 
 /**
  * Reads the KTX2 file of a marked picture. It checks the identifier, `vkFormat` 157, no supercompression, at least one
- * level, and that each level holds exactly its block bytes inside the file; the data format descriptor and the
- * key/value data are not read.
+ * level, a level 0 of whole 4×4 blocks, and that each level holds exactly its block bytes inside the file; the data
+ * format descriptor and the key/value data are not read.
  *
  * @param bytes - The whole file.
  * @returns The padded size of level 0 and the levels, largest first, as views into `bytes`.
@@ -100,12 +118,13 @@ function hasIdentifier(bytes: Uint8Array): boolean {
 export function readKtx2(bytes: Uint8Array): Ktx2Levels {
   if (!hasIdentifier(bytes)) throw refused("not a KTX 2.0 file");
 
+  // Read the header fields.
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const format = view.getUint32(12, true);
-  const width = view.getUint32(20, true);
-  const height = view.getUint32(24, true);
-  const count = view.getUint32(40, true);
-  const scheme = view.getUint32(44, true);
+  const format = view.getUint32(FORMAT_AT, true);
+  const width = view.getUint32(WIDTH_AT, true);
+  const height = view.getUint32(HEIGHT_AT, true);
+  const count = view.getUint32(LEVEL_COUNT_AT, true);
+  const scheme = view.getUint32(SCHEME_AT, true);
 
   if (format !== VK_FORMAT_ASTC_4X4) {
     throw refused(`vkFormat ${format} is not ASTC 4×4 (${VK_FORMAT_ASTC_4X4})`);
@@ -113,8 +132,13 @@ export function readKtx2(bytes: Uint8Array): Ktx2Levels {
 
   if (scheme !== 0) throw refused(`supercompression ${scheme} is not supported`);
   if (count < 1) throw refused("no level");
-  if (bytes.length < LEVEL_INDEX_AT + count * LEVEL_ENTRY_BYTES)
+
+  if (bytes.length < LEVEL_INDEX_AT + count * LEVEL_ENTRY_BYTES) {
     throw refused("the level index is cut off");
+  }
+
+  // A level 0 with no pixels has no blocks to upload.
+  if (width < 1 || height < 1) throw refused(`level 0 is ${width}×${height}`);
 
   // WebGPU refuses a block-compressed texture whose level 0 is not whole blocks: the loader falls back to WebP instead.
   if (width % BLOCK_SIDE !== 0 || height % BLOCK_SIDE !== 0) {
@@ -123,10 +147,11 @@ export function readKtx2(bytes: Uint8Array): Ktx2Levels {
 
   const levels: Uint8Array[] = [];
 
+  // Check each level against its expected bytes.
   for (let index = 0; index < count; index += 1) {
     const entry = LEVEL_INDEX_AT + index * LEVEL_ENTRY_BYTES;
     const offset = Number(view.getBigUint64(entry, true));
-    const length = Number(view.getBigUint64(entry + 8, true));
+    const length = Number(view.getBigUint64(entry + LENGTH_AT, true));
     const size = levelSize(width, height, index);
     const expected = blockBytes(size.width, size.height);
 

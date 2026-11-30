@@ -415,7 +415,7 @@ WebGPU textures of the same run: 138 MB of art, 30 MB of render targets.
 
 **ASTC levels are freed the same way.** A texture of `textures.createCompressed` holds the block bytes of its levels
 (2 MB for a 2048 × 1024 picture) only until Pixi has its source on the GPU. The same step after the stage pass then
-replaces `source.resource` with zero-length `Uint8Array`s, the same count (Pixi reads `resource` only when it uploads,
+overwrites the levels of the source's own array with one shared zero-length `Uint8Array`, the same count (Pixi reads `resource` only when it uploads,
 and the engine never updates a compressed source again), and the source counts in `release.freed` like a closed
 bitmap, so a lost device with such a texture alive reloads the page as it does for WebP. The source keeps its size and
 its level count, so the memory counter is the same before and after. A texture destroyed before its upload leaves the

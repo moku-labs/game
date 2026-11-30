@@ -189,7 +189,8 @@ export type AssetsIo = {
    * @returns True when the WebGPU device has `texture-compression-astc`.
    * @example
    * ```ts
-   * io.compressed?.(); // true on a Galaxy A26 under WebGPU, false under WebGL
+   * // the loader asks once per load before it picks the KTX2 or the WebP
+   * io.compressed?.(); // true under WebGPU with texture-compression-astc, false under WebGL
    * ```
    */
   compressed?(): boolean;
@@ -203,7 +204,8 @@ export type AssetsIo = {
    * @throws {Error} When the renderer is not ready (as `createTexture`).
    * @example
    * ```ts
-   * io.createCompressedTexture?.({ width: 704, height: 704, levels, frameWidth: 703, frameHeight: 701 }, { mips: true });
+   * // the loader calls it with a KTX2 it read; `levels` holds the 10 levels of a 704 × 704 picture
+   * io.createCompressedTexture?.({ width: 704, height: 704, levels, frameWidth: 703, frameHeight: 701 });
    * // a 703 × 701 texture whose source holds 10 levels
    * ```
    */

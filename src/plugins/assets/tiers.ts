@@ -397,6 +397,20 @@ async function loadCompressed(
 }
 
 /**
+ * Tells whether the run draws ASTC and the file has a KTX2 to load.
+ *
+ * @param run - The running load.
+ * @param file - The loose texture.
+ * @returns True when the file's `astc` entry is there and the run takes it.
+ */
+function hasKtx2(
+  run: Loading,
+  file: ManifestFile
+): file is ManifestFile & { astc: { path: string; width: number; height: number } } {
+  return run.astc && typeof file.astc === "object";
+}
+
+/**
  * Loads one loose texture: its KTX2 when the run draws ASTC and the file has one, else, or when the KTX2 did not
  * load, its WebP.
  *
@@ -406,10 +420,7 @@ async function loadCompressed(
  * @throws {Error} When the WebP response is not ok, or the load was aborted.
  */
 async function loadLoose(run: Loading, file: ManifestFile): Promise<Texture> {
-  const compressed =
-    run.astc && typeof file.astc === "object"
-      ? await loadCompressed(run, file, file.astc)
-      : undefined;
+  const compressed = hasKtx2(run, file) ? await loadCompressed(run, file, file.astc) : undefined;
 
   return compressed ?? (await loadImage(run, pathOf(run.bundle, file), textureOptionsOf(file)));
 }
