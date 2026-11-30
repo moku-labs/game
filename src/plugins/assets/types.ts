@@ -66,8 +66,9 @@ export type NineBorders = RendererNineBorders;
 /**
  * Options of `io.createTexture`. Same shape as `renderer.sync.textures.create`: `nine` gives the
  * default nine-slice borders, `mips` asks for the full mip chain, `size` is the size the texture
- * answers when the packer wrote the image smaller (its source size), and `drawn` is the largest
- * size the game draws it at, in units of the longer side, for the dev warning.
+ * answers when the packer wrote the image smaller (its source size), `drawn` is the largest
+ * size the game draws it at, in units of the longer side, for the dev warning, and `pair` marks the
+ * small copy of a picture with two drawn sizes (its small size and the key of its large copy).
  *
  * @example
  * ```ts
@@ -824,6 +825,11 @@ export type State = {
   useCounter: number;
   /** Keys reported missing since their bundle last loaded, so one key warns once per miss before a load. */
   warned: Set<string>;
+  /**
+   * `<bundle>@large` bundles a dev build named in the "large copy is wanted but not loaded" warning: one line per
+   * bundle per session, whatever number of `<key>#large` asks miss.
+   */
+  largeWarned: Set<string>;
   /** Keys whose ASTC file did not load and fell back to the WebP, so a dev build warns once per key. */
   astcWarned: Set<string>;
   /**

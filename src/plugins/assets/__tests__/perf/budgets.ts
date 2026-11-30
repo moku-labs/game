@@ -16,6 +16,9 @@ export const BUDGET = {
   leftStillDrawn: 0,
   // A view asks for a key of a loaded bundle (F184, change 2026-11-15-f184-budget-drawn): a touch and two map reads.
   lookupHit: 0,
+  // A board view asks for `<key>#large` while `<bundle>@large` is not loaded (change 2026-11-30-two-sizes, R5): a
+  // suffix test, two map reads and, in a dev build, one set read after the first warning. New.
+  lookupLargeMiss: 0,
   // The look-ahead of one rest, a hub with six windows and the same committed state. Before F194 95 312 B: every
   // scene asked for its bundles again, the manifest scanned per node; after F194 17 to 18 KB, the walk itself. F196
   // keeps the walk for the next rest at the same place and filters into a scratch list: nothing.

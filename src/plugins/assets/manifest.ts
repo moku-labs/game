@@ -28,6 +28,19 @@ const BYTES_PER_PIXEL = 4;
 const PARTS_PER_MB = 1000;
 
 /**
+ * The suffix of the bundle the scan generates for the large copies of a bundle's pictures with two drawn sizes:
+ * `board` gets `board@large`. Its twin is `LARGE_BUNDLE` of `scan/keys.ts`, which the build side reads (the scanner
+ * is node-only): a change edits both.
+ */
+export const LARGE_BUNDLE = "@large";
+
+/**
+ * The suffix of the internal key of a large copy: `board.items.bow#large`. Its twin is `LARGE_KEY` of `scan/keys.ts`:
+ * a change edits both.
+ */
+export const LARGE_KEY = "#large";
+
+/**
  * Creates an empty map. It lives in its own non-exported function because lint rule L5 refuses a
  * collection built inside an exported declaration.
  *
@@ -534,6 +547,62 @@ export function keysOfBundles(manifest: Manifest): Map<string, readonly string[]
 }
 
 /**
+ * Lists the large copies of one bundle the index does not know yet, and adds each to the index under `home`.
+ *
+ * @param bundle - One bundle of the manifest.
+ * @param index - The key index, written into.
+ * @param home - The name of the bundle's `@large` bundle.
+ * @returns The keys it added, in manifest order.
+ */
+function addLargeCopies(
+  bundle: ManifestBundle,
+  index: Map<string, string>,
+  home: string
+): string[] {
+  const added: string[] = [];
+
+  for (const file of bundle.files) {
+    if (file.drawnLarge === undefined) continue;
+
+    const key = `${file.key}${LARGE_KEY}`;
+
+    if (index.has(key)) continue;
+
+    index.set(key, home);
+    added.push(key);
+  }
+
+  return added;
+}
+
+/**
+ * Gives the large copy of every picture with two drawn sizes a place in the key index and in the key list of its
+ * `<bundle>@large`, also when the manifest lists no `<key>#large` entry (a dev manifest serves the sources, so its
+ * `@large` bundles have no files): `used()` and the `"leave"` release then read one index in dev and packed. A copy
+ * the manifest lists keeps its entry; a bundle whose `@large` bundle the manifest lacks adds nothing. The keys are
+ * built here, once per manifest.
+ *
+ * @param manifest - The parsed manifest.
+ * @param index - The key index of `indexKeys`, written into.
+ * @param keys - The key lists of `keysOfBundles`, written into.
+ */
+export function indexLargeKeys(
+  manifest: Manifest,
+  index: Map<string, string>,
+  keys: Map<string, readonly string[]>
+): void {
+  for (const [name, bundle] of Object.entries(manifest.bundles)) {
+    const home = `${name}${LARGE_BUNDLE}`;
+
+    if (manifest.bundles[home] === undefined) continue;
+
+    const added = addLargeCopies(bundle, index, home);
+
+    if (added.length > 0) keys.set(home, Object.freeze([...(keys.get(home) ?? []), ...added]));
+  }
+}
+
+/**
  * Works out the prefix of every file URL: the configured one, the folder of the manifest URL, or
  * the site root for an inline manifest.
  *
@@ -662,8 +731,26 @@ function isDevelopmentBuild(): boolean {
 }
 
 /**
+ * Reads the two sizes of a picture with a large copy, as `CreateTextureOptions.pair` takes them: the small size and
+ * the key of the large copy, built here, once per load of the file.
+ *
+ * @param file - One file of a bundle.
+ * @returns The pair, or `undefined` for a file without `drawnLarge`.
+ * @example
+ * ```ts
+ * pairOf({ key: "board.items.bow", width: 192, height: 192, mb: 0, drawn: 42, drawnLarge: 128 });
+ * // { small: 42, large: "board.items.bow#large" }
+ * ```
+ */
+function pairOf(file: ManifestFile): CreateTextureOptions["pair"] {
+  if (file.drawn === undefined || file.drawnLarge === undefined) return undefined;
+
+  return { small: file.drawn, large: `${file.key}${LARGE_KEY}` };
+}
+
+/**
  * Turns the metadata of a file packed in an atlas into the options `renderer.sync.textures.slice` takes: its
- * nine-slice borders and, in a dev build, its drawn size.
+ * nine-slice borders, in a dev build its drawn size, and in every build the `pair` of a picture with two drawn sizes.
  *
  * @param file - One file of a bundle.
  * @returns The options, or `undefined` for a plain file.
@@ -676,21 +763,23 @@ function isDevelopmentBuild(): boolean {
 export function sliceOptionsOf(file: ManifestFile): CreateTextureOptions | undefined {
   const nine = file.nine;
   const drawn = isDevelopmentBuild() ? file.drawn : undefined;
+  const pair = pairOf(file);
 
-  if (nine === undefined && drawn === undefined) return undefined;
+  if (nine === undefined && drawn === undefined && pair === undefined) return undefined;
 
   return {
     ...(nine === undefined
       ? {}
       : { nine: [nine.left, nine.top, nine.right, nine.bottom] as const }),
-    ...(drawn === undefined ? {} : { drawn })
+    ...(drawn === undefined ? {} : { drawn }),
+    ...(pair === undefined ? {} : { pair })
   };
 }
 
 /**
  * Turns the metadata of a loose texture into the options of a source the dev server serves: its nine-slice borders,
- * whether it carries mipmaps and, in a dev build, its drawn size. No `size`: dev serves the sources, never shrunk, and
- * a file the artist saved at another size must answer the new image (the hot swap of `swap.ts` loads through this).
+ * whether it carries mipmaps, in a dev build its drawn size, and the `pair` of a picture with two drawn sizes. No
+ * `size`: dev serves the sources, never shrunk, and a file the artist saved at another size must answer the new image (the hot swap of `swap.ts` loads through this).
  *
  * @param file - One file of a bundle.
  * @returns The options.

@@ -292,7 +292,8 @@ export type NineBorders = readonly [number, number, number, number];
  * uploads the texture with its full mip chain, which Pixi builds on the GPU (`slice` ignores it: a slice shares the
  * source of its page). `size` is the size the texture answers when its image was packed smaller (`create` only; a
  * slice takes it from its frame's `sourceWidth` and `sourceHeight`). `drawn` is the largest size the picture is drawn
- * at, in units of its longer side: a dev build warns once when a view draws it larger.
+ * at, in units of its longer side: a dev build warns once when a view draws it larger. `pair` marks the small copy of a
+ * picture with two drawn sizes (the assets plugin sets it).
  *
  * @example
  * ```ts
@@ -308,6 +309,21 @@ export type CreateTextureOptions = {
   size?: { width: number; height: number };
   /** The largest size the picture is drawn at, in units of its longer side (dev builds read it). */
   drawn?: number;
+  /**
+   * The two sizes of a picture with a small and a large copy, set only by the assets plugin for a manifest file with
+   * `drawnLarge`, in dev and release builds: `small` is the drawn size of this (small) copy in units of its longer
+   * side, `large` the internal key of the large copy in the bundle `<bundle>@large`. Games never set it.
+   *
+   * @example
+   * ```ts
+   * // The assets plugin loads board.items.bow, drawn 42 units on the board and 128 in its window.
+   * const texture = ctx.require(rendererPlugin).sync.textures.create(bitmap, {
+   *   size: { width: 192, height: 192 },
+   *   pair: { small: 42, large: "board.items.bow#large" }
+   * });
+   * ```
+   */
+  pair?: { small: number; large: string };
 };
 
 /**

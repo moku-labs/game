@@ -530,7 +530,8 @@ createPlugin("loadingBar", {
 ```
 
 `keys` names every asset the bundle carried, so `text` drops the fonts it installed and `audio`
-drops the buffers it decoded, per key.
+drops the buffers it decoded, per key. For a `<bundle>@large` they are the `<key>#large` keys of its large copies, in a
+dev build too (see "Two sizes of one picture").
 
 `assets:replaced` comes after a dev hot swap replaced files of one loaded bundle. `keys` names
 the assets with new bytes: `texture(key)`, `font(key)` and `audio(key)` answer the new object, and
@@ -567,7 +568,7 @@ preload, no event and no budget work.
 | `lifecycle.ts` | `connectAssets` (onInit), `startAssets` (onStart), `releaseAll` (onStop), the enter callback, the `load` effect and the registration of the `ready` effect. |
 | `bundles.ts` | `defineBundles`, the `load` and `ready` descriptors and `bundlesFor`. |
 | `ready.ts` | `warmBundle` (the body of `warm`: load, then `renderer.sync.textures.upload`, one warm per bundle in `state.warmed`) and `answerReady` (the handler of the `ready` effect, `state.readyFailed`, the inbox event `ready`), `stepReady` (the body of the system `assets.ready`: the wait for a warm view in work, `READY_WARM_CAP_MS`). |
-| `manifest.ts` | `parseManifest` (versions 1 and 2), `indexKeys`, `keysOfBundles`, `kindOf`, `resolveBaseUrl`, `fileUrl`, the options a texture is made with (`sliceOptionsOf` for a frame of a page, `sourceOptionsOf` for a source the dev server serves, `textureOptionsOf` for a loose file of a pack), and the megabyte arithmetic `textureMb` and `sumMb`. |
+| `manifest.ts` | `parseManifest` (versions 1 and 2), `indexKeys`, `keysOfBundles`, `indexLargeKeys` (the `<key>#large` of every picture with two sizes), `kindOf`, `resolveBaseUrl`, `fileUrl`, the options a texture is made with (`sliceOptionsOf` for a frame of a page, `sourceOptionsOf` for a source the dev server serves, `textureOptionsOf` for a loose file of a pack), and the megabyte arithmetic `textureMb` and `sumMb`. |
 | `tiers.ts` | `loadBundle`, `bootTiers`, `isPermanent`, and the loaders of one file: `loadImage`, `loadFont`, `loadSound`. |
 | `stamp.ts` | The stamp of the keys watch: the type guard `isAssetStamps`, `stampsOf` (the stamp out of a `ui:hot-swap`) and `changedPaths`. |
 | `paths.ts` | The paths of the manifest for the hot swap: `indexPaths`, `refusalOf` (why the page reloads instead) and `batchesOf` (the changed files by bundle). |
@@ -825,6 +826,38 @@ export const boardAssets = defineBundles({
 | Check | The pack checks that `<key>#large` lies in `<bundle>@large` of its picture's bundle, lands once while the small copy keeps `drawnLarge`, answers the source size, and that `<key>` is in `<bundle>`; a `<bundle>@large` holds large copies only. |
 
 Without a pair, packs, manifests, keys and the CLI output are byte for byte what they were.
+
+#### At run time
+
+| Rule | Value |
+|---|---|
+| One index | `<key>#large` belongs to `<bundle>@large` in dev and packed alike. A packed manifest lists it; a dev manifest serves the sources and lists no file in `<bundle>@large`, so the plugin adds the key when it reads the manifest (for every file with `drawnLarge`, built once). `renderer.sync.textures.used` and the `"leave"` release read the same keys in both builds. |
+| No load on a miss | `texture("<key>#large")` while `<bundle>@large` is not loaded answers `undefined` and does nothing else: it starts no load, never arms the hold of a bundle the budget unloaded, and never warns per key. A large copy is drawn only while the game names its bundle; the view draws the small copy meanwhile. |
+| Dev warning | A dev build warns once per bundle when a large copy is wanted and nobody named its bundle: `assets: a large copy is wanted but board@large is not loaded — name it in the window's bundles`. A running load of it is no miss to warn about. A dev `<bundle>@large` that is loaded holds no texture (dev draws the source) and stays silent. |
+| Texture option | The small copy of every picture with `drawnLarge` is made with `pair: { small: drawn, large: "<key>#large" }` (`CreateTextureOptions.pair`), in dev and release builds. |
+| Release | `<bundle>@large` is `release: "leave"`, and its feature on the flow stack never holds it: it goes at the next rest once no view draws one of its `<key>#large` and no scene, `ready` or node bundle names it. The budget never takes it while a view draws a large copy of it. `assets:bundle-unloaded` names its `<key>#large` keys in `keys`. |
+| Read as `<key>` | Particles, filter inputs, inline images of a text and the leave loader read the picture by `<key>`: they get the small copy. |
+
+**Opening a window does not wait for `@large`.** The screen is a projection of the committed state, so a window draws
+in the frame after the tap with its small copies, whatever loads behind it, and sharpens once `<bundle>@large` lands.
+Name the bundle for a window in one of two ways:
+
+```ts
+// The window's scene names it from the committed state: the re-read at the node awaits it, but the window is
+// already on screen with the small copies.
+defineScene("board", {
+  bundle: "board",
+  bundles: ({ session }) => (session.window === undefined ? [] : ["board@large"]),
+  layers: { cells: {}, window: {} },
+  projections: [cells, itemWindow]
+});
+
+// Or start the load without awaiting it.
+void app.assets.load("board@large");
+```
+
+A flow node that lists `<bundle>@large` in its own bundles waits for it before it is entered: do not do that for a
+window.
 
 ## ASTC 4×4
 

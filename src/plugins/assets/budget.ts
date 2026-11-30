@@ -5,6 +5,7 @@
  */
 
 import { unloadCompanions } from "./companions";
+import { LARGE_BUNDLE } from "./manifest";
 import { isPermanent } from "./tiers";
 import type { AssetsCtx, AssetsIo, Events, LoadedAssets, ManifestBundle, State } from "./types";
 
@@ -498,6 +499,7 @@ type LeftOutcome = "unloaded" | "kept" | "drawn";
 /**
  * Unloads one bundle with the reason `"leave"` when it is a loaded `"leave"` bundle nobody holds and no view draws
  * (`renderer.sync.textures.used`, asked last: it walks the keys). A drawn one would turn into a placeholder (F246).
+ * A `<bundle>@large` is judged with no feature on the stack: its feature never holds it.
  *
  * @param ctx - Domain context of the plugin.
  * @param name - Name of the bundle.
@@ -510,7 +512,8 @@ function unloadIfLeft(ctx: AssetsCtx, name: string, onStack: ReadonlySet<string>
   const entry = state.manifest.bundles[name];
 
   if (state.records.get(name)?.status !== "loaded" || entry?.release !== "leave") return "kept";
-  if (isHeld(ctx, name, entry, onStack)) return "kept";
+  // A `<bundle>@large` lives while a view wants a large copy or the game names it, never with its feature (R5).
+  if (isHeld(ctx, name, entry, name.endsWith(LARGE_BUNDLE) ? NO_FEATURES : onStack)) return "kept";
   if (ctx.deps.renderer.sync.textures.used(bundleKeys(state, name))) return "drawn";
 
   unloadBundle(ctx, name, "leave");
