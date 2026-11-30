@@ -455,6 +455,22 @@ export function watchFrames(app: StageApplication, pixi: PixiClasses): FrameOrac
   };
 
   /**
+   * Tells whether a node is a drawing object (a sprite, a mesh, a graphics, a text, particles) and not a plain
+   * container.
+   *
+   * @param node - The node.
+   * @returns True when the node draws something of its own.
+   */
+  const drawsByItself = (node: Pixi.Container): boolean =>
+    node instanceof pixi.Sprite ||
+    node instanceof pixi.Mesh ||
+    node instanceof pixi.Graphics ||
+    node instanceof pixi.Text ||
+    node instanceof pixi.BitmapText ||
+    node instanceof pixi.NineSliceSprite ||
+    node instanceof pixi.ParticleContainer;
+
+  /**
    * The texture a node draws: a sprite's own, or the one a mesh's shader reads, which a nine-slice's mesh has not.
    *
    * @param node - The node.
@@ -697,6 +713,10 @@ export function watchFrames(app: StageApplication, pixi: PixiClasses): FrameOrac
    */
   const unseenTop = (top: Pixi.Container, inRanges: ReadonlySet<object>): boolean => {
     if (top.destroyed || top.renderable || throughTops.has(top) || inRanges.has(top)) return false;
+    // A plain container with no child draws nothing, hidden or not (spec 26 R1.3a: a box built empty is one, hidden by
+    // "empty"). `pictured` keeps a container for good, and a pooled wrapper that once was the top of a picture comes
+    // back as such a blank of another view: there is no picture of it, and nothing for the player to miss.
+    if (top.children.length === 0 && !drawsByItself(top)) return false;
     if (top.parent === null || !top.visible || top.alpha <= 0) return false;
     // A quad drawn direct at its stack's alpha 0 (F54) shows the top as the alpha pass would: not at all.
     if (top.parent.children.some(sibling => fadedOut(sibling, top))) return false;
