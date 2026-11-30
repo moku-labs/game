@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { component } from "../../ecs/define";
 import type { Entity, Owner } from "../../ecs/types";
 import type { TrackOptions, TweenDriver } from "../../projection/types";
 import { mountBoard, Transform } from "./board";
@@ -10,6 +11,9 @@ import { createMockWorld } from "./mock-world";
 // hook or a game reads of it is a frozen value that keeps its fields; the handle `viewOf` keeps per element still
 // asks the sweep to walk, as a new one did.
 // ---------------------------------------------------------------------------
+
+/** A component of the five fields of a plain pose, as the `Transform` of a ui element. */
+const Pose = component("Pose", { x: 0, y: 0, rotation: 0, scale: 1, pivot: { x: 0, y: 0 } });
 
 /** The plugin that owns the element, as `ui` does. */
 const OWNER: Owner = { kind: "plugin", name: "ui" };
@@ -49,6 +53,36 @@ describe("projection setRest — a kept record, read through a frozen value", ()
     expect(second).not.toBe(first);
     expect(second).toMatchObject({ x: 30, y: 20 });
     expect(Object.isFrozen(second)).toBe(true);
+  });
+
+  it("T21: keeps the frozen value across a setRest that moves no field, of a pose and of another shape", () => {
+    // Bug caught: every `setRest` clears the copy, so the renderer's pick of two sizes (spec 37), which reads `restOf`
+    // after ui records an equal rest at each layout, makes a new 80 B copy per pick.
+    const world = createMockWorld();
+    const entity = spawnElement(world);
+    const projection = world.api.projection;
+    const pivot = { x: 0, y: 0 };
+
+    // The five fields of a plain pose, as ui records an element's: written field by field by name.
+    projection.setRest(entity, Pose, { x: 10, y: 20, rotation: 0, scale: 1, pivot });
+
+    const first = projection.restOf(entity, Pose);
+
+    projection.setRest(entity, Pose, { x: 10, y: 20, rotation: 0, scale: 1, pivot });
+    expect(projection.restOf(entity, Pose)).toBe(first);
+
+    projection.setRest(entity, Pose, { x: 10, y: 20, rotation: 0, scale: 0.5, pivot });
+    expect(projection.restOf(entity, Pose)).not.toBe(first);
+    expect(projection.restOf(entity, Pose)).toMatchObject({ scale: 0.5 });
+
+    // A value of another shape goes through the walk of the record's fields.
+    const wide = projection.restOf(entity, Transform);
+
+    projection.setRest(entity, Transform, { x: 10, y: 20, scale: 1 });
+    expect(projection.restOf(entity, Transform)).toBe(wide);
+
+    projection.setRest(entity, Transform, { x: 10, y: 20, scale: 3 });
+    expect(projection.restOf(entity, Transform)).toMatchObject({ scale: 3 });
   });
 
   it("keeps a value a hook held as it was after the next setRest", () => {

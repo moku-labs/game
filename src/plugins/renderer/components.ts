@@ -121,6 +121,19 @@ export type SpriteValue = {
    * ```
    */
   blend?: SpriteBlend;
+  /**
+   * Which copy of a picture with two drawn sizes (`drawn: [small, large]`) the quad draws: `"large"` the large copy,
+   * `"small"` the small one. Absent by default: the renderer picks by the size the view is drawn at rest, the large
+   * copy above 1.1 times the small size. The large copy is drawn once its bundle `<bundle>@large` is loaded; until then
+   * the small one stands in. A key with one size ignores it.
+   *
+   * @example
+   * ```tsx
+   * // The item window always shows the sharp bow, whatever size its layout gives it.
+   * <image texture={keys.items.bow} detail="large" />
+   * ```
+   */
+  detail?: "small" | "large";
 };
 
 /**

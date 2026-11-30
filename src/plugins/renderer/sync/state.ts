@@ -179,6 +179,7 @@ export function createSyncState(debug: Readonly<Partial<DebugSwitches>>): SyncSt
     invalidated: emptySet(),
     warned: emptySet(),
     drawnLimits: emptyWeakMap(),
+    pairs: emptyWeakMap(),
     drawnWarned: emptySet(),
     drawnCheckAt: 0,
     blendWarned: emptySet(),

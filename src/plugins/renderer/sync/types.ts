@@ -156,6 +156,17 @@ export type View = {
   /** Name of the layer container the object hangs in, or `""` while it is parented. */
   layer: string;
   textureKey: string;
+  /**
+   * The key of the copy the view wants to draw (spec 37): `textureKey`, or for a `Sprite` of a picture with two drawn
+   * sizes the key of its large copy (`<k>#large`) when the pick chose it. The view is tracked under `textureKey` always
+   * and under this key too while it differs; it draws `textureKey` while this key answers nothing.
+   */
+  wantKey: string;
+  /**
+   * What the last pick of a `Sprite` view was for: its `detail`, or `"auto"` without one, so a write that changes it
+   * picks again. `""` while a pick is owed: a new view, a key that resolves again. Unread for any other view.
+   */
+  pickedFor: string;
   /** The container that holds this entity's children, created when it is first named a parent. */
   wrapper: PixiContainer | undefined;
   /** No provider answered: the view draws the 64x64 magenta square until a bundle arrives. */
@@ -323,8 +334,19 @@ export type CreateTextureOptions = {
    * });
    * ```
    */
-  pair?: { small: number; large: string };
+  pair?: TexturePair;
 };
+
+/**
+ * The pair of a small copy as `sync` keeps it: the small size in units of its longer side and the key of the large
+ * copy.
+ *
+ * @example
+ * ```ts
+ * const pair: TexturePair = { small: 42, large: "board.items.bow#large" };
+ * ```
+ */
+export type TexturePair = { small: number; large: string };
 
 /**
  * ASTC 4×4 levels of one picture, as `textures.createCompressed` takes them: `width` and `height` are the padded
@@ -2622,6 +2644,11 @@ export type SyncState = {
    * of `create` and `slice` (dev builds of `assets` pass it). Weak: a destroyed texture's entry goes with it.
    */
   drawnLimits: WeakMap<PixiTexture, number>;
+  /**
+   * The small copy of each picture with two drawn sizes (spec 37): its small size in units of its longer side and the
+   * key of its large copy, from `CreateTextureOptions.pair`. Weak: a destroyed texture's entry goes with it.
+   */
+  pairs: WeakMap<PixiTexture, TexturePair>;
   /** Keys the dev check of the drawn size already warned of, so one key warns once. */
   drawnWarned: Set<string>;
   /** The engine's clock, ms, from which the next dev check of the drawn size walks: once a second. */

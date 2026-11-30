@@ -32,14 +32,22 @@ function oneDecimal(value: number): number {
 
 /**
  * The largest units per source pixel a key's views draw on the stage: each view's world scale over the viewport's CSS
- * px a unit. A view held, built aside, under a detached subtree or hidden is skipped; so is a placeholder.
+ * px a unit. A view held, built aside, under a detached subtree or hidden is skipped; so is a placeholder, and a view
+ * that wants another copy of a picture with two sizes than this key (spec 37): it is measured under the large copy's
+ * key, or, while that copy is not loaded and it draws the small one in its place, not at all.
  *
  * @param sctx - Domain context of the sync module.
- * @param entities - The entities that draw the key.
+ * @param key - The key the walk measures.
+ * @param entities - The entities tracked under the key.
  * @param pxPerUnit - The viewport's CSS px a unit.
  * @returns The largest, 0 when no view of the key is on the stage.
  */
-function largestOnScreen(sctx: SyncCtx, entities: ReadonlySet<Entity>, pxPerUnit: number): number {
+function largestOnScreen(
+  sctx: SyncCtx,
+  key: string,
+  entities: ReadonlySet<Entity>,
+  pxPerUnit: number
+): number {
   const state = sctx.ctx.state.sync;
   const stage = sctx.deps.host.stage();
   let largest = 0;
@@ -49,7 +57,8 @@ function largestOnScreen(sctx: SyncCtx, entities: ReadonlySet<Entity>, pxPerUnit
   for (const entity of entities) {
     const view = state.views.get(entity);
 
-    if (view === undefined || view.held || view.placeholder || hiddenOnScreen(view)) continue;
+    if (view === undefined || view.wantKey !== key || view.held || view.placeholder) continue;
+    if (hiddenOnScreen(view)) continue;
     if (!underStage(view.object, stage)) continue;
 
     const { a, b, c, d } = view.object.worldTransform;
@@ -65,8 +74,9 @@ function largestOnScreen(sctx: SyncCtx, entities: ReadonlySet<Entity>, pxPerUnit
 
 /**
  * The dev check of the drawn size, after the stage pass of a drawn frame: returns at once inside a second of the last
- * walk; else walks every key some view draws, and warns once for a key whose texture has a limit (`drawnLimits`) and
- * a view on the stage drawn more than 5 % above it. Allocates nothing while no key warns.
+ * walk; else walks every key some view draws, and warns once for a key whose texture has a limit (`drawnLimits`; the
+ * small copy of a picture with two sizes has its small size, spec 37) and a view on the stage that draws that texture
+ * more than 5 % above it. Allocates nothing while no key warns.
  *
  * @param sctx - Domain context of the sync module.
  * @param now - The engine's clock (`clock.now()`), ms.
@@ -93,7 +103,7 @@ export function checkDrawnSize(sctx: SyncCtx, now: number): void {
 
     if (texture === undefined || limit === undefined) continue;
 
-    const units = largestOnScreen(sctx, entities, pxPerUnit);
+    const units = largestOnScreen(sctx, key, entities, pxPerUnit);
 
     if (units <= limit * DRAWN_SLACK) continue;
 

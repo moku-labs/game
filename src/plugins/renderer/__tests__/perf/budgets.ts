@@ -258,6 +258,17 @@ export const BUDGET = {
   // asked of the providers, a limit read from the weak map, a parent walk and the world transform read per view
   // (a walk of the `[key, set]` entries measured 640 B: one array a key).
   drawnWalk: 0,
+  // Change 2026-11-30-two-sizes-1b T17: the same walk with pair views (spec 37): 10 keys, half the views on the small
+  // copy, half wanting the large one, loaded for 5 keys and not for the other 5. New: a view that wants another copy
+  // than the walked key is passed over by one compare; the small copy's limit is read from its pair.
+  drawnWalkPairs: 0,
+  // Change 2026-11-30-two-sizes-1b T18: the pick of 200 pair views under a chain of 3, 8 or 15 links with rests, each
+  // keeping its result. New: one rest read a link through the frozen copy `restOf` keeps (spike P22 S4: 0 B steady),
+  // one scratch layout, no entry of `byKey` touched.
+  pickBoard: 0,
+  // T18: the alpha tween of a sprite that wants its large copy while it is not loaded: two lookups a write, the large
+  // key then the small. New.
+  spriteFallbackTween: 0,
   // F59: a pass that syncs a hollow frame whose value stood (its NineSlice in the change set, nothing of it changed).
   // New, measured 0 B: the borders, the outline's shape and the clip's box of the write are written in place (before,
   // a nine-slice write made a texture answer, a borders object, a hit box, an outline shape and a clip value).

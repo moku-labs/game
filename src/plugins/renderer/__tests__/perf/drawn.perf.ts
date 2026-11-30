@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BUDGET, NOISE } from "./budgets";
-import { drawnBoard } from "./drawn-fixtures";
+import { drawnBoard, drawnPairBoard } from "./drawn-fixtures";
 import { bytesPerCall } from "./fixtures";
 
 // ---------------------------------------------------------------------------
@@ -15,5 +15,13 @@ describe("the dev check of the drawn size", () => {
     const walk = await drawnBoard();
 
     expect(bytesPerCall(walk)).toBeLessThanOrEqual(BUDGET.drawnWalk + NOISE);
+  });
+
+  // Bug: a view of a pair is measured through a lookup that builds a key or reads a limit through a new object
+  // (change 2026-11-30-two-sizes-1b T17).
+  it("allocates nothing for a walk over 200 pair views, a large copy loaded or not", async () => {
+    const walk = await drawnPairBoard();
+
+    expect(bytesPerCall(walk)).toBeLessThanOrEqual(BUDGET.drawnWalkPairs + NOISE);
   });
 });

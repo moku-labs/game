@@ -33,7 +33,7 @@ Pure, made with the `component()` helper of `world`, exported from the package r
 | Component | Defaults | Meaning |
 |---|---|---|
 | `Transform({ x, y, rotation, scale, pivot })` | `0, 0, 0, 1, { x: 0, y: 0 }` | Reference units, radians, uniform scale. Relative to the `Parent` when there is one. `pivot` is the local point the view turns and scales around; `x`, `y` is where it lands. Optional `scaleX`, `scaleY` stretch one axis on top of `scale` (drawn `scale × scaleX` wide); they are not in the defaults, so a view that sets neither has no key for them in a snapshot, and a missing factor counts as 1 (`Transform({ scaleX: 0.01 })` is a ribbon that starts flat). A negative factor mirrors the view. |
-| `Sprite({ texture, tint, alpha, anchor, width, height, fit, blend? })` | `"", 0xffffff, 1, { x: 0.5, y: 0.5 }, 0, 0, "fill"`; `blend` absent (read as `"normal"`) | `texture` is an asset key. `width`/`height` are the box in reference units; 0 keeps the texture's own size on that axis. `fit` is `"fill"`, `"contain"` or `"cover"`. `alpha` fades the quad and the entity's children. `blend: "add"` or `"screen"` lays the quad over what is under it (see "Blend"). |
+| `Sprite({ texture, tint, alpha, anchor, width, height, fit, blend?, detail? })` | `"", 0xffffff, 1, { x: 0.5, y: 0.5 }, 0, 0, "fill"`; `blend` absent (read as `"normal"`), `detail` absent (the renderer picks) | `texture` is an asset key. `width`/`height` are the box in reference units; 0 keeps the texture's own size on that axis. `fit` is `"fill"`, `"contain"` or `"cover"`. `alpha` fades the quad and the entity's children. `blend: "add"` or `"screen"` lays the quad over what is under it (see "Blend"). `detail: "small"` or `"large"` picks the copy of a picture with two drawn sizes (see "Two sizes of one picture"). |
 | `NineSlice({ texture, width, height, alpha, tint, debug, clip, hollow?, blend? })` | `"", 0, 0, 1, 0xffffff, false, false`; `hollow` and `blend` absent (read as `false` and `"normal"`) | Size in reference units; the borders come with the texture (`defaultBorders`, copied on every write, 0 when the texture has none). `debug: true` draws the slice outline over it. `clip: true` masks the children of the entity to the `width × height` box, as `Shape.clip` does: a filled rectangle in the wrapper, never drawn, redrawn on a size change. The panel itself is never masked. `alpha` fades the panel and the entity's children. `hollow: true` draws the rim alone, the eight border cells and never the centre (see "Hollow nine-slices"); the hit box stays the whole panel. `blend: "add"` or `"screen"` lays the panel, filled or hollow, over what is under it (see "Blend"). |
 | `Parent({ entity })` | `0` | "Moves with its parent". It never decides draw order between layers. |
 | `Display({ object })` | `undefined` | The game owns a Pixi object. Never pooled, never destroyed by `sync`. `effects` places its particle containers through it, on entities it owns. |
@@ -71,6 +71,42 @@ sprite that shows it. It is freed when the last of them lets go (it leaves, or i
 `fit` changes), with its base texture (`textures.destroy`), or when the renderer stops. A resized
 cover sprite therefore keeps one crop, not one per size. A key without a texture draws the magenta
 placeholder at the box, 64 x 64 on an axis without a size.
+
+### Two sizes of one picture
+
+A picture a game declares with two drawn sizes (`drawn: { "items/*.png": [42, 128] }`, see the assets README) has a
+small copy under its key `<k>` and a large copy under the internal key `<k>#large` in the lazy bundle `<b>@large`. The
+assets plugin makes the small copy with `textures.create(image, { pair: { small, large: "<k>#large" } })` (or
+`slice`); the renderer keeps the pair beside the texture and picks, per `Sprite` view, which copy it draws (spec 37):
+
+- `detail: "large"` draws the large copy, `detail: "small"` the small one.
+- Without `detail`, the size the view is drawn at rest decides: its rest box (`projection.restOf(entity, Sprite)`,
+  else its `Sprite`) laid out over the texture as `fit` lays it, the longer side times the larger stretch
+  (`max(width, height) × max(sx, sy)`), times the rest scale `max(|scale × scaleX|, |scale × scaleY|)` of the view
+  and of each `Parent` ancestor (`projection.restOf(…, Transform)`, else its `Transform`; at most 60 links). The
+  viewport's scale is not counted: the size is in units. Above 1.1 times the small size the view wants the large
+  copy: with small 42, a view at 46.2 units draws the small copy and one at 46.3 the large. A 200 x 100 picture
+  covering a 44 x 44 box is drawn 88 units wide.
+
+The pick runs when the view is built, when its key resolves again (a bundle loads or unloads, a hot swap), when its
+`texture` or its `detail` changes and when it is hung under another parent; never per frame, and it allocates nothing.
+A view whose rest size changes later keeps its copy until one of these. A `NineSlice` never picks, and a key with one
+size ignores `detail`.
+
+A view that wants the large copy draws the small one until `<b>@large` is loaded, with no placeholder and no warning,
+then sharpens in the pass of the load: both copies answer the same source size, so the box, the anchor and the hit box
+stay as they were. A view is tracked under `<k>` always and under `<k>#large` only while it wants the large copy, so
+`textures.used(["<k>#large"])` is true while a window shows it and false once only board items draw the small copies:
+the assets plugin then lets `<b>@large` go. The crop of a `"cover"` sprite is cached under the key of the copy it is
+cut from. The dev check of the drawn size measures each view against the copy it draws (the small one against its
+small size, the large one against its own `drawn`) and skips a view that draws the small copy in place of the large
+one. What reads `<k>` directly (particles, filter inputs, images inside a text, the leave loader) gets the small copy.
+
+```tsx
+// The item window always shows the sharp bow; the board's items pick by their size.
+world.ecs.spawn(owner, [Layer({ name: "ui" }), Transform(), Sprite({ texture: "board.items.bow", width: 56, height: 56, detail: "large" })]);
+<image texture={keys.items.bow} detail="large" />
+```
 
 ### Blend
 
@@ -212,9 +248,9 @@ internal markup: select them by nothing, set the properties instead.
 | `boundsOf(entity)` | The axis-aligned bounds, in reference units, of the four corners of the view's hit box brought through its `Transform` and `Parent` chain, rotation included. `undefined` without a view, for a view in no tree, hidden or at an effective alpha of 0.01 or less, and for bounds without area (a scale of 0 too), so a located element is one the player sees. A fresh object. Inert: `undefined`. The `game.locate` source of `ui` and the legend of `capture()` read it. |
 | `hitBoxOf(entity)` | The very box `hitTest` tests for the view, in the entity's own units, before the `Transform` and the `Parent` chain: `{ x: -32, y: -32, width: 64, height: 64 }` for a 64 x 64 `Sprite` with the default anchor, `{ x: 0, y: 0, width: w, height: h }` for a `Shape`. A fresh object; `undefined` without a view. `input` fits the circle of a trace in it. |
 | `textures.provide(fn)` | Adds a provider to the chain; the newest is asked first. Returns the remover. Works while inert. |
-| `textures.create(image, { nine?, mips?, size?, drawn? })` | Makes a Pixi texture, so `assets` never imports Pixi. `nine` is left, top, right, bottom in pixels. `size` is the size it answers when the packer wrote the image smaller; `drawn` feeds the dev warning of the drawn size (see "Slices of an atlas page"). `mips: true` uploads it with its full mip chain (`Texture.from({ resource, autoGenerateMipmaps: true })`), for a texture its bundle's `mipmaps` selects; it costs about a third more. Once uploaded it stays on the GPU until `textures.destroy`: Pixi's collector leaves it alone (F129). An `ImageBitmap` is closed once Pixi has it on the GPU (see "Decoded images"): the caller must not use it after the first drawn frame. Throws while the renderer does not draw. |
+| `textures.create(image, { nine?, mips?, size?, drawn?, pair? })` | Makes a Pixi texture, so `assets` never imports Pixi. `nine` is left, top, right, bottom in pixels. `size` is the size it answers when the packer wrote the image smaller; `drawn` feeds the dev warning of the drawn size (see "Slices of an atlas page"); `pair` marks the small copy of a picture with two drawn sizes (see "Two sizes of one picture"). `mips: true` uploads it with its full mip chain (`Texture.from({ resource, autoGenerateMipmaps: true })`), for a texture its bundle's `mipmaps` selects; it costs about a third more. Once uploaded it stays on the GPU until `textures.destroy`: Pixi's collector leaves it alone (F129). An `ImageBitmap` is closed once Pixi has it on the GPU (see "Decoded images"): the caller must not use it after the first drawn frame. Throws while the renderer does not draw. |
 | `textures.createCompressed({ width, height, levels, frameWidth, frameHeight }, { nine?, mips?, size?, drawn? })` | Makes a texture from ASTC 4×4 levels (`CompressedFile`, a root type): `width` × `height` is the padded level 0 (a multiple of 4), `levels[0]` the largest, each `ceil(w/4) × ceil(h/4) × 16` bytes, `frameWidth` × `frameHeight` the picture inside it. Pixi's own `CompressedSource` (`astc-4x4-unorm`, premultiplied alpha, level count from `levels.length`), which Pixi 8.22 uploads as it is: no uploader is replaced and no Pixi table is written. The texture draws the frame `(0, 0, frameWidth, frameHeight)`; `nine` and `size` as in `create`, the frame kept (`size` larger than the frame makes it answer `size`, so a picture drawn-size shrank answers its source size). The source counts as art, the collector leaves it alone, and its level bytes are freed after the first upload (see "Decoded images"). `mips` is not read: the chain is the `levels` themselves. Throws while the renderer does not draw. |
-| `textures.slice(page, { x, y, width, height, offsetX?, offsetY?, origWidth?, origHeight?, sourceWidth?, sourceHeight? }, { nine?, drawn? })` | Cuts a texture out of an atlas page for `assets`: a wrapper over the page's source, its frame in page pixels offset by the page's own frame, `nine` as in `create`. A trimmed frame (all four of `offsetX`, `offsetY`, `origWidth`, `origHeight`; an incomplete set counts as none) gets `orig = (0, 0, origWidth, origHeight)` and `trim = (offsetX, offsetY, width, height)`: `width`/`height` answer the original size (F198). A frame packed smaller (`sourceWidth`, `sourceHeight`) answers its source size. Throws while the renderer does not draw, when the frame does not fit in the page, and when a trimmed frame does not fit in its original. See "Slices of an atlas page". |
+| `textures.slice(page, { x, y, width, height, offsetX?, offsetY?, origWidth?, origHeight?, sourceWidth?, sourceHeight? }, { nine?, drawn?, pair? })` | Cuts a texture out of an atlas page for `assets`: a wrapper over the page's source, its frame in page pixels offset by the page's own frame, `nine`, `drawn` and `pair` as in `create`. A trimmed frame (all four of `offsetX`, `offsetY`, `origWidth`, `origHeight`; an incomplete set counts as none) gets `orig = (0, 0, origWidth, origHeight)` and `trim = (offsetX, offsetY, width, height)`: `width`/`height` answer the original size (F198). A frame packed smaller (`sourceWidth`, `sourceHeight`) answers its source size. Throws while the renderer does not draw, when the frame does not fit in the page, and when a trimmed frame does not fit in its original. See "Slices of an atlas page". |
 | `textures.destroy(texture)` | `texture.destroy(true)`; a slice `destroy(false)`, the wrapper only. The crops cut from it go too. Twice is a no-op. Before a source goes, the `change` listeners of the source and of its style are removed: Pixi 8.22 keeps batch bind groups forever, and each would warn `[BindGroup] ... destroyed while still bound to a shader`. |
 | `textures.invalidate(keys)` | Every view with one of these keys resolves again in the next pass; the pooled objects of these keys are destroyed at once (sprites, nine-slices, hollow nine-slices). No-op while inert. |
 | `textures.used(keys)` | `true` when a view draws at least one of these asset keys (F184): the table `invalidate` reads, every sprite and nine-slice view with a texture key, shown or hidden, the magenta placeholder of an unanswered key included. `assets` asks before the budget unloads a bundle. `false` for `[]` and while inert. Reads by index, allocates nothing. Particles, filter inputs, inline images in text and the leave loader take textures without a view of this table: they do not count. |

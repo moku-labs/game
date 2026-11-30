@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { alloc } from "../../../../../tests/perf/alloc";
 import { NOISE_BYTES } from "./budgets";
-import { setRestFixture } from "./fixtures";
+import { equalRestFixture, setRestFixture } from "./fixtures";
 
 // ---------------------------------------------------------------------------
 // Change 2026-11-26-f244-peek-pool, slice 1, step 6: `projection.setRest` of a plain pose that moved writes the
@@ -15,6 +15,20 @@ describe("world: setRest of a moved plain pose, heap bytes per call", () => {
     const bytes = alloc(setRestFixture());
 
     await annotate(`setRest of a moved pose: ${bytes} B`);
+    expect(bytes).toBeLessThanOrEqual(NOISE_BYTES);
+  });
+});
+
+// Change 2026-11-30-two-sizes-1b (R7, T21): an equal `setRest` keeps the frozen copy, so the `restOf` after it makes
+// none. Before the change every `setRest` cleared it and the next read built it again (80 B, spike P22 S4).
+describe("world: setRest of an equal pose, then restOf, heap bytes per pair of calls", () => {
+  it("hands out the same frozen copy and allocates nothing", async ({ annotate }) => {
+    // Bug caught: the copy is cleared by a `setRest` that moved no field, and each read after it builds a new one.
+    const fixture = equalRestFixture();
+    const bytes = alloc(fixture.call);
+
+    await annotate(`setRest of an equal pose + restOf: ${bytes} B`);
+    expect(fixture.sameCopy()).toBe(true);
     expect(bytes).toBeLessThanOrEqual(NOISE_BYTES);
   });
 });

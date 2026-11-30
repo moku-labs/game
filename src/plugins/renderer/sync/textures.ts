@@ -164,6 +164,28 @@ function noteDrawn(state: SyncState, texture: PixiTexture, drawn: number | undef
 }
 
 /**
+ * Notes the pair of a small copy (spec 37): the small size and the key of the large copy, for the pick of a `Sprite`
+ * view, and the small size as its drawn limit, which the dev check measures the small copy against. A texture made
+ * without `pair` notes nothing.
+ *
+ * @param state - The sync branch of the plugin state.
+ * @param texture - The texture of the small copy, at the size it answers.
+ * @param options - The options it was made with.
+ */
+function notePair(
+  state: SyncState,
+  texture: PixiTexture,
+  options: CreateTextureOptions | undefined
+): void {
+  const pair = options?.pair;
+
+  if (pair === undefined) return;
+
+  state.pairs.set(texture, pair);
+  noteDrawn(state, texture, pair.small);
+}
+
+/**
  * Tells whether a loose image needs a wrapper that answers another size: the packer wrote it smaller than `size`, so
  * it is no larger than `size` on either axis and smaller on at least one.
  *
@@ -197,8 +219,8 @@ function isPackedSmaller(
  *
  * @param sctx - Domain context of the sync module.
  * @param image - The decoded image.
- * @param options - Nine-slice borders in pixels, whether Pixi generates the mip chain, the size the texture answers
- *   and its drawn size.
+ * @param options - Nine-slice borders in pixels, whether Pixi generates the mip chain, the size the texture answers,
+ *   its drawn size and the pair of a small copy (spec 37).
  * @returns The new texture.
  * @throws {Error} When the renderer does not draw.
  */
@@ -229,6 +251,7 @@ export function createTexture(
 
   if (nine === undefined && !grows) {
     noteDrawn(state, base, options?.drawn);
+    notePair(state, base, options);
 
     return base;
   }
@@ -242,6 +265,7 @@ export function createTexture(
   // Only the source of the wrapper is kept, so the wrapper itself goes; the source stays.
   base.destroy(false);
   noteDrawn(state, wrapped, options?.drawn);
+  notePair(state, wrapped, options);
 
   return wrapped;
 }
@@ -293,6 +317,7 @@ export function createCompressed(
   });
 
   noteDrawn(state, texture, options?.drawn);
+  notePair(state, texture, options);
 
   return texture;
 }
@@ -430,7 +455,7 @@ function trimOf(
  * @param sctx - Domain context of the sync module.
  * @param page - The page texture.
  * @param frame - The frame in page pixels, with the four trim fields when it was trimmed.
- * @param options - Nine-slice borders, in pixels.
+ * @param options - Nine-slice borders, in pixels, its drawn size and the pair of a small copy.
  * @returns The slice.
  * @throws {Error} When the renderer does not draw, and when the frame does not fit in the page or
  *   a trimmed frame not in its original.
@@ -466,14 +491,16 @@ export function sliceTexture(
 
   sctx.ctx.state.sync.slices.add(slice);
   noteDrawn(sctx.ctx.state.sync, slice, options?.drawn);
+  notePair(sctx.ctx.state.sync, slice, options);
 
   return slice;
 }
 
 /**
- * The cache key of one crop: the asset key and the box it covers.
+ * The cache key of one crop: the key of the copy drawn and the box it covers, so the crops of the two copies of a
+ * picture with two sizes never share an entry (spec 37).
  *
- * @param key - The asset key.
+ * @param key - The asset key of the texture drawn: `<k>`, or `<k>#large` for a large copy.
  * @param width - Width of the box.
  * @param height - Height of the box.
  * @returns The key of the crop.
@@ -568,7 +595,7 @@ function trimmedCrop(pixi: PixiModule, base: PixiTexture, trim: HitBox, crop: Hi
  *
  * @param sctx - Domain context of the sync module.
  * @param entity - The entity that shows the crop.
- * @param key - The asset key the base was resolved for.
+ * @param key - The asset key the base was resolved for: the key of the copy drawn.
  * @param base - The texture the key resolves to.
  * @param box - The box the sprite covers, which names the crop.
  * @param box.width - Width of the box.
