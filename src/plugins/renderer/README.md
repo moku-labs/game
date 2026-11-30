@@ -444,7 +444,7 @@ See "Shots of the frame".
 | `stats()` | `{ fps, drawn, frameMs, textures, textureMb, textureMbSplit: { art, text, targets, kept, other, idle: { targets, kept } }, views, pooled, renderPasses, renderPassesMax, canvasPasses, canvasPassesMax, kept, sources }`, plus `drawCalls`, `redraws` and `rebuilds` in a dev or debug build, and `counts` (the live object counts, see "Live object counts") in an agent build, a fresh object. Inert: all 0, `kept` `{ pictures: 0, mb: 0, retakes: 0, evicted: 0, refused: 0 }`, `sources` `{ count: 0, takes: 0, mb: 0, mpx: 0 }` (also for a game without a `Source`). |
 | `monitor.stream(listener)` | Agent builds: the performance log, line by line (see "The log"). The unsubscribe; a second call does nothing. Without the flag the listener is never called. |
 | `monitor.frames()` | The frame ring: typed-array columns written in place, the same object every call; `ring.read(into, cursor)` copies the new frames into the caller's arrays without allocating. Capacity 0 without the flag. |
-| `monitor.mark(label)`, `monitor.event(name, detail?)` | Agent builds: a mark, an event at the frame it happens in (`scene`, `scene:build` at the start of a scene built aside, `bundle`, `switch`, the editor's `command`, `recorder`, `devtools`, …). Nothing otherwise. |
+| `monitor.mark(label)`, `monitor.event(name, detail?)` | Agent builds: a mark, an event at the frame it happens in (`scene`, `scene:build` at the start of a scene built aside, `bundle`, `switch`, the editor's `command`, `recorder`, `devtools`, …). A `bundle` event with `action: "file"` (one file of a load, see the assets README) marks no frame and gets `boot` from the monitor: `true` before the first drawn frame. Nothing otherwise. |
 | `monitor.beginAgent()`, `monitor.endAgent()` | For engine plugins and the editor's page agent. Agent builds: bracket the agent's own work, measured as the `agent` phase, left out of the spike rule and handed to `time.chargeAgent`. A nested begin and a lone end are ignored. |
 | `monitor.setResolution(n \| undefined)` | Every build: draws at `n` from the next frame; `undefined` goes back to the policy (see "Resolution"). Answers the resolution of the next frame. |
 | `monitor.counts.register(name, read)` | Agent builds: adds a count to the live object counts, read once a second (see "Live object counts"). A name registered again gets the new reader. At most 16: the 17th throws `[game] Monitor count table is full (16).` The remover; the renderer's `onStop` drops every count. Nothing kept without the flag. |
@@ -619,7 +619,7 @@ rule for both (a 120 fps loop on a 60 Hz panel misses none).
 The monitor's per-frame work is eight sections (`MONITOR_SECTIONS`, root export; the names of the editor's contract),
 each on unless `renderer.monitor.sections` or `monitor.sections({ … })` switches it off: `gpu` (the GPU timer),
 `passes` (the pass ring and its stencil count, and the draws, filter applies, uploads, instruction rebuilds and render
-targets the counting classes count), `shaders` (the pipeline compiles and shader modules), `problems` (the problem
+targets the counting classes count, and the uploads one by one, see "Upload events"), `shaders` (the pipeline compiles and shader modules), `problems` (the problem
 rules' accumulators and their judgment), `memory` (the heap read of every frame and its `gc?` hint), `systems` (the time
 of every world system), `nodes` (the change marks of the frame and its draw reason) and `longFrames` (the long frames the
 browser reports). A section off skips its part of the commit and its counting increments (one bit test each); its ring
@@ -682,8 +682,8 @@ measured on this build or backend" is `null`, never 0.
 | `edge` | At a flush, after the sample: one per flow edge the frames of the second took (see "Flow edges"). |
 | `spike` | At a flush, once its GPU time landed or a flush later: the frame's record, systems, compiles, filters per kind, passes with GPU time, kind and label and their detail (see "Pass detail"), the flow edges counted in the frame (`edges`), the long frames around it. |
 | `longFrame` | When the observer delivers one. |
-| `event` | As it happens: `resolution`, `device-lost`, `device-restored`, `pause`, `resume`, `display` (a resize, a restore, a turn, or a display rate `time` learned: the `PerfDisplay` of the moment, with `hz`, `time.rate().displayHz` or `null`), `compile`/`upload` (at a flush), `shader` and `problem` (at a flush, see below), `debug` (`{ overdraw }`, when the overdraw switch moves), `sections` (`{ on, off }`, when a switch changes them), `rate` (every `time:rate`, the payload as its detail), `scale` (a `time:rate` that moved the render scale: `{ from, to, reason, fps }`), and every `monitor.event` call. |
-| `mark` | `monitor.mark(label)`, and an auto mark when the flow rests on a new path. |
+| `event` | As it happens: `resolution`, `device-lost`, `device-restored`, `pause`, `resume`, `display` (a resize, a restore, a turn, or a display rate `time` learned: the `PerfDisplay` of the moment, with `hz`, `time.rate().displayHz` or `null`), `compile`/`upload` (at a flush), `shader`, `upload` per texture upload and `problem` (at a flush, see below), `debug` (`{ overdraw }`, when the overdraw switch moves), `sections` (`{ on, off }`, when a switch changes them), `rate` (every `time:rate`, the payload as its detail), `scale` (a `time:rate` that moved the render scale: `{ from, to, reason, fps }`), and every `monitor.event` call. |
+| `mark` | `monitor.mark(label)`, an auto mark when the flow rests on a new path, and once each the auto boot marks `boot:<phase>` (see "Boot marks"). |
 | `thermal` | Every `time:thermal` reading of the native shell. |
 
 The engine sends nothing anywhere: the listener decides (the editor's page agent posts the lines to
@@ -720,6 +720,36 @@ one `shader` event, `ShaderEventDetail`: `{ what: "compile" | "module", label, m
 during: { pass, filter, owner, view } }`, `boot: true` up to the first drawn frame (a listener that
 comes after the boot still gets the records the ring holds). `SHADER_WHATS` lists the values of `what`;
 `variant` and `relink` come later. The `compile { frame, count }` event stays as it was.
+
+#### Upload events
+
+In an agent build the counting texture systems (both backends) time each `onSourceUpdate` with two reads of the page
+clock while the `passes` section is on, and keep one record in a pre-made ring of 512 (typed columns, the key and the
+format by reference; 0 B per upload, `upload-record.perf.ts`). At each flush with a listener every record not sent
+yet becomes one `upload` event, boot frames included:
+`{ key, mb, ms, width, height, format, frame, boot }`. `key` is the source's `label`, which `assets` sets to the
+asset key (the page id for an atlas page); `"target"` for a render target (`mb` 0: it sends no pixels), `"text"` for
+a page `sync` marked as text without a label, `"other"` for the rest (Pixi's own canvases among them). `mb` as the
+per-frame count reckons it (4 bytes a pixel, a compressed source by its levels), `ms` the CPU time of Pixi's
+upload, `frame` the frame it ran in (between frames: the next one), `boot` true up to the first drawn frame, as for
+`shader`. When the ring overwrote records no flush had sent, one `upload` event `{ lost }` comes first. The per-frame
+`upload { frame, mb }` event stays as it was.
+
+#### Boot marks
+
+Each boot phase is written once as an auto `mark` line `boot:<phase>`, its `t` the epoch of the phase, at the first
+flush with a listener after the first scene frame (a phase that never came is never written):
+
+| Label | The moment |
+|---|---|
+| `boot:page` | The page's `moku:script` mark, else `moku:main`. |
+| `boot:engine-start` | `moku:init-start`, before `app.init`. |
+| `boot:assets-ready` | `moku:assets-ready`: `assets` marks it once its `boot` tier is in. |
+| `boot:first-scene-frame` | The end of the first drawn frame after the first `scene` event. |
+| `boot:first-input` | The end of the first drawn frame, from the first scene frame on, at which the flow rests at a gate (`flow:rest`) and took no edge since: the first frame a tap can be answered. A guide's input lock is not read. |
+
+There is no `boot:webview`: the native shell gives the page no WebView-ready time. Once both frame phases are known
+the commit checks one flag a frame.
 
 #### Problems
 
