@@ -82,6 +82,7 @@ await fx(ready("ep01.memory")); // { kind: "ready", payload: { bundles: ["ep01.m
 | Names | A bundle name is the feature name, or starts with `feature.`. Anything else is a scanner error. A sub-feature's name is its inner folder name: `features/episodes/ep01/assets.ts` declares `ep01` and `ep01.*`, never `episodes.ep01`, and its parent cannot declare `ep01`. |
 | `release` | `"budget"` (the default, written as nothing) or `"leave"`: also unloaded at the next rest once its feature left, or once a scene that named it finished its exit (Preload and budget). `"leave"` on `boot` or `core` is a scanner error; any other value too. `defineBundles` copies it. |
 | `mipmaps` | `true` (every texture of the bundle) or globs relative to `assets/` (`["items/**"]`); a glob of one bundle marks its own files only, and a glob that matches no texture is a note. Any other value is a scanner error. A mipmapped texture is uploaded with its full chain, costs about a third more and stays loose in a pack. `defineBundles` copies the list. |
+| `astc` | `true` or globs relative to `assets/`, read like `mipmaps`: the pictures that also ship as ASTC 4×4 (a quarter of the GPU memory on a phone). Never an fx texture. A marked picture is always loose in a pack, gets a `.webp` and a `.ktx2`, and needs ARM astcenc to pack (or `--no-astc`); a device without ASTC loads its WebP. `defineBundles` copies the list. See "ASTC 4×4". |
 | `files` | A bundle with `files` takes the matching files out of the feature's default bundle. A file matched by two bundles is a scanner error naming both bundles. |
 | Layers | A folder under the root scanned like one more feature, under a mapped name: `--layer shared=ui` (`layers: { shared: "ui" }` for `scanAssets`) reads `shared/assets.ts` and `shared/assets/` exactly as `features/ui/` would be read, so every key and bundle stays `ui.*`. The layer's `assets.ts` names its bundles after the mapped name. |
 
@@ -230,12 +231,13 @@ The dev manifest of `bun run assets:keys` is version 1: loose files, straight fr
 | `pages` | A font only: the page images of its `.fnt`, in declaration order, each with `path`, `width`, `height` and `mb`. A page has no key: it belongs to the font. |
 | `mb` | Estimated memory: `width × height × 4 / 1 048 576` for a texture, the sum of the pages for a font, the file size for audio. A texture with `mips` counts every level of the chain Pixi builds: `floor(log2(max(width, height))) + 1` levels, each side halved and floored, never below 1 px (256 × 128 is 0.167 instead of 0.125). Rounded to 3 decimals; the bundle `mb` is the sum. |
 | `mips` | `true` on a texture its bundle's `mipmaps` selects: uploaded with `autoGenerateMipmaps`. Never on an atlas frame. Any other value reads as absent. |
+| `astc` | `true` in a scan: the picture is marked by its bundle's `astc`. In a packed manifest `{ path, mb, width, height }`: its KTX2, the block MB of all its levels and the encoded content size. Anything else (a path that is not a string, a negative `mb`, a size that is not a whole number above 0) reads as absent, and the file loads its WebP. The manifest `version` is unchanged. |
 | `drawn` | Optional, on a texture a `drawn` glob of its bundle or a `{max=N}` in its name matched: the largest size it is drawn at, in units of its longer side (`{ perUnit: p }` is written as `max(width, height) / p`). The pack reads it with `assets.density`; the dev warning reads it too (see "Drawn size"). Not a number above 0 reads as absent. |
 | `parent`, `dir` | A sub-feature's bundle only: its parent feature and its owner folder relative to the scan root (`"features/episodes/ep01"`). A top-level feature's and a layer's bundle carry neither, so a flat game's manifest keeps its bytes. |
 | `release` | `"leave"` only; absent means `"budget"`, and any other value reads as absent (the scanner refuses a wrong one). |
 | `nine` | Optional, always four numbers, whichever of the three tag forms wrote them. Passed to `createTexture` as the tuple `[left, top, right, bottom]`. |
 | `atlas` | `{ page, x, y, width, height }`, and for a trimmed file `offsetX`, `offsetY`, `origWidth`, `origHeight` after them (see "Manifest v2"): the file is cut out of the page of its bundle with that id. Written by the packer. |
-| Order | Bundles sorted by name, files sorted by key. A bundle writes `feature`, `parent`, `dir`, `tier`, `release`, `mb`, `pages`, `files`; a texture `key`, `path`, `width`, `height`, `mb`, `mips`, `nine`, `drawn`, `atlas`; a field it does not carry is left out. Unknown fields are ignored. |
+| Order | Bundles sorted by name, files sorted by key. A bundle writes `feature`, `parent`, `dir`, `tier`, `release`, `mb`, `pages`, `files`; a texture `key`, `path`, `width`, `height`, `mb`, `mips`, `astc`, `nine`, `drawn`, `atlas`; a field it does not carry is left out. Unknown fields are ignored. |
 
 ## Manifest v2
 
@@ -648,6 +650,7 @@ atlas pages with `--pack <dir>`:
 | `--keys <file>` | Written as in a dev run, same bytes: keys do not change between the two modes. The strings compile runs as in a dev run. |
 | `--density <n>` | A number above 0, else `[game] assets: "--density" needs a number above 0.`: the canvas px a unit the pack is made for. Without it nothing is shrunk. `moku-game` passes it from `assets.density` of the game config. A dev run ignores it. See "Drawn size". |
 | `--no-cache` | Skips the cache, reads and writes. |
+| `--no-astc` | Packs the pictures marked by `astc` as WebP only (still loose): no `.ktx2`, no `astc` in the packed manifest, no astcenc needed. `moku-game pack --no-astc` and `moku-game build --no-astc` pass it. See "ASTC 4×4". |
 | `--check` | Refused with `--pack`: `[game] assets: "--pack" writes files; drop "--check".` Exit 1. |
 | `--layer <folder>[=<name>]` | Repeatable, goes with every mode. Scans `<root>/<folder>/` like one more feature under `<name>` (`<folder>` alone maps to itself). Refused before anything runs, exit 1: no value, `[game] assets: "--layer" needs "<folder>[=<name>]".`; an empty side or two `=`, `[game] assets: "--layer shared=" needs a folder and a name: "<folder>[=<name>]".`; a folder twice, `[game] assets: "--layer" names the folder "shared" twice.` A folder that is missing is a warning, so a typo does not drop the keys in silence. A folder with `/`, `\` or `.`, the features folder, a name with `.`, a name that is also a feature folder and two layers on one name are scan problems. |
 
@@ -665,6 +668,7 @@ pack stops with `[game] assets: "--pack" needs sharp.\n  Run "bun add -d sharp".
 | Loose by size | A `main` texture with a header side above `LOOSE_SIDE` (1018 px) stays a file of its own and is not laid out; the cap is far below a page (2042 px), so a `main` texture always fits one. The header size decides the group, so a cache hit decodes nothing. |
 | Loose by mipmaps | A texture with `mips` stays a file of its own, whatever its key or size: Pixi builds the full chain, and from the second level on the neighbours on a page would bleed into it. The pack check refuses a mipmapped frame. The packed bundle keeps `parent`, `dir` and `release`; a loose mipmapped file keeps `mips` and its chain `mb`. |
 | Groups | Per bundle: `fx` holds the textures whose key's last segment starts with `fx-` (`ui.fx-spark`) or that lie in an `fx` folder (`ui.fx.leaf` from `assets/fx/leaf.webp`), whatever their size (a particle emitter binds one page); `main` holds the other textures. The frames of an animation in `fx/` (`ui.fx.coin-spin.0`) go to `fx` too. A stem named `fx` with no folder (`ui.fx`) is not an fx folder. |
+| Loose by ASTC | A picture marked by `astc` stays a file of its own whatever its size, also with `--no-astc`: its KTX2 cannot be cut from a page. Marking a small picture takes it off its atlas page. |
 | Group of one | Stays loose: an atlas of one file is one request either way. |
 | `fx` pages | Exactly one; more is a problem naming the bundle and the count. |
 | Oversized | A texture that fits no page is a problem naming the key and `2048×2048`, never loose and never a silent drop. A `main` texture above `LOOSE_SIDE` is out of the group before the layout (see "Loose by size"); an `fx` texture is never loose, since an emitter binds one page and a loose `fx` texture would sample the wrong page in silence. |
@@ -695,6 +699,8 @@ dist/assets/
   ui/ui.font-body-7d2c90f1ab.fnt        # font <bundle>/<key>-<hash>.fnt
   ui/ui.font-body-0-c81f3e2d55.png      #   its pages <bundle>/<key>-<n>-<hash>.png
   ui/ui.click-9c4e2b7a10.mp3            # audio <bundle>/<key>-<hash>.mp3, or .m4a for an .m4a
+  album/album.card-01-3b1d55a0c9.webp   # a picture marked by astc: its WebP
+  album/album.card-01-8e41c07d2a.ktx2   #   and its KTX2 <bundle>/<key>-<hash>.ktx2
 ```
 
 The cache lives in `node_modules/.cache/moku-game-pack/` under the working directory: one entry
@@ -714,7 +720,8 @@ The command prints one line per bundle and a closing line through the branded co
 
 `packAssets({ root, manifest, out, manifestFile, cache })` is the same packer as a function on the
 door, for the editor and for tests: it takes the manifest of `scanAssets` and resolves
-`{ manifest, pages, loose, bytes, cacheHits }`.
+`{ manifest, pages, loose, bytes, cacheHits, notes, shrunk, savedMb, astc }`. `density`, `astc: false` and an
+`astcEncoder` of its own (`AstcEncoder` of the door) are optional.
 
 ## Drawn size
 
@@ -786,6 +793,66 @@ animated picture or a larger screen shows that `drawn` is too small.
   slightly lower sharpness.
 
 `moku-game sizes` prints a `drawn` block per bundle from the visual baselines, ready to paste.
+
+## ASTC 4×4
+
+A large picture costs four bytes a pixel on the GPU as a WebP. Marked for ASTC 4×4, it costs one: the pack writes a
+KTX2 file beside its WebP, and a device that draws ASTC (an Android phone or an iPhone under WebGPU) loads the KTX2.
+Every other device loads the WebP, so WebGL, a desktop without ASTC and a broken file keep working.
+
+**Marking.** `astc` of a bundle in `defineBundles` is `true` (every picture of the bundle) or globs relative to
+`assets/`, read like `mipmaps` (the claiming bundle's rule only; `false` and `[]` are no ASTC):
+
+```ts
+export const albumAssets = defineBundles({
+  "album.art.romance-01": { tier: "scene", release: "leave", files: ["art/romance-01/**"], astc: true }
+});
+```
+
+"Large art only" is the game's choice of what it marks (album cards, memory panoramas): a marked picture is always
+packed loose, so a small one marked leaves its atlas page. An fx texture is never marked: `astc: true` skips it, a glob
+that matches it gives the note `the astc glob "<glob>" matches the fx texture "<key>": fx textures stay WebP.`. A glob
+that matches no texture of its bundle is noted as for `mipmaps`. A value that is neither `true`, `false` nor a list of
+globs is a scan problem: `the bundle "<name>" has astc <json>: use true or a list of globs relative to assets/.` The
+scanned manifest marks the file with `astc: true`.
+
+**The encoder.** The pack needs ARM astcenc
+([releases](https://github.com/ARM-software/astc-encoder/releases), not an npm package) on `PATH`: the first of
+`astcenc`, `astcenc-neon`, `astcenc-avx2`, `astcenc-sse4.1`. A pack with a marked picture and no astcenc fails before
+it writes anything:
+
+```
+[game] assets: "astc" in bundle "album.art.romance-01" needs ARM astcenc.
+  Install it from https://github.com/ARM-software/astc-encoder/releases onto PATH, or build with --no-astc.
+```
+
+A pack with no marked picture never looks for it. `--no-astc` (`moku-game pack|build --no-astc`, `astc: false` of
+`packAssets`) writes marked pictures as WebP only, for a machine without astcenc, such as a web deploy.
+
+| Rule | Value |
+|---|---|
+| Levels | The straight pixels the WebP is made from (the shrunk ones when drawn-size shrank the picture), level 0 padded to a multiple of 4 on each side by repeating its last column and row (WebGPU refuses a compressed level 0 that is not), with `mips` the chain down to 1×1 resized by sharp from the straight padded level 0, then every level premultiplied (`c × a / 255`): resizing after the premultiply would brighten soft edges. |
+| Encode | One `astcenc -cl <in.png> <out.astc> 4x4 -thorough -silent` per level, one at a time across the whole pack, in a temp folder removed at the end of the pack. A failing level is a pack problem: `astcenc failed on "<key>" level <i>: <first stderr line>. Check the picture opens, or leave it out of "astc".` |
+| File | KTX2, `vkFormat` 157 (`astc-4x4-unorm`), premultiplied alpha, every level, no supercompression (zstd measured 5 % smaller only), `<bundle>/<key>-<hash>.ktx2`. |
+| Manifest | `astc: { path, mb, width, height }` on the packed file: `mb` is the block bytes of every level (the real GPU cost), `width × height` the encoded content, smaller than the file's own size when drawn-size shrank it. The file's `mb` stays its RGBA size. |
+| Cache | An entry of its own per marked picture (kind `"astc"`), keyed by the versions of sharp and astcenc, the preset, the block, the chain, the scale and the source: a second pack encodes nothing. Unmarked pictures keep their keys. |
+| Summary | `astc: 54 pictures, 41.207 MB of KTX2` after the closing line; with `--no-astc`: `astc: off (--no-astc), 54 marked pictures packed as WebP only`. `PackResult.astc` is `{ pictures, ktx2Mb }`. |
+| Disk | Two files per marked picture: the WebP and the KTX2 (about a byte a pixel). |
+
+**At run time.** The browser io answers `compressed()` from the WebGPU device's `texture-compression-astc`, asked once
+per load. With it, a packed file with `astc` loads its KTX2 through `renderer.sync.textures.createCompressed` (Pixi's
+own `CompressedSource`; the level bytes are freed after the upload); the texture draws the content frame and answers
+the file's source size, exactly as its WebP. Without it, or when the KTX2 is missing, refused by the reader or by the
+renderer, the WebP loads instead; a dev or agent build warns once per key:
+`assets: the ASTC file of "<key>" did not load (<reason>); using WebP.` A cancelled load is not a fallback. An io of
+its own (`AssetsIo`) without `compressed` and `createCompressedTexture` loads WebP, as before. The KTX2 is recognised
+by its identifier, not its content type (a native asset server may serve it as `text/html`); an HTML page served for
+its path is refused by the reader and falls back to the WebP. Dev (`moku-game dev`, the editor, the hot swap) serves
+the sources and never sees a KTX2.
+
+**The budget.** File and bundle `mb` stay RGBA sizes, and `textureBudgetMb` and `usage()` read them: on an ASTC device
+the budget counts a marked picture at four times its real cost, so it evicts earlier than it must. The renderer's
+`stats().textureMb` counts the real size.
 
 ## Strings from the command line
 

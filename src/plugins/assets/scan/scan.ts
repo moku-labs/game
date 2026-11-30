@@ -22,6 +22,7 @@ import { emitKeys, emitManifest } from "./emit";
 import { pagesOfFont } from "./fonts";
 import { bytesMb, HEADER_BYTES, type ImageSize, readImageSize, textureMb } from "./image-size";
 import { assetKindOf, isAssetFile, keyOf, parseTags } from "./keys";
+import { isFxKey } from "./pack/groups";
 
 const TIERS: readonly string[] = ["boot", "core", "scene", "feature", "lazy"];
 
@@ -151,6 +152,10 @@ type FeaturePass = {
   mips: ReadonlyMap<string, MipRule>;
   /** `"<bundle>\n<glob>"` of every mipmaps glob that matched a texture of its bundle. */
   matched: Set<string>;
+  /** Bundle name to the pictures of it marked for ASTC: all of them, or the ones its globs match. */
+  astc: ReadonlyMap<string, MipRule>;
+  /** `"<bundle>\n<glob>"` of every astc glob that matched a texture of its bundle, an fx texture included (A5). */
+  astcMatched: Set<string>;
   /** Bundle name to its drawn globs, in written order. */
   drawn: ReadonlyMap<string, readonly DrawnRule[]>;
   /** `"<bundle>\n<glob>"` of every drawn glob that was the first match of a texture of its bundle. */
@@ -618,7 +623,7 @@ function drawnSpecOf(drawn: unknown): Record<string, DrawnValue> | undefined {
 
 /**
  * Builds the stored spec of a declared bundle: `release` only when it is `"leave"`, `mipmaps`
- * only when it is `true` or a non-empty list (copied), `drawn` only when it has a glob.
+ * and `astc` only when they are `true` or a non-empty list (copied), `drawn` only when it has a glob.
  *
  * @param tier - The checked tier.
  * @param raw - The checked description of the bundle.
@@ -629,6 +634,8 @@ function specOf(tier: Tier, raw: Record<string, unknown>): BundleSpec {
   const mipmaps = raw.mipmaps;
   const globs = Array.isArray(mipmaps) && mipmaps.length > 0 ? mipmaps.map(String) : undefined;
   const drawn = drawnSpecOf(raw.drawn);
+  const astc = raw.astc;
+  const astcGlobs = Array.isArray(astc) && astc.length > 0 ? astc.map(String) : undefined;
 
   return {
     tier,
@@ -636,13 +643,15 @@ function specOf(tier: Tier, raw: Record<string, unknown>): BundleSpec {
     ...(raw.release === "leave" ? { release: "leave" } : {}),
     ...(mipmaps === true ? { mipmaps: true } : {}),
     ...(globs === undefined ? {} : { mipmaps: globs }),
-    ...(drawn === undefined ? {} : { drawn })
+    ...(drawn === undefined ? {} : { drawn }),
+    ...(astc === true ? { astc: true } : {}),
+    ...(astcGlobs === undefined ? {} : { astc: astcGlobs })
   };
 }
 
 /**
  * Reads one declared bundle into the specs of its feature: the bundle-name rule against the owner,
- * the tier, the release, the mipmaps and the drawn sizes. Each failure is one problem (one per bad
+ * the tier, the release, the mipmaps, the astc marks and the drawn sizes. Each failure is one problem (one per bad
  * drawn size), and the bundle is then not recorded.
  *
  * @param scan - State of the scan.
@@ -689,6 +698,16 @@ function readSpec(
   if (!isMipmapsValue(raw.mipmaps)) {
     scan.problems.push(
       `the bundle "${name}" has mipmaps ${JSON.stringify(raw.mipmaps)}: ` +
+        "use true or a list of globs relative to assets/."
+    );
+
+    return;
+  }
+
+  // `astc` takes the shape of `mipmaps`: absent, a boolean or a list of globs (A1, A2).
+  if (!isMipmapsValue(raw.astc)) {
+    scan.problems.push(
+      `the bundle "${name}" has astc ${JSON.stringify(raw.astc)}: ` +
         "use true or a list of globs relative to assets/."
     );
 
@@ -789,20 +808,24 @@ function splitsOf(specs: Map<string, BundleSpec>): Split[] {
 }
 
 /**
- * Builds the mipmaps rules of the declared bundles, sorted by bundle name.
+ * Builds the mipmaps rules, or the astc rules, of the declared bundles, sorted by bundle name.
  *
  * @param specs - The declared bundles of one owner.
- * @returns Bundle name to its rule, for every bundle that declares mipmaps.
+ * @param option - Which option the rules read: `mipmaps` (the default) or `astc`.
+ * @returns Bundle name to its rule, for every bundle that declares the option.
  */
-function mipRulesOf(specs: ReadonlyMap<string, BundleSpec>): Map<string, MipRule> {
+function mipRulesOf(
+  specs: ReadonlyMap<string, BundleSpec>,
+  option: "mipmaps" | "astc" = "mipmaps"
+): Map<string, MipRule> {
   const rules = new Map<string, MipRule>();
 
   for (const [name, spec] of [...specs].toSorted((left, right) => byName(left[0], right[0]))) {
-    const mipmaps = spec.mipmaps;
+    const value = spec[option];
 
-    if (mipmaps === true) rules.set(name, { all: true });
-    else if (mipmaps !== undefined) {
-      rules.set(name, { globs: mipmaps.map(glob => ({ glob, pattern: globToRegExp(glob) })) });
+    if (value === true) rules.set(name, { all: true });
+    else if (value !== undefined) {
+      rules.set(name, { globs: value.map(glob => ({ glob, pattern: globToRegExp(glob) })) });
     }
   }
 
@@ -852,6 +875,71 @@ function noteUnmatchedGlobs(scan: ScanState, pass: FeaturePass): void {
 
       scan.notes.push(
         `the mipmaps glob "${glob}" of the bundle "${bundle}" matches no texture of it.`
+      );
+    }
+  }
+}
+
+/**
+ * Tells whether a texture is marked for ASTC by the bundle that claims it (`astc`), and notes every astc glob of
+ * that bundle it matched, in their own set (A5). An fx texture is never marked: `astc: true` skips it in silence, a
+ * glob that matches it counts as matched and gives one note (A4).
+ *
+ * @param scan - State of the scan, which collects the note.
+ * @param pass - What this owner is read with.
+ * @param bundle - The bundle that claims the texture.
+ * @param relative - POSIX path of the texture inside `assets/`.
+ * @param key - Asset key of the texture.
+ * @returns True when the picture is marked.
+ */
+function wantsAstc(
+  scan: ScanState,
+  pass: FeaturePass,
+  bundle: string,
+  relative: string,
+  key: string
+): boolean {
+  const rule = pass.astc.get(bundle);
+
+  if (rule === undefined) return false;
+
+  const fx = isFxKey(key);
+
+  if ("all" in rule) return !fx;
+
+  let wanted = false;
+
+  for (const { glob, pattern } of rule.globs) {
+    if (!pattern.test(relative)) continue;
+
+    pass.astcMatched.add(`${bundle}\n${glob}`);
+
+    if (fx) {
+      scan.notes.push(
+        `the astc glob "${glob}" matches the fx texture "${key}": fx textures stay WebP.`
+      );
+    } else wanted = true;
+  }
+
+  return wanted;
+}
+
+/**
+ * Notes every astc glob of an owner that matched no texture of its bundle (A3): a typo would leave the art in WebP
+ * in silence.
+ *
+ * @param scan - State of the scan.
+ * @param pass - What the owner was read with, after its files.
+ */
+function noteUnmatchedAstc(scan: ScanState, pass: FeaturePass): void {
+  for (const [bundle, rule] of pass.astc) {
+    if ("all" in rule) continue;
+
+    for (const { glob } of rule.globs) {
+      if (pass.astcMatched.has(`${bundle}\n${glob}`)) continue;
+
+      scan.notes.push(
+        `the astc glob "${glob}" of the bundle "${bundle}" matches no texture of it.`
       );
     }
   }
@@ -1129,7 +1217,7 @@ async function describePages(
 
 /**
  * Reads one asset file into a manifest entry: a texture by its pixels (every level of its chain
- * when it carries mipmaps) and its drawn size (a `{max=N}` tag of its name, else the first `drawn`
+ * when it carries mipmaps), its ASTC mark and its drawn size (a `{max=N}` tag of its name, else the first `drawn`
  * glob of its bundle), a font with its pages, an audio file by its bytes.
  *
  * @param scan - State of the scan.
@@ -1186,6 +1274,7 @@ async function describeFile(
   scan.keyOwner.set(key, file);
 
   const mips = wantsMips(pass, bundle, relative);
+  const astc = wantsAstc(scan, pass, bundle, relative, key);
   // The glob is read even when the name has a size: a glob whose matches all carry one is used.
   const globDrawn = drawnOf(pass, bundle, relative, size);
   const drawn = max ?? globDrawn;
@@ -1197,6 +1286,7 @@ async function describeFile(
     height: size.height,
     mb: textureMb(size.width, size.height, mips),
     ...(mips ? { mips: true } : {}),
+    ...(astc ? { astc: true } : {}),
     ...(nine === undefined ? {} : { nine }),
     ...(drawn === undefined ? {} : { drawn })
   };
@@ -1231,7 +1321,7 @@ async function addFile(scan: ScanState, pass: FeaturePass, relative: string): Pr
 
 /**
  * Reads one feature or layer: its description first, then its fonts, then every file of its
- * `assets/` (never a child owner's), then the notes of its unmatched mipmaps and drawn globs. A sub-feature
+ * `assets/` (never a child owner's), then the notes of its unmatched mipmaps, astc and drawn globs. A sub-feature
  * with resources has its default bundle even with no file, so its lazy strings travel with it.
  *
  * @param scan - State of the scan.
@@ -1260,6 +1350,8 @@ async function scanOwner(scan: ScanState, owner: Owner): Promise<void> {
     fonts,
     mips: mipRulesOf(specs),
     matched: new Set(),
+    astc: mipRulesOf(specs, "astc"),
+    astcMatched: new Set(),
     drawn: drawnRulesOf(specs),
     drawnMatched: new Set()
   };
@@ -1273,6 +1365,7 @@ async function scanOwner(scan: ScanState, owner: Owner): Promise<void> {
   }
 
   noteUnmatchedGlobs(scan, pass);
+  noteUnmatchedAstc(scan, pass);
   noteUnmatchedDrawn(scan, pass);
 }
 

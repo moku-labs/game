@@ -6,6 +6,7 @@
  */
 import { bundleKeys, enforceBudget, releaseAssets } from "./budget";
 import { loadCompanions, unloadCompanions } from "./companions";
+import { readKtx2 } from "./ktx2";
 import {
   fileUrl,
   indexKeys,
@@ -65,6 +66,10 @@ export type Loading = {
   base: string;
   signal: AbortSignal;
   assets: LoadedAssets;
+  /** True when the device draws ASTC 4×4 and the io makes compressed textures: a marked file loads its KTX2. */
+  astc: boolean;
+  /** Tells the developer once per key that a KTX2 did not load and the WebP is used; a no-op in a release build. */
+  warnAstc: (key: string, reason: string) => void;
 };
 
 /** A running load once its atlas pages are on the way: the promise of each page by its id. */
@@ -280,13 +285,16 @@ export function emptyAssets(): LoadedAssets {
  *
  * @param run - The running load.
  * @param path - Path of the file, relative to the folder of the manifest's files.
+ * @param byIdentifier - True for a file the reader recognises by its own bytes (a KTX2): only the status counts, not
+ * the `content-type`, because a native asset server may serve it as `text/html`.
  * @returns The response.
- * @throws {Error} When the file is missing: not ok, or `text/html` for a file that is not html.
+ * @throws {Error} When the file is missing: not ok, or (unless `byIdentifier`) `text/html` for a file that is not html.
  */
-async function fetchFile(run: Loading, path: string): Promise<FetchResponse> {
+async function fetchFile(run: Loading, path: string, byIdentifier = false): Promise<FetchResponse> {
   const response = await run.io.fetch(fileUrl(run.base, path), { signal: run.signal });
+  const missing = byIdentifier ? !response.ok : isMissing(response, path);
 
-  if (isMissing(response, path)) throw failure(run.bundle, path, response);
+  if (missing) throw failure(run.bundle, path, response);
 
   return response;
 }
@@ -308,6 +316,117 @@ export async function loadImage(
   const response = await fetchFile(run, path);
 
   return run.io.createTexture(await run.io.decode(await response.blob()), options);
+}
+
+/**
+ * The `warnAstc` of a load that never warns: a release build, and the dev hot swap, which reads no KTX2.
+ */
+export function noAstcWarning(): void {
+  // Deliberately empty: nothing to tell.
+}
+
+/**
+ * Builds the `warnAstc` of one load (L4): in a dev or agent build one `ctx.log.warn` per key, remembered in
+ * `state.astcWarned` until the plugin stops; a no-op in a release build.
+ *
+ * @param ctx - Domain context of the plugin.
+ * @returns The warner of the load.
+ */
+export function astcWarner(ctx: AssetsCtx): (key: string, reason: string) => void {
+  // Inline and positive: a production `define` folds the guard, and the closure with its text goes.
+  if (
+    (typeof __MOKU_GAME_DEV__ !== "undefined" && __MOKU_GAME_DEV__) ||
+    (typeof __MOKU_GAME_AGENT__ !== "undefined" && __MOKU_GAME_AGENT__)
+  ) {
+    return (key: string, reason: string): void => {
+      if (ctx.state.astcWarned.has(key)) return;
+
+      ctx.state.astcWarned.add(key);
+      ctx.log.warn(`assets: the ASTC file of "${key}" did not load (${reason}); using WebP.`);
+    };
+  }
+
+  return noAstcWarning;
+}
+
+/**
+ * Names why a KTX2 did not load, for the dev warning: the status of a missing file, else the message.
+ *
+ * @param error - What the fetch, the reader or the texture threw.
+ * @returns The reason.
+ */
+function astcReason(error: unknown): string {
+  const detail = failureDetail(error);
+
+  if (detail !== undefined) return missingLabel(detail.status, detail.contentType);
+
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Loads the KTX2 of a marked file: fetched, read and made into a compressed texture whose frame is the encoded content
+ * size and whose options are the WebP's, so it answers the same size. A KTX2 that is missing, refused by `readKtx2`
+ * or by the io falls back: a warning, and `undefined` for the WebP path. An abort is rethrown.
+ *
+ * @param run - The running load.
+ * @param file - The marked file.
+ * @param astc - Its KTX2 entry.
+ * @param astc.path - Path of the KTX2.
+ * @param astc.width - Width of the encoded content: the frame.
+ * @param astc.height - Height of the encoded content: the frame.
+ * @returns The texture, or `undefined` when the WebP is to be loaded instead.
+ * @throws {Error} The `AbortError` of a cancelled load.
+ */
+async function loadCompressed(
+  run: Loading,
+  file: ManifestFile,
+  astc: { path: string; width: number; height: number }
+): Promise<Texture | undefined> {
+  try {
+    // The KTX2 is recognised by its identifier (`readKtx2`), not by its type: a native server may say `text/html`.
+    const response = await fetchFile(run, astc.path, true);
+    const levels = readKtx2(new Uint8Array(await response.arrayBuffer()));
+
+    return run.io.createCompressedTexture?.(
+      { ...levels, frameWidth: astc.width, frameHeight: astc.height },
+      textureOptionsOf(file)
+    );
+  } catch (error) {
+    if (isAbortError(error)) throw error;
+
+    run.warnAstc(file.key, astcReason(error));
+
+    return undefined;
+  }
+}
+
+/**
+ * Tells whether the run draws ASTC and the file has a KTX2 to load.
+ *
+ * @param run - The running load.
+ * @param file - The loose texture.
+ * @returns True when the file's `astc` entry is there and the run takes it.
+ */
+function hasKtx2(
+  run: Loading,
+  file: ManifestFile
+): file is ManifestFile & { astc: { path: string; width: number; height: number } } {
+  return run.astc && typeof file.astc === "object";
+}
+
+/**
+ * Loads one loose texture: its KTX2 when the run draws ASTC and the file has one, else, or when the KTX2 did not
+ * load, its WebP.
+ *
+ * @param run - The running load.
+ * @param file - The loose texture.
+ * @returns The texture.
+ * @throws {Error} When the WebP response is not ok, or the load was aborted.
+ */
+async function loadLoose(run: Loading, file: ManifestFile): Promise<Texture> {
+  const compressed = hasKtx2(run, file) ? await loadCompressed(run, file, file.astc) : undefined;
+
+  return compressed ?? (await loadImage(run, pathOf(run.bundle, file), textureOptionsOf(file)));
 }
 
 /**
@@ -463,7 +582,8 @@ async function sliceFile(run: Running, file: ManifestFile, atlas: AtlasFrame): P
 
 /**
  * Loads one file into the maps of the running load, by what the manifest says it is. A texture
- * with an `atlas` frame is cut out of its page; any other file is fetched by its path.
+ * with an `atlas` frame is cut out of its page; a marked one loads its KTX2 on an ASTC device; any other file is
+ * fetched by its path.
  *
  * @param run - The running load.
  * @param file - The file to load.
@@ -486,9 +606,7 @@ async function loadFile(run: Running, file: ManifestFile): Promise<void> {
   }
 
   const texture =
-    file.atlas === undefined
-      ? await loadImage(run, pathOf(run.bundle, file), textureOptionsOf(file))
-      : await sliceFile(run, file, file.atlas);
+    file.atlas === undefined ? await loadLoose(run, file) : await sliceFile(run, file, file.atlas);
 
   assets.textures.set(file.key, texture);
 }
@@ -651,7 +769,17 @@ async function runLoad(
     const travelling = loadCompanions(companions, bundle);
     // Every page goes up once; the files on a page wait for it and are cut out of it.
     const base = resolveBaseUrl(ctx.config.baseUrl, ctx.config.manifest);
-    const loading = { io, bundle, base, signal: inflight.controller.signal, assets };
+    // The device is asked once per load: a lost and restored device may answer otherwise next time.
+    const astc = io.compressed?.() === true && io.createCompressedTexture !== undefined;
+    const loading: Loading = {
+      io,
+      bundle,
+      base,
+      signal: inflight.controller.signal,
+      assets,
+      astc,
+      warnAstc: astcWarner(ctx)
+    };
     const run: Running = { ...loading, pages: startPages(loading, entry.pages ?? []) };
     // Load every file in parallel; each one that settles moves the progress on.
     const progress: Progress = { bundle, loaded: 0, total: entry.files.length };

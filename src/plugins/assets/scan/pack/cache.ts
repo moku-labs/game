@@ -4,13 +4,15 @@
  * versions of `sharp` and `maxrects-packer`, the packing constants (the page size, the loose
  * side, the trim margin) and the members (key, SHA-256 of the source, nine, the scale it is
  * packed at). A hit replays the frames, with their trim and source size, and the encoded bytes:
- * no decode, no encode.
+ * no decode, no encode. A marked picture's KTX2 has an entry of its own, kind `"astc"`, keyed by the
+ * versions of `sharp` and the ASTC encoder, the preset, the block, the chain, the scale and its source.
  * Entries are content-addressed, so the cache is never pruned.
  */
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { NineSlice } from "../../types";
+import { ASTC_BLOCK, ASTC_PRESET } from "./astc";
 import { WEBP_ALPHA_QUALITY, WEBP_QUALITY } from "./encode";
 import { LOOSE_SIDE } from "./groups";
 import { BORDER, EXTRUDE, type LayoutFrame, PACKER_SIZE, PADDING, PAGE_SIZE } from "./layout";
@@ -242,5 +244,121 @@ export async function writeCache(
     images: images.map(({ width, height, frames }) => ({ width, height, frames }))
   };
 
+  await writeFile(path.join(folder, `${key}.json`), JSON.stringify(entry));
+}
+
+/** What the cache key of one marked picture's KTX2 is computed from. */
+export type AstcKeyInput = {
+  /** The version of `sharp` that decodes, resizes and writes the level PNGs. */
+  sharp: string;
+  /** The version of the ASTC encoder. */
+  encoder: string;
+  /** Whether the KTX2 holds the full chain. */
+  mips: boolean;
+  /** The drawn-size scale of the picture, 1 when it is not shrunk. */
+  scale: number;
+  /** The asset key of the picture. */
+  key: string;
+  /** SHA-256 of its source bytes. */
+  source: string;
+};
+
+/** The JSON file of an ASTC entry: the padded size, the content size and the byte length of each level. */
+export type AstcEntry = {
+  width: number;
+  height: number;
+  contentWidth: number;
+  contentHeight: number;
+  levels: number[];
+};
+
+/**
+ * Computes the cache key of one marked picture's KTX2 (P8). Its own kind, `"astc"`, with the same `FORMAT`: every key
+ * of an unmarked picture stays what it was.
+ *
+ * @param input - The versions, the chain, the scale and the member.
+ * @returns The key: 64 hex characters, also the file name of the entry.
+ * @example
+ * ```ts
+ * astcCacheKey({ sharp: "0.34.5", encoder: "fake 1", mips: false, scale: 1, key: "ui.bg", source: "ab" }).length; // 64
+ * ```
+ */
+export function astcCacheKey(input: AstcKeyInput): string {
+  return sha256(
+    JSON.stringify({
+      format: FORMAT,
+      kind: "astc",
+      sharp: input.sharp,
+      astc: { encoder: input.encoder, preset: ASTC_PRESET, block: ASTC_BLOCK },
+      mips: input.mips,
+      scale: Math.round(input.scale * SCALE_PARTS) / SCALE_PARTS,
+      members: [[input.key, input.source]]
+    })
+  );
+}
+
+/**
+ * Tells whether a value read from an ASTC entry file has its shape.
+ *
+ * @param value - What the JSON carried.
+ * @returns True for an entry.
+ */
+function isAstcEntry(value: unknown): value is AstcEntry {
+  if (typeof value !== "object" || value === null) return false;
+
+  const entry = value as Record<string, unknown>;
+
+  return (
+    ["width", "height", "contentWidth", "contentHeight"].every(
+      field => typeof entry[field] === "number"
+    ) &&
+    Array.isArray(entry.levels) &&
+    entry.levels.every(length => typeof length === "number")
+  );
+}
+
+/**
+ * Reads one ASTC entry of the cache. A missing `.ktx2`, or a JSON file that is missing, does not parse or has another
+ * shape, is a miss.
+ *
+ * @param folder - The cache folder, or `false` when the cache is off.
+ * @param key - The key of `astcCacheKey`.
+ * @returns The entry and the KTX2 bytes, or `undefined` on a miss.
+ */
+export async function readAstcCache(
+  folder: string | false,
+  key: string
+): Promise<{ entry: AstcEntry; ktx2: Uint8Array } | undefined> {
+  if (folder === false) return undefined;
+
+  try {
+    const entry: unknown = JSON.parse(await readFile(path.join(folder, `${key}.json`), "utf8"));
+
+    if (!isAstcEntry(entry)) return undefined;
+
+    return { entry, ktx2: new Uint8Array(await readFile(path.join(folder, `${key}.ktx2`))) };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Writes one ASTC entry of the cache: the `.ktx2` first, the JSON file last, as `writeCache` does.
+ *
+ * @param folder - The cache folder, or `false` when the cache is off.
+ * @param key - The key of `astcCacheKey`.
+ * @param entry - The sizes and the level lengths.
+ * @param ktx2 - The KTX2 bytes.
+ */
+export async function writeAstcCache(
+  folder: string | false,
+  key: string,
+  entry: AstcEntry,
+  ktx2: Uint8Array
+): Promise<void> {
+  if (folder === false) return;
+
+  await mkdir(folder, { recursive: true });
+  await writeFile(path.join(folder, `${key}.ktx2`), ktx2);
   await writeFile(path.join(folder, `${key}.json`), JSON.stringify(entry));
 }

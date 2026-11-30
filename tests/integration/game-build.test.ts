@@ -343,6 +343,14 @@ describe("the debug switches, the trigger counter and the overlay call in a game
     expect(agent).toContain("ui:debug-trigger");
     expect(agent).toContain("debug:overlay-failed");
   }, 60_000);
+
+  it("a release bundle carries no text of the ASTC fallback warning; an agent bundle does", () => {
+    const release = bundle("screen", "release");
+    const agent = bundle("screen", "agent");
+
+    expect(release).not.toContain("did not load");
+    expect(agent).toContain("did not load");
+  }, 60_000);
 });
 
 describe("the telemetry of a debug build in a game build", () => {

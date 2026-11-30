@@ -20,6 +20,8 @@ export type {
   StringsTools
 } from "./plugins/assets/scan/cli";
 export { emitKeys, emitManifest } from "./plugins/assets/scan/emit";
+export type { AstcEncoder } from "./plugins/assets/scan/pack/astc";
+export type { Pixels } from "./plugins/assets/scan/pack/encode";
 export type { PackOptions, PackResult } from "./plugins/assets/scan/pack/pack";
 export { packAssets } from "./plugins/assets/scan/pack/pack";
 export type { ScanOptions, ScanResult } from "./plugins/assets/scan/scan";

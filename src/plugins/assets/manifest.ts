@@ -282,9 +282,29 @@ function drawnAt(value: unknown): number | undefined {
 }
 
 /**
+ * Reads the ASTC part of a file: `true` (the scan marked it), or the KTX2 of a pack with a string `path`, a finite
+ * `mb` of 0 or more and a whole `width` and `height` above 0. Anything else is dropped, so the file loads its WebP.
+ *
+ * @param value - What the `astc` field carried.
+ * @returns The mark or the object, or `undefined`.
+ */
+function parseAstc(value: unknown): ManifestFile["astc"] {
+  if (value === true) return true;
+  if (!isRecord(value) || typeof value.path !== "string") return undefined;
+
+  const mb = sizeAt(value.mb);
+  const width = wholeAt(value.width);
+  const height = wholeAt(value.height);
+
+  if (mb === undefined || width === undefined || height === undefined) return undefined;
+
+  return { path: value.path, mb, width, height };
+}
+
+/**
  * Reads one file entry. Unknown fields are dropped; a `path` that is not a string is absent, as
- * on a texture packed in an atlas, `mips` is kept only when it is `true` and `drawn` only when
- * it is a number above 0.
+ * on a texture packed in an atlas, `mips` is kept only when it is `true`, `astc` only as `parseAstc` reads it
+ * and `drawn` only when it is a number above 0.
  *
  * @param raw - One element of the `files` array.
  * @returns The file, or `undefined` when the element is not an object.
@@ -297,6 +317,7 @@ function parseFile(raw: unknown): ManifestFile | undefined {
   const nine = parseNine(raw.nine);
   const atlas = parseAtlas(raw.atlas);
   const drawn = drawnAt(raw.drawn);
+  const astc = parseAstc(raw.astc);
   const path = typeof raw.path === "string" ? raw.path : undefined;
 
   return {
@@ -306,6 +327,7 @@ function parseFile(raw: unknown): ManifestFile | undefined {
     height: numberAt(raw, "height"),
     mb: numberAt(raw, "mb"),
     ...(raw.mips === true ? { mips: true } : {}),
+    ...(astc === undefined ? {} : { astc }),
     ...(kind === undefined ? {} : { kind }),
     ...(pages === undefined ? {} : { pages }),
     ...(nine === undefined ? {} : { nine }),

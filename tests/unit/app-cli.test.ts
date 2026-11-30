@@ -1118,7 +1118,7 @@ describe("the command line", () => {
       "moku-game <command> [options]",
       "",
       "  dev [--port 3000] [--packed]          serve the game with hot reload",
-      "  build [--out dist/web] [--debug [--editor host:port|lan]]  pack the assets and build the page; --debug adds the editor agent and control",
+      "  build [--out dist/web] [--no-astc] [--debug [--editor host:port|lan]]  pack the assets and build the page; --debug adds the editor agent and control",
       "  native build <target> [--simulator] [--debug [--editor host:port|lan]]  build the native app (ios, macos, android)",
       "  native build <target> --store --build-number <n>  a store build: an .aab on android, an .ipa on ios",
       "  native build <target> --store --dev --build-number <n> [--editor host:port|lan]  a store-signed test app from native.dev",
@@ -1126,7 +1126,7 @@ describe("the command line", () => {
       "  native dev <target>                   run the native shell on the dev server",
       "  native doctor | native clean          check or remove the native project",
       "  keys [--check]                        write generated/assets.ts and generated/manifest.json",
-      "  pack [--no-cache]                     pack the assets into dist/assets",
+      "  pack [--no-cache] [--no-astc]          pack the assets into dist/assets; --no-astc writes WebP only, no astcenc",
       "  sizes [--json]                        print drawn sizes from the visual baselines",
       "  visual [--update] [--only <name>]     run tests/visual/index.ts: headless, pixels on a Mac",
       "    [--no-pixels | --pixels] [--webgl] [--no-verify-frames] [--dir tests/visual/baselines]",
@@ -1297,6 +1297,36 @@ describe("pack and the density", () => {
     const { seen } = await run(["pack"], root);
 
     expect(seen.scans[0]).not.toContain("--density");
+  });
+});
+
+describe("pack, build and --no-astc (T15)", () => {
+  // Bug: `--no-astc` is refused or dropped on its way to the scanner, so a web deploy on a machine without astcenc
+  // fails on a game that marks its album; or a pack without the flag gets it.
+  it("pack --no-astc ends the scan flags with --no-astc; pack alone has none", async () => {
+    const root = makeGame();
+    const marked = await run(["pack", "--no-cache", "--no-astc"], root);
+    const plain = await run(["pack"], root);
+
+    expect(marked.seen.scans[0]?.slice(-2)).toEqual(["--no-cache", "--no-astc"]);
+    expect(plain.seen.scans[0]).not.toContain("--no-astc");
+  });
+
+  // Bug: build takes the flag but its pack step runs with ASTC, so the deploy still needs astcenc.
+  it("build --no-astc hands --no-astc to its pack step", async () => {
+    const root = makeGame();
+    const scans: string[][] = [];
+    const { code } = await run(["build", "--no-astc"], root, {
+      assets: async argv => {
+        scans.push(argv);
+
+        // The pack fails, so the run stops before the bundle.
+        return 2;
+      }
+    });
+
+    expect(code).toBe(2);
+    expect(scans[0]?.at(-1)).toBe("--no-astc");
   });
 });
 

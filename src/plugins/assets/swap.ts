@@ -10,7 +10,7 @@ import { enforceBudget } from "./budget";
 import { kindOf, resolveBaseUrl, sourceOptionsOf, sumMb, textureMb } from "./manifest";
 import { type Batch, batchesOf, indexPaths, type Owner, type PathIndex, refusalOf } from "./paths";
 import { changedPaths, stampsOf } from "./stamp";
-import { emptyAssets, type Loading, loadFont, loadImage, loadSound } from "./tiers";
+import { emptyAssets, type Loading, loadFont, loadImage, loadSound, noAstcWarning } from "./tiers";
 import type {
   AssetsCtx,
   AssetsIo,
@@ -112,7 +112,10 @@ function loadingOf(swap: Swap, bundle: string, sizes: Sizes): Loading {
     base: resolveBaseUrl(config.baseUrl, config.manifest),
     // Nothing cancels a swap: its files all settle, and a failed one is only logged.
     signal: new AbortController().signal,
-    assets: emptyAssets()
+    assets: emptyAssets(),
+    // Dev serves the sources: a swap never reads a KTX2.
+    astc: false,
+    warnAstc: noAstcWarning
   };
 }
 

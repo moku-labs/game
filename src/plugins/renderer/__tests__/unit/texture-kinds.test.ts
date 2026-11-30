@@ -402,8 +402,16 @@ describe("the texture walk", () => {
     const kept = targetSource(1024, 1024);
     const art = imageSource(2000, 1500);
     const text = imageSource(512, 512);
+    // An ASTC picture of 10 levels (2026-11-29-astc-large-art): its block math is part of the walk and allocates nothing.
+    const astc = {
+      uploadMethodId: "compressed",
+      resource: [],
+      pixelWidth: 704,
+      pixelHeight: 704,
+      mipLevelCount: 10
+    };
     // eslint-disable-next-line unicorn/no-null -- Pixi leaves null where a source was unloaded.
-    const app = appOf([art, text, kept, targetSource(800, 600), imageSource(3, 3), null]);
+    const app = appOf([art, text, kept, targetSource(800, 600), imageSource(3, 3), astc, null]);
     const idle = {
       source: { destroyed: false, pixelWidth: 512, pixelHeight: 512, mipLevelCount: 1 }
     };
@@ -422,6 +430,7 @@ describe("the texture walk", () => {
     kinds.idle.add(kept);
     kinds.marks.set(art, "art");
     kinds.marks.set(text, "text");
+    kinds.marks.set(astc, "art");
 
     const run = (count: number): void => {
       for (let index = 0; index < count; index += 1) {

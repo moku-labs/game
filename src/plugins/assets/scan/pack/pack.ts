@@ -10,11 +10,20 @@ import path from "node:path";
 import type { AtlasFrame, AtlasPage, Manifest, ManifestBundle, ManifestFile } from "../../types";
 import { emitManifest } from "../emit";
 import { textureMb } from "../image-size";
+import {
+  type AstcEncoder,
+  createAstcenc,
+  createSerial,
+  findAstcenc,
+  isExecutableFile,
+  runProcess
+} from "./astc";
 import { type CachedImage, cacheKey, readCache, sha256, writeCache } from "./cache";
 import { type Copied, copyAudio, copyFont, copyLoose, extensionOf, readSource } from "./copy";
 import { type Encoder, loadEncoder, type PagePart, type Pixels } from "./encode";
 import { type Group, planGroups } from "./groups";
 import { type Boxed, type LayoutFrame, layoutGroup, type SourceSize, type Trim } from "./layout";
+import { type AstcRun, bytesToMb, packMarked, roundMb } from "./marked";
 import { contentHash, looseName, pageId, pageName } from "./names";
 import { recordTwin, type Twins, twinNotes } from "./notes";
 import { splitRepeats, withRepeats } from "./repeats";
@@ -40,6 +49,26 @@ export type PackOptions = {
    * size is packed at that size; without it nothing shrinks.
    */
   density?: number | undefined;
+  /**
+   * The ASTC encoder; absent = ARM astcenc from PATH.
+   *
+   * @example
+   * ```ts
+   * const fake: AstcEncoder = { version: "fake 1", encode: async level => new Uint8Array(Math.ceil(level.width / 4) * Math.ceil(level.height / 4) * 16) };
+   * await packAssets({ root, manifest, out: "dist/assets", manifestFile: "dist/assets/manifest.json", cache: false, astcEncoder: fake });
+   * // every marked picture gets a .ktx2 of zero blocks; astcenc is never looked for
+   * ```
+   */
+  astcEncoder?: AstcEncoder | undefined;
+  /**
+   * false packs marked pictures as WebP only (`--no-astc`); default true.
+   *
+   * @example
+   * ```ts
+   * await packAssets({ root, manifest, out, manifestFile, cache: false, astc: false }); // no .ktx2, no astcenc needed
+   * ```
+   */
+  astc?: boolean | undefined;
 };
 
 /**
@@ -65,6 +94,16 @@ export type PackResult = {
    * each with its mips, rounded to 3 decimals. Page packing is not in it.
    */
   savedMb: number;
+  /**
+   * Marked pictures written as KTX2 and their size: `ktx2Mb` is the bytes of those files over 2^20, rounded to 3
+   * decimals. Both 0 for a pack that marks nothing or runs with `astc: false`.
+   *
+   * @example
+   * ```ts
+   * (await packAssets(options)).astc; // { pictures: 54, ktx2Mb: 41.207 }
+   * ```
+   */
+  astc: { pictures: number; ktx2Mb: number };
 };
 
 /**
@@ -76,6 +115,8 @@ type Source = {
   width: number;
   height: number;
   mips?: true;
+  /** Marked for ASTC by the scan: the texture stays loose and, with ASTC on, gets a KTX2. */
+  astc?: true;
   file: ManifestFile;
   bytes: Uint8Array;
   sha: string;
@@ -100,6 +141,8 @@ type PackRun = {
   shrunk: number;
   /** The decoded MB those textures no longer cost, not rounded yet. */
   savedMb: number;
+  /** The ASTC encoder of a pack with ASTC on and a marked picture, else `undefined`. */
+  astc: AstcRun | undefined;
 };
 
 /** The pack folder keeps a file of this name even when the manifest goes elsewhere. */
@@ -169,7 +212,7 @@ function sumMb(entries: readonly { mb: number }[]): number {
 
   for (const entry of entries) total += entry.mb;
 
-  return Math.round(total * 1000) / 1000;
+  return roundMb(total);
 }
 
 /**
@@ -225,6 +268,7 @@ async function readTextures(run: PackRun, bundle: ManifestBundle): Promise<Sourc
         width: target.width,
         height: target.height,
         ...(file.mips === true ? { mips: true } : {}),
+        ...(file.astc === true ? { astc: true } : {}),
         file,
         bytes,
         sha: sha256(bytes),
@@ -532,20 +576,62 @@ async function encodeLoose(run: PackRun, source: Source): Promise<Uint8Array> {
 }
 
 /**
- * Writes one loose texture: a WebP source packed at its source size is copied byte for byte, a
+ * Writes one loose texture: its WebP (`looseWebp`), and for a picture marked for ASTC, with ASTC on, its KTX2 next to
+ * it (`packMarked`), named in the entry's `astc`. A marked picture whose encode failed keeps its WebP; the problem
+ * fails the pack.
+ *
+ * @param run - The pack run.
+ * @param bundle - Name of the bundle.
+ * @param source - The texture and its bytes.
+ * @returns The packed entry and the files it writes.
+ */
+async function looseTexture(run: PackRun, bundle: string, source: Source): Promise<Copied> {
+  const webp = await looseWebp(run, bundle, source);
+
+  if (source.astc !== true || run.astc === undefined) return webp;
+
+  const marked = await packMarked({ ...run, astc: run.astc }, bundle, source);
+
+  if (marked === undefined) return webp;
+
+  return {
+    file: { ...webp.file, astc: marked.astc },
+    outputs: [...webp.outputs, marked.output]
+  };
+}
+
+/**
+ * Copies a scanned entry without its `astc` mark: a packed entry carries the KTX2 object instead, or nothing with
+ * ASTC off.
+ *
+ * @param file - The texture of the scan.
+ * @returns The entry, the same object when it carries no mark.
+ */
+function withoutAstc(file: ManifestFile): ManifestFile {
+  if (file.astc === undefined) return file;
+
+  const copy: ManifestFile = { ...file };
+
+  delete copy.astc;
+
+  return copy;
+}
+
+/**
+ * Writes the WebP of one loose texture: a WebP source packed at its source size is copied byte for byte, a
  * PNG source is encoded to WebP and a shrunk one of either is resized and encoded again, through
  * the cache. A shrunk entry keeps its source `width` and `height` and costs its target size.
  *
  * @param run - The pack run.
  * @param bundle - Name of the bundle.
  * @param source - The texture and its bytes.
- * @returns The packed entry and the file it writes.
+ * @returns The packed entry, without an `astc` mark, and the file it writes.
  */
-async function looseTexture(run: PackRun, bundle: string, source: Source): Promise<Copied> {
+async function looseWebp(run: PackRun, bundle: string, source: Source): Promise<Copied> {
   const shrunk = isShrunk(source);
 
   if (!shrunk && extensionOf(source.file.path ?? "") === "webp") {
-    return copyLoose(bundle, source.file, source.bytes);
+    return copyLoose(bundle, withoutAstc(source.file), source.bytes);
   }
 
   const key = cacheKey({
@@ -565,7 +651,10 @@ async function looseTexture(run: PackRun, bundle: string, source: Source): Promi
   const name = looseName(bundle, source.key, contentHash(bytes), "webp");
   const mb = shrunk ? textureMb(source.width, source.height, source.mips === true) : source.file.mb;
 
-  return { file: { ...source.file, path: name, mb }, outputs: [{ path: name, bytes }] };
+  return {
+    file: { ...withoutAstc(source.file), path: name, mb },
+    outputs: [{ path: name, bytes }]
+  };
 }
 
 /**
@@ -890,21 +979,68 @@ function checkOriginal(
 }
 
 /**
+ * Checks the ASTC part of one packed texture against the scan: a marked picture carries an `astc` object when the
+ * pack ran with ASTC, and no texture carries `astc` when it ran without.
+ *
+ * @param file - One packed texture.
+ * @param source - The same texture in the scan.
+ * @param astc - Whether the pack ran with ASTC on.
+ * @returns The problems, empty when the file is right.
+ */
+function checkAstc(file: ManifestFile, source: ManifestFile | undefined, astc: boolean): string[] {
+  if (!astc) {
+    return file.astc === undefined
+      ? []
+      : [`the texture "${file.key}" carries astc, but the pack ran with --no-astc.`];
+  }
+
+  if (source?.astc !== true || typeof file.astc === "object") return [];
+
+  return [`the texture "${file.key}" is marked for astc, but the pack has no KTX2 for it.`];
+}
+
+/**
+ * Checks that every KTX2 a packed manifest names is one of the files the pack writes.
+ *
+ * @param packed - The packed manifest.
+ * @param outputs - POSIX path inside the pack folder to the bytes it gets.
+ * @returns One sentence per missing file, empty when every one is there.
+ * @example
+ * ```ts
+ * checkAstcOutputs({ version: 2, bundles: {} }, new Map()); // []
+ * ```
+ */
+export function checkAstcOutputs(
+  packed: Manifest,
+  outputs: ReadonlyMap<string, Uint8Array>
+): string[] {
+  return Object.values(packed.bundles).flatMap(bundle =>
+    bundle.files.flatMap(file =>
+      typeof file.astc === "object" && !outputs.has(file.astc.path)
+        ? [`the KTX2 "${file.astc.path}" of "${file.key}" is not among the files of the pack.`]
+        : []
+    )
+  );
+}
+
+/**
  * Checks a packed manifest against the scan it came from: every key landed exactly once, as a
  * page frame or a file; every frame names a page of its own bundle, lies inside it and belongs to an
  * original of the size of its source (`origWidth ?? sourceWidth ?? width`), so `nine` stays valid
  * as it is; a shrunk frame is no larger than what it holds; a trimmed frame lies inside its
- * original, and a texture with `nine` is never trimmed; a mipmapped texture is never a frame.
+ * original, and a texture with `nine` is never trimmed; a mipmapped texture is never a frame. With `astc` true
+ * every texture the scan marked carries an `astc` object; with `astc` false no texture carries `astc` at all.
  *
  * @param source - The manifest of the scan.
  * @param packed - The packed manifest.
+ * @param astc - Whether the pack ran with ASTC on; false after `--no-astc`.
  * @returns One sentence per problem, empty when the pack is right.
  * @example
  * ```ts
- * checkPacked(emptyManifest(), { version: 2, bundles: {} }); // []
+ * checkPacked(emptyManifest(), { version: 2, bundles: {} }, true); // []
  * ```
  */
-export function checkPacked(source: Manifest, packed: Manifest): string[] {
+export function checkPacked(source: Manifest, packed: Manifest, astc = true): string[] {
   const problems: string[] = [];
   const scanned = emptyMap<string, ManifestFile>();
   const landed = emptyMap<string, number>();
@@ -920,7 +1056,9 @@ export function checkPacked(source: Manifest, packed: Manifest): string[] {
       landed.set(file.key, (landed.get(file.key) ?? 0) + 1);
 
       if ((file.kind ?? "texture") === "texture") {
-        problems.push(...checkTexture(name, entry, file, scanned.get(file.key)));
+        const scan = scanned.get(file.key);
+
+        problems.push(...checkTexture(name, entry, file, scan), ...checkAstc(file, scan, astc));
       }
     }
   }
@@ -1105,20 +1243,24 @@ function countLoose(bundles: readonly ManifestBundle[]): number {
  * problem. Fonts and sounds are copied, every file name carries the hash of its
  * bytes, and the packed manifest (version 2) names it all. Nothing is written while a problem is
  * open; afterwards the pack folder holds exactly what the manifest references, plus
- * `manifest.json`. Two runs on the same tree and the same `sharp` write the same bytes.
+ * `manifest.json`. Two runs on the same tree and the same `sharp` write the same bytes. A picture the scan marked
+ * for ASTC is loose and also gets a KTX2 of premultiplied ASTC 4×4 levels, encoded by ARM astcenc from `PATH` (or
+ * `astcEncoder`) one encode at a time, named in its entry's `astc`; with `astc: false` it gets its WebP only.
  *
- * @param options - The sources, the scanned manifest, the pack folder, the manifest file, the cache.
+ * @param options - The sources, the scanned manifest, the pack folder, the manifest file, the cache, the density and
+ *   the ASTC switch and encoder.
  * @returns The packed manifest and what was written.
- * @throws {Error} One error that lists every problem, when `sharp` is missing, or when the pack
- *   folder holds the sources.
+ * @throws {Error} One error that lists every problem, when `sharp` is missing, when a picture is marked and
+ *   astcenc is not on `PATH`, or when the pack folder holds the sources.
  * @example
  * ```ts
  * // After `scanAssets` read the features of the game. `cache: false` skips the cache.
- * const { manifest, pages, cacheHits } = await packAssets({
+ * const { manifest, pages, cacheHits, astc } = await packAssets({
  *   root: "src", manifest: scanned, cache: "node_modules/.cache/moku-game-pack",
  *   out: "dist/assets", manifestFile: "dist/assets/manifest.json"
  * });
- * // manifest.version: 2; on a second run with the same art, cacheHits equals pages
+ * // manifest.version: 2; on a second run with the same art, cacheHits equals pages;
+ * // astc.pictures: the marked pictures that got a .ktx2, 0 for a game whose bundles have no "astc"
  * ```
  */
 export async function packAssets(options: PackOptions): Promise<PackResult> {
@@ -1129,20 +1271,90 @@ export async function packAssets(options: PackOptions): Promise<PackResult> {
     );
   }
 
-  const run: PackRun = {
-    root: options.root,
-    cache: options.cache,
-    encoder: await loadEncoder(),
-    outputs: emptyMap(),
-    problems: [],
-    cacheHits: 0,
-    twins: emptyMap(),
-    density: options.density,
-    shrunk: 0,
-    savedMb: 0
-  };
+  const astcOn = options.astc !== false;
+  // Found before sharp loads and anything is read: a pack that needs astcenc without it writes nothing.
+  const needsAstcenc = astcOn && options.astcEncoder === undefined;
+  const binary = needsAstcenc ? lookUpAstcenc(options.manifest) : undefined;
+  const encoder = await loadEncoder();
+  const owned =
+    binary === undefined ? undefined : await createAstcenc(binary, runProcess, encoder.png);
+  const astcEncoder = options.astcEncoder ?? owned;
+  const hasAstcRun = astcOn && astcEncoder !== undefined;
+
+  try {
+    const run: PackRun = {
+      root: options.root,
+      cache: options.cache,
+      encoder,
+      outputs: emptyMap(),
+      problems: [],
+      cacheHits: 0,
+      twins: emptyMap(),
+      density: options.density,
+      shrunk: 0,
+      savedMb: 0,
+      astc: hasAstcRun
+        ? { encoder: astcEncoder, serial: createSerial(), pictures: 0, ktx2Bytes: 0 }
+        : undefined
+    };
+
+    return await packRun(run, options, astcOn);
+  } finally {
+    await owned?.dispose();
+  }
+}
+
+/**
+ * Names the first bundle, in name order, with a texture the scan marked for ASTC.
+ *
+ * @param manifest - The scanned manifest.
+ * @returns The bundle name, or `undefined` when nothing is marked.
+ * @example
+ * ```ts
+ * markedBundle({ version: 1, bundles: {} }); // undefined
+ * ```
+ */
+function markedBundle(manifest: Manifest): string | undefined {
+  return Object.keys(manifest.bundles)
+    .toSorted((left, right) => left.localeCompare(right))
+    .find(name => manifest.bundles[name]?.files.some(file => file.astc === true) === true);
+}
+
+/**
+ * Looks ARM astcenc up on `PATH` for a pack with a marked picture (P5). A pack that marks nothing never looks.
+ *
+ * @param manifest - The scanned manifest.
+ * @returns The path of astcenc, or `undefined` when nothing is marked.
+ * @throws {Error} When a picture is marked and astcenc is not on `PATH`.
+ */
+function lookUpAstcenc(manifest: Manifest): string | undefined {
+  const bundle = markedBundle(manifest);
+
+  if (bundle === undefined) return undefined;
+
+  const binary = findAstcenc(process.env.PATH, isExecutableFile);
+
+  if (binary !== undefined) return binary;
+
+  throw new Error(
+    `[game] assets: "astc" in bundle "${bundle}" needs ARM astcenc.\n` +
+      "  Install it from https://github.com/ARM-software/astc-encoder/releases onto PATH, or build with --no-astc."
+  );
+}
+
+/**
+ * Runs one pack once its encoders are there: every bundle in name order, the checks, then the pack folder.
+ *
+ * @param run - The pack run.
+ * @param options - The pack folder and the manifest file, and the scan.
+ * @param astcOn - Whether the pack runs with ASTC.
+ * @returns What was written.
+ * @throws {Error} One error that lists every problem.
+ */
+async function packRun(run: PackRun, options: PackOptions, astcOn: boolean): Promise<PackResult> {
   const bundles: Record<string, ManifestBundle> = {};
 
+  // Pack every bundle, in name order.
   for (const name of Object.keys(options.manifest.bundles).toSorted((left, right) =>
     left.localeCompare(right)
   )) {
@@ -1154,9 +1366,16 @@ export async function packAssets(options: PackOptions): Promise<PackResult> {
   const manifest: Manifest = { version: 2, bundles };
 
   // A key that fits no page already has its problem; the checks are for the pack that went through.
-  if (run.problems.length === 0) run.problems.push(...checkPacked(options.manifest, manifest));
+  if (run.problems.length === 0) {
+    run.problems.push(
+      ...checkPacked(options.manifest, manifest, astcOn),
+      ...checkAstcOutputs(manifest, run.outputs)
+    );
+  }
+
   if (run.problems.length > 0) throw collected(run.problems);
 
+  // Write the pack folder, then report what was written.
   const bytes = await writePack(options, run.outputs, emitManifest(manifest));
   const all = Object.values(bundles);
 
@@ -1168,6 +1387,10 @@ export async function packAssets(options: PackOptions): Promise<PackResult> {
     cacheHits: run.cacheHits,
     notes: twinNotes(run.twins),
     shrunk: run.shrunk,
-    savedMb: Math.round(run.savedMb * 1000) / 1000
+    savedMb: roundMb(run.savedMb),
+    astc: {
+      pictures: run.astc?.pictures ?? 0,
+      ktx2Mb: bytesToMb(run.astc?.ktx2Bytes ?? 0)
+    }
   };
 }

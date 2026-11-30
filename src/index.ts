@@ -324,6 +324,7 @@ export { frameAt, PASS_KINDS } from "./plugins/renderer/monitor/ring";
 export { CANVAS_RESTARTS, DEMAND_REASONS } from "./plugins/renderer/reasons";
 export type {
   CanvasRestart,
+  CompressedFile,
   FrameColumns,
   FrameReadout,
   FrameReadResult,
