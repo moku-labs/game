@@ -219,6 +219,15 @@ export type View = {
    * in the stage, is listed in `SyncState.heldViews`, and is attached in the pass after the commit or the open.
    */
   held: boolean;
+  /**
+   * The view of a `Shape` built while its shape draws nothing, and never drawn since (spec 26 R1.3a): `object` is a
+   * plain `Container` out of the wrapper pool that carries the pose, the alpha, the filters, the clip and the children,
+   * and there is no wrapper and no drawing object. The first write that draws gives it its drawing object (child 0 of
+   * that container, which becomes the wrapper) and clears this for good. The container keeps the view's own label and
+   * the drawing object gets the same string: a fill builds none, and the wrapper is not labelled `parent#<entity>`.
+   * False for every other view.
+   */
+  blank: boolean;
 };
 
 /**
@@ -299,6 +308,29 @@ export type CreateTextureOptions = {
   size?: { width: number; height: number };
   /** The largest size the picture is drawn at, in units of its longer side (dev builds read it). */
   drawn?: number;
+};
+
+/**
+ * ASTC 4×4 levels of one picture, as `textures.createCompressed` takes them: `width` and `height` are the padded
+ * level-0 size (a multiple of 4, the size Pixi sizes the GPU texture with), `levels[0]` is the largest, and
+ * `frameWidth` and `frameHeight` are the content size the texture draws.
+ *
+ * @example
+ * ```ts
+ * const file: CompressedFile = { width: 704, height: 704, levels: [level0, level1], frameWidth: 703, frameHeight: 701 };
+ * ```
+ */
+export type CompressedFile = {
+  /** Width of level 0 in pixels, padded to a multiple of 4. */
+  width: number;
+  /** Height of level 0 in pixels, padded to a multiple of 4. */
+  height: number;
+  /** The block bytes of each level, level 0 first; each is `ceil(w / 4) × ceil(h / 4) × 16` bytes. */
+  levels: readonly Uint8Array[];
+  /** Width of the picture inside level 0, in pixels. */
+  frameWidth: number;
+  /** Height of the picture inside level 0, in pixels. */
+  frameHeight: number;
 };
 
 /**
@@ -404,6 +436,25 @@ export type TexturesApi = {
    * ```
    */
   create(image: ImageBitmap | HTMLImageElement, options?: CreateTextureOptions): PixiTexture;
+
+  /**
+   * A texture from ASTC 4×4 levels, through Pixi's own `CompressedSource`. The level bytes are dropped after upload.
+   *
+   * @param file - Padded size, levels (largest first) and the content frame.
+   * @param options - `nine`, `size` and `drawn` as for `create`; `mips` is ignored, the chain is `file.levels`.
+   * @returns The texture; its source is marked as art.
+   * @throws {Error} When the renderer does not draw.
+   * @example
+   * ```ts
+   * // the assets plugin, for ep01.memory.hall (2048 × 1024, one level):
+   * const texture = ctx.require(rendererPlugin).sync.textures.createCompressed(
+   *   { width: 2048, height: 1024, levels: [blocks], frameWidth: 2048, frameHeight: 1024 }
+   * );
+   * texture.width; // 2048
+   * // after its first drawn frame: app.renderer.stats().textureMbSplit.art has grown by 2 (MB), not 8
+   * ```
+   */
+  createCompressed(file: CompressedFile, options?: CreateTextureOptions): PixiTexture;
 
   /**
    * Cuts a texture out of an atlas page, so `assets` never imports Pixi. The slice shares the
@@ -1716,15 +1767,25 @@ export type SyncApi = {
   loopsHeld(entity: Entity, reveals?: "alpha" | "place" | "both"): boolean;
 
   /**
-   * The Pixi object of an entity, for debugging and for the plugins that draw their own thing.
+   * The Pixi object of an entity, for debugging and for the plugins that draw their own thing: the view's own visual.
+   * A `Shape` built while it draws nothing (a `ui` box without a fill) has no visual yet (spec 26 R1.3a): it answers
+   * the plain `Container` that is the view's top and hosts its children, and from its first fill on the `Graphics`
+   * (or shape view) inside that container. The top of a view is its wrapper when it has one, else the answer itself: the
+   * wrapper is the answer's parent, a container labelled `parent#<entity>` for a parent, or a container that carries
+   * the view's own label for a blank after its fill and for a view the kept cache wrapped (a fill builds no label).
    *
    * @param entity - The entity to ask about.
-   * @returns The display object, or `undefined` when the entity draws nothing.
+   * @returns The display object, or `undefined` when the entity has no view: no visual component, a renderer that is
+   *   inert (no Pixi), or a view not built yet or already gone. A blank `Shape` draws nothing and still answers its
+   *   container.
    * @example
    * ```ts
    * // An e2e test reads the label the renderer wrote, to find the view in the Pixi tree.
    * const object = app.renderer.sync.displayOf(entity);
    * (object as { label: string }).label; // "Sprite#1048576 board.items:i5"
+   * // A layout box a game spawned without a fill, `Shape({ w: 1080, h: 400, fillAlpha: 0 })`, with two rows under it:
+   * const box = app.renderer.sync.displayOf(1_048_590) as { label: string; renderable: boolean; children: unknown[] };
+   * [box.label, box.renderable, box.children.length]; // ["Shape#1048590", true, 2]: its one container hosts the rows
    * ```
    */
   displayOf(entity: Entity): unknown | undefined;
@@ -2093,12 +2154,13 @@ export type UploadState = {
  * The decoded images of `textures.create` (F189): a source made from an `ImageBitmap` waits in `pending` until Pixi
  * has it on the GPU of the drawing renderer; then its bitmap is closed and a 1x1 stand-in takes its place, so no
  * upload ever reads a closed bitmap (WebGPU throws on one). A freed source cannot be uploaded again: after a lost
- * device the page reloads. Not public.
+ * device the page reloads. The level bytes of a `textures.createCompressed` source wait in `pending` the same way and
+ * are replaced by zero-length arrays after the upload. Not public.
  */
 export type ReleaseState = {
-  /** The sources whose bitmap is still open, in the order they were made. */
+  /** The sources whose bitmap or level bytes are still held, in the order they were made. */
   pending: PixiTextureSource[];
-  /** The sources that hold the stand-in, until they are destroyed. */
+  /** The sources that hold the stand-in or empty levels, until they are destroyed. */
   freed: Set<PixiTextureSource>;
   /** The transparent 1x1 image every freed source holds; made at the first release. */
   standIn: OffscreenCanvas | undefined;
@@ -2495,6 +2557,11 @@ export type HitWalk = {
   out: Entity[] | undefined;
   /** The entity `hitTest` accepted. */
   found: Entity | undefined;
+  /**
+   * Written by the walk of a container just before it answers: true when it tested the container's own box among its
+   * children (a blank host, spec 26 R1.3a), so the caller does not test it a second time.
+   */
+  ownTested: boolean;
 };
 
 /**

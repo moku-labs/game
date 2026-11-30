@@ -322,6 +322,19 @@ export const BUDGET = {
   poolHeldFrame: 0,
   // 2в: new. A wrapper of a parent view through the pool: reset in place, stored, taken back; no container made.
   wrapperPoolTrip: 0,
+  // R1.3a: new. What a blank adds to a view's life: its container out of the wrapper pool, "empty" on and off, back
+  // through `releaseWrapper`. Pixi's tree steps taken off.
+  blankViewSteps: 0,
+  // R1.3a: new. A box built empty and dropped, minus the same box built drawn and dropped: the blank allocates no more.
+  blankViewBuild: 0,
+  // R1.3a: new. `applyShape` on a blank whose fractional width and height change while it stays empty.
+  blankViewResize: 0,
+  // R1.3a: new. The first fill of a blank from the pool; Pixi's `addChildAt`, `removeChild`, the pool's `clear` and
+  // V8's rebuild of the entity table's store (the entity moves from the container to the drawing object) taken off.
+  blankViewFill: 0,
+  // R1.3a: new. A miss and a hit over a board of blank hosts with children above and below their box: the host's box
+  // tested among its children, one flag on the walk.
+  hitTestBlankHost: 0,
   // F194: new. The release of a source from a bind group that still binds a live texture: its slots swapped in place.
   releaseBindLive: 0,
   // F194: new. The release of a group's last texture: its slots swapped, its listeners compacted out of EMPTY's lists

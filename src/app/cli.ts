@@ -171,6 +171,7 @@ const ALL_OPTIONS = {
   simulator: { type: "boolean" },
   check: { type: "boolean" },
   "no-cache": { type: "boolean" },
+  "no-astc": { type: "boolean" },
   tests: { type: "string" },
   url: { type: "string" },
   update: { type: "boolean" },
@@ -195,10 +196,10 @@ const VISUAL_FLAGS = /^(?:update|only|no-pixels|pixels|dir|webgl|no-verify-frame
 /** The flags of one command besides the global ones. */
 const COMMAND_OPTIONS: Readonly<Record<Command, readonly (keyof typeof ALL_OPTIONS)[]>> = {
   dev: ["port", "packed"],
-  build: ["out", "debug", "editor"],
+  build: ["out", "debug", "editor", "no-astc"],
   native: ["simulator", "debug", "editor", "store", "dev", "build-number", "upload"],
   keys: ["check"],
-  pack: ["no-cache"],
+  pack: ["no-cache", "no-astc"],
   sizes: ["json"],
   visual: [
     "tests",
@@ -251,7 +252,7 @@ const USAGE = [
   "moku-game <command> [options]",
   "",
   "  dev [--port 3000] [--packed]          serve the game with hot reload",
-  "  build [--out dist/web] [--debug [--editor host:port|lan]]  pack the assets and build the page; --debug adds the editor agent and control",
+  "  build [--out dist/web] [--no-astc] [--debug [--editor host:port|lan]]  pack the assets and build the page; --debug adds the editor agent and control",
   "  native build <target> [--simulator] [--debug [--editor host:port|lan]]  build the native app (ios, macos, android)",
   "  native build <target> --store --build-number <n>  a store build: an .aab on android, an .ipa on ios",
   "  native build <target> --store --dev --build-number <n> [--editor host:port|lan]  a store-signed test app from native.dev",
@@ -259,7 +260,7 @@ const USAGE = [
   "  native dev <target>                   run the native shell on the dev server",
   "  native doctor | native clean          check or remove the native project",
   "  keys [--check]                        write generated/assets.ts and generated/manifest.json",
-  "  pack [--no-cache]                     pack the assets into dist/assets",
+  "  pack [--no-cache] [--no-astc]          pack the assets into dist/assets; --no-astc writes WebP only, no astcenc",
   "  sizes [--json]                        print drawn sizes from the visual baselines",
   "  visual [--update] [--only <name>]     run tests/visual/index.ts: headless, pixels on a Mac",
   "    [--no-pixels | --pixels] [--webgl] [--no-verify-frames] [--dir tests/visual/baselines]",
@@ -999,7 +1000,12 @@ async function runScan(parsed: Parsed, deps: CliDeps): Promise<number> {
   const argv =
     parsed.command === "keys"
       ? keysArguments(parsed.root, settings, parsed.values.check === true)
-      : packArguments(parsed.root, settings, parsed.values["no-cache"] === true);
+      : packArguments(
+          parsed.root,
+          settings,
+          parsed.values["no-cache"] === true,
+          parsed.values["no-astc"] === true
+        );
 
   return deps.assets(argv);
 }
@@ -1112,6 +1118,7 @@ function runBuildCommand(parsed: Parsed, deps: CliDeps): Promise<number> {
     root: parsed.root,
     out: path.resolve(deps.cwd, out),
     servePlugins: parsed.servePlugins,
+    ...(parsed.values["no-astc"] === true ? { noAstc: true as const } : {}),
     ...(debug === undefined ? {} : { debug }),
     ...(editor === undefined ? {} : { editor: editorOf(editor, "build", deps.interfaces) })
   };

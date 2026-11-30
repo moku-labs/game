@@ -213,6 +213,7 @@ internal markup: select them by nothing, set the properties instead.
 | `hitBoxOf(entity)` | The very box `hitTest` tests for the view, in the entity's own units, before the `Transform` and the `Parent` chain: `{ x: -32, y: -32, width: 64, height: 64 }` for a 64 x 64 `Sprite` with the default anchor, `{ x: 0, y: 0, width: w, height: h }` for a `Shape`. A fresh object; `undefined` without a view. `input` fits the circle of a trace in it. |
 | `textures.provide(fn)` | Adds a provider to the chain; the newest is asked first. Returns the remover. Works while inert. |
 | `textures.create(image, { nine?, mips?, size?, drawn? })` | Makes a Pixi texture, so `assets` never imports Pixi. `nine` is left, top, right, bottom in pixels. `size` is the size it answers when the packer wrote the image smaller; `drawn` feeds the dev warning of the drawn size (see "Slices of an atlas page"). `mips: true` uploads it with its full mip chain (`Texture.from({ resource, autoGenerateMipmaps: true })`), for a texture its bundle's `mipmaps` selects; it costs about a third more. Once uploaded it stays on the GPU until `textures.destroy`: Pixi's collector leaves it alone (F129). An `ImageBitmap` is closed once Pixi has it on the GPU (see "Decoded images"): the caller must not use it after the first drawn frame. Throws while the renderer does not draw. |
+| `textures.createCompressed({ width, height, levels, frameWidth, frameHeight }, { nine?, mips?, size?, drawn? })` | Makes a texture from ASTC 4×4 levels (`CompressedFile`, a root type): `width` × `height` is the padded level 0 (a multiple of 4), `levels[0]` the largest, each `ceil(w/4) × ceil(h/4) × 16` bytes, `frameWidth` × `frameHeight` the picture inside it. Pixi's own `CompressedSource` (`astc-4x4-unorm`, premultiplied alpha, level count from `levels.length`), which Pixi 8.22 uploads as it is: no uploader is replaced and no Pixi table is written. The texture draws the frame `(0, 0, frameWidth, frameHeight)`; `nine` and `size` as in `create`, the frame kept (`size` larger than the frame makes it answer `size`, so a picture drawn-size shrank answers its source size). The source counts as art, the collector leaves it alone, and its level bytes are freed after the first upload (see "Decoded images"). `mips` is not read: the chain is the `levels` themselves. Throws while the renderer does not draw. |
 | `textures.slice(page, { x, y, width, height, offsetX?, offsetY?, origWidth?, origHeight?, sourceWidth?, sourceHeight? }, { nine?, drawn? })` | Cuts a texture out of an atlas page for `assets`: a wrapper over the page's source, its frame in page pixels offset by the page's own frame, `nine` as in `create`. A trimmed frame (all four of `offsetX`, `offsetY`, `origWidth`, `origHeight`; an incomplete set counts as none) gets `orig = (0, 0, origWidth, origHeight)` and `trim = (offsetX, offsetY, width, height)`: `width`/`height` answer the original size (F198). A frame packed smaller (`sourceWidth`, `sourceHeight`) answers its source size. Throws while the renderer does not draw, when the frame does not fit in the page, and when a trimmed frame does not fit in its original. See "Slices of an atlas page". |
 | `textures.destroy(texture)` | `texture.destroy(true)`; a slice `destroy(false)`, the wrapper only. The crops cut from it go too. Twice is a no-op. Before a source goes, the `change` listeners of the source and of its style are removed: Pixi 8.22 keeps batch bind groups forever, and each would warn `[BindGroup] ... destroyed while still bound to a shader`. |
 | `textures.invalidate(keys)` | Every view with one of these keys resolves again in the next pass; the pooled objects of these keys are destroyed at once (sprites, nine-slices, hollow nine-slices). No-op while inert. |
@@ -412,6 +413,15 @@ Measured headless in Chromium on the A Memory Missing DEV build from a cold boot
 66 MB (21) after: the images of bundles loaded ahead and not drawn yet. The JS heap is flat and the same, ~42 MB.
 WebGPU textures of the same run: 138 MB of art, 30 MB of render targets.
 
+**ASTC levels are freed the same way.** A texture of `textures.createCompressed` holds the block bytes of its levels
+(2 MB for a 2048 × 1024 picture) only until Pixi has its source on the GPU. The same step after the stage pass then
+overwrites the levels of the source's own array with one shared zero-length `Uint8Array`, the same count (Pixi reads `resource` only when it uploads,
+and the engine never updates a compressed source again), and the source counts in `release.freed` like a closed
+bitmap, so a lost device with such a texture alive reloads the page as it does for WebP. The source keeps its size and
+its level count, so the memory counter is the same before and after. A texture destroyed before its upload leaves the
+waiting list. No stand-in is needed, so this works without `OffscreenCanvas`. The array the caller handed in is never
+written into: the source holds a copy of the list.
+
 ### `shots` — `app.renderer.shots`
 
 | Method | Behaviour |
@@ -477,7 +487,12 @@ pool (F119) of pictures whose views left. MiB with 2 decimals, all 0 while inert
 - `managedTextures` is deprecated since Pixi 8.15. Pixi 8.22 has no public replacement: the
   `GCSystem` keeps its resource hashes private.
   `textureMb` estimates their memory: 4 bytes per pixel (PNG and WebP decode to RGBA8), every mip
-  level, in MiB.
+  level, in MiB. A compressed source (Pixi's `uploadMethodId` `"compressed"`, the ASTC 4×4 pictures of
+  `textures.createCompressed`) counts at its real size: 16 bytes per 4×4 block, each level rounded up to whole blocks
+  (`Σ ceil(w/4) × ceil(h/4) × 16` over its `mipLevelCount` levels, from `pixelWidth` and `pixelHeight`; a 2048 × 1024
+  picture is 2 MiB, not 8). It reads the source's size fields, never its level bytes, so the count stays right after
+  the bytes are freed, and the walk allocates nothing. `host.textures()` and the budget `assets` keeps read the same
+  rule through `sourceBytes`; the `drawCalls` upload byte count of the monitor stays as it was.
 - `views` and `pooled` are read from the `sync` state. `renderPasses` is the measured count of the last drawn frame,
   `renderPassesMax` the most of one drawn frame in the last full second (see "Render passes"). `canvasPasses` and
   `canvasPassesMax` are the same two numbers for the passes on the canvas alone (see "Canvas passes"). `kept` reports
@@ -1816,12 +1831,27 @@ them own it (`Text.alpha` is the alpha of the text's container).
 
 An empty `Shape` (no stroke, and no fill alpha or no area: the `stack`, `row` and `column` boxes of `ui` without a
 fill) and any built-in view or text at alpha 0 are not drawn, not measured and not filtered: the one owner of
-`renderable` (`sync/hidden.ts`) hides them with the reasons `"empty"` and `"alpha"` (spec 26). An empty Shape hides
-only its own `Graphics`: its children hang in its wrapper and its clip mask is a `Graphics` of its own, so both are
-drawn; so a filter over a strip of empty boxes measures the strip, not the screen's corner. A built-in view (Sprite,
+`renderable` (`sync/hidden.ts`) hides them with the reasons `"empty"` and `"alpha"` (spec 26). A Shape view is in one
+of three states (spec 26 R1.3a):
+
+| State | Its objects | When |
+|---|---|---|
+| blank | one plain `Container` out of the wrapper pool: the pose, the alpha, the filters, the clip and the children; no `Graphics` | built while the shape is empty, and never drawn since |
+| drawn, bare | its `Graphics` (or shape view) alone | built not empty, no child and no clip yet |
+| drawn, wrapped | its `Graphics` (or shape view), child 0 of a wrapper that holds the children | a parent or a clip; and a blank after its first fill |
+
+A blank's container is drawn exactly when a wrapper would be: hidden by `"empty"` while it hosts nothing, drawn from
+its first child or its first clip on, and never hidden by `"empty"` again. The first write that draws gives it its
+`Graphics` once (`fillBlank`): the container becomes the wrapper and stays the view's top, so nothing moves, and keeps
+the view's own label (the drawing object gets the same string; a fill builds none, so the wrapper of a filled blank is
+not labelled `parent#<entity>`); the step is one way. A view that was drawn and is empty again keeps its object, and that object alone is hidden: its children
+hang in its wrapper and its clip mask is a `Graphics` of its own, so both are drawn; so a filter over a strip of empty
+boxes measures the strip, not the screen's corner. `sync.displayOf` answers a blank's container, and its drawing
+object after the fill. A blank leaves through the wrapper pool. A built-in view (Sprite,
 NineSlice, Shape) at alpha 0, the HUD factor of an overlay counted, hides its whole subtree; a text or another
 adapter's object at alpha 0 hides only its own object, since its adapter writes its own alpha. Both stay hit-testable
-as before: an empty box takes presses, an alpha below 0.01 does not. A view at alpha 0.005 is still drawn. A game
+as before: an empty box takes presses, a blank in the order of a drawn box (after its children at `Order` 0 and
+above, before those at −1 and below), and an alpha below 0.01 does not. A view at alpha 0.005 is still drawn. A game
 hides a view by alpha 0 and needs no flag; a `Display` object is the game's and is never hidden for its alpha. They
 leave the bounds Pixi draws and filters with (the fast global bounds of a filter's area, the renderable bounds), so a
 `Dim` over a strip of empty boxes measures the strip; Pixi 8.22's `Container.getBounds()` checks only `visible` and

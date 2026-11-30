@@ -56,6 +56,7 @@ describe("renderer api", () => {
     ]);
     expect(Object.keys(mock.api.sync.textures).toSorted()).toEqual([
       "create",
+      "createCompressed",
       "destroy",
       "invalidate",
       "provide",

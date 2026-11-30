@@ -6,8 +6,9 @@
 import type { Entity } from "../../world/types";
 import { destroyWhole } from "../sources";
 import type { PixiModule, PixiRectangle, PixiTexture } from "../types";
-import { dropImage, holdImage } from "./release";
+import { dropImage, holdImage, holdLevels } from "./release";
 import type {
+  CompressedFile,
   CreateTextureOptions,
   HitBox,
   NineBorders,
@@ -116,7 +117,7 @@ export function untrackKey(state: SyncState, entity: Entity, key: string): void 
  * @returns The Pixi module.
  * @throws {Error} When the renderer does not draw.
  */
-function drawingPixi(sctx: SyncCtx, member: "create" | "slice"): PixiModule {
+function drawingPixi(sctx: SyncCtx, member: "create" | "createCompressed" | "slice"): PixiModule {
   const pixi = sctx.deps.host.pixi();
 
   if (pixi === undefined || !sctx.deps.host.ready()) {
@@ -243,6 +244,57 @@ export function createTexture(
   noteDrawn(state, wrapped, options?.drawn);
 
   return wrapped;
+}
+
+/**
+ * Makes a Pixi texture out of ASTC 4x4 levels, on behalf of `assets`, which decides when it leaves the GPU. Pixi's own
+ * `CompressedSource` takes the levels as they are (format `astc-4x4-unorm`, level count from `levels`, premultiplied
+ * alpha, the padded size): no uploader is replaced and no Pixi table is written. The texture draws the content frame
+ * inside the padded level, answers `size` when the packer wrote the picture smaller (as `createTexture` does), and
+ * carries the borders of `nine` on the same texture. Its source counts as art; its level bytes are freed once it is on
+ * the GPU (sync/release.ts).
+ *
+ * @param sctx - Domain context of the sync module.
+ * @param file - The padded size, the levels (largest first) and the content frame.
+ * @param options - Nine-slice borders in pixels, the size the texture answers and its drawn size.
+ * @returns The new texture.
+ * @throws {Error} When the renderer does not draw.
+ */
+export function createCompressed(
+  sctx: SyncCtx,
+  file: CompressedFile,
+  options?: CreateTextureOptions
+): PixiTexture {
+  const pixi = drawingPixi(sctx, "createCompressed");
+  const state = sctx.ctx.state.sync;
+  const nine = options?.nine;
+  const size = options?.size;
+  // The array is the source's own: the release replaces it, never the caller's.
+  const source = new pixi.CompressedSource({
+    format: "astc-4x4-unorm",
+    width: file.width,
+    height: file.height,
+    resource: [...file.levels],
+    alphaMode: "premultiplied-alpha"
+  });
+
+  // Pixi's collector would take a warmed picture off the GPU a minute later, with no event, under the budget (F129).
+  source.autoGarbageCollect = false;
+  sctx.deps.host.mark(source, "art");
+  // The bytes are freed once the source is on the GPU.
+  holdLevels(state, source);
+
+  const grows = isPackedSmaller({ width: file.frameWidth, height: file.frameHeight }, size);
+  const texture = new pixi.Texture({
+    source,
+    frame: new pixi.Rectangle(0, 0, file.frameWidth, file.frameHeight),
+    ...(grows ? { orig: new pixi.Rectangle(0, 0, size.width, size.height) } : {}),
+    ...(nine === undefined ? {} : { defaultBorders: defaultBordersOf(nine) })
+  });
+
+  noteDrawn(state, texture, options?.drawn);
+
+  return texture;
 }
 
 /** A frame with the four trim fields. */

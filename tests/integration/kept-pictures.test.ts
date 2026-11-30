@@ -150,16 +150,18 @@ function labelOf(entity: World.Entity): string {
 type Node = { label: string; renderable: boolean; parent: Node | null };
 
 /**
- * The top of a view from its object: the wrapper it hangs in when it has one, a parent's (`parent#<entity>`) or a kept
- * bare view's, which carries the view's own label (spec 23 D4); the object otherwise.
+ * The top of a view from its object: the wrapper it hangs in when it has one, a parent's (`parent#<entity>`, of this
+ * entity) or a kept bare view's, which carries the view's own label (spec 23 D4); the object otherwise, also for a box
+ * built empty, whose one container is its top (spec 26 R1.3a) and may hang in another view's wrapper.
  *
  * @param object - The view's display object.
+ * @param entity - The view's entity.
  * @returns Its top.
  */
-function topOf(object: Node): Node {
+function topOf(object: Node, entity: World.Entity): Node {
   const parent = object.parent;
   const wrapped =
-    parent !== null && (parent.label.startsWith("parent#") || parent.label === object.label);
+    parent !== null && (parent.label === `parent#${entity}` || parent.label === object.label);
 
   return wrapped ? parent : object;
 }
@@ -228,7 +230,7 @@ async function open(onDemand = true): Promise<Kept> {
     isKept: entity => {
       const object = app.renderer.sync.displayOf(entity) as Node | undefined;
 
-      return object !== undefined && !topOf(object).renderable;
+      return object !== undefined && !topOf(object, entity).renderable;
     }
   };
 

@@ -127,14 +127,32 @@ function entityOf(app: DrawnApp, key: string): number {
 type Shown = { label: string; parent: Shown | null };
 
 /**
- * The label of the container a view hangs in.
+ * The container a view hangs in.
  *
  * @param app - The running app.
  * @param entity - The entity of the view.
- * @returns The label, or `undefined` while the view hangs nowhere.
+ * @returns The container, or `undefined` while the view hangs nowhere.
  */
-function hostLabelOf(app: DrawnApp, entity: Entity): string | undefined {
-  return (app.renderer.sync.displayOf(entity) as Shown | undefined)?.parent?.label;
+function hostOf(app: DrawnApp, entity: Entity): Shown | undefined {
+  return (app.renderer.sync.displayOf(entity) as Shown | undefined)?.parent ?? undefined;
+}
+
+/**
+ * The top of the field's view, where its hosted views hang: a fill-less stack hosts them in its own container (spec 26
+ * R1.3a), so it is found by the entity, not by a `parent#` label.
+ *
+ * @param app - The running app.
+ * @returns The top.
+ * @throws {Error} When the field is not mounted or has no view: `hostOf(…) === fieldTopOf(…)` must never pass as two
+ *   `undefined`s.
+ */
+function fieldTopOf(app: DrawnApp): Shown {
+  const field = app.ui.find("field");
+  const top = field === undefined ? undefined : app.renderer.sync.displayOf(field);
+
+  if (top === undefined) throw new Error("the field has no view");
+
+  return top as Shown;
 }
 
 /** The label `sync` gives the container the viewport is written on: the top of every drawn view. */
@@ -168,13 +186,13 @@ function hostedViews(app: DrawnApp): Entity[] {
 
 /**
  * Answers `board` at the ward and steps frame by frame until every hosted view of the board is
- * drawn, noting where each hangs in the first frame it is drawn.
+ * drawn, noting whether each hangs under the field's top in the first frame it is drawn.
  *
  * @param app - The running app, at the ward.
- * @returns The container label of each view in its first drawn frame, by entity.
+ * @returns Per entity, true when its view hung in the field's top in its first drawn frame.
  */
-async function enterBoard(app: DrawnApp): Promise<Map<Entity, string | undefined>> {
-  const firsts = new Map<Entity, string | undefined>();
+async function enterBoard(app: DrawnApp): Promise<Map<Entity, boolean>> {
+  const firsts = new Map<Entity, boolean>();
 
   app.flow.gate.answer({ intent: "board" });
 
@@ -185,7 +203,9 @@ async function enterBoard(app: DrawnApp): Promise<Map<Entity, string | undefined
     step(app);
 
     for (const entity of hostedViews(app)) {
-      if (!firsts.has(entity) && isDrawn(app, entity)) firsts.set(entity, hostLabelOf(app, entity));
+      if (!firsts.has(entity) && isDrawn(app, entity)) {
+        firsts.set(entity, hostOf(app, entity) === fieldTopOf(app));
+      }
     }
   }
 
@@ -259,9 +279,11 @@ describe("the views a slot hosts, in the frame the slot comes (F14, K4)", () => 
   it("hangs every hosted item and cell under the field in the first frame it is drawn", async () => {
     const { app } = await startWatched();
     const firsts = await enterBoard(app);
-    const field = entityOf(app, "field");
 
-    expect([...firsts.values()]).toEqual([`parent#${field}`, `parent#${field}`, `parent#${field}`]);
+    // An assertion, not a leftover: `entityOf` fails the test when the field is not mounted after the board came.
+    entityOf(app, "field");
+    // Under the field's top, found by its entity: a fill-less stack hosts in its own container (spec 26 R1.3a).
+    expect([...firsts.values()]).toEqual([true, true, true]);
   });
 
   // Bug (ae4049a on the phone): after a mount-frame hosting the board took no press at all.
@@ -315,9 +337,10 @@ describe("the views a slot hosts, in the frame the slot comes (F14, K4)", () => 
     expect(app.flow.state().path).toBe("ward");
 
     const firsts = await enterBoard(app);
-    const field = entityOf(app, "field");
 
-    expect([...firsts.values()].every(label => label === `parent#${field}`)).toBe(true);
+    // An assertion, not a leftover: `entityOf` fails the test when the field is not mounted after the board came back.
+    entityOf(app, "field");
+    expect([...firsts.values()].every(Boolean)).toBe(true);
     expect(await dropOnSecondCell(app, pixi)).toBe("c2");
   });
 
@@ -333,14 +356,14 @@ describe("the views a slot hosts, in the frame the slot comes (F14, K4)", () => 
     expect(await dropOnSecondCell(app, pixi)).toBe("c2");
 
     const restored = app.flow.restore(bookmark);
-    const labels = new Set<string | undefined>();
+    const underField = new Set<boolean>();
 
     for (let frame = 0; frame < 6; frame += 1) {
       await tick();
       step(app);
 
       for (const entity of hostedViews(app)) {
-        if (isDrawn(app, entity)) labels.add(hostLabelOf(app, entity));
+        if (isDrawn(app, entity)) underField.add(hostOf(app, entity) === fieldTopOf(app));
       }
     }
 
@@ -348,13 +371,15 @@ describe("the views a slot hosts, in the frame the slot comes (F14, K4)", () => 
     await app.flow.walk([]);
     await settle(app, 2);
 
-    const field = entityOf(app, "field");
+    // Throws when the field has no view, so the comparison below never passes as two `undefined`s.
+    const fieldTop = fieldTopOf(app);
 
-    expect([...labels].every(label => label?.startsWith("parent#") === true)).toBe(true);
-    expect(hostedViews(app).map(entity => hostLabelOf(app, entity))).toEqual([
-      `parent#${field}`,
-      `parent#${field}`,
-      `parent#${field}`
+    // Drawn only under the field's top, found by its entity (spec 26 R1.3a), never alone in a layer.
+    expect([...underField]).toEqual([true]);
+    expect(hostedViews(app).map(entity => hostOf(app, entity) === fieldTop)).toEqual([
+      true,
+      true,
+      true
     ]);
     expect(cellOfItem(app)).toBe("c1");
     expect(await dropOnSecondCell(app, pixi)).toBe("c2");

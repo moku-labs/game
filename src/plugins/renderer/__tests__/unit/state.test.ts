@@ -98,7 +98,8 @@ describe("renderer state", () => {
       hudWalking: false,
       hudTurned: false,
       hudTurn: 0,
-      held: false
+      held: false,
+      blank: false
     });
 
     expect(second.sync.views.size).toBe(0);

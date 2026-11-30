@@ -2047,6 +2047,60 @@ export async function hoverBoard(stretched = false): Promise<HoverBoard> {
   return { mock, target, drop: { x: 60 + 4 * 110, y: 400 + 9 * 110 } };
 }
 
+/** A started renderer with a board of blank hosts, a host the hit lookup accepts and a point over it. */
+export type BlankHostBoard = {
+  mock: MockRenderer;
+  /** A host of the last row: its own box is tested among its children (spec 26 R1.3a). */
+  target: Entity;
+  /** A point over the target and its children. */
+  at: { x: number; y: number };
+};
+
+/**
+ * Starts the mock renderer with a board of 90 fill-less boxes built blank (spec 26 R1.3a), each hosting a sprite above
+ * its own box and one below it (`Order` −1), and a nested blank host above with a child of its own: a walk tests each
+ * host's box between its children. The frames that build it have run.
+ *
+ * @returns The board, its target and the point over it.
+ */
+export async function blankHostBoard(): Promise<BlankHostBoard> {
+  const mock = createMockRenderer();
+  const { ecs } = mock.world;
+  let target: Entity = 0;
+
+  await mock.start();
+  mock.api.sync.textures.provide(() => new FakeTexture({}) as never);
+  mock.world.projection.setLayers([{ name: "board", sort: "none" }]);
+
+  for (let index = 0; index < 90; index += 1) {
+    const at = { x: 60 + (index % 9) * 110, y: 400 + Math.floor(index / 9) * 110 };
+    const host = ecs.spawn(OWNER, [
+      Layer({ name: "board" }),
+      Transform(at),
+      Shape({ w: 100, h: 100, fillAlpha: 0 })
+    ]);
+    const inner = ecs.spawn(OWNER, [
+      Transform({ x: 10, y: 10 }),
+      Shape({ w: 60, h: 60, fillAlpha: 0 }),
+      Parent({ entity: host })
+    ]);
+
+    ecs.spawn(OWNER, [Transform(), Sprite({ texture: "item" }), Parent({ entity: inner })]);
+    ecs.spawn(OWNER, [Transform(), Sprite({ texture: "item" }), Parent({ entity: host })]);
+    ecs.spawn(OWNER, [
+      Transform({ y: 8 }),
+      Sprite({ texture: "shadow" }),
+      Parent({ entity: host }),
+      Order({ value: -1 })
+    ]);
+    if (index === 85) target = host;
+  }
+
+  mock.modules.sync.pass();
+
+  return { mock, target, at: { x: 60 + 4 * 110 + 50, y: 400 + 9 * 110 + 50 } };
+}
+
 /**
  * A crowd of `count` views with a filter drawn live (F119) under a tinted root, which no picture draws as it is drawn,
  * so none is ever taken; a view elsewhere is marked every frame, so every flush counts the crowd before the step, each

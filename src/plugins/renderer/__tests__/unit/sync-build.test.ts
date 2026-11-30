@@ -152,7 +152,8 @@ function objectOf(mock: MockRenderer, entity: Entity): PixiContainer {
 }
 
 /**
- * The top a view hangs by: its wrapper, else its object.
+ * The top a view hangs by: its wrapper (labelled `parent#<entity>`, or carrying the view's own label for a blank after
+ * its fill), else its object.
  *
  * @param mock - The mock renderer.
  * @param entity - The entity.
@@ -160,8 +161,11 @@ function objectOf(mock: MockRenderer, entity: Entity): PixiContainer {
  */
 function topOf(mock: MockRenderer, entity: Entity): PixiContainer {
   const object = objectOf(mock, entity);
+  const parent = object.parent;
 
-  return object.parent?.label === `parent#${entity}` ? object.parent : object;
+  return parent !== null && (parent.label === `parent#${entity}` || parent.label === object.label)
+    ? parent
+    : object;
 }
 
 /**

@@ -36,13 +36,15 @@ function copyDrawn(drawn: NonNullable<BundleSpec["drawn"]>): NonNullable<BundleS
 function copySpec(spec: BundleSpec): BundleSpec {
   const mipmaps = spec.mipmaps;
   const drawn = spec.drawn;
+  const astc = spec.astc;
 
   return {
     tier: spec.tier,
     ...(spec.files === undefined ? {} : { files: [...spec.files] }),
     ...(spec.release === undefined ? {} : { release: spec.release }),
     ...(mipmaps === undefined ? {} : { mipmaps: Array.isArray(mipmaps) ? [...mipmaps] : mipmaps }),
-    ...(drawn === undefined ? {} : { drawn: copyDrawn(drawn) })
+    ...(drawn === undefined ? {} : { drawn: copyDrawn(drawn) }),
+    ...(astc === undefined ? {} : { astc: Array.isArray(astc) ? [...astc] : astc })
   };
 }
 

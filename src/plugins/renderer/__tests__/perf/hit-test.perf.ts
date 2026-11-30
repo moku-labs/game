@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Entity } from "../../../world/types";
 import { BUDGET, NOISE } from "./budgets";
-import { bytesPerCall, hoverBoard } from "./fixtures";
+import { blankHostBoard, bytesPerCall, hoverBoard } from "./fixtures";
 
 // ---------------------------------------------------------------------------
 // Perf: `renderer.sync.hitTest`, asked on every pointer move (F118): the hover of a mouse and the drop lookup of a
@@ -39,5 +39,20 @@ describe("sync hitTest", () => {
     expect(
       bytesPerCall(() => board.mock.api.sync.hitTest(board.drop.x, board.drop.y, isTarget), CALLS)
     ).toBeLessThanOrEqual(BUDGET.hitTestDrop + NOISE);
+  });
+
+  // Bug (spec 26 R1.3a, rule 5): the host's box tested among its children allocates (a list of the children below,
+  // a flag object per host), or a lookup boxes a depth.
+  it("allocates nothing for a miss and a hit over a board of blank hosts with children above and below their box", async () => {
+    const board = await blankHostBoard();
+    const isTarget = (entity: Entity): boolean => entity === board.target;
+
+    expect(board.mock.api.sync.hitTest(board.at.x, board.at.y, isTarget)).toBe(board.target);
+    expect(
+      bytesPerCall(() => board.mock.api.sync.hitTest(500, 20, none), CALLS)
+    ).toBeLessThanOrEqual(BUDGET.hitTestBlankHost + NOISE);
+    expect(
+      bytesPerCall(() => board.mock.api.sync.hitTest(board.at.x, board.at.y, isTarget), CALLS)
+    ).toBeLessThanOrEqual(BUDGET.hitTestBlankHost + NOISE);
   });
 });

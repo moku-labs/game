@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Layer } from "../../../world/ecs/define";
 import { Shape, type ShapeValue, Transform } from "../../components";
 import { paintShape } from "../../sync/shape-path";
+import { isShapeView } from "../../sync/shape-view";
 import type { PixiGraphics } from "../../types";
 import { type FakeDrawOp, FakeGraphics } from "../fake-pixi";
 import { createMockRenderer, type MockRenderer } from "../mock-renderer";
@@ -217,12 +218,18 @@ describe("the sync of an arc", () => {
 
     mock.modules.sync.pass();
 
-    const { object } = shapeViewOf(mock, timer);
+    // R1.3a: built empty, the arc is a blank, one hidden container and no shape view.
+    const blank = mock.ctx.state.sync.views.get(timer);
 
-    expect(object.renderable).toBe(false);
+    expect(blank?.blank).toBe(true);
+    expect(isShapeView(blank?.object)).toBe(false);
+    expect(blank?.object.renderable).toBe(false);
 
     mock.world.ecs.set(timer, Shape, { sweep: 0.3 });
     mock.modules.sync.pass();
+
+    // Its first sweep makes the shape view, drawn with one part.
+    const { object } = shapeViewOf(mock, timer);
 
     expect(object.renderable).toBe(true);
     expect(shapeViewOf(mock, timer).parts).toHaveLength(1);

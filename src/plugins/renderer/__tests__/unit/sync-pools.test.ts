@@ -3,7 +3,7 @@ import { Layer } from "../../../world/ecs/define";
 import type { Entity } from "../../../world/types";
 import { Display, Parent, Shape, Sprite, Transform } from "../../components";
 import type { Config } from "../../types";
-import { FakeContainer, type FakeGraphics, FakeTexture } from "../fake-pixi";
+import { FakeContainer, FakeGraphics, FakeTexture } from "../fake-pixi";
 import { createMockRenderer, type MockRenderer } from "../mock-renderer";
 
 afterEach(() => {
@@ -99,7 +99,38 @@ describe("sync pools", () => {
     expect(pooled?.parent).toBeNull();
   });
 
-  it("gives an empty shape a pooled graphics with no path of the shape it drew before", async () => {
+  // Split in two by spec 26 R1.3a: an empty shape no longer takes a graphics, so the stale path is checked on the next
+  // drawn shape that takes the pooled one.
+  it("gives an empty shape no pooled graphics, but a container of the wrapper pool", async () => {
+    const mock = await started();
+    const drawn = mock.world.ecs.spawn(owner, [
+      Layer({ name: "items" }),
+      Transform(),
+      Shape({ w: 60, h: 24, fill: 0xff_00_00 })
+    ]);
+
+    mock.modules.sync.pass();
+
+    const object = mock.ctx.state.sync.views.get(drawn)?.object as unknown as FakeGraphics;
+
+    mock.world.ecs.despawn(drawn);
+    mock.modules.sync.pass();
+
+    const empty = mock.world.ecs.spawn(owner, [
+      Layer({ name: "items" }),
+      Transform(),
+      Shape({ w: 74, h: 112, fillAlpha: 0 })
+    ]);
+
+    mock.modules.sync.pass();
+
+    expect(mock.ctx.state.sync.views.get(empty)?.object).not.toBe(object);
+    expect(mock.ctx.state.sync.views.get(empty)?.object).toBeInstanceOf(FakeContainer);
+    expect(mock.ctx.state.sync.views.get(empty)?.object).not.toBeInstanceOf(FakeGraphics);
+    expect(mock.ctx.state.sync.pools.get("Shape:")).toEqual([object]);
+  });
+
+  it("gives back a pooled graphics with no path of the shape it drew before", async () => {
     const mock = await started();
     const drawn = mock.world.ecs.spawn(owner, [
       Layer({ name: "items" }),
@@ -115,17 +146,19 @@ describe("sync pools", () => {
     mock.world.ecs.despawn(drawn);
     mock.modules.sync.pass();
 
-    // An empty shape draws no path (spec 26 B7): the old one would still count in its parent's bounds.
-    const empty = mock.world.ecs.spawn(owner, [
+    // A graphics that waits drawn would keep its path in a parent's bounds whenever a swap gives it to a shape that
+    // draws nothing (spec 26 B7).
+    expect(object.ops).toEqual([]);
+
+    const next = mock.world.ecs.spawn(owner, [
       Layer({ name: "items" }),
       Transform(),
-      Shape({ w: 74, h: 112, fillAlpha: 0 })
+      Shape({ w: 74, h: 112, fill: 0x00_ff_00 })
     ]);
 
     mock.modules.sync.pass();
 
-    expect(mock.ctx.state.sync.views.get(empty)?.object).toBe(object);
-    expect(object.ops).toEqual([]);
+    expect(mock.ctx.state.sync.views.get(next)?.object).toBe(object);
   });
 
   it("never resets an object the game owns", async () => {

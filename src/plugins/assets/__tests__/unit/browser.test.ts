@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Api as RendererApi, SliceFrame } from "../../../renderer/types";
+import type { CompressedFile, Api as RendererApi, SliceFrame } from "../../../renderer/types";
 import { browserDecode, browserFetch, createBrowserIo } from "../../browser";
 import type { CreateTextureOptions, DecodedImage, Texture } from "../../types";
 
@@ -145,5 +145,67 @@ describe("createBrowserIo with mipmaps", () => {
     createBrowserIo(renderer.api).createTexture(image, { mips: true });
 
     expect(renderer.created).toEqual([{ image, options: { mips: true } }]);
+  });
+});
+
+/**
+ * Builds a renderer whose host answers a device with the features given, or none.
+ *
+ * @param features - The device features, or `undefined` for no device (WebGL, inert, lost).
+ * @returns The API and the compressed textures it was asked for.
+ */
+function withDevice(features: readonly string[] | undefined): {
+  api: RendererApi;
+  made: Array<{ file: CompressedFile; options: CreateTextureOptions | undefined }>;
+} {
+  const made: Array<{ file: CompressedFile; options: CreateTextureOptions | undefined }> = [];
+  const api = {
+    host: {
+      device: () => (features === undefined ? undefined : { features: new Set(features) })
+    },
+    sync: {
+      textures: {
+        createCompressed: (file: CompressedFile, options?: CreateTextureOptions): Texture => {
+          made.push({ file, options });
+
+          return { id: "c1" } as unknown as Texture;
+        }
+      }
+    }
+  } as unknown as RendererApi;
+
+  return { api, made };
+}
+
+describe("createBrowserIo and ASTC (T12)", () => {
+  // Bug caught: ASTC is taken for granted (a desktop without it gets KTX2 files it cannot draw), or never seen on a
+  // phone that has it.
+  it("answers compressed() from the device's texture-compression-astc feature", () => {
+    expect(createBrowserIo(withDevice(["texture-compression-astc"]).api).compressed?.()).toBe(true);
+    expect(createBrowserIo(withDevice(["texture-compression-bc"]).api).compressed?.()).toBe(false);
+    expect(createBrowserIo(withDevice(undefined).api).compressed?.()).toBe(false);
+  });
+
+  // Bug caught: a device that names no features (a host's stand-in) makes the check throw, and every bundle load fails.
+  it("answers false, never throws, for a device without a feature set", () => {
+    const api = { host: { device: () => ({}) } } as unknown as RendererApi;
+
+    expect(createBrowserIo(api).compressed?.()).toBe(false);
+  });
+
+  // Bug caught: the io drops the options, so a mipmapped card uploads one level and a shrunk one answers its packed size.
+  it("hands a compressed file and its options to renderer.sync.textures.createCompressed", () => {
+    const { api, made } = withDevice(["texture-compression-astc"]);
+    const file: CompressedFile = {
+      width: 8,
+      height: 8,
+      levels: [new Uint8Array(64)],
+      frameWidth: 7,
+      frameHeight: 6
+    };
+
+    createBrowserIo(api).createCompressedTexture?.(file, { mips: true });
+
+    expect(made).toEqual([{ file, options: { mips: true } }]);
   });
 });

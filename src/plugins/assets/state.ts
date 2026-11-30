@@ -73,6 +73,7 @@ export function createAssetsState(): State {
     current: undefined,
     useCounter: 0,
     warned: emptySet(),
+    astcWarned: emptySet(),
     removers: [],
     stamps: undefined,
     swapping: undefined,

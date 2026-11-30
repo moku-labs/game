@@ -78,7 +78,8 @@ export function viewOf(object: PixiContainer): View {
     hudWalking: false,
     hudTurned: false,
     hudTurn: 0,
-    held: false
+    held: false,
+    blank: false
   };
 }
 
