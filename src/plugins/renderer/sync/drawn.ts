@@ -8,7 +8,7 @@ import type { Entity } from "../../world/types";
 import { underStage } from "./build";
 import { hiddenOnScreen } from "./hidden";
 import { resolveTexture } from "./textures";
-import type { SyncCtx } from "./types";
+import type { SyncCtx, View } from "./types";
 
 /** The gap between two walks, ms. */
 const DRAWN_EVERY_MS = 1000;
@@ -28,6 +28,18 @@ const DRAWN_SLACK = 1.05;
  */
 function oneDecimal(value: number): number {
   return Math.round(value * 10) / 10;
+}
+
+/**
+ * Tells whether the walk of a key measures a view: it draws that key's copy (spec 37) and is drawn, neither held nor a
+ * placeholder nor hidden.
+ *
+ * @param view - The view.
+ * @param key - The key the walk measures.
+ * @returns True when the view is measured under the key.
+ */
+function isMeasured(view: View, key: string): boolean {
+  return view.wantKey === key && !view.held && !view.placeholder && !hiddenOnScreen(view);
 }
 
 /**
@@ -57,8 +69,7 @@ function largestOnScreen(
   for (const entity of entities) {
     const view = state.views.get(entity);
 
-    if (view === undefined || view.wantKey !== key || view.held || view.placeholder) continue;
-    if (hiddenOnScreen(view)) continue;
+    if (view === undefined || !isMeasured(view, key)) continue;
     if (!underStage(view.object, stage)) continue;
 
     const { a, b, c, d } = view.object.worldTransform;

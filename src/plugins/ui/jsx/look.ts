@@ -196,14 +196,57 @@ function spriteMoved(before: Readonly<SpriteValue>, after: Readonly<SpriteValue>
     before.width !== after.width ||
     before.height !== after.height;
   const others =
-    before.texture !== after.texture ||
+    keyMoved(before, after) ||
     before.fit !== after.fit ||
-    before.anchor.x !== after.anchor.x ||
-    before.anchor.y !== after.anchor.y ||
-    (after.blend !== undefined && before.blend !== after.blend) ||
-    before.detail !== after.detail;
+    anchorMoved(before, after) ||
+    blendMoved(before, after);
 
   return moveOf(numbers, others);
+}
+
+/**
+ * Tells whether a `Sprite` draws another picture: another key, or another copy of a picture with two sizes (spec 37).
+ *
+ * @param before - The look last written.
+ * @param after - The look of this render.
+ * @returns True when the texture or the detail moved.
+ * @example
+ * ```ts
+ * keyMoved(Sprite({ texture: "board.items.bow" }).value, Sprite({ texture: "board.items.bow", detail: "small" }).value); // true
+ * ```
+ */
+function keyMoved(before: Readonly<SpriteValue>, after: Readonly<SpriteValue>): boolean {
+  return before.texture !== after.texture || before.detail !== after.detail;
+}
+
+/**
+ * Tells whether a `Sprite`'s anchor moved on either axis.
+ *
+ * @param before - The look last written.
+ * @param after - The look of this render.
+ * @returns True when it moved.
+ * @example
+ * ```ts
+ * anchorMoved(Sprite({ anchor: { x: 0, y: 0 } }).value, Sprite({ anchor: { x: 0.5, y: 0 } }).value); // true
+ * ```
+ */
+function anchorMoved(before: Readonly<SpriteValue>, after: Readonly<SpriteValue>): boolean {
+  return before.anchor.x !== after.anchor.x || before.anchor.y !== after.anchor.y;
+}
+
+/**
+ * Tells whether a `Sprite`'s blend moved to one the render names: a blend the render leaves out keeps the one written.
+ *
+ * @param before - The look last written.
+ * @param after - The look of this render.
+ * @returns True when the render names another blend.
+ * @example
+ * ```ts
+ * blendMoved(Sprite({ blend: "add" }).value, Sprite({}).value); // false
+ * ```
+ */
+function blendMoved(before: Readonly<SpriteValue>, after: Readonly<SpriteValue>): boolean {
+  return after.blend !== undefined && before.blend !== after.blend;
 }
 
 /**

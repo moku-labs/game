@@ -17,6 +17,7 @@ import {
   Parent,
   Shape,
   Sprite,
+  type SpriteValue,
   Transform,
   type TransformValue
 } from "../../renderer/components";
@@ -1795,10 +1796,10 @@ export function createReconciler(
    * @param patch - The fields this render writes.
    * @returns The whole value to store.
    */
-  function withoutDetail(entity: Entity, patch: object): object {
-    const stored = ecs.get(entity, Sprite) ?? Sprite.defaults;
+  function withoutDetail(entity: Entity, patch: object): SpriteValue {
     // Once per removal of the prop: the stored fields but `detail`.
-    const kept = Object.fromEntries(Object.entries(stored).filter(([field]) => field !== "detail"));
+    // eslint-disable-next-line sonarjs/no-unused-vars -- named only to leave it out of `kept`.
+    const { detail: _dropped, ...kept } = ecs.get(entity, Sprite) ?? Sprite.defaults;
 
     return { ...kept, ...patch };
   }

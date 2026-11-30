@@ -28,7 +28,7 @@ Scratch dir: `/private/tmp/claude-501/-Users-hannakucherenko-projects-moku-game-
 
 - `dist`: `<d1b>/game/dist/web` (79 MB), untouched after the build (a temporary `probe.html` used for the
   test was deleted).
-- Server: `cd <d1b>/game/dist/web && bunx serve -l 5391 -n .` (left running on port 5391 from this session).
+- Server: `cd <d1b>/game/dist/web && bunx serve -l 5391 -n .` (it has since exited; start it again with this command).
 
 ## How the board was reached
 

@@ -1,16 +1,34 @@
 /**
  * @file renderer/sync — state factory.
  */
+import { Sprite } from "../components";
 import { createOverdrawState } from "./overdraw";
+import { createSpriteLayout } from "./sizing";
 import type {
   AsideQueue,
   DebugSwitches,
   OverlayState,
+  PickScratch,
   ReleaseState,
   SyncState,
   UploadState,
   WarmState
 } from "./types";
+
+/**
+ * Creates what the pick of two sizes and a sprite write fill in place (spec 37). The box's sizes start as fractions,
+ * so V8 keeps them as doubles and a pick writes them without a box.
+ *
+ * @returns The scratch.
+ */
+function createPickScratch(): PickScratch {
+  return {
+    layout: createSpriteLayout(),
+    box: { ...Sprite.defaults, width: 0.5, height: 0.5 },
+    own: undefined,
+    drawnKey: ""
+  };
+}
 
 /**
  * Creates an empty collection. It lives in its own non-exported function because lint rule L5
@@ -180,6 +198,7 @@ export function createSyncState(debug: Readonly<Partial<DebugSwitches>>): SyncSt
     warned: emptySet(),
     drawnLimits: emptyWeakMap(),
     pairs: emptyWeakMap(),
+    pick: createPickScratch(),
     drawnWarned: emptySet(),
     drawnCheckAt: 0,
     blendWarned: emptySet(),

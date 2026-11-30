@@ -4,13 +4,14 @@
  * at rest, in units: the rest box laid out as `layoutSpriteInto` lays it, times the rest scale of the view and of every
  * `Parent` ancestor (the viewport's scale left out). Above 1.1 times the small size the view wants the large copy.
  * The pick runs when a view is built, when its key or its `detail` changes, when its key resolves again and when it is
- * hung under another parent; never per frame. It allocates nothing.
+ * hung under another parent; never per frame. It allocates nothing itself; the first read of a moved rest makes world's
+ * snapshot. The texture a sprite write draws, the wanted copy or its own key in its place, is chosen here too.
  */
 import type { Entity } from "../../world/types";
 import { Sprite, type SpriteValue, Transform, type TransformValue } from "../components";
 import type { PixiTexture } from "../types";
 import { parentOf } from "./pose";
-import { createSpriteLayout, layoutSpriteInto, type Size } from "./sizing";
+import { layoutSpriteInto, type Size } from "./sizing";
 import { resolveTexture, trackKey, untrackKey } from "./textures";
 import type { SyncCtx, SyncState, TexturePair, View } from "./types";
 
@@ -19,12 +20,6 @@ const MAX_LINKS = 60;
 
 /** How far above its small size a view is drawn before it wants the large copy: 10 %. */
 const LARGE_ABOVE = 1.1;
-
-/** The layout the pick lays the rest box out in: one at a time, reused, so a pick makes no object. */
-const PICK_LAYOUT = createSpriteLayout();
-
-/** The rest box the pick lays out, written in place per pick (`restBoxOf`); its sizes start as fractions, so V8 keeps them as doubles. */
-const PICK_BOX: SpriteValue = { ...Sprite.defaults, width: 0.5, height: 0.5 };
 
 /**
  * The scale one link of a chain draws at, the larger of its two axes: `scale` times the per-axis factor.
@@ -45,24 +40,25 @@ function linkScale(pose: Readonly<TransformValue>): number {
 }
 
 /**
- * The box a view is drawn in at rest, written into `PICK_BOX`: per axis the rest `Sprite`'s size when above 0, else the
+ * The box a view is drawn in at rest, written into the scratch box of the sync state: per axis the rest `Sprite`'s size when above 0, else the
  * size the `Sprite` carries (a size a game's own system writes, F111, while ui records 0), else 0, which lays the
  * picture out at the texture's size; the rest's `fit` and `anchor`, else the carried ones.
  *
  * @param sctx - Domain context of the sync module.
  * @param entity - The entity of the view.
  * @param value - The `Sprite` it carries.
- * @returns `PICK_BOX`.
+ * @returns The scratch box.
  */
 function restBoxOf(sctx: SyncCtx, entity: Entity, value: Readonly<SpriteValue>): SpriteValue {
   const rest = sctx.ctx.deps.world.projection.restOf(entity, Sprite) ?? value;
+  const box = sctx.ctx.state.sync.pick.box;
 
-  PICK_BOX.width = rest.width > 0 ? rest.width : value.width;
-  PICK_BOX.height = rest.height > 0 ? rest.height : value.height;
-  PICK_BOX.fit = rest.fit;
-  PICK_BOX.anchor = rest.anchor;
+  box.width = rest.width > 0 ? rest.width : value.width;
+  box.height = rest.height > 0 ? rest.height : value.height;
+  box.fit = rest.fit;
+  box.anchor = rest.anchor;
 
-  return PICK_BOX;
+  return box;
 }
 
 /**
@@ -87,7 +83,8 @@ function drawsAbove(
   pair: Readonly<TexturePair>
 ): boolean {
   const { ecs, projection } = sctx.ctx.deps.world;
-  const stretch = layoutSpriteInto(PICK_LAYOUT, texture, restBoxOf(sctx, entity, value)).drawScale;
+  const layout = sctx.ctx.state.sync.pick.layout;
+  const stretch = layoutSpriteInto(layout, texture, restBoxOf(sctx, entity, value)).drawScale;
   let units = Math.max(texture.width, texture.height) * Math.max(stretch.x, stretch.y);
   let current = entity;
 
@@ -134,9 +131,12 @@ function pickKey(
   value: Readonly<SpriteValue>,
   own: PixiTexture | undefined
 ): string {
-  const pair = own === undefined ? undefined : sctx.ctx.state.sync.pairs.get(own);
+  if (own === undefined) return value.texture;
 
-  if (own === undefined || pair === undefined || value.detail === "small") return value.texture;
+  const pair = sctx.ctx.state.sync.pairs.get(own);
+  const noChoice = pair === undefined || value.detail === "small";
+
+  if (noChoice) return value.texture;
   if (value.detail === "large") return pair.large;
 
   return drawsAbove(sctx, entity, own, value, pair) ? pair.large : value.texture;
@@ -203,4 +203,36 @@ export function pickCopy(sctx: SyncCtx, entity: Entity, view: View): boolean {
   if (value === undefined || value.texture !== view.textureKey) return false;
 
   return pickWith(sctx, entity, view, value, resolveTexture(sctx, value.texture));
+}
+
+/**
+ * The texture a sprite view draws: the copy it wants (`wantKey`) when that is not its own key and it answers, else its
+ * own key's, which the write may have resolved already for its pick (`pick.own`). The key of the copy drawn goes in
+ * `pick.drawnKey`. A view that wants its large copy asks for it first, and for its own key while the large one is not
+ * there: no placeholder and no warning for the large key.
+ *
+ * @param sctx - Domain context of the sync module.
+ * @param view - The view.
+ * @param key - Its own key, the `Sprite`'s `texture`.
+ * @param resolved - True when the write resolved the own key into `pick.own`.
+ * @returns The texture, or `undefined` when the own key answers nothing.
+ */
+export function drawnTexture(
+  sctx: SyncCtx,
+  view: View,
+  key: string,
+  resolved: boolean
+): PixiTexture | undefined {
+  const scratch = sctx.ctx.state.sync.pick;
+  const wanted = view.wantKey === key ? undefined : resolveTexture(sctx, view.wantKey);
+
+  if (wanted !== undefined) {
+    scratch.drawnKey = view.wantKey;
+
+    return wanted;
+  }
+
+  scratch.drawnKey = key;
+
+  return resolved ? scratch.own : resolveTexture(sctx, key);
 }

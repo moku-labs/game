@@ -41,7 +41,7 @@ import { stopLeave } from "./leave";
 import { bordersInto, drawOutline, type OutlineShape, type SliceBorders } from "./outline";
 import { noteLeaving } from "./overlay-range";
 import { stopOverlays } from "./overlay-state";
-import { pickedFor, pickWith } from "./pick";
+import { drawnTexture, pickedFor, pickWith } from "./pick";
 import {
   acquire,
   destroyPools,
@@ -629,45 +629,6 @@ export function applySprite(sctx: SyncCtx, entity: Entity, view: View): boolean 
 }
 
 /**
- * The texture a sprite write draws and its key, written in place per write (no result object): `own` is the texture of
- * the view's own key when the write resolved it for a pick, `key` the key of the copy drawn.
- */
-const DRAWN: { own: PixiTexture | undefined; key: string } = { own: undefined, key: "" };
-
-/**
- * The texture a sprite view draws: the copy it wants (`wantKey`) when that is not its own key and it answers, else its
- * own key's, which the write may have resolved already (`DRAWN.own`). The key of the copy drawn goes in `DRAWN.key`.
- * A view that wants its large copy asks for it first, and for its own key while the large one is not there: no
- * placeholder and no warning for the large key.
- *
- * @param sctx - Domain context of the sync module.
- * @param view - The view.
- * @param key - Its own key, the `Sprite`'s `texture`.
- * @param resolved - True when the write resolved the own key into `DRAWN.own`.
- * @returns The texture, or `undefined` when the own key answers nothing.
- */
-function drawnTexture(
-  sctx: SyncCtx,
-  view: View,
-  key: string,
-  resolved: boolean
-): PixiTexture | undefined {
-  if (view.wantKey !== key) {
-    const wanted = resolveTexture(sctx, view.wantKey);
-
-    if (wanted !== undefined) {
-      DRAWN.key = view.wantKey;
-
-      return wanted;
-    }
-  }
-
-  DRAWN.key = key;
-
-  return resolved ? DRAWN.own : resolveTexture(sctx, key);
-}
-
-/**
  * The body of `applySprite`: the texture or its crop, the blend, the stretch, the anchor and the hit box. A new key or
  * a new `detail` picks the copy again (spec 37). The view draws the copy it wants (`wantKey`); while the large copy
  * answers nothing it draws its own key, with no placeholder and no warning for the large one.
@@ -682,21 +643,22 @@ function writeSprite(sctx: SyncCtx, entity: Entity, view: View): void {
 
   if (value === undefined || !isSprite(object)) return;
 
-  // per frame: two compares; the pick runs only when it is owed (a build, a key resolved again) or the key or the
-  // `detail` changed, with the texture of the view's own key resolved once for it and for the write.
+  const scratch = sctx.ctx.state.sync.pick;
+  // Pick the copy again when it is owed (a build, a key resolved again) or the key or the `detail` changed: per frame
+  // two compares; the own key is resolved once for the pick and the write.
   const owed = value.texture !== view.textureKey || pickedFor(value) !== view.pickedFor;
 
   if (owed) {
     retargetKey(sctx.ctx.state.sync, entity, view, value.texture);
-    DRAWN.own = resolveTexture(sctx, value.texture);
-    pickWith(sctx, entity, view, value, DRAWN.own);
+    scratch.own = resolveTexture(sctx, value.texture);
+    pickWith(sctx, entity, view, value, scratch.own);
   }
 
-  // per frame: the texture resolved without a result object (an alpha tween writes this every frame).
+  // Resolve what to draw, without a result object (an alpha tween writes this every frame); none is the placeholder.
   const texture = drawnTexture(sctx, view, value.texture, owed);
-  const drawnKey = DRAWN.key;
+  const drawnKey = scratch.drawnKey;
 
-  DRAWN.own = undefined;
+  scratch.own = undefined;
 
   if (texture === undefined) warnMissing(sctx, value.texture);
 
@@ -712,6 +674,7 @@ function writeSprite(sctx: SyncCtx, entity: Entity, view: View): void {
     return;
   }
 
+  // Lay the drawn copy out in the box, a cover sprite through its crop, and record the stretch and the hit box.
   const layout = layoutSpriteInto(LAYOUT, texture, value);
 
   if (layout.cover) {

@@ -128,9 +128,9 @@ export type SpriteValue = {
    * the small one stands in. A key with one size ignores it.
    *
    * @example
-   * ```tsx
-   * // The item window always shows the sharp bow, whatever size its layout gives it.
-   * <image texture={keys.items.bow} detail="large" />
+   * ```ts
+   * // The item window always shows the sharp bow, whatever size its layout gives it; the board's items pick by size.
+   * world.ecs.spawn(owner, [Layer({ name: "window" }), Transform({ x: 540, y: 960 }), Sprite({ texture: "board.items.bow", width: 56, height: 56, detail: "large" })]);
    * ```
    */
   detail?: "small" | "large";

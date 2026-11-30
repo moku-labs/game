@@ -280,7 +280,8 @@ export function createTexture(
  *
  * @param sctx - Domain context of the sync module.
  * @param file - The padded size, the levels (largest first) and the content frame.
- * @param options - Nine-slice borders in pixels, the size the texture answers and its drawn size.
+ * @param options - Nine-slice borders in pixels, the size the texture answers, its drawn size and the pair of a small
+ *   copy (spec 37).
  * @returns The new texture.
  * @throws {Error} When the renderer does not draw.
  */
