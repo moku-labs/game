@@ -5,6 +5,7 @@ import type { PixiModule } from "../../types";
 import { FakeFilterSystem, fakeExtensions, WEBGL_SYSTEM, WEBGPU_SYSTEM } from "../fake-pixi";
 import { OFF, PARTLY, pushOf, stageOf } from "../filter-skip-stage";
 import { createMockRenderer, type MockRenderer } from "../mock-renderer";
+import { startAgent } from "../perf-harness";
 
 // ---------------------------------------------------------------------------
 // Unit test against the real pixi.js module, no GPU (F252). Pixi 8.22's `FilterSystem.push` skips a filter whose
@@ -186,8 +187,10 @@ describe("the swap in the registry", () => {
       }
     };
     const module = { ...pixi, extensions } as unknown as PixiModule;
-    const remove = installOffTargetFilterSystem(module);
+    const { system, remove } = installOffTargetFilterSystem(module);
     const installed = named.get("filter");
+
+    expect(installed).toBe(system);
 
     expect(installed).not.toBe(pixi.FilterSystem);
     expect(Object.getPrototypeOf(installed)).toBe(pixi.FilterSystem);
@@ -215,6 +218,24 @@ describe("the host and the filter system", () => {
 
     expect(fakeExtensions.named(WEBGPU_SYSTEM, "filter")).toBe(FakeFilterSystem);
     expect(mock.ctx.state.host.uninstallFilterSkip).toBeUndefined();
+  });
+
+  // Bug: the counting filter system of a dev or agent build takes the name back from the renderer's, so a counted build
+  // draws an area off the screen unfiltered again, or the renderer's takes it from the counting one and the monitor
+  // counts no filter pass.
+  it("is extended by the counting filter system of an agent build: both run", async () => {
+    const agent = await startAgent();
+    const installed = fakeExtensions.named(WEBGPU_SYSTEM, "filter");
+    const base = Object.getPrototypeOf(installed) as { name: string };
+
+    expect(installed).not.toBe(FakeFilterSystem);
+    expect(base.name).toBe("OffTargetFilterSystem");
+    expect(Object.getPrototypeOf(base)).toBe(FakeFilterSystem);
+
+    agent.mock.stop();
+
+    expect(fakeExtensions.named(WEBGPU_SYSTEM, "filter")).toBe(FakeFilterSystem);
+    vi.unstubAllGlobals();
   });
 
   it("starts on Pixi's own system and warns when the module lacks it", async () => {

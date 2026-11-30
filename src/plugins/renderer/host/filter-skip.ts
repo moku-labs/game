@@ -160,17 +160,23 @@ export function createOffTargetFilterSystem(pixi: PixiModule): FilterSystemClass
  * registry is global to the module object, so the remover matters: it swaps Pixi's own system back.
  *
  * @param pixi - The loaded Pixi module.
- * @returns The remover.
+ * @returns The installed class, which the counting system of a dev or agent build extends, and the remover.
  * @throws {TypeError} When the module has no `FilterSystem` to subclass.
  */
-export function installOffTargetFilterSystem(pixi: PixiModule): () => void {
+export function installOffTargetFilterSystem(pixi: PixiModule): {
+  system: FilterSystemClass;
+  remove: () => void;
+} {
   const system = createOffTargetFilterSystem(pixi);
 
   pixi.extensions.remove(pixi.FilterSystem);
   pixi.extensions.add(system);
 
-  return (): void => {
-    pixi.extensions.remove(system);
-    pixi.extensions.add(pixi.FilterSystem);
+  return {
+    system,
+    remove: (): void => {
+      pixi.extensions.remove(system);
+      pixi.extensions.add(pixi.FilterSystem);
+    }
   };
 }

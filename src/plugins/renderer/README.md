@@ -2110,7 +2110,9 @@ Missing). The renderer installs a subclass of `FilterSystem` the same way as the
 area and would otherwise run, its content goes to a 1 × 1 scratch target and the target found at the push is bound
 again at the pop, so the filter draws nothing, as its area on the target would. Pixi's way stays for a filter with no
 area (its bounds are its content's), every filter off, a filter the renderer cannot run, and a blend filter without a
-back buffer. A diverted filter costs one switch of target and back; nothing is allocated (alloc test, bench). A unit
+back buffer. It goes in before the counting classes of a dev or agent build, whose counting filter system extends it,
+so a counted build draws as a release one. A diverted filter costs one switch of target and back; nothing is
+allocated (alloc test, bench). A unit
 test against the real module pins Pixi's skip: it fails the day Pixi draws nothing there itself, and the subclass may
 go.
 
