@@ -1,4 +1,5 @@
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { defineBundles } from "../../bundles";
 import { parseManifest } from "../../manifest";
@@ -75,7 +76,10 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map(root => removeTree(root)));
 });
 
-describe("T2: a pair of drawn sizes in defineBundles (R1)", () => {
+/** The module `defineBundles` comes from, imported by a written `assets.ts` as a game's door re-exports it. */
+const BUNDLES_MODULE = fileURLToPath(new URL("../../bundles.ts", import.meta.url));
+
+describe("T2: a pair of drawn sizes in a bundle map (R1)", () => {
   it("writes [42, 128] as drawn 42 and drawnLarge 128, never NaN", async () => {
     // Bug caught: the pair reaches the perUnit branch and becomes NaN, or only the small size is kept.
     const result = await scan(
@@ -131,6 +135,26 @@ describe("T2: a pair of drawn sizes in defineBundles (R1)", () => {
     pair[1] = 999;
 
     expect(copy).toEqual([42, 128]);
+  });
+
+  it('refuses [1, 2, 3], [42] and "42" written through defineBundles as scan problems, never an import error', async () => {
+    // Bug caught (review W1): the copy of defineBundles reshapes a bad size before the scan sees it: [1, 2, 3] becomes
+    // a valid [1, 2], [42] becomes [42, null], and a string throws a TypeError when the game's assets.ts is imported.
+    const root = await makeTree({
+      "features/ui/assets.ts":
+        `import { defineBundles } from ${JSON.stringify(BUNDLES_MODULE)};\n` +
+        'export const a = defineBundles({ ui: { tier: "core", drawn: ' +
+        '{ "a.png": [1, 2, 3], "b.png": [42], "c.png": "42" } } });\n'
+    });
+
+    roots.push(root);
+
+    await expect(scan(root)).rejects.toThrow(
+      "[game] assets: the scan found 3 problems.\n" +
+        '  the bundle "ui" has the drawn size [1,2,3] for "a.png": a pair needs 0 < small < large.\n' +
+        '  the bundle "ui" has the drawn size [42] for "b.png": a pair needs 0 < small < large.\n' +
+        '  the bundle "ui" has the drawn size "42" for "c.png": use a number above 0 or { perUnit: N } with N above 0.\n'
+    );
   });
 });
 
@@ -218,6 +242,22 @@ describe("T3: the scan of a picture with two sizes (R1, R2)", () => {
         '  the bundle "ui.x@large" ends with "@large": "@large" is reserved for generated bundles.\n' +
         '  "features/ui/assets/bow#large.png" gives the key "ui.bow#large": "#large" is reserved for the large ' +
         "copy of a picture.\n"
+    );
+  });
+
+  it("refuses a feature folder named ui@large that holds files when ui has a pair, instead of emptying it", async () => {
+    // Bug caught (review I1): the generated ui@large overwrote the folder's own bundle, and its files left the manifest.
+    await expect(
+      scan(
+        await game(undefined, {
+          "features/ui/assets/items/bow{max=42,128}.png": pngBytes(192, 192),
+          "features/ui@large/assets/bg.png": pngBytes(64, 64)
+        })
+      )
+    ).rejects.toThrow(
+      "[game] assets: the scan found 1 problem.\n" +
+        '  the bundle "ui@large" holds files, and the scan generates it for the large copies of "ui": ' +
+        '"@large" is reserved for generated bundles.\n'
     );
   });
 

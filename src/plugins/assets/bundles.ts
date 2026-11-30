@@ -16,15 +16,40 @@ import type {
 type DrawnSize = NonNullable<BundleSpec["drawn"]>[string];
 
 /**
- * Copies one drawn size, so the copy shares no object or list with the caller's.
+ * Tells whether a drawn size is written as a list, whatever its length: a game in plain JS may write any.
+ *
+ * @param size - The size as the feature declared it.
+ * @returns True for a list.
+ */
+function isList(size: DrawnSize): size is readonly [number, number] {
+  return Array.isArray(size);
+}
+
+/**
+ * Tells whether a drawn size is an object with `perUnit`. A string, `null` or an object without it is not.
+ *
+ * @param size - The size as the feature declared it.
+ * @returns True for `{ perUnit }`.
+ */
+function isPerUnit(size: DrawnSize): size is { perUnit: number } {
+  const value: unknown = size;
+
+  return typeof value === "object" && value !== null && "perUnit" in value;
+}
+
+/**
+ * Copies one drawn size, so the copy shares no object or list with the caller's. A list is copied whole and an object
+ * with `perUnit` as `{ perUnit }`; anything else (a number, or a value a game in plain JS wrote that is no size) passes
+ * as it is, so the scan's `drawnProblems` names it instead of an import that throws.
  *
  * @param size - The size as the feature declared it.
  * @returns The copy.
  */
 function copySize(size: DrawnSize): DrawnSize {
-  if (typeof size === "number") return size;
+  if (isList(size)) return [...size];
+  if (isPerUnit(size)) return { perUnit: size.perUnit };
 
-  return "perUnit" in size ? { perUnit: size.perUnit } : [size[0], size[1]];
+  return size;
 }
 
 /**

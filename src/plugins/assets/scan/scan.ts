@@ -1389,8 +1389,6 @@ async function describeFile(
   const size = readImageSize(await readHead(absolute), file);
 
   checkNine(nine, size, file);
-  // The key is taken only by a file that passed its checks, so a broken image never owns one.
-  scan.keyOwner.set(key, file);
 
   const mips = wantsMips(pass, bundle, relative);
   const astc = wantsAstc(scan, pass, bundle, relative, key);
@@ -1399,6 +1397,8 @@ async function describeFile(
   const sizes = max === undefined ? globSizes : sizesOf(max);
 
   checkPair(sizes, { nine, astc }, file, bundle);
+  // The key is taken only by a file that passed its checks, so a broken image or a refused pair never owns one.
+  scan.keyOwner.set(key, file);
 
   return {
     key,
@@ -1543,16 +1543,29 @@ function sumMb(files: readonly { mb: number }[]): number {
 
 /**
  * Adds the bundle `<b>@large` of every bundle with a picture of two sizes: lazy, its owner's feature, released on
- * leave, the parent and the folder of its owner, and no files (dev serves the sources; the pack fills it).
+ * leave, the parent and the folder of its owner, and no files (dev serves the sources; the pack fills it). A bundle of
+ * that name that already holds files (a feature folder or a layer named `<b>@large`) is a problem, never overwritten.
  *
- * @param drafts - The drafts of the scan; the generated ones are added to it.
+ * @param scan - State of the scan: the generated drafts are added to its drafts, a collision to its problems.
  */
-function addLargeDrafts(drafts: Map<string, BundleDraft>): void {
+function addLargeDrafts(scan: ScanState): void {
+  const drafts = scan.drafts;
+
   // A generated draft has no files, so the entries this loop adds are passed over.
   for (const [name, draft] of drafts) {
     if (!draft.files.some(file => file.drawnLarge !== undefined)) continue;
 
-    drafts.set(`${name}${LARGE_BUNDLE}`, { ...draft, tier: "lazy", release: "leave", files: [] });
+    const home = `${name}${LARGE_BUNDLE}`;
+
+    if ((drafts.get(home)?.files.length ?? 0) > 0) {
+      scan.problems.push(
+        `the bundle "${home}" holds files, and the scan generates it for the large copies of "${name}": ` +
+          `"${LARGE_BUNDLE}" is reserved for generated bundles.`
+      );
+      continue;
+    }
+
+    drafts.set(home, { ...draft, tier: "lazy", release: "leave", files: [] });
   }
 }
 
@@ -1564,8 +1577,6 @@ function addLargeDrafts(drafts: Map<string, BundleDraft>): void {
  */
 function toManifest(scan: ScanState): Manifest {
   const bundles: Record<string, ManifestBundle> = {};
-
-  addLargeDrafts(scan.drafts);
 
   for (const [name, draft] of [...scan.drafts].toSorted((left, right) =>
     byName(left[0], right[0])
@@ -1722,6 +1733,8 @@ export async function scanAssets(options: ScanOptions): Promise<ScanResult> {
 
   await noteStrayFolders(scan, owners);
   await scanLayers(scan, checks);
+  // The generated `<b>@large` bundles, before the problems are counted: a name a folder already took is one.
+  addLargeDrafts(scan);
 
   // Every problem in one error: nothing is written while there is one.
   if (scan.problems.length > 0) throw collected(scan.problems);

@@ -90,14 +90,16 @@ export function lookupTexture(ctx: AssetsCtx, key: string): Texture | undefined 
  * @param record - Its record, if it was ever asked for.
  */
 function warnLargeMissing(ctx: AssetsCtx, bundle: string, record: BundleRecord | undefined): void {
-  if (typeof __MOKU_GAME_DEV__ === "undefined" || !__MOKU_GAME_DEV__) return;
-  if (record?.status === "loading" || ctx.state.largeWarned.has(bundle)) return;
+  // A positive branch: Bun keeps the code after an early return its define folded, so a release build would ship it.
+  if (typeof __MOKU_GAME_DEV__ !== "undefined" && __MOKU_GAME_DEV__) {
+    if (record?.status === "loading" || ctx.state.largeWarned.has(bundle)) return;
 
-  ctx.state.largeWarned.add(bundle);
-  ctx.log.warn(
-    `assets: a large copy is wanted but ${bundle} is not loaded — name it in the window's bundles`,
-    { bundle }
-  );
+    ctx.state.largeWarned.add(bundle);
+    ctx.log.warn(
+      `assets: a large copy is wanted but ${bundle} is not loaded — name it in the window's bundles`,
+      { bundle }
+    );
+  }
 }
 
 /**
