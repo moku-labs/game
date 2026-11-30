@@ -88,7 +88,7 @@ describe("parseTags", () => {
       nine: undefined,
       note:
         'kept the whole name of "features/ui/assets/panel{nine=4,5,6}.png": the tag ' +
-        '"{nine=4,5,6}" is not {nine=N}, {nine=H,V}, {nine=L,T,R,B} or {max=N}.'
+        '"{nine=4,5,6}" is not {nine=N}, {nine=H,V}, {nine=L,T,R,B}, {max=N} or {max=N,M}.'
     });
   });
 
@@ -123,7 +123,7 @@ describe("parseTags", () => {
     expect(() => parseTags("bar{nine=12.5}.png", "features/ui/assets/bar{nine=12.5}.png")).toThrow(
       '[game] assets: "features/ui/assets/bar{nine=12.5}.png" has the malformed tag ' +
         '"{nine=12.5}", whose "." cannot stay in a key. Use {nine=N}, {nine=H,V}, ' +
-        "{nine=L,T,R,B} or {max=N} with whole numbers."
+        "{nine=L,T,R,B}, {max=N} or {max=N,M} with whole numbers."
     );
   });
 
@@ -242,14 +242,15 @@ describe("parseTags {max=N} (R12)", () => {
 
   it("keeps the whole name of a malformed max with the note that lists {max=N}", () => {
     // Bug caught: a {max=0} read as a drawn size of 0 packs the picture at 1 px.
-    for (const tag of ["max=", "max=0", "max=1,2"]) {
+    // `max=1,2` became the pair form in 2026-11-30-two-sizes; three numbers are still no form.
+    for (const tag of ["max=", "max=0", "max=1,2,3"]) {
       expect(parsed(`bow{${tag}}.png`)).toEqual({
         stem: `bow{${tag}}`,
         nine: undefined,
         max: undefined,
         note:
           `kept the whole name of "features/ui/assets/bow{${tag}}.png": the tag "{${tag}}" is ` +
-          "not {nine=N}, {nine=H,V}, {nine=L,T,R,B} or {max=N}."
+          "not {nine=N}, {nine=H,V}, {nine=L,T,R,B}, {max=N} or {max=N,M}."
       });
     }
   });
@@ -258,8 +259,8 @@ describe("parseTags {max=N} (R12)", () => {
     // Bug caught: the "." of the whole name would fake a folder in the key.
     expect(() => parsed("bow{max=1.5}.png")).toThrow(
       '[game] assets: "features/ui/assets/bow{max=1.5}.png" has the malformed tag "{max=1.5}", ' +
-        'whose "." cannot stay in a key. Use {nine=N}, {nine=H,V}, {nine=L,T,R,B} or {max=N} ' +
-        "with whole numbers."
+        'whose "." cannot stay in a key. Use {nine=N}, {nine=H,V}, {nine=L,T,R,B}, {max=N} or ' +
+        "{max=N,M} with whole numbers."
     );
   });
 
@@ -276,6 +277,32 @@ describe("parseTags {max=N} (R12)", () => {
   it("still refuses any other tag name", () => {
     // Bug caught: a reader that accepts every name turns a typo into a silent no-op.
     expect(() => parsed("bow{size=4}.png")).toThrow(/unknown tag "size"/);
+  });
+});
+
+describe("parseTags {max=N,M} (T1, change 2026-11-30-two-sizes)", () => {
+  it("reads {max=42,128} as the pair [42, 128] and drops it from the stem", () => {
+    // Bug caught: the pair kept in the stem renames the key, or only one of its sizes reaches the scan.
+    expect(parsed("bow{max=42,128}.png")).toEqual({
+      stem: "bow",
+      nine: undefined,
+      max: [42, 128],
+      note: undefined
+    });
+  });
+
+  it("keeps the whole name of a pair out of order, with a 0, equal or missing a number", () => {
+    // Bug caught: [128, 42] packs the large copy smaller than the small one; [0, 5] packs at 1 px; "4," reads as 4.
+    for (const tag of ["max=128,42", "max=0,5", "max=42,42", "max=4,"]) {
+      expect(parsed(`bow{${tag}}.png`)).toEqual({
+        stem: `bow{${tag}}`,
+        nine: undefined,
+        max: undefined,
+        note:
+          `kept the whole name of "features/ui/assets/bow{${tag}}.png": the tag "{${tag}}" is ` +
+          "not {nine=N}, {nine=H,V}, {nine=L,T,R,B}, {max=N} or {max=N,M}."
+      });
+    }
   });
 });
 

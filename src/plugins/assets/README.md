@@ -232,12 +232,13 @@ The dev manifest of `bun run assets:keys` is version 1: loose files, straight fr
 | `mb` | Estimated memory: `width × height × 4 / 1 048 576` for a texture, the sum of the pages for a font, the file size for audio. A texture with `mips` counts every level of the chain Pixi builds: `floor(log2(max(width, height))) + 1` levels, each side halved and floored, never below 1 px (256 × 128 is 0.167 instead of 0.125). Rounded to 3 decimals; the bundle `mb` is the sum. |
 | `mips` | `true` on a texture its bundle's `mipmaps` selects: uploaded with `autoGenerateMipmaps`. Never on an atlas frame. Any other value reads as absent. |
 | `astc` | `true` in a scan: the picture is marked by its bundle's `astc`. In a packed manifest `{ path, mb, width, height }`: its KTX2, the block MB of all its levels and the encoded content size. Anything else (a path that is not a string, a negative `mb`, a size that is not a whole number above 0) reads as absent, and the file loads its WebP. The manifest `version` is unchanged. |
-| `drawn` | Optional, on a texture a `drawn` glob of its bundle or a `{max=N}` in its name matched: the largest size it is drawn at, in units of its longer side (`{ perUnit: p }` is written as `max(width, height) / p`). The pack reads it with `assets.density`; the dev warning reads it too (see "Drawn size"). Not a number above 0 reads as absent. |
+| `drawn` | Optional, on a texture a `drawn` glob of its bundle or a `{max=N}` in its name matched: the largest size it is drawn at, in units of its longer side (`{ perUnit: p }` is written as `max(width, height) / p`). The pack reads it with `assets.density`; the dev warning reads it too (see "Drawn size"). Not a number above 0 reads as absent. For a picture with two sizes it is the small one. |
+| `drawnLarge` | Optional, after `drawn`, on a picture with two drawn sizes (`[small, large]` or `{max=N,M}`, see "Two sizes of one picture"): the large size. A packed entry keeps it only when the pack wrote the large copy. Not a number above `drawn`, or no `drawn`, reads as absent. |
 | `parent`, `dir` | A sub-feature's bundle only: its parent feature and its owner folder relative to the scan root (`"features/episodes/ep01"`). A top-level feature's and a layer's bundle carry neither, so a flat game's manifest keeps its bytes. |
 | `release` | `"leave"` only; absent means `"budget"`, and any other value reads as absent (the scanner refuses a wrong one). |
 | `nine` | Optional, always four numbers, whichever of the three tag forms wrote them. Passed to `createTexture` as the tuple `[left, top, right, bottom]`. |
 | `atlas` | `{ page, x, y, width, height }`, and for a trimmed file `offsetX`, `offsetY`, `origWidth`, `origHeight` after them (see "Manifest v2"): the file is cut out of the page of its bundle with that id. Written by the packer. |
-| Order | Bundles sorted by name, files sorted by key. A bundle writes `feature`, `parent`, `dir`, `tier`, `release`, `mb`, `pages`, `files`; a texture `key`, `path`, `width`, `height`, `mb`, `mips`, `astc`, `nine`, `drawn`, `atlas`; a field it does not carry is left out. Unknown fields are ignored. |
+| Order | Bundles sorted by name, files sorted by key. A bundle writes `feature`, `parent`, `dir`, `tier`, `release`, `mb`, `pages`, `files`; a texture `key`, `path`, `width`, `height`, `mb`, `mips`, `astc`, `nine`, `drawn`, `drawnLarge`, `atlas`; a field it does not carry is left out. Unknown fields are ignored. |
 
 ## Manifest v2
 
@@ -617,14 +618,19 @@ A nine-slice texture carries its borders in the file name. The key drops the tag
 | `{nine=H,V}` | left and right `H`, top and bottom `V` | `bar{nine=24,12}.png` | `ui.bar` |
 | `{nine=L,T,R,B}` | left, top, right, bottom: the order `textures.create` takes | `sign{nine=30,10,40,20}.webp` | `ui.sign` |
 | `{max=N}` | drawn at most `N` units on the longer side (a whole number above 0; see "Drawn size") | `bow{max=56}.png` | `ui.bow` |
+| `{max=N,M}` | two sizes: drawn `N` units in one place and `M` in another, `0 < N < M` (see "Two sizes of one picture") | `bow{max=42,128}.png` | `ui.bow` |
 
 Both tags may stand in one name, in either order (`panel{nine=24}{max=56}.png`), each at most once; a tag written twice keeps the whole name and adds a note. `{max}` on a font or a sound is ignored, as `{nine}` is.
 
 Left plus right and top plus bottom must stay below the sides of the image, or the scan fails.
-A malformed tag (`{nine=4,5,6}`, `{nine}`, `{max=0}`, `{max=}`) is not a problem: the key keeps the whole name,
+A malformed tag (`{nine=4,5,6}`, `{nine}`, `{max=0}`, `{max=}`, `{max=128,42}`, `{max=4,}`) is not a problem: the key keeps the whole name,
 `ui.panel{nine=4,5,6}`, and the scan adds one note for the file. An unknown tag
 (`{atlas=ui}`) is still a problem, and so is a fraction (`{nine=12.5}`): its `.` cannot stay in a
-key, so the scan fails with a message that names the malformed tag (`Use {nine=N}, {nine=H,V}, {nine=L,T,R,B} or {max=N} with whole numbers.`).
+key, so the scan fails with a message that names the malformed tag (`Use {nine=N}, {nine=H,V}, {nine=L,T,R,B}, {max=N} or {max=N,M} with whole numbers.`).
+
+Two suffixes are reserved: a declared bundle name may not end with `@large` (`"@large" is reserved for generated
+bundles`) and a key may not end with `#large` (`"#large" is reserved for the large copy of a picture`). Both are
+scan problems. Any other `@` in a bundle name or `#` in a key stays legal.
 
 `generated/assets.ts` carries `AssetKey` over every kind, plus the narrower `FontKey` and
 `AudioKey` next to it, so a text style takes only a font and a sound only an MP3 or an M4A.
@@ -793,6 +799,32 @@ animated picture or a larger screen shows that `drawn` is too small.
   slightly lower sharpness.
 
 `moku-game sizes` prints a `drawn` block per bundle from the visual baselines, ready to paste.
+
+### Two sizes of one picture
+
+A picture drawn small in one place (an item on the board, 42 units) and large in another (the same item in its
+window, 128 units) declares both sizes as a pair `[small, large]`, and the screen code keeps one key:
+
+```ts
+export const boardAssets = defineBundles({
+  board: { tier: "scene", drawn: { "items/*.png": [42, 128] } }
+});
+// or in the file name: items/bow{max=42,128}.png
+```
+
+| Rule | Value |
+|---|---|
+| Pair | Exactly two finite numbers, `0 < small < large`. Anything else is a scan problem that names the bundle: `the bundle "board" has the drawn size [128,42] for "items/*.png": a pair needs 0 < small < large.` A bad `{max=N,M}` keeps the whole name with a note, as every malformed tag. A name wins over a glob, as for one size. |
+| Refused | A pair on a nine-slice (`a nine-slice has one drawn size`) and on a picture marked for ASTC (`a picture with two sizes is not packed as ASTC yet`): both are scan problems. |
+| Scan | The entry gets `drawn` (the small size) and `drawnLarge`. Every bundle with a pair gets a generated bundle `<bundle>@large`: tier `lazy`, the same `feature`, `parent` and `dir`, release `leave`, no files in the dev manifest. `BundleKey` names it, so a scene can write `load("board@large")`. |
+| Pack | The small copy is packed exactly as one size `drawn: small` packs, and keeps `drawnLarge`. The large copy is written under the internal key `<key>#large` into `<bundle>@large`, on pages of its own (`board@large/main-0`) or loose, at the scale of `drawn: large` (the source when that scale is above `SHRINK_AT`). It answers the same source size as the small copy, so swapping the two changes no bounds. A loose large copy writes `#` as `~` in its file name (`board@large/board.items.bow~large-<hash>.webp`): a `#` in a URL starts a fragment. |
+| No large copy | When the small copy is not shrunk (no `density`, or the picture is no larger than the small size) no large copy is written and the small entry drops `drawnLarge`. `<bundle>@large` is still in the packed manifest, with `files: []` and `mb: 0`, so a scene that names it never meets a missing bundle. |
+| Keys | `<key>#large` is never in `generated/assets.ts`: a game names the picture by `<key>`. |
+| Notes | A large copy is no "same file" note (one source under two keys is the point) and is not counted as shrunk. |
+| Summary | The closing line of a pack ends `, large copies N (X MB)` when it wrote any: `PackResult.large` and `largeMb` (the decoded MB of the large copies at the size they were written). |
+| Check | The pack checks that `<key>#large` lies in `<bundle>@large` of its picture's bundle, lands once while the small copy keeps `drawnLarge`, answers the source size, and that `<key>` is in `<bundle>`; a `<bundle>@large` holds large copies only. |
+
+Without a pair, packs, manifests, keys and the CLI output are byte for byte what they were.
 
 ## ASTC 4×4
 

@@ -282,6 +282,23 @@ function drawnAt(value: unknown): number | undefined {
 }
 
 /**
+ * Reads the large size of a picture with two drawn sizes: a size `drawnAt` takes that is above `drawn`.
+ *
+ * @param value - What the `drawnLarge` field carried.
+ * @param drawn - The small size the entry kept, if any.
+ * @returns The large size, or `undefined` without `drawn` and for anything at or under it.
+ * @example
+ * ```ts
+ * drawnLargeAt(128, 42); // 128
+ * ```
+ */
+function drawnLargeAt(value: unknown, drawn: number | undefined): number | undefined {
+  const large = drawnAt(value);
+
+  return drawn !== undefined && large !== undefined && large > drawn ? large : undefined;
+}
+
+/**
  * Reads the ASTC part of a file: `true` (the scan marked it), or the KTX2 of a pack with a string `path`, a finite
  * `mb` of 0 or more and a whole `width` and `height` above 0. Anything else is dropped, so the file loads its WebP.
  *
@@ -304,7 +321,7 @@ function parseAstc(value: unknown): ManifestFile["astc"] {
 /**
  * Reads one file entry. Unknown fields are dropped; a `path` that is not a string is absent, as
  * on a texture packed in an atlas, `mips` is kept only when it is `true`, `astc` only as `parseAstc` reads it
- * and `drawn` only when it is a number above 0.
+ * `drawn` only when it is a number above 0, and `drawnLarge` only when it is a number above `drawn`.
  *
  * @param raw - One element of the `files` array.
  * @returns The file, or `undefined` when the element is not an object.
@@ -317,6 +334,7 @@ function parseFile(raw: unknown): ManifestFile | undefined {
   const nine = parseNine(raw.nine);
   const atlas = parseAtlas(raw.atlas);
   const drawn = drawnAt(raw.drawn);
+  const drawnLarge = drawnLargeAt(raw.drawnLarge, drawn);
   const astc = parseAstc(raw.astc);
   const path = typeof raw.path === "string" ? raw.path : undefined;
 
@@ -332,6 +350,7 @@ function parseFile(raw: unknown): ManifestFile | undefined {
     ...(pages === undefined ? {} : { pages }),
     ...(nine === undefined ? {} : { nine }),
     ...(drawn === undefined ? {} : { drawn }),
+    ...(drawnLarge === undefined ? {} : { drawnLarge }),
     ...(atlas === undefined ? {} : { atlas })
   };
 }

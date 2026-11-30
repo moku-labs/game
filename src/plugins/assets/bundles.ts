@@ -12,19 +12,29 @@ import type {
   ReadyBundles
 } from "./types";
 
+/** One drawn size of a bundle spec: a number, `{ perUnit }` or the pair `[small, large]`. */
+type DrawnSize = NonNullable<BundleSpec["drawn"]>[string];
+
 /**
- * Copies the drawn sizes of a bundle spec, each `{ perUnit }` too, in written order.
+ * Copies one drawn size, so the copy shares no object or list with the caller's.
+ *
+ * @param size - The size as the feature declared it.
+ * @returns The copy.
+ */
+function copySize(size: DrawnSize): DrawnSize {
+  if (typeof size === "number") return size;
+
+  return "perUnit" in size ? { perUnit: size.perUnit } : [size[0], size[1]];
+}
+
+/**
+ * Copies the drawn sizes of a bundle spec, each `{ perUnit }` and each pair too, in written order.
  *
  * @param drawn - Glob to the drawn size, as the feature declared it.
  * @returns The copy.
  */
 function copyDrawn(drawn: NonNullable<BundleSpec["drawn"]>): NonNullable<BundleSpec["drawn"]> {
-  return Object.fromEntries(
-    Object.entries(drawn).map(([glob, size]) => [
-      glob,
-      typeof size === "number" ? size : { perUnit: size.perUnit }
-    ])
-  );
+  return Object.fromEntries(Object.entries(drawn).map(([glob, size]) => [glob, copySize(size)]));
 }
 
 /**

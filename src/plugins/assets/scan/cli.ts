@@ -595,12 +595,27 @@ function bundleLine(name: string, bundle: ManifestBundle): string {
  * @returns `, shrunk N (−X MB)`, or `""` when nothing was shrunk.
  * @example
  * ```ts
- * shrunkPart({ manifest: { version: 2, bundles: {} }, pages: 0, loose: 0, bytes: 0, cacheHits: 0, notes: [], shrunk: 2, savedMb: 1.5, astc: { pictures: 0, ktx2Mb: 0 } });
+ * shrunkPart({ manifest: { version: 2, bundles: {} }, pages: 0, loose: 0, bytes: 0, cacheHits: 0, notes: [], shrunk: 2, savedMb: 1.5, astc: { pictures: 0, ktx2Mb: 0 }, large: 0, largeMb: 0 });
  * // ", shrunk 2 (−1.5 MB)"
  * ```
  */
 function shrunkPart(result: PackResult): string {
   return result.shrunk > 0 ? `, shrunk ${result.shrunk} (−${result.savedMb} MB)` : "";
+}
+
+/**
+ * The part of the closing line of a pack that names the large copies of pictures with two drawn sizes, when it wrote
+ * any.
+ *
+ * @param result - What the pack wrote.
+ * @returns `, large copies N (X MB)`, or `""` when there is none.
+ * @example
+ * ```ts
+ * largePart({ ...result, large: 2, largeMb: 0.282 }); // ", large copies 2 (0.282 MB)"
+ * ```
+ */
+function largePart(result: PackResult): string {
+  return result.large > 0 ? `, large copies ${result.large} (${result.largeMb} MB)` : "";
 }
 
 /**
@@ -654,8 +669,8 @@ function hasDrawn(manifest: Manifest): boolean {
 }
 
 /**
- * The closing line of a pack: where the manifest went, what the folder holds, what was shrunk and
- * what the cache gave.
+ * The closing line of a pack: where the manifest went, what the folder holds, what was shrunk, the large copies
+ * and what the cache gave.
  *
  * @param file - Path of the packed manifest.
  * @param result - What the pack wrote.
@@ -671,7 +686,7 @@ function packSummary(file: string, result: PackResult, cache: boolean): string {
   return (
     `wrote "${file}": ${plural(result.pages, "page")}, ${plural(result.loose, "loose file")}, ` +
     `${plural(fonts, "font")}, ${plural(sounds, "sound")}, ${Math.round(result.bytes / 1024)} KB` +
-    `${shrunkPart(result)}. cache: ${hits}.`
+    `${shrunkPart(result)}${largePart(result)}. cache: ${hits}.`
   );
 }
 

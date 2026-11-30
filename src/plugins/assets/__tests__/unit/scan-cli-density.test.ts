@@ -30,7 +30,9 @@ vi.mock("../../scan/pack/pack", async importOriginal => {
         notes: [],
         shrunk: 2,
         savedMb: 1.5,
-        astc: { pictures: 0, ktx2Mb: 0 }
+        astc: { pictures: 0, ktx2Mb: 0 },
+        large: 0,
+        largeMb: 0
       });
     }
   };
