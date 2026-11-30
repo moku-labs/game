@@ -223,7 +223,9 @@ export type View = {
    * The view of a `Shape` built while its shape draws nothing, and never drawn since (spec 26 R1.3a): `object` is a
    * plain `Container` out of the wrapper pool that carries the pose, the alpha, the filters, the clip and the children,
    * and there is no wrapper and no drawing object. The first write that draws gives it its drawing object (child 0 of
-   * that container, which becomes the wrapper) and clears this for good. False for every other view.
+   * that container, which becomes the wrapper) and clears this for good. The container keeps the view's own label and
+   * the drawing object gets the same string: a fill builds none, and the wrapper is not labelled `parent#<entity>`.
+   * False for every other view.
    */
   blank: boolean;
 };
@@ -1768,8 +1770,9 @@ export type SyncApi = {
    * The Pixi object of an entity, for debugging and for the plugins that draw their own thing: the view's own visual.
    * A `Shape` built while it draws nothing (a `ui` box without a fill) has no visual yet (spec 26 R1.3a): it answers
    * the plain `Container` that is the view's top and hosts its children, and from its first fill on the `Graphics`
-   * (or shape view) inside that container. A reader of the view's top takes the parent labelled `parent#<entity>` when
-   * there is one, and the answer otherwise.
+   * (or shape view) inside that container. The top of a view is its wrapper when it has one, else the answer itself: the
+   * wrapper is the answer's parent, a container labelled `parent#<entity>` for a parent, or a container that carries
+   * the view's own label for a blank after its fill and for a view the kept cache wrapped (a fill builds no label).
    *
    * @param entity - The entity to ask about.
    * @returns The display object, or `undefined` when the entity draws nothing.

@@ -496,8 +496,12 @@ async function answer(fixture: Running, intent: string): Promise<boolean> {
 function alphaOf(fixture: Running, entity: World.Entity): number | undefined {
   const object = fixture.app.renderer.sync.displayOf(entity) as pixi.Container | undefined;
   const parent = object?.parent;
+  const wrapped =
+    parent !== null &&
+    parent !== undefined &&
+    (parent.label === `parent#${entity}` || parent.label === object?.label);
 
-  return parent?.label === `parent#${entity}` ? parent.alpha : object?.alpha;
+  return wrapped ? parent.alpha : object?.alpha;
 }
 
 /**

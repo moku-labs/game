@@ -1842,8 +1842,9 @@ of three states (spec 26 R1.3a):
 
 A blank's container is drawn exactly when a wrapper would be: hidden by `"empty"` while it hosts nothing, drawn from
 its first child or its first clip on, and never hidden by `"empty"` again. The first write that draws gives it its
-`Graphics` once (`fillBlank`): the container becomes the wrapper and stays the view's top, so nothing moves; the step
-is one way. A view that was drawn and is empty again keeps its object, and that object alone is hidden: its children
+`Graphics` once (`fillBlank`): the container becomes the wrapper and stays the view's top, so nothing moves, and keeps
+the view's own label (the drawing object gets the same string; a fill builds none, so the wrapper of a filled blank is
+not labelled `parent#<entity>`); the step is one way. A view that was drawn and is empty again keeps its object, and that object alone is hidden: its children
 hang in its wrapper and its clip mask is a `Graphics` of its own, so both are drawn; so a filter over a strip of empty
 boxes measures the strip, not the screen's corner. `sync.displayOf` answers a blank's container, and its drawing
 object after the fill. A blank leaves through the wrapper pool. A built-in view (Sprite,

@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   blankBuild,
-  blankFill,
+  blankFillCase,
   blankResize,
   blankSteps,
-  fillSteps,
+  fillRetained,
   leafBuild
 } from "./blank-view.fixture";
 import { BUDGET, NOISE } from "./budgets";
@@ -18,6 +18,9 @@ import { treeSteps } from "./wrapper-pool.fixture";
 
 /** Calls of a window for the steps that build and drop a view: a few hundred bytes each, kept in the young space. */
 const BUILD_CALLS = 20_000;
+
+/** Bytes two rounds of fills of 4096 views may differ by: V8's own, up to about 20 KB; a label per view moves 80 KB. */
+const LABEL_BYTES = 40_000;
 
 describe("a blank view", () => {
   // Bug: a blank's container is made new per trip instead of taken from the wrapper pool, or its reasons build a list.
@@ -49,9 +52,18 @@ describe("a blank view", () => {
   // `addChildAt`, `removeChild` and the pool's `clear`, and V8's store of the entity table the fill moves its entity in,
   // are weighed alone and taken off.
   it("allocates nothing of its own the first fill of a blank from the pool", async () => {
-    const fill = await blankFill();
-    const pixi = bytesPerCall(fillSteps());
+    const { fill, steps } = await blankFillCase();
+    const filled = bytesPerCall(fill);
+    const pixi = bytesPerCall(steps);
 
-    expect(bytesPerCall(fill) - pixi).toBeLessThanOrEqual(BUDGET.blankViewFill + NOISE);
+    expect(filled - pixi).toBeLessThanOrEqual(BUDGET.blankViewFill + NOISE);
+  });
+
+  // Bug: the fill builds a label from its entity (`parent#<entity>`), a string per fill that the heap of a window
+  // cannot tell from what Pixi allocates in the same call. The labels the fills leave stay with their views: with 4096
+  // views of 4096 entities the heap moves by about 80 KB when the container takes a new label, by V8's own few KB when
+  // it keeps the view's own.
+  it("leaves no string of its own in the views it fills", async () => {
+    expect(await fillRetained()).toBeLessThanOrEqual(LABEL_BYTES);
   });
 });

@@ -4,6 +4,7 @@
  * build of the same box drawn, a resize while it stays empty, its first fill from the pool, and a window of 480 views
  * with a third of them fill-less. Not a test file.
  */
+import { getHeapStatistics } from "node:v8";
 import * as pixi from "pixi.js";
 import type { Entity } from "../../../world/types";
 import { Parent, Shape, type ShapeValue, Sprite, Transform } from "../../components";
@@ -168,74 +169,203 @@ export async function blankResize(): Promise<() => void> {
   };
 }
 
+/** Blank views a fill call walks through: each call fills another entity, so a string built from the entity is new. */
+const FILL_VIEWS = 64;
+
+/** Blank views of the retention case: so many that a string kept per fill outweighs what V8 keeps by itself. */
+const RETAIN_VIEWS = 4096;
+
+/** A blank view and its entity, as the fill case holds them. */
+type BlankView = { entity: Entity; view: View };
+
+/** The stage of the fill case, the blank views it walks through and the shape that fills them. */
+type FillBed = {
+  stage: BlankStage;
+  blanks: BlankView[];
+  filled: ShapeValue;
+  poolKey: string;
+};
+
 /**
- * The first fill of a blank from the pool, then the step undone in place, so the next call fills a blank again: the
- * drawing object goes back to its pool through `releaseObject`, and the container is the view's object again with its
- * own label (a string the view had). What it does in Pixi is `fillSteps`'s.
+ * Starts the stage of the fill case: boxes built blank in one frame, one entity each.
  *
- * @returns One fill and its undo.
+ * @param count - The boxes.
+ * @returns The stage, the blank views, the shape that fills them and the pool key a blank has.
  */
-export async function blankFill(): Promise<() => void> {
+async function fillBed(count: number): Promise<FillBed> {
   const stage = await blankStage();
-  const { sctx } = stage;
-  const state = sctx.ctx.state.sync;
-  const box = stage.drawn.spawn(Transform(), Shape(EMPTY_BOX));
+  const entities: Entity[] = [];
+
+  for (let index = 0; index < count; index += 1) {
+    entities.push(stage.drawn.spawn(Transform(), Shape(EMPTY_BOX)));
+  }
 
   stage.drawn.frame();
 
-  const view = viewOf(stage, box);
-  const filled = { ...storedShape(stage, box), fillAlpha: 1 };
-  const poolKey = view.poolKey;
-  const undo = (): void => {
-    const container = view.wrapper;
-    const object = view.object;
+  const blanks: BlankView[] = entities.map(entity => ({ entity, view: viewOf(stage, entity) }));
+  const first = blanks[0];
 
-    if (container === undefined) return;
+  if (first === undefined) throw new Error("blank fixture: no view to fill");
 
-    container.label = object.label;
-    state.entityOf.delete(object);
-    state.entityOf.set(container, box);
-    view.object = container;
-    view.wrapper = undefined;
-    view.blank = true;
-    releaseObject(sctx, object, view.poolKey);
-    view.poolKey = poolKey;
-  };
-
-  // The first fill makes the graphics; from the second on it comes out of the pool.
-  fillBlank(sctx, box, view, filled);
-  undo();
-
-  return () => {
-    fillBlank(sctx, box, view, filled);
-    undo();
+  return {
+    stage,
+    blanks,
+    filled: { ...storedShape(stage, first.entity), fillAlpha: 1 },
+    poolKey: first.view.poolKey
   };
 }
 
 /**
- * What a fill and its undo ask of Pixi and of V8 alone: a graphics hung at index 0 of a container and taken out
- * again, reset as the pool resets it; and the entity moved from one key to another of a `Map` and back, as the fill
- * and its undo move it in `entityOf` (a table of one view, as the fixture's): V8 rebuilds a small table's store after a
- * few deletes, about 150 B a move here. The perf test takes them off the fill.
+ * Puts a filled view back to blank, in place: the drawing object goes back to its pool through `releaseObject`, and
+ * the container is the view's object again.
  *
- * @returns The steps.
+ * @param sctx - The domain context.
+ * @param blank - The filled view.
+ * @param poolKey - The pool key a blank has.
+ * @param label - Whether the container gets the label of the drawing object again (the label the view had).
  */
-export function fillSteps(): () => void {
-  const container = new pixi.Container();
-  const graphics = new pixi.Graphics();
-  const entityOf = new Map<object, Entity>([[container, 1_048_576]]);
+function unfill(sctx: SyncCtx, blank: BlankView, poolKey: string, label: boolean): void {
+  const { entity, view } = blank;
+  const container = view.wrapper;
+  const object = view.object;
+  const state = sctx.ctx.state.sync;
 
-  return () => {
-    container.addChildAt(graphics, 0);
-    entityOf.delete(container);
-    entityOf.set(graphics, 1_048_576);
-    graphics.removeFromParent();
-    graphics.clear();
-    // The pool's white, read through the table as the hit test reads it: a lookup, nothing made.
-    graphics.tint = entityOf.has(graphics) ? 0xff_ff_ff : 0;
-    entityOf.delete(graphics);
-    entityOf.set(container, 1_048_576);
+  if (container === undefined) return;
+
+  if (label) container.label = object.label;
+  state.entityOf.delete(object);
+  state.entityOf.set(container, entity);
+  view.object = container;
+  view.wrapper = undefined;
+  view.blank = true;
+  releaseObject(sctx, object, view.poolKey);
+  view.poolKey = poolKey;
+}
+
+/** The fill of a blank and, on the same stage, what it asks of Pixi and of V8 alone. */
+type FillCase = { fill: () => void; steps: () => void };
+
+/**
+ * The first fill of a blank from the pool, then the step undone in place, so the next call fills a blank again. Each
+ * call fills the next of 64 views, of 64 entities, as a fill runs for any entity. `steps` is what the fill and its
+ * undo ask of Pixi and of V8 alone, on the same stage and the same table. The two do not add up as one optimized call
+ * does (V8 folds work that `steps` pays for alone), so a few dozen bytes of the fill, a string among them, hide behind
+ * the difference: `fillRetained` is the case that sees a string.
+ *
+ * @returns The fill with its undo, and the steps to take off it.
+ */
+export async function blankFillCase(): Promise<FillCase> {
+  const { stage, blanks, filled, poolKey } = await fillBed(FILL_VIEWS);
+  const { sctx } = stage;
+  const state = sctx.ctx.state.sync;
+  const entityOf = state.entityOf;
+  let drawingKey = poolKey;
+
+  // The first fill of each makes its graphics; from the second round on it comes out of the pool.
+  for (const blank of blanks) {
+    fillBlank(sctx, blank.entity, blank.view, filled);
+    drawingKey = blank.view.poolKey;
+    unfill(sctx, blank, poolKey, true);
+  }
+
+  let next = 0;
+  let nextStep = 0;
+
+  return {
+    fill: () => {
+      const blank = blanks[next];
+
+      next = next + 1 === FILL_VIEWS ? 0 : next + 1;
+      if (blank === undefined) return;
+      fillBlank(sctx, blank.entity, blank.view, filled);
+      unfill(sctx, blank, poolKey, true);
+    },
+    // A drawing object out of its pool, hung at index 0 of a container, the entity moved from one key of a `Map` to
+    // another and back, and the object taken out of the tree, reset and pooled by the pool's own `releaseObject`.
+    steps: () => {
+      const blank = blanks[nextStep];
+
+      nextStep = nextStep + 1 === FILL_VIEWS ? 0 : nextStep + 1;
+      if (blank === undefined) return;
+
+      const container = blank.view.object;
+      const object = acquire(state, drawingKey);
+
+      if (object === undefined) return;
+      container.addChildAt(object, 0);
+      entityOf.delete(container);
+      entityOf.set(object, blank.entity);
+      entityOf.delete(object);
+      entityOf.set(container, blank.entity);
+      releaseObject(sctx, object, drawingKey);
+    }
   };
+}
+
+/**
+ * The fill of a blank with its undo, for the bench.
+ *
+ * @returns One fill and its undo.
+ */
+export async function blankFill(): Promise<() => void> {
+  const { fill } = await blankFillCase();
+
+  return fill;
+}
+
+/**
+ * How far the strings a fill leaves hanging in its views move the heap: 4096 blanks of 4096 entities are filled in two
+ * rounds, a full GC before and after each. The undo of the first writes the container's label back, as the fill left
+ * it; the undo of the second does not. A fill that keeps the view's own label gives the two rounds the same heap. A
+ * fill that builds a label from its entity (`parent#<entity>`) gives the second round one new string per view, and
+ * the views' own labels, referenced by nothing else once it replaced them, go: the heap moves by the
+ * difference of the two strings' sizes per view, tens of kilobytes over the views. A window of allocations cannot tell such a string from
+ * what Pixi allocates and drops in the same call; what is kept, or let go, can.
+ *
+ * @returns The bytes the two rounds differ by, never negative.
+ * @throws {Error} When the Node has no exposed `gc`.
+ */
+export async function fillRetained(): Promise<number> {
+  const gc = globalThis.gc;
+
+  if (gc === undefined) throw new Error("blank fixture: fillRetained needs Node with --expose-gc");
+
+  const { stage, blanks, filled, poolKey } = await fillBed(RETAIN_VIEWS);
+  const { sctx } = stage;
+
+  // The first rounds make the graphics, hang them and pool them again, and let V8 settle its tables and caches.
+  for (let round = 0; round < 3; round += 1) {
+    for (const blank of blanks) {
+      fillBlank(sctx, blank.entity, blank.view, filled);
+      unfill(sctx, blank, poolKey, true);
+    }
+  }
+
+  /**
+   * What one more round of fills leaves in the heap, a full GC before and after.
+   *
+   * @param label - Whether the undo writes the container's label back.
+   * @returns The growth of the heap in bytes.
+   */
+  const round = (label: boolean): number => {
+    gc();
+    gc();
+
+    const before = getHeapStatistics().used_heap_size;
+
+    for (const blank of blanks) {
+      fillBlank(sctx, blank.entity, blank.view, filled);
+      unfill(sctx, blank, poolKey, label);
+    }
+
+    gc();
+
+    return getHeapStatistics().used_heap_size - before;
+  };
+  const written = round(true);
+  const kept = round(false);
+
+  return Math.abs(kept - written);
 }
 
 /**

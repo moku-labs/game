@@ -266,8 +266,9 @@ describe("sync: a Shape built empty (spec 26 R1.3a)", () => {
     expect([container.alpha, object.alpha]).toEqual([0.5, 1]);
     expect(container.filters).toEqual([filter]);
     expect(object.filters ?? []).toEqual([]);
-    expect(container.label).toBe(`parent#${box}`);
-    expect(object.label).toMatch(new RegExp(`^Shape#${box}`));
+    // No label is built by the fill: the container keeps the view's own, the drawing object gets the same string.
+    expect(container.label).toMatch(new RegExp(`^Shape#${box}`));
+    expect(object.label).toBe(container.label);
     expect(topOf(mock, child).parent).toBe(container);
   });
 

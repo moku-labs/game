@@ -283,7 +283,13 @@ export function watchOverlays(target: OverlayTarget, pixi: PixiClasses): Overlay
       if (object === undefined) continue;
 
       const factor = expectedFactor(target, part.key);
-      const wrapper = object.parent?.label === `parent#${entity}` ? object.parent : undefined;
+      // The wrapper: labelled `parent#<entity>`, or carrying the view's own label (a blank after its fill, a kept view).
+      const parentNode = object.parent;
+      const wrapper =
+        parentNode !== null &&
+        (parentNode.label === `parent#${entity}` || parentNode.label === object.label)
+          ? parentNode
+          : undefined;
       const own =
         target.ecs.get(entity, Shape)?.alpha ??
         target.ecs.get(entity, Sprite)?.alpha ??

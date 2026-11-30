@@ -1,12 +1,13 @@
 /**
- * @file Root integration — picture identity of spec 26 R1.3a: a tree whose boxes are built empty (one plain container
- * each, the blank path) draws what the same tree draws when its boxes are built with a fill and written empty before
- * the first frame (a hidden drawing object in a wrapper, the path rule 2 keeps). No GPU runs in this process, so the
- * picture is what Pixi hands its pipes, read with Pixi's own walk: its transform pass (`updateRenderGroupTransforms`),
- * then `collectRenderables` over recording pipes, in draw order. Every draw is kept with all a GPU reads of it (class,
- * world transform, colour and alpha, blend, geometry or texture frame), every filter with the bounds Pixi gives it,
- * every mask with its path. Two trees whose pictures are equal draw equal pixels; the game's visual suite compares
- * the pixels themselves.
+ * @file Root integration — equal draw lists of spec 26 R1.3a: a tree whose boxes are built empty (one plain container
+ * each, the blank path) hands Pixi's pipes the same draw list as the same tree with its boxes built with a fill and
+ * written empty before the first frame (a hidden drawing object in a wrapper, the path rule 2 keeps). This proves the
+ * lists equal, not the pixels: no GPU runs in this process, so a list is what Pixi hands its pipes, read with Pixi's
+ * own walk: its transform pass (`updateRenderGroupTransforms`), then `collectRenderables` over recording pipes. It
+ * keeps the renderables in Pixi's collect order, each with what a GPU reads of it (class, world transform, colour and
+ * alpha, blend, a graphics' path, the parts of the engine's shape view, a sprite's texture frame and anchor), every
+ * filter with the bounds Pixi gives it, every filter area of the tree, every mask with its path and every render
+ * group. The pixels themselves are compared by the game's visual suite.
  */
 import * as pixi from "pixi.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -19,6 +20,8 @@ import {
   Sprite,
   Transform
 } from "../../src/plugins/renderer/components";
+import { SHAPE_PARTS } from "../../src/plugins/renderer/shape-parts";
+import { isShapeView, type ShapeView } from "../../src/plugins/renderer/sync/shape-view";
 import type { View } from "../../src/plugins/renderer/sync/types";
 import { Order } from "../../src/plugins/world/ecs/define";
 import type { Entity } from "../../src/plugins/world/types";
@@ -39,7 +42,7 @@ afterEach(() => {
 type Path = "blank" | "hidden";
 
 /** The tree's handles. */
-type Tree = { drawn: Drawn; boxes: Entity[]; late: Entity };
+type Tree = { drawn: Drawn; boxes: Entity[]; late: Entity; rounded: Entity };
 
 /** One entry of a picture: a draw, an effect pushed or popped. */
 type Entry = Record<string, unknown>;
@@ -82,8 +85,37 @@ function pathOf(graphics: pixi.Graphics): unknown[] {
 }
 
 /**
+ * The parts of the engine's shape view as its pipe packs them: for each part drawn, its layout, colour, alpha, the
+ * sizes of its buffers, its vertices and its indices.
+ *
+ * @param view - The shape view.
+ * @returns The parts, as plain data.
+ */
+function partsOf(view: ShapeView): unknown[] {
+  const parts = view[SHAPE_PARTS];
+
+  return parts.list.slice(0, parts.count).map(part => {
+    const geometry = part.geometryData as unknown as {
+      vertices: Float64Array;
+      indices: Uint32Array;
+      layout: string | undefined;
+    };
+
+    return {
+      layout: geometry.layout,
+      color: part.baseColor,
+      alpha: part.alpha,
+      attributeSize: part.attributeSize,
+      indexSize: part.indexSize,
+      vertices: Array.from(geometry.vertices, value => round(value)),
+      indices: [...geometry.indices]
+    };
+  });
+}
+
+/**
  * What a GPU reads of one renderable: its class, its world transform, its colour and alpha, its blend, and its
- * geometry (a graphics' path) or its texture's frame and its anchor (a sprite).
+ * geometry (a graphics' path, the parts of a shape view) or its texture's frame and its anchor (a sprite).
  *
  * @param pipe - The pipe Pixi handed it to.
  * @param renderable - The renderable.
@@ -98,6 +130,7 @@ function drawOf(pipe: string, renderable: pixi.ViewContainer): Entry {
     blend: renderable.groupBlendMode
   };
 
+  if (isShapeView(renderable)) entry.parts = partsOf(renderable);
   if (renderable instanceof pixi.Graphics) entry.path = pathOf(renderable);
   if (renderable instanceof pixi.Sprite) {
     const { frame } = renderable.texture;
@@ -109,8 +142,40 @@ function drawOf(pipe: string, renderable: pixi.ViewContainer): Entry {
 }
 
 /**
- * What a GPU reads of an effect pushed on a container: a filter's class, its padding and the bounds Pixi measures for
- * it (the box B7 is about), or a mask's path and transform.
+ * The filter area of a node, as plain numbers.
+ *
+ * @param node - The node.
+ * @returns `[x, y, width, height]`, or `undefined` for a node with no filter area (Pixi holds none as `null` or not
+ *   at all).
+ */
+function areaOf(node: pixi.Container): number[] | undefined {
+  const area = node.filterArea as pixi.Rectangle | null | undefined;
+
+  if (area === null || area === undefined) return undefined;
+
+  return [area.x, area.y, area.width, area.height].map(value => round(value));
+}
+
+/**
+ * The filter areas of a tree, node by node in depth-first order: an area left on the wrong node (the drawing object
+ * under the top, or both) shows as one more entry, or as one in another place.
+ *
+ * @param node - The root of the walk.
+ * @param found - Collects the areas.
+ * @returns The areas found.
+ */
+function areasOf(node: pixi.Container, found: number[][] = []): number[][] {
+  const own = areaOf(node);
+
+  if (own !== undefined) found.push(own);
+  for (const child of node.children) areasOf(child, found);
+
+  return found;
+}
+
+/**
+ * What a GPU reads of an effect pushed on a container: a filter's class, its padding, its area and the bounds Pixi
+ * measures for it (the box B7 is about), or a mask's path and transform.
  *
  * @param pipe - The pipe of the effect.
  * @param effect - The effect.
@@ -126,6 +191,7 @@ function pushOf(pipe: string, effect: unknown, container: pixi.Container): Entry
     return {
       push: pipe,
       filters: filters.map(filter => [filter.constructor.name, filter.padding, filter.enabled]),
+      area: areaOf(container),
       bounds: [bounds.minX, bounds.minY, bounds.maxX, bounds.maxY].map(value => round(value))
     };
   }
@@ -174,6 +240,8 @@ function pictureOf(drawn: Drawn): Entry[] {
     renderer as never,
     undefined as never
   );
+  // Every filter area of the tree, also one on a node the walk pushed no filter for.
+  entries.push({ filterAreas: areasOf(stage) });
 
   return entries;
 }
@@ -238,7 +306,8 @@ function spriteOf(
 /**
  * Builds the tree on one path and draws its first frame: nested boxes, a box at alpha 0.6, a clipping box with a game's
  * own object and a sprite half out of the clip, a box with a padded filter and children above and below its own box, a
- * box with children above and below it that gets a fill in frame 2, and a leaf box that stays empty.
+ * box with a filter and a filter area and a child, a box with children above and below it that gets a fill in frame 2,
+ * a rounded box that gets its fill in frame 2 (the engine's shape view), and a leaf box that stays empty.
  *
  * @param path - How the boxes are built.
  * @returns The tree.
@@ -255,6 +324,15 @@ async function treeOn(path: Path): Promise<Tree> {
   const clip = boxOf(drawn, root, { x: 20, y: 600 }, { w: 600, h: 400, clip: true }, path, boxes);
   const glow = boxOf(drawn, root, { x: 20, y: 1100 }, { w: 500, h: 300 }, path, boxes);
   const late = boxOf(drawn, root, { x: 700, y: 1100 }, { w: 200, h: 100 }, path, boxes);
+  const rounded = boxOf(
+    drawn,
+    root,
+    { x: 520, y: 1500 },
+    { w: 160, h: 100, radius: 14 },
+    path,
+    boxes
+  );
+  const framed = boxOf(drawn, root, { x: 20, y: 1500 }, { w: 400, h: 200 }, path, boxes);
 
   boxOf(drawn, root, { x: 700, y: 1300 }, { w: 120, h: 80 }, path, boxes);
   spriteOf(drawn, faded, { x: 10, y: 10 });
@@ -277,6 +355,13 @@ async function treeOn(path: Path): Promise<Tree> {
   filter.padding = 6;
   drawn.mock.api.sync.filters.set(glow, [{ filter, passes: 1 }]);
 
+  // A filter with its own area (B4), over a box that hosts a sprite: the area hangs where the filter does.
+  spriteOf(drawn, framed, { x: 15, y: 15 });
+  drawn.mock.api.sync.filters.set(framed, [
+    { filter: new pixi.AlphaFilter({ alpha: 0.7 }), passes: 1 }
+  ]);
+  drawn.mock.api.sync.filters.area(framed, [10, 10, 120, 80]);
+
   // The hidden path: built with a fill, written empty before the first frame is drawn.
   if (path === "hidden") {
     drawn.mock.modules.sync.pass();
@@ -285,7 +370,7 @@ async function treeOn(path: Path): Promise<Tree> {
 
   drawn.frames(2);
 
-  return { drawn, boxes, late };
+  return { drawn, boxes, late, rounded };
 }
 
 /**
@@ -298,10 +383,12 @@ function viewsOf(tree: Tree): View[] {
   return tree.boxes.map(box => tree.drawn.mock.ctx.state.sync.views.get(box) as View);
 }
 
-describe("a tree of boxes built empty draws the picture of the same boxes hidden (spec 26 R1.3a)", () => {
+describe("a tree of boxes built empty hands Pixi the draw list of the same boxes hidden (spec 26 R1.3a)", () => {
   // Bug: a blank draws something a hidden visual does not (a container left renderable adds its filter's bounds, a
-  // fill drawn into the container), or misses something it does (a child left hidden, a mask left out).
-  it("draws equal pictures in frame 1 and after a box gets its fill in frame 2", async () => {
+  // fill drawn into the container), or misses something it does (a child left hidden, a mask left out, a filter area
+  // left on the wrong node, a rounded box's parts drawn other than the hidden one's). The draw lists are compared, not
+  // pixels: the game's visual suite does that.
+  it("builds equal draw lists in frame 1 and after two boxes get their fill in frame 2", async () => {
     const blank = await treeOn("blank");
     const hidden = await treeOn("hidden");
 
@@ -312,22 +399,34 @@ describe("a tree of boxes built empty draws the picture of the same boxes hidden
     const first = pictureOf(blank.drawn);
 
     expect(first).toEqual(pictureOf(hidden.drawn));
-    // Not an empty comparison: seven sprites, the game's own object, a filter and a mask.
-    expect(first.filter(entry => entry.kind === "Sprite")).toHaveLength(7);
+    // Not an empty comparison: eight sprites, the game's own object, two filters, two filter areas of one box and a mask.
+    expect(first.filter(entry => entry.kind === "Sprite")).toHaveLength(8);
     expect(first.filter(entry => entry.kind === "Graphics")).toHaveLength(1);
-    expect(first.filter(entry => Array.isArray(entry.filters))).toHaveLength(1);
+    expect(first.filter(entry => Array.isArray(entry.filters))).toHaveLength(2);
     expect(first.filter(entry => Array.isArray(entry.mask))).toHaveLength(1);
+    expect(first.find(entry => entry.filterAreas !== undefined)).toEqual({
+      filterAreas: [[10, 10, 120, 80]]
+    });
 
     for (const tree of [blank, hidden]) {
       tree.drawn.mock.world.ecs.set(tree.late, Shape, { fillAlpha: 1, fill: 0xcc_33_22 });
+      tree.drawn.mock.world.ecs.set(tree.rounded, Shape, { fillAlpha: 1, fill: 0x33_66_cc });
       tree.drawn.frames(2);
     }
 
     const second = pictureOf(blank.drawn);
 
     expect(second).toEqual(pictureOf(hidden.drawn));
+    // The plain box is a graphics, the rounded one the engine's shape view with its parts.
     expect(second.filter(entry => entry.kind === "Graphics")).toHaveLength(
       first.filter(entry => entry.kind === "Graphics").length + 1
+    );
+
+    const shapes = second.filter(entry => Array.isArray(entry.parts));
+
+    expect(shapes).toHaveLength(1);
+    expect((shapes[0]?.parts as Array<{ vertices: number[] }>)[0]?.vertices.length).toBeGreaterThan(
+      8
     );
   });
 });

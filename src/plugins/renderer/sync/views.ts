@@ -1252,7 +1252,9 @@ function writeHitBox(box: HitBox, width: number, height: number): void {
  * Gives a blank view its drawing object, the first time its shape draws something (spec 26 R1.3a): a `Graphics` or a
  * shape view, out of its pool or new, hangs in the blank's container as child 0 at the visual's depth, and the
  * container becomes the view's wrapper. The top does not change: the pose, the alpha, the filters, the filter area, the
- * clip and the children stay where they hang. The step is one way; the caller draws the new object in full. Exported
+ * clip and the children stay where they hang. The container keeps the label of the view and the drawing object gets
+ * the same string, so a fill builds no string (a wrapper of the kept cache is labelled the same way, not
+ * `parent#<entity>`). The step is one way; the caller draws the new object in full. Exported
  * for its perf fixture only; `applyShape` is its one caller.
  *
  * @param sctx - Domain context of the sync module.
@@ -1280,8 +1282,9 @@ export function fillBlank(
 
   // Structural: a new node draws the shape.
   markView(sctx, entity);
+  // No label is built here (hot path: no string per fill): the container keeps the view's own label and the drawing
+  // object takes the same one, as a wrapper of `wrapForPicture` does.
   next.label = container.label;
-  container.label = `parent#${entity}`;
   next.zIndex = VISUAL_DEPTH;
   container.addChildAt(next, 0);
   // The entity moves to the drawing object; the container stays the view's top.

@@ -455,20 +455,13 @@ export function watchFrames(app: StageApplication, pixi: PixiClasses): FrameOrac
   };
 
   /**
-   * Tells whether a node is a drawing object (a sprite, a mesh, a graphics, a text, particles) and not a plain
-   * container.
+   * Tells whether a node is a drawing object (a sprite, a mesh, a graphics, a text, particles, the engine's shape
+   * view) and not a plain container: Pixi gives every such node a render pipe, a plain container has none.
    *
    * @param node - The node.
    * @returns True when the node draws something of its own.
    */
-  const drawsByItself = (node: Pixi.Container): boolean =>
-    node instanceof pixi.Sprite ||
-    node instanceof pixi.Mesh ||
-    node instanceof pixi.Graphics ||
-    node instanceof pixi.Text ||
-    node instanceof pixi.BitmapText ||
-    node instanceof pixi.NineSliceSprite ||
-    node instanceof pixi.ParticleContainer;
+  const drawsByItself = (node: Pixi.Container): boolean => node.renderPipeId !== undefined;
 
   /**
    * The texture a node draws: a sprite's own, or the one a mesh's shader reads, which a nine-slice's mesh has not.

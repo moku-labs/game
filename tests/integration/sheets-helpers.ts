@@ -182,9 +182,13 @@ export async function openSheets(
       const object = objectOf(key);
       const parent = object?.parent;
 
-      // The view's own wrapper, by its entity: a box built empty is its own top (spec 26 R1.3a), and the parent it
-      // hangs in may be another view's wrapper.
-      return parent?.label === `parent#${entity}` ? parent : object;
+      // The view's own wrapper: labelled by its entity, or carrying the view's own label (a blank after its fill, spec
+      // 26 R1.3a); a box still blank is its own top, and the parent it hangs in may be another view's wrapper.
+      return parent !== null &&
+        parent !== undefined &&
+        (parent.label === `parent#${entity}` || parent.label === object?.label)
+        ? parent
+        : object;
     },
     objectOf,
     pictures: () => {
