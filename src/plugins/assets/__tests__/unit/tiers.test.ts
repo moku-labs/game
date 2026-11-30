@@ -154,12 +154,17 @@ describe("loadBundle in the performance log", () => {
     await loadBundle(agent.assetsCtx, "board", undefined, "request");
 
     expect(plain.renderer.api.monitor.event).not.toHaveBeenCalled();
+    // F260: the load line also carries the files it read, their bytes, its time and its request time.
     expect(agent.renderer.api.monitor.event).toHaveBeenCalledWith("bundle", {
       bundle: "board",
       action: "load",
       tier: "scene",
       mb: 0.126,
-      reason: "request"
+      reason: "request",
+      files: 2,
+      bytes: expect.any(Number),
+      ms: expect.any(Number),
+      startT: expect.any(Number)
     });
   });
 });
