@@ -978,6 +978,24 @@ export function markLine(label: string, auto: boolean): PerfMarkLine {
 }
 
 /**
+ * A mark at a moment that already passed: a boot phase, written once its time is known.
+ *
+ * @param label - What began then.
+ * @param pageMs - Page-clock ms of the moment.
+ * @returns A fresh auto mark line whose `t` is the epoch of that moment.
+ */
+export function markLineAt(label: string, pageMs: number): PerfMarkLine {
+  return {
+    v: PERF_LOG_VERSION,
+    kind: "mark",
+    t: epochOf(pageMs),
+    build: buildId(),
+    label,
+    auto: true
+  };
+}
+
+/**
  * A thermal reading of the native shell as its own line.
  *
  * @param reading - The reading `time:thermal` carried.

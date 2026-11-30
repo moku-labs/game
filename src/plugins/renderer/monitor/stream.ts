@@ -3,12 +3,14 @@
  * @file renderer/monitor — the stream of the performance log (R11.3–4): who listens, what each new listener gets first
  * (the header, then the startup line once it is measured), what a flush writes once a second (the sample, the spikes
  * whose GPU time is known or that waited a flush, the compiles and uploads of the second, the `shader` events of the
- * compiles not sent yet, the `problem` events of the rules that crossed or stopped), and the delivery itself:
+ * compiles not sent yet, the `upload` events of the texture uploads not sent yet, the boot marks, the `problem` events
+ * of the rules that crossed or stopped), and the delivery itself:
  * synchronous, in subscription order, one fresh deep-frozen line for every listener, a throwing listener warned once
  * and kept. Nothing is built while nobody listens; the ring records anyway.
  */
 import type { Json } from "../../model/types";
 import { nativeShell, readingOf, whenShellReady } from "../../time/native";
+import { noteBootScene, takeBootMarks } from "./boot";
 import { takeShaderEvents } from "./compiles";
 import { firstUnflushed } from "./edges";
 import {
@@ -32,6 +34,7 @@ import { buildStartup } from "./startup";
 import { PENDING_SLOTS } from "./state";
 import { type PerfCtx, type PerfRing, type PerfState, SECTION } from "./types";
 import { cellF32, cellF64, cellU8, cellU32 } from "./units";
+import { takeUploadEvents } from "./uploads";
 
 /** How long the header waits for the native shell to answer at page start. */
 export const SHELL_WAIT_MS = 500;
@@ -301,6 +304,27 @@ function flushShaders(pc: PerfCtx): void {
 }
 
 /**
+ * Writes an `upload` event for every texture upload not sent yet that the ring still holds, boot uploads included, after
+ * a `{ lost }` event when the ring overwrote some (F260).
+ *
+ * @param pc - The perf context.
+ */
+function flushUploads(pc: PerfCtx): void {
+  for (const { detail, frame } of takeUploadEvents(pc)) {
+    deliver(pc, eventLine("upload", detail, frame));
+  }
+}
+
+/**
+ * Writes the boot marks whose phase is known and not written yet, once the first scene frame is (F260).
+ *
+ * @param pc - The perf context.
+ */
+function flushBoot(pc: PerfCtx): void {
+  for (const line of takeBootMarks(pc.perf.boot)) deliver(pc, line);
+}
+
+/**
  * Judges the problem rules of the second and writes a `problem` event for each that opened or cleared; without a
  * listener the rules are judged all the same, so their accumulators stay per second. Nothing while `problems` is off.
  *
@@ -388,6 +412,8 @@ export function flushPerf(pc: PerfCtx): void {
     flushSpikes(pc, start);
     flushLoads(pc, start, windowEnd);
     flushShaders(pc);
+    flushUploads(pc);
+    flushBoot(pc);
   } else {
     perf.pendingCount = 0;
   }
@@ -411,7 +437,9 @@ export function writeDisplay(pc: PerfCtx): void {
 
 /**
  * Writes an event at the frame it happens in: a scene switch or a bundle load also marks the frame and keeps its
- * subject (the scene switched to, the bundle) for the frame's record.
+ * subject (the scene switched to, the bundle) for the frame's record, and a scene switch is watched for the boot marks.
+ * One file of a bundle load (`action: "file"`) marks nothing and gets `boot`: true before the first drawn frame, as a
+ * `shader` event counts it.
  *
  * @param pc - The perf context.
  * @param name - What happened.
@@ -423,8 +451,12 @@ export function writeEvent(
   detail: Readonly<Record<string, Json>>
 ): void {
   const { perf, sinks } = pc;
+  // One file of a bundle load (F260) is not a change of the frame: the bundle's `load` line is.
+  const file = name === "bundle" && detail.action === "file";
 
-  if (name === "scene" || name === "bundle") {
+  if (name === "scene") noteBootScene(perf.boot);
+
+  if (name === "scene" || (name === "bundle" && !file)) {
     const what = name === "scene" ? detail.to : detail.bundle;
 
     perf.flags |= CHANGED[name];
@@ -432,6 +464,8 @@ export function writeEvent(
   }
 
   if (perf.listeners.length > 0) {
-    deliver(pc, eventLine(name, detail, sinks.inFrame ? perf.frame : null));
+    const written = file ? { ...detail, boot: Number.isNaN(perf.firstDrawnFrame) } : detail;
+
+    deliver(pc, eventLine(name, written, sinks.inFrame ? perf.frame : null));
   }
 }
