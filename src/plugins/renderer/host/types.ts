@@ -148,6 +148,12 @@ export type HostState = {
    */
   uninstallRenderGroup: (() => void) | undefined;
   /**
+   * Swaps Pixi's own filter system back in. Set once per host state when the renderer's system, which draws nothing for
+   * a filter whose area lies wholly off its target (F252), went into Pixi's registry; `undefined` while inert and when
+   * the module lacked the pieces.
+   */
+  uninstallFilterSkip: (() => void) | undefined;
+  /**
    * Swaps Pixi's own WebGPU render target and pipeline systems back in. Set once per host state when the lazy canvas
    * pass (B3), which begins the canvas's pass at its first draw and keeps its stencil and depth only where something
    * reads them, went into Pixi's registry; `undefined` while inert and when the module lacked the pieces.

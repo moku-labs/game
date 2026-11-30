@@ -343,5 +343,11 @@ export const BUDGET = {
   // F175: new. The trail's count of a drawn frame that uploaded: two small-integer adds.
   trailFrame: 0,
   // F175: new. What a started trail adds to a drawn frame of 20 sprites: the count only; it writes on its timer.
-  trailDrawnFrame: 0
+  trailDrawnFrame: 0,
+  // F252: new. The push and pop of a filter whose area is wholly off its target: the bound target read, the binding
+  // captured into the depth's own state, the scratch target bound with kept options, the binding replayed. Measured 0 B.
+  filterOffTarget: 0,
+  // F252: new. What the check of every push adds over Pixi's own push and pop of a filter it skips: a read and three
+  // tests. Measured 0 B.
+  filterPushCheck: 0
 } as const;

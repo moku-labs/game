@@ -4,6 +4,7 @@
  */
 import type { RegisteredFeature } from "../../flow/types";
 import type { PixiModule, RendererCtx } from "../types";
+import { installOffTargetFilterSystem } from "./filter-skip";
 import { initTimed, startupMark } from "./gpu";
 import { installRebindingRenderGroupPipe } from "./render-group";
 import { installLazyCanvasPass } from "./render-pass";
@@ -153,6 +154,35 @@ function installRenderGroup(ctx: RendererCtx, pixi: PixiModule): void {
 }
 
 /**
+ * Swaps Pixi's filter system for the renderer's, which draws nothing for a filter whose area lies wholly off its target
+ * (F252): Pixi draws such a filter's content unfiltered. It runs before the counting classes of a dev or agent build,
+ * which get a module whose `FilterSystem` is the renderer's, so the counting system extends it and a counted build draws
+ * as a release one. Once per host state, in every build. A Pixi without the pieces runs its own system, with a warning.
+ *
+ * @param ctx - Domain context of the renderer plugin.
+ * @param pixi - The module the application is built from.
+ * @returns The module the counting classes extend: its `FilterSystem` the renderer's when it went in.
+ */
+function installFilterSkip(ctx: RendererCtx, pixi: PixiModule): PixiModule {
+  const state = ctx.state.host;
+
+  if (state.uninstallFilterSkip !== undefined) return pixi;
+
+  try {
+    const installed = installOffTargetFilterSystem(pixi);
+
+    state.uninstallFilterSkip = installed.remove;
+
+    // The module as it is, but for the class the counting filter system extends: nothing of it is copied.
+    return Object.create(pixi, { FilterSystem: { value: installed.system } }) as PixiModule;
+  } catch (error) {
+    ctx.log.warn("renderer: a filter whose area is off the screen may draw unfiltered", { error });
+
+    return pixi;
+  }
+}
+
+/**
  * Swaps Pixi's WebGPU render target and pipeline systems for the renderer's, which begin the canvas's render pass at
  * its first draw and keep the canvas's stencil and depth only where something reads them (B3). Like the batched text it
  * runs before `new Application()`, once per host state, in every build. A Pixi without the pieces draws on with its own
@@ -248,7 +278,7 @@ export async function createApplication(
   installTextBatch(ctx, pixi);
   // The pipe the shape views draw through (hot path 5): it has no fallback, a module that cannot take it fails here.
   installShapePipe(pixi);
-  installCounting(ctx, pixi, deps);
+  installCounting(ctx, installFilterSkip(ctx, pixi), deps);
   installRenderGroup(ctx, pixi);
   installRenderPass(ctx, pixi);
 
@@ -342,6 +372,8 @@ export function stopHost(state: HostState): void {
   state.uninstallSdfText = undefined;
   state.uninstallRenderGroup?.();
   state.uninstallRenderGroup = undefined;
+  state.uninstallFilterSkip?.();
+  state.uninstallFilterSkip = undefined;
   state.uninstallRenderPass?.();
   state.uninstallRenderPass = undefined;
   state.unsupported?.remove();
