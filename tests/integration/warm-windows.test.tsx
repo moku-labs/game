@@ -486,7 +486,8 @@ async function answer(fixture: Running, intent: string): Promise<boolean> {
 }
 
 /**
- * The alpha an element is drawn with: its wrapper's, which carries the alpha of its `Shape` for its children too.
+ * The alpha an element is drawn with: its wrapper's, which carries the alpha of its `Shape` for its children too; the
+ * object's own without one, also for a box built empty, whose one container is its top (spec 26 R1.3a).
  *
  * @param fixture - The running fixture.
  * @param entity - The element.
@@ -495,8 +496,12 @@ async function answer(fixture: Running, intent: string): Promise<boolean> {
 function alphaOf(fixture: Running, entity: World.Entity): number | undefined {
   const object = fixture.app.renderer.sync.displayOf(entity) as pixi.Container | undefined;
   const parent = object?.parent;
+  const wrapped =
+    parent !== null &&
+    parent !== undefined &&
+    (parent.label === `parent#${entity}` || parent.label === object?.label);
 
-  return parent?.label.startsWith("parent#") === true ? parent.alpha : object?.alpha;
+  return wrapped ? parent.alpha : object?.alpha;
 }
 
 /**

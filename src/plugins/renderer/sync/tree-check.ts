@@ -8,6 +8,7 @@ import { Layer } from "../../world/ecs/define";
 import type { Entity } from "../../world/types";
 import type { PixiContainer } from "../types";
 import { layerContainer } from "./layers";
+import { wrapperOf } from "./pools";
 import { parentOf } from "./pose";
 import type { SyncCtx } from "./types";
 
@@ -29,7 +30,9 @@ function expectedHostOf(sctx: SyncCtx, entity: Entity, parent: Entity): PixiCont
 
   const view = state.views.get(parent);
 
-  return view?.clipped ?? view?.wrapper;
+  if (view === undefined) return undefined;
+
+  return view.clipped ?? wrapperOf(view);
 }
 
 /**

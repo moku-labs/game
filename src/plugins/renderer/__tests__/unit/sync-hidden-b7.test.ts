@@ -61,6 +61,18 @@ function nodesOf(
 }
 
 /**
+ * Every `Graphics` in a subtree, the root included, depth first.
+ *
+ * @param node - The root of the walk.
+ * @returns The graphics found.
+ */
+function graphicsUnder(node: pixi.Container): pixi.Container[] {
+  const own = node instanceof pixi.Graphics ? [node] : [];
+
+  return [...own, ...node.children.flatMap(child => graphicsUnder(child))];
+}
+
+/**
  * Spawns a child box under a parent.
  *
  * @param drawn - The running renderer.
@@ -93,10 +105,16 @@ describe("B7: an empty Shape is not drawn", () => {
 
     const nodes = nodesOf(drawn, box);
 
-    expect(nodes.object.renderable).toBe(false);
-    expect(nodes.wrapper?.renderable).toBe(true);
+    // R1.3a: one plain container hosts the children and the mask, in place of the hidden visual and the wrapper.
+    expect(nodes.object.renderable).toBe(true);
+    expect(nodes.wrapper).toBeUndefined();
     expect(nodes.mask?.renderable).toBe(true);
     expect(nodesOf(drawn, child).object.renderable).toBe(true);
+    // No Graphics of the box's own: the only ones under it are its mask and its child.
+    expect(nodes.object).not.toBeInstanceOf(pixi.Graphics);
+    expect(new Set(graphicsUnder(nodes.object))).toEqual(
+      new Set([nodes.mask, nodesOf(drawn, child).object])
+    );
   });
 
   it("an empty box still takes a press", async () => {
@@ -115,13 +133,17 @@ describe("B7: an empty Shape is not drawn", () => {
 
     drawn.frames(2);
 
-    const { object } = nodesOf(drawn, box);
-
-    expect(object.renderable).toBe(false);
+    expect(nodesOf(drawn, box).object.renderable).toBe(false);
 
     drawn.mock.world.ecs.set(box, Shape, { fillAlpha: 1 });
 
     expect(drawn.frame()).toBe(true);
+
+    // R1.3a: the fill gives the box its drawing object, child 0 of the container it had, now its wrapper.
+    const { object, wrapper } = nodesOf(drawn, box);
+
+    expect(object).toBeInstanceOf(pixi.Graphics);
+    expect(wrapper?.children[0]).toBe(object);
     expect(object.renderable).toBe(true);
     expect(drawn.frames(3)).toBe(0);
 
@@ -166,9 +188,9 @@ describe("B7: an empty Shape is not drawn", () => {
     childOf(drawn, strip, 600, 50);
     drawn.frames(2);
 
-    const top = nodesOf(drawn, screenBox).wrapper;
-
-    if (top === undefined) throw new Error("the screen box has no wrapper");
+    // The view's top: its wrapper, or the one container of a box built empty (R1.3a).
+    const nodes = nodesOf(drawn, screenBox);
+    const top = nodes.wrapper ?? nodes.object;
 
     // The area Pixi gives a filter on the box: its fast global bounds, with the transforms a render updates.
     const stage = drawn.stage.last().stage;

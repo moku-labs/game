@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { FakeContainer } from "../../../renderer/__tests__/fake-pixi";
+import { type FakeContainer, FakeGraphics } from "../../../renderer/__tests__/fake-pixi";
+import { isShapeView } from "../../../renderer/sync/shape-view";
 import { Tree } from "../../../world/ecs/define";
 import type { DescriptionNode } from "../../../world/projection/types";
 import { Box } from "../../components";
@@ -112,8 +113,23 @@ describe("empty layout boxes (spec 26 B7)", () => {
     );
     const drawnOf = (entity: number): boolean | undefined =>
       (app.renderer.sync.displayOf(entity) as FakeContainer | undefined)?.renderable;
+    /** Whether a box has a drawing object of its own (a `Graphics` or a shape view) at its top or right in it. */
+    const hasVisual = (entity: number): boolean => {
+      const top = app.renderer.sync.displayOf(entity) as FakeContainer;
 
-    expect(boxes.map(entity => drawnOf(entity))).toEqual([false, false, false, false]);
+      return [top, ...top.children].some(
+        node =>
+          node.label.startsWith(`Shape#${entity}`) &&
+          (node instanceof FakeGraphics || isShapeView(node))
+      );
+    };
+
+    // Spec 26 R1.3a: the two stacks host their children in one plain container, drawn, with no visual of their own;
+    // the two childless buttons are hidden as before.
+    expect(boxes.map(entity => drawnOf(entity))).toEqual([true, true, false, false]);
+    expect(boxes.slice(0, 2).map(entity => hasVisual(entity))).toEqual([false, false]);
+    // A child of the scene that hosts is drawn under it.
+    expect(drawnOf(entityOf(app, "pan"))).toBe(true);
     expect(app.world.ecs.get(entityOf(app, "wardStack"), Box)).toEqual({
       x: 0,
       y: 1200,

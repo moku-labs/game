@@ -1,7 +1,8 @@
 /**
  * @file renderer/sync — the one owner of renderable: why a view, a layer or an engine object is not drawn. Each reason
  * has one writer: "empty" and "alpha" spec 26 (B7, B9); "cover" and "freeze" spec 22 (O5.5); "kept" spec 23 (OQ23-1).
- * Hit testing never reads `renderable`.
+ * A blank view (spec 26 R1.3a) is a view without a wrapper: "empty" hides its one container while it hosts nothing,
+ * and comes off for good at its first child or clip. Hit testing never reads `renderable`.
  */
 import type { Entity } from "../../world/types";
 import type { DemandModule, PixiContainer, RendererCtx } from "../types";
@@ -34,9 +35,10 @@ const BITS: Readonly<Record<HiddenReason, number>> = {
 type MaskName = "hiddenSelf" | "hiddenTop";
 
 /**
- * The mask a reason goes into on a view, resolved at every call (OQ26-1): `"empty"` hides the visual only, `"alpha"`
- * the object of an adapter (its own alpha) and the top of a built-in visual (the alpha fades the subtree), the three
- * subtree reasons the top of every kind.
+ * The mask a reason goes into on a view, resolved at every call (OQ26-1): `"empty"` hides the visual only (on a blank,
+ * spec 26 R1.3a, its one container, set only while it hosts nothing), `"alpha"` the object of an adapter (its own
+ * alpha) and the top of a built-in visual (the alpha fades the subtree), the three subtree reasons the top of every
+ * kind.
  *
  * @param view - The view.
  * @param reason - The reason.

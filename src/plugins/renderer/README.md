@@ -1831,12 +1831,27 @@ them own it (`Text.alpha` is the alpha of the text's container).
 
 An empty `Shape` (no stroke, and no fill alpha or no area: the `stack`, `row` and `column` boxes of `ui` without a
 fill) and any built-in view or text at alpha 0 are not drawn, not measured and not filtered: the one owner of
-`renderable` (`sync/hidden.ts`) hides them with the reasons `"empty"` and `"alpha"` (spec 26). An empty Shape hides
-only its own `Graphics`: its children hang in its wrapper and its clip mask is a `Graphics` of its own, so both are
-drawn; so a filter over a strip of empty boxes measures the strip, not the screen's corner. A built-in view (Sprite,
+`renderable` (`sync/hidden.ts`) hides them with the reasons `"empty"` and `"alpha"` (spec 26). A Shape view is in one
+of three states (spec 26 R1.3a):
+
+| State | Its objects | When |
+|---|---|---|
+| blank | one plain `Container` out of the wrapper pool: the pose, the alpha, the filters, the clip and the children; no `Graphics` | built while the shape is empty, and never drawn since |
+| drawn, bare | its `Graphics` (or shape view) alone | built not empty, no child and no clip yet |
+| drawn, wrapped | its `Graphics` (or shape view), child 0 of a wrapper that holds the children | a parent or a clip; and a blank after its first fill |
+
+A blank's container is drawn exactly when a wrapper would be: hidden by `"empty"` while it hosts nothing, drawn from
+its first child or its first clip on, and never hidden by `"empty"` again. The first write that draws gives it its
+`Graphics` once (`fillBlank`): the container becomes the wrapper and stays the view's top, so nothing moves, and keeps
+the view's own label (the drawing object gets the same string; a fill builds none, so the wrapper of a filled blank is
+not labelled `parent#<entity>`); the step is one way. A view that was drawn and is empty again keeps its object, and that object alone is hidden: its children
+hang in its wrapper and its clip mask is a `Graphics` of its own, so both are drawn; so a filter over a strip of empty
+boxes measures the strip, not the screen's corner. `sync.displayOf` answers a blank's container, and its drawing
+object after the fill. A blank leaves through the wrapper pool. A built-in view (Sprite,
 NineSlice, Shape) at alpha 0, the HUD factor of an overlay counted, hides its whole subtree; a text or another
 adapter's object at alpha 0 hides only its own object, since its adapter writes its own alpha. Both stay hit-testable
-as before: an empty box takes presses, an alpha below 0.01 does not. A view at alpha 0.005 is still drawn. A game
+as before: an empty box takes presses, a blank in the order of a drawn box (after its children at `Order` 0 and
+above, before those at −1 and below), and an alpha below 0.01 does not. A view at alpha 0.005 is still drawn. A game
 hides a view by alpha 0 and needs no flag; a `Display` object is the game's and is never hidden for its alpha. They
 leave the bounds Pixi draws and filters with (the fast global bounds of a filter's area, the renderable bounds), so a
 `Dim` over a strip of empty boxes measures the strip; Pixi 8.22's `Container.getBounds()` checks only `visible` and
