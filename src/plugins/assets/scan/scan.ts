@@ -21,7 +21,16 @@ import type {
 import { emitKeys, emitManifest } from "./emit";
 import { pagesOfFont } from "./fonts";
 import { bytesMb, HEADER_BYTES, type ImageSize, readImageSize, textureMb } from "./image-size";
-import { assetKindOf, isAssetFile, keyOf, parseTags } from "./keys";
+import {
+  assetKindOf,
+  type DrawnSizes,
+  isAssetFile,
+  keyOf,
+  LARGE_BUNDLE,
+  LARGE_KEY,
+  type ParsedName,
+  parseTags
+} from "./keys";
 import { isFxKey } from "./pack/groups";
 
 const TIERS: readonly string[] = ["boot", "core", "scene", "feature", "lazy"];
@@ -132,8 +141,11 @@ type Owner = {
 /** Which textures of one bundle carry mipmaps: all of them, or the ones its globs match. */
 type MipRule = { all: true } | { globs: readonly { glob: string; pattern: RegExp }[] };
 
-/** The drawn size a bundle declares: units of the longer side, or source px a unit. */
-type DrawnValue = number | { perUnit: number };
+/** The drawn size a bundle declares: units of the longer side, source px a unit, or the pair `[small, large]`. */
+type DrawnValue = number | { perUnit: number } | readonly [number, number];
+
+/** The drawn sizes a texture gets: `drawn`, and `drawnLarge` for a picture with two sizes. */
+type Sizes = { drawn: number; drawnLarge?: number };
 
 /** One glob of a bundle's `drawn`, with its matcher and its size, in written order. */
 type DrawnRule = { glob: string; pattern: RegExp; value: DrawnValue };
@@ -554,10 +566,28 @@ function isDrawnSize(size: unknown): size is number {
 }
 
 /**
- * Reads one drawn size of a description: a finite number above 0, or `{ perUnit }` with one.
+ * Reads a pair of drawn sizes: a list of exactly two finite numbers with `0 < small < large`.
  *
  * @param value - What the description carried for one glob.
- * @returns The size, or `undefined` when it is neither form.
+ * @returns The pair, or `undefined` for anything else.
+ * @example
+ * ```ts
+ * pairOf([128, 42]); // undefined
+ * ```
+ */
+function pairOf(value: unknown): readonly [number, number] | undefined {
+  if (!Array.isArray(value) || value.length !== 2) return undefined;
+
+  const [small, large]: unknown[] = value;
+
+  return isDrawnSize(small) && isDrawnSize(large) && small < large ? [small, large] : undefined;
+}
+
+/**
+ * Reads one drawn size of a description: a finite number above 0, `{ perUnit }` with one, or a pair.
+ *
+ * @param value - What the description carried for one glob.
+ * @returns The size, or `undefined` when it is none of the forms.
  * @example
  * ```ts
  * drawnValueOf({ perUnit: 4 }); // { perUnit: 4 }
@@ -565,13 +595,28 @@ function isDrawnSize(size: unknown): size is number {
  */
 function drawnValueOf(value: unknown): DrawnValue | undefined {
   if (isDrawnSize(value)) return value;
+  if (Array.isArray(value)) return pairOf(value);
 
   return isRecord(value) && isDrawnSize(value.perUnit) ? { perUnit: value.perUnit } : undefined;
 }
 
 /**
+ * Writes a list the description carried the way a game wrote it: numbers as numbers, `NaN` included.
+ *
+ * @param value - The list.
+ * @returns The list in brackets, without spaces.
+ * @example
+ * ```ts
+ * listText([Number.NaN, 1]); // "[NaN,1]"
+ * ```
+ */
+function listText(value: readonly unknown[]): string {
+  return `[${value.map(item => (typeof item === "number" ? String(item) : JSON.stringify(item))).join(",")}]`;
+}
+
+/**
  * Says what is wrong with the `drawn` of a declared bundle: one problem when it is not a record,
- * else one per glob whose size is neither form.
+ * else one per glob whose size is none of the forms; a list that is no pair `0 < small < large` names the pair rule.
  *
  * @param name - Name of the bundle.
  * @param drawn - What the description carried as `drawn`.
@@ -580,6 +625,8 @@ function drawnValueOf(value: unknown): DrawnValue | undefined {
  * ```ts
  * drawnProblems("ui", { "a.png": 0 });
  * // ['the bundle "ui" has the drawn size 0 for "a.png": use a number above 0 or { perUnit: N } with N above 0.']
+ * drawnProblems("ui", { "items/*.png": [128, 42] });
+ * // ['the bundle "ui" has the drawn size [128,42] for "items/*.png": a pair needs 0 < small < large.']
  * ```
  */
 function drawnProblems(name: string, drawn: unknown): string[] {
@@ -594,10 +641,12 @@ function drawnProblems(name: string, drawn: unknown): string[] {
 
   return Object.entries(drawn)
     .filter(([, size]) => drawnValueOf(size) === undefined)
-    .map(
-      ([glob, size]) =>
-        `the bundle "${name}" has the drawn size ${JSON.stringify(size)} for "${glob}": ` +
-        "use a number above 0 or { perUnit: N } with N above 0."
+    .map(([glob, size]) =>
+      Array.isArray(size)
+        ? `the bundle "${name}" has the drawn size ${listText(size)} for "${glob}": ` +
+          "a pair needs 0 < small < large."
+        : `the bundle "${name}" has the drawn size ${JSON.stringify(size)} for "${glob}": ` +
+          "use a number above 0 or { perUnit: N } with N above 0."
     );
 }
 
@@ -650,9 +699,10 @@ function specOf(tier: Tier, raw: Record<string, unknown>): BundleSpec {
 }
 
 /**
- * Reads one declared bundle into the specs of its feature: the bundle-name rule against the owner,
- * the tier, the release, the mipmaps, the astc marks and the drawn sizes. Each failure is one problem (one per bad
- * drawn size), and the bundle is then not recorded.
+ * Reads one declared bundle into the specs of its feature: the reserved suffix `@large`, the
+ * bundle-name rule against the owner, the tier, the release, the mipmaps, the astc marks and the
+ * drawn sizes. Each failure is one problem (one per bad drawn size), and the bundle is then not
+ * recorded.
  *
  * @param scan - State of the scan.
  * @param feature - Name of the feature: the inner folder name, or the mapped name of a layer.
@@ -667,6 +717,17 @@ function readSpec(
   raw: unknown,
   specs: Map<string, BundleSpec>
 ): void {
+  // Reserved suffix: the scan generates `<b>@large` for the large copies, so a game's own bundle of that name would
+  // collide (two sizes, delta-spec R2).
+  if (name.endsWith(LARGE_BUNDLE)) {
+    scan.problems.push(
+      `the bundle "${name}" ends with "${LARGE_BUNDLE}": "${LARGE_BUNDLE}" is reserved for generated bundles.`
+    );
+
+    return;
+  }
+
+  // Bundle name: it is the feature's name, or a name below it.
   if (name !== feature && !name.startsWith(`${feature}.`)) {
     scan.problems.push(
       `the feature "${feature}" declares the bundle "${name}", which is neither "${feature}" ` +
@@ -678,6 +739,7 @@ function readSpec(
 
   const tier = isRecord(raw) ? raw.tier : undefined;
 
+  // Tier: the bundle is an object with one of the known tiers.
   if (!isRecord(raw) || typeof tier !== "string" || !TIERS.includes(tier)) {
     scan.problems.push(
       `the bundle "${name}" has the unknown tier "${String(tier)}". ` +
@@ -687,6 +749,7 @@ function readSpec(
     return;
   }
 
+  // Release: the tier of the bundle allows the release it asks for.
   const refusal = releaseProblem(name, tier, raw.release);
 
   if (refusal !== undefined) {
@@ -695,6 +758,7 @@ function readSpec(
     return;
   }
 
+  // Mipmaps: absent, a boolean or a list of globs.
   if (!isMipmapsValue(raw.mipmaps)) {
     scan.problems.push(
       `the bundle "${name}" has mipmaps ${JSON.stringify(raw.mipmaps)}: ` +
@@ -704,7 +768,7 @@ function readSpec(
     return;
   }
 
-  // `astc` takes the shape of `mipmaps`: absent, a boolean or a list of globs (A1, A2).
+  // Astc marks: `astc` takes the shape of `mipmaps`, absent, a boolean or a list of globs.
   if (!isMipmapsValue(raw.astc)) {
     scan.problems.push(
       `the bundle "${name}" has astc ${JSON.stringify(raw.astc)}: ` +
@@ -714,6 +778,7 @@ function readSpec(
     return;
   }
 
+  // Drawn sizes: every size is a number above 0, a `perUnit` or a valid pair; each bad one is a problem.
   const drawn = drawnProblems(name, raw.drawn);
 
   if (drawn.length > 0) {
@@ -971,21 +1036,37 @@ function drawnRulesOf(specs: ReadonlyMap<string, BundleSpec>): Map<string, Drawn
 }
 
 /**
- * Reads the drawn size a bundle gives a texture: the first of its globs that matches, in written
- * order, noted as matched. `{ perUnit: p }` becomes the longer side over `p`.
+ * Turns the sizes of a name tag or a glob into the fields of the entry: one size is `drawn`, a pair is `drawn` (the
+ * small size) and `drawnLarge`.
+ *
+ * @param sizes - One size or the pair.
+ * @returns The fields.
+ * @example
+ * ```ts
+ * sizesOf([42, 128]); // { drawn: 42, drawnLarge: 128 }
+ * ```
+ */
+function sizesOf(sizes: DrawnSizes): Sizes {
+  return typeof sizes === "number" ? { drawn: sizes } : { drawn: sizes[0], drawnLarge: sizes[1] };
+}
+
+/**
+ * Reads the drawn sizes a bundle gives a texture: the first of its globs that matches, in written
+ * order, noted as matched. `{ perUnit: p }` becomes the longer side over `p`; a pair is read before it, so it never
+ * reaches `.perUnit`.
  *
  * @param pass - What this owner is read with.
  * @param bundle - The bundle that claims the texture.
  * @param relative - POSIX path of the texture inside `assets/`.
  * @param size - The pixel size of the texture.
- * @returns The drawn size in units of the longer side, or `undefined` when no glob matches.
+ * @returns The drawn sizes in units of the longer side, or `undefined` when no glob matches.
  */
 function drawnOf(
   pass: FeaturePass,
   bundle: string,
   relative: string,
   size: ImageSize
-): number | undefined {
+): Sizes | undefined {
   const rule = pass.drawn.get(bundle)?.find(candidate => candidate.pattern.test(relative));
 
   if (rule === undefined) return undefined;
@@ -994,7 +1075,43 @@ function drawnOf(
 
   const { value } = rule;
 
-  return typeof value === "number" ? value : Math.max(size.width, size.height) / value.perUnit;
+  if (typeof value === "number" || !("perUnit" in value)) return sizesOf(value);
+
+  return { drawn: Math.max(size.width, size.height) / value.perUnit };
+}
+
+/**
+ * Refuses the two pictures a pair cannot have yet: a nine-slice, whose borders have one size, and a picture marked
+ * for ASTC, whose KTX2 the pack writes once.
+ *
+ * @param sizes - The drawn sizes of the texture.
+ * @param marks - What else the texture carries.
+ * @param marks.nine - Its nine-slice borders, when it has some.
+ * @param marks.astc - Whether its bundle marks it for ASTC.
+ * @param file - Path of the file, for the messages.
+ * @param bundle - The bundle that claims it, for the messages.
+ * @throws {Error} When a pair stands on a nine-slice or on a picture marked for ASTC.
+ */
+function checkPair(
+  sizes: Sizes | undefined,
+  marks: { nine: NineSlice | undefined; astc: boolean },
+  file: string,
+  bundle: string
+): void {
+  if (sizes?.drawnLarge === undefined) return;
+
+  if (marks.nine !== undefined) {
+    throw problem(
+      `"${file}" is a nine-slice with two drawn sizes: a nine-slice has one drawn size.`
+    );
+  }
+
+  if (marks.astc) {
+    throw problem(
+      `the bundle "${bundle}" marks "${file}" for ASTC and gives it two drawn sizes: ` +
+        "a picture with two sizes is not packed as ASTC yet."
+    );
+  }
 }
 
 /**
@@ -1217,15 +1334,17 @@ async function describePages(
 
 /**
  * Reads one asset file into a manifest entry: a texture by its pixels (every level of its chain
- * when it carries mipmaps), its ASTC mark and its drawn size (a `{max=N}` tag of its name, else the first `drawn`
- * glob of its bundle), a font with its pages, an audio file by its bytes.
+ * when it carries mipmaps), its ASTC mark and its drawn sizes (a `{max=N}` or `{max=N,M}` tag of its name, else the
+ * first `drawn` glob of its bundle; a pair writes `drawn` and `drawnLarge`), a font with its pages, an audio file by
+ * its bytes.
  *
  * @param scan - State of the scan.
  * @param pass - What this feature is read with.
  * @param relative - POSIX path of the file inside `assets/`.
  * @param bundle - The bundle that claims the file, whose mipmaps and drawn rules a texture follows.
  * @returns The entry.
- * @throws {Error} When the key, the tags, the header bytes or the nine-slice are wrong.
+ * @throws {Error} When the key, the tags, the header bytes or the nine-slice are wrong, the key ends with `#large`,
+ *   or a pair stands on a nine-slice or a picture marked for ASTC.
  */
 async function describeFile(
   scan: ScanState,
@@ -1238,6 +1357,13 @@ async function describeFile(
   const fileName = relative.slice(relative.lastIndexOf("/") + 1);
   const key = keyOf(pass.owner.name, relative, file);
   const owner = scan.keyOwner.get(key);
+
+  // The pack writes the large copy of a picture under `<key>#large`; a file's own key of that name would collide.
+  if (key.endsWith(LARGE_KEY)) {
+    throw problem(
+      `"${file}" gives the key "${key}": "${LARGE_KEY}" is reserved for the large copy of a picture.`
+    );
+  }
 
   if (owner !== undefined) {
     throw problem(`key "${key}" comes from two files: ${owner} and ${file}.`);
@@ -1266,18 +1392,53 @@ async function describeFile(
     return { key, path: file, kind, width: 0, height: 0, mb: bytesMb(size) };
   }
 
-  // A texture costs its pixels (and its mip chain), carries its tags (nine-slice) and its drawn size.
+  // Anything else is a texture.
+  return describeTexture(scan, pass, { absolute, file, key, relative, bundle }, { nine, max });
+}
+
+/** Where a texture file is: its absolute path, its path from the root, its key, its path in `assets/`, its bundle. */
+type TextureAt = {
+  absolute: string;
+  file: string;
+  key: string;
+  relative: string;
+  bundle: string;
+};
+
+/**
+ * Reads one texture file into a manifest entry: it costs its pixels (and its mip chain), carries its tags
+ * (nine-slice) and its drawn size. The key is taken only by a texture that passed its checks, so a broken image or a
+ * refused pair never owns one.
+ *
+ * @param scan - State of the scan.
+ * @param pass - What this feature is read with.
+ * @param at - Where the file is.
+ * @param tags - The nine-slice borders and the drawn size its name carries.
+ * @returns The entry.
+ * @throws {Error} When the header bytes or the nine-slice are wrong, or a pair stands on a nine-slice or a picture
+ *   marked for ASTC.
+ */
+async function describeTexture(
+  scan: ScanState,
+  pass: FeaturePass,
+  at: TextureAt,
+  tags: Pick<ParsedName, "nine" | "max">
+): Promise<ManifestFile> {
+  const { absolute, file, key, relative, bundle } = at;
+  const { nine, max } = tags;
   const size = readImageSize(await readHead(absolute), file);
 
   checkNine(nine, size, file);
-  // The key is taken only by a file that passed its checks, so a broken image never owns one.
-  scan.keyOwner.set(key, file);
 
   const mips = wantsMips(pass, bundle, relative);
   const astc = wantsAstc(scan, pass, bundle, relative, key);
   // The glob is read even when the name has a size: a glob whose matches all carry one is used.
-  const globDrawn = drawnOf(pass, bundle, relative, size);
-  const drawn = max ?? globDrawn;
+  const globSizes = drawnOf(pass, bundle, relative, size);
+  const sizes = max === undefined ? globSizes : sizesOf(max);
+
+  checkPair(sizes, { nine, astc }, file, bundle);
+  // The key is taken only by a file that passed its checks, so a broken image or a refused pair never owns one.
+  scan.keyOwner.set(key, file);
 
   return {
     key,
@@ -1288,7 +1449,7 @@ async function describeFile(
     ...(mips ? { mips: true } : {}),
     ...(astc ? { astc: true } : {}),
     ...(nine === undefined ? {} : { nine }),
-    ...(drawn === undefined ? {} : { drawn })
+    ...sizes
   };
 }
 
@@ -1421,7 +1582,35 @@ function sumMb(files: readonly { mb: number }[]): number {
 }
 
 /**
- * Turns the drafts into the manifest, sorted for byte-identical output.
+ * Adds the bundle `<b>@large` of every bundle with a picture of two sizes: lazy, its owner's feature, released on
+ * leave, the parent and the folder of its owner, and no files (dev serves the sources; the pack fills it). A bundle of
+ * that name that already holds files (a feature folder or a layer named `<b>@large`) is a problem, never overwritten.
+ *
+ * @param scan - State of the scan: the generated drafts are added to its drafts, a collision to its problems.
+ */
+function addLargeDrafts(scan: ScanState): void {
+  const drafts = scan.drafts;
+
+  // A generated draft has no files, so the entries this loop adds are passed over.
+  for (const [name, draft] of drafts) {
+    if (!draft.files.some(file => file.drawnLarge !== undefined)) continue;
+
+    const home = `${name}${LARGE_BUNDLE}`;
+
+    if ((drafts.get(home)?.files.length ?? 0) > 0) {
+      scan.problems.push(
+        `the bundle "${home}" holds files, and the scan generates it for the large copies of "${name}": ` +
+          `"${LARGE_BUNDLE}" is reserved for generated bundles.`
+      );
+      continue;
+    }
+
+    drafts.set(home, { ...draft, tier: "lazy", release: "leave", files: [] });
+  }
+}
+
+/**
+ * Turns the drafts into the manifest, sorted for byte-identical output, with the generated `<b>@large` bundles.
  *
  * @param scan - State of the scan.
  * @returns The manifest.
@@ -1584,6 +1773,8 @@ export async function scanAssets(options: ScanOptions): Promise<ScanResult> {
 
   await noteStrayFolders(scan, owners);
   await scanLayers(scan, checks);
+  // The generated `<b>@large` bundles, before the problems are counted: a name a folder already took is one.
+  addLargeDrafts(scan);
 
   // Every problem in one error: nothing is written while there is one.
   if (scan.problems.length > 0) throw collected(scan.problems);

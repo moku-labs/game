@@ -50,4 +50,11 @@ describe("the name rules", () => {
   it("keeps a bundle name with a dot as one folder", () => {
     expect(pageId("board.rings", "main", 0)).toBe("board.rings/main-0");
   });
+
+  it("writes the # of a large copy as ~, so its URL has no fragment (T8)", () => {
+    // Bug caught: "ui@large/items.bow#large-….webp" is fetched as "ui@large/items.bow": the rest is a fragment.
+    expect(looseName("ui@large", "items.bow#large", "5e0a71bd42", "webp")).toBe(
+      "ui@large/items.bow~large-5e0a71bd42.webp"
+    );
+  });
 });

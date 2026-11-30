@@ -58,7 +58,8 @@ export function pageName(bundle: string, group: Group, index: number, hash: stri
 }
 
 /**
- * Names the file of a loose texture.
+ * Names the file of a loose texture. A `#` of the key (the large copy `<key>#large`) is written `~`: in a URL it
+ * would start a fragment, and the fetch would lose the rest of the name.
  *
  * @param bundle - Name of the bundle.
  * @param key - Asset key of the texture.
@@ -68,10 +69,11 @@ export function pageName(bundle: string, group: Group, index: number, hash: stri
  * @example
  * ```ts
  * looseName("ui", "ui.bg-splash", "5e0a71bd42", "webp"); // "ui/ui.bg-splash-5e0a71bd42.webp"
+ * looseName("ui@large", "ui.bow#large", "5e0a71bd42", "webp"); // "ui@large/ui.bow~large-5e0a71bd42.webp"
  * ```
  */
 export function looseName(bundle: string, key: string, hash: string, extension: string): string {
-  return `${bundle}/${key}-${hash}.${extension}`;
+  return `${bundle}/${key.replaceAll("#", "~")}-${hash}.${extension}`;
 }
 
 /**

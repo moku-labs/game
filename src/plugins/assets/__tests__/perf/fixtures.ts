@@ -135,6 +135,51 @@ export async function lookupHit(): Promise<() => void> {
 }
 
 /**
+ * A board view's ask for the large copy of its picture while `board@large` is not loaded (change
+ * 2026-11-30-two-sizes, delta-spec R5): a quiet miss, no load. With the dev flag on, the one warning of the bundle is
+ * written here, outside the measured window; the caller stubs the flag, and the `afterEach` of the test file
+ * (`lookup.perf.ts`) unstubs it.
+ *
+ * @returns The call the renderer makes.
+ */
+export async function lookupLargeMiss(): Promise<() => void> {
+  const mock = createMockAssets({
+    manifest: {
+      version: 1,
+      bundles: {
+        board: {
+          feature: "board",
+          tier: "scene",
+          mb: 0.141,
+          files: [
+            {
+              key: "board.items.bow",
+              path: "features/board/assets/items/bow.png",
+              width: 192,
+              height: 192,
+              mb: 0.141,
+              drawn: 42,
+              drawnLarge: 128
+            }
+          ]
+        },
+        "board@large": { feature: "board", tier: "lazy", release: "leave", mb: 0, files: [] }
+      }
+    }
+  });
+
+  await mock.start();
+  lookupTexture(mock.assetsCtx, "board.items.bow#large");
+
+  // The fixture must measure the path it names: a quiet miss that loads nothing.
+  if (mock.ctx.state.records.has("board@large")) {
+    throw new Error("lookupLargeMiss: the miss started a load");
+  }
+
+  return () => void lookupTexture(mock.assetsCtx, "board.items.bow#large");
+}
+
+/**
  * The victim pick of a budget pass over 20 loaded bundles of 3 keys each, every other one drawn by a view by its last
  * key, the oldest among them: the pick walks every record and asks `used` of each bundle older than its best so far.
  *

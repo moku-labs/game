@@ -1,12 +1,12 @@
 import type { Descriptor } from "../../../flow/types";
 import { bundlesFor, defineBundles } from "../../bundles";
-import type { BundleCompanion, LoadResult } from "../../types";
+import type { BundleCompanion, BundleSpec, LoadResult } from "../../types";
 
 // ---------------------------------------------------------------------------
 // Type-level only: `tsc --noEmit` is the runner, and every `@ts-expect-error`
 // below fails the build when it stops being an error. A bundle declares its
-// release and its mipmaps; a companion's `load` is awaited, so it returns a
-// promise.
+// release, its mipmaps and its drawn sizes (a pair is exactly two numbers); a
+// companion's `load` is awaited, so it returns a promise.
 // ---------------------------------------------------------------------------
 
 defineBundles({ ep01: { tier: "lazy", release: "leave", mipmaps: ["items/**"] } });
@@ -20,6 +20,14 @@ defineBundles({ ep01: { tier: "lazy", mipmaps: "items/**" } });
 
 // @ts-expect-error — no mipmaps is the key left out, not false
 defineBundles({ ep01: { tier: "lazy", mipmaps: false } });
+
+export const pair: BundleSpec = { tier: "scene", drawn: { "items/*.png": [42, 128] } };
+
+// @ts-expect-error — a pair of drawn sizes is exactly two numbers, not three
+export const triple: BundleSpec = { tier: "scene", drawn: { "items/*.png": [1, 2, 3] } };
+
+// @ts-expect-error — a pair of drawn sizes is exactly two numbers, not one
+export const single: BundleSpec = { tier: "scene", drawn: { "items/*.png": [42] } };
 
 const game = bundlesFor<"ep01" | "ep01.extra">();
 

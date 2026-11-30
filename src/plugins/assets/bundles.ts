@@ -12,19 +12,54 @@ import type {
   ReadyBundles
 } from "./types";
 
+/** One drawn size of a bundle spec: a number, `{ perUnit }` or the pair `[small, large]`. */
+type DrawnSize = NonNullable<BundleSpec["drawn"]>[string];
+
 /**
- * Copies the drawn sizes of a bundle spec, each `{ perUnit }` too, in written order.
+ * Tells whether a drawn size is written as a list, whatever its length: a game in plain JS may write any.
+ *
+ * @param size - The size as the feature declared it.
+ * @returns True for a list.
+ */
+function isList(size: DrawnSize): size is readonly [number, number] {
+  return Array.isArray(size);
+}
+
+/**
+ * Tells whether a drawn size is an object with `perUnit`. A string, `null` or an object without it is not.
+ *
+ * @param size - The size as the feature declared it.
+ * @returns True for `{ perUnit }`.
+ */
+function isPerUnit(size: DrawnSize): size is { perUnit: number } {
+  const value: unknown = size;
+
+  return typeof value === "object" && value !== null && "perUnit" in value;
+}
+
+/**
+ * Copies one drawn size, so the copy shares no object or list with the caller's. A list is copied whole and an object
+ * with `perUnit` as `{ perUnit }`; anything else (a number, or a value a game in plain JS wrote that is no size) passes
+ * as it is, so the scan's `drawnProblems` names it instead of an import that throws.
+ *
+ * @param size - The size as the feature declared it.
+ * @returns The copy.
+ */
+function copySize(size: DrawnSize): DrawnSize {
+  if (isList(size)) return [...size];
+  if (isPerUnit(size)) return { perUnit: size.perUnit };
+
+  return size;
+}
+
+/**
+ * Copies the drawn sizes of a bundle spec, each `{ perUnit }` and each pair too, in written order.
  *
  * @param drawn - Glob to the drawn size, as the feature declared it.
  * @returns The copy.
  */
 function copyDrawn(drawn: NonNullable<BundleSpec["drawn"]>): NonNullable<BundleSpec["drawn"]> {
-  return Object.fromEntries(
-    Object.entries(drawn).map(([glob, size]) => [
-      glob,
-      typeof size === "number" ? size : { perUnit: size.perUnit }
-    ])
-  );
+  return Object.fromEntries(Object.entries(drawn).map(([glob, size]) => [glob, copySize(size)]));
 }
 
 /**

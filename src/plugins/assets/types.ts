@@ -66,8 +66,9 @@ export type NineBorders = RendererNineBorders;
 /**
  * Options of `io.createTexture`. Same shape as `renderer.sync.textures.create`: `nine` gives the
  * default nine-slice borders, `mips` asks for the full mip chain, `size` is the size the texture
- * answers when the packer wrote the image smaller (its source size), and `drawn` is the largest
- * size the game draws it at, in units of the longer side, for the dev warning.
+ * answers when the packer wrote the image smaller (its source size), `drawn` is the largest
+ * size the game draws it at, in units of the longer side, for the dev warning, and `pair` marks the
+ * small copy of a picture with two drawn sizes (its small size and the key of its large copy).
  *
  * @example
  * ```ts
@@ -154,7 +155,8 @@ export type AssetsIo = {
    * @param options - `nine` becomes the default nine-slice borders of the texture; `mips` uploads
    *   it with its full mip chain; `size` is the size, in source px, the texture must answer when the
    *   image is smaller (the packer shrank it); `drawn` is the largest size the game draws it at, read
-   *   by dev builds only for the drawn-size warning, and an implementation may ignore it.
+   *   by dev builds only for the drawn-size warning, and an implementation may ignore it. `pair` marks the small
+   *   copy of a picture with two drawn sizes; set only by `assets`.
    * @returns The new texture.
    */
   createTexture(image: DecodedImage, options?: CreateTextureOptions): Texture;
@@ -170,7 +172,8 @@ export type AssetsIo = {
    *   the original and draws the cut at its offset.
    * @param options - `nine` becomes the default nine-slice borders of the slice. `drawn` is the
    *   largest size the game draws it at, read by dev builds only, and may be ignored. `size` is
-   *   not needed here: a shrunk frame carries it as `sourceWidth` and `sourceHeight`.
+   *   not needed here: a shrunk frame carries it as `sourceWidth` and `sourceHeight`. `pair` marks the small copy of
+   *   a picture with two drawn sizes; set only by `assets`.
    * @returns The new texture over the page's source.
    */
   sliceTexture(page: Texture, frame: SliceFrame, options?: CreateTextureOptions): Texture;
@@ -368,9 +371,15 @@ export type ManifestFile = {
   /**
    * The largest size the texture is drawn at, in units of its longer side: from a `drawn` glob of
    * its bundle (`{ perUnit: p }` written as the longer side over `p`) or a `{max=N}` tag of its
-   * name. The pack shrinks the texture to it at `assets.density`.
+   * name. The pack shrinks the texture to it at `assets.density`. For a picture with two sizes it is the small one.
    */
   drawn?: number;
+  /**
+   * The large size of a picture with two drawn sizes (`drawn: { "items/*.png": [42, 128] }` or `{max=42,128}`), in
+   * units of its longer side, above `drawn`: the pack writes a copy at it under the key `<key>#large` into the bundle
+   * `<bundle>@large`. A packed entry keeps it only when that copy was written. Example: `drawnLarge: 128`.
+   */
+  drawnLarge?: number;
   atlas?: AtlasFrame;
   /**
    * `true` in a scanned manifest: the picture is marked for ASTC 4×4 (`BundleSpec.astc`). In a packed one: its KTX2
@@ -459,9 +468,11 @@ export type Manifest = { version: 1 | 2; bundles: Readonly<Record<string, Manife
  * `mipmaps` is `true` (every texture of the bundle) or globs relative to `assets/`; a mipmapped
  * texture is uploaded with its full mip chain, stays loose in a pack and costs about a third more.
  * `drawn` maps globs relative to `assets/` to the largest size a texture is drawn at: a number of
- * units of its longer side, or `{ perUnit: p }` for one drawn at its own size, `p` source px a
- * unit. The first glob that matches wins, in written order; a `{max=N}` tag of the file name wins
- * over every glob. A pack with `assets.density` shrinks the texture to that size.
+ * units of its longer side, `{ perUnit: p }` for one drawn at its own size, `p` source px a
+ * unit, or a pair `[small, large]` (`0 < small < large`) for a picture drawn small in one place and large in
+ * another. The first glob that matches wins, in written order; a `{max=N}` or `{max=N,M}` tag of the file name wins
+ * over every glob. A pack with `assets.density` shrinks the texture to that size; a pair packs the small copy where
+ * the picture lives and a large copy into the generated bundle `<bundle>@large`, which a window names to sharpen.
  *
  * @example
  * ```ts
@@ -473,6 +484,10 @@ export type Manifest = { version: 1 | 2; bundles: Readonly<Record<string, Manife
  *   tier: "lazy",
  *   drawn: { "items/*-dull.png": 42, "items/*.png": 128, "panels/frame.png": { perUnit: 4 } }
  * };
+ *
+ * // features/board/assets.ts: the items are 42 units on the board and 128 in the item window. At density 3 the pack
+ * // writes them at 126 px into "board" and at 384 px (or the source, when smaller) into "board@large".
+ * const paired: BundleSpec = { tier: "scene", drawn: { "items/*.png": [42, 128] } };
  * ```
  */
 export type BundleSpec = {
@@ -480,7 +495,7 @@ export type BundleSpec = {
   files?: readonly string[];
   release?: BundleRelease;
   mipmaps?: true | readonly string[];
-  drawn?: Readonly<Record<string, number | { perUnit: number }>>;
+  drawn?: Readonly<Record<string, number | { perUnit: number } | readonly [number, number]>>;
   /**
    * Pictures of this bundle that also ship as ASTC 4×4 (a quarter of the memory on a phone). `true` marks every
    * picture of the bundle, a list marks those matching a glob relative to `assets/`. fx textures stay WebP. A marked
@@ -812,6 +827,11 @@ export type State = {
   useCounter: number;
   /** Keys reported missing since their bundle last loaded, so one key warns once per miss before a load. */
   warned: Set<string>;
+  /**
+   * `<bundle>@large` bundles a dev build named in the "large copy is wanted but not loaded" warning: one line per
+   * bundle per session, whatever number of `<key>#large` asks miss.
+   */
+  largeWarned: Set<string>;
   /** Keys whose ASTC file did not load and fell back to the WebP, so a dev build warns once per key. */
   astcWarned: Set<string>;
   /**
@@ -944,7 +964,9 @@ export type Events = {
   "assets:bundle-progress": { bundle: string; loaded: number; total: number };
   /**
    * The textures of a bundle were destroyed. `keys` names every asset that went with it. `reason`
-   * "leave": its feature left, or a scene that named it finished its exit (release "leave").
+   * "leave": its feature left, or a scene that named it finished its exit (release "leave"). For a `<bundle>@large`,
+   * `keys` are the internal `<key>#large` of its large copies; a listener that keeps something per key ignores keys it
+   * does not know.
    */
   "assets:bundle-unloaded": {
     bundle: string;

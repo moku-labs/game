@@ -10,6 +10,7 @@ import { readKtx2 } from "./ktx2";
 import {
   fileUrl,
   indexKeys,
+  indexLargeKeys,
   keysOfBundles,
   kindOf,
   parseManifest,
@@ -1067,7 +1068,8 @@ async function fetchManifest(ctx: AssetsCtx, url: string): Promise<unknown> {
 }
 
 /**
- * Reads the manifest into the state and builds the key index and the key list of every bundle.
+ * Reads the manifest into the state and builds the key index and the key list of every bundle, the `<key>#large` of
+ * every picture with two drawn sizes included (one index in dev and packed).
  *
  * @param ctx - Domain context of the plugin.
  * @throws {Error} In a browser, when the manifest cannot be read.
@@ -1083,6 +1085,7 @@ async function readManifest(ctx: AssetsCtx): Promise<void> {
     ctx.state.manifest = parseManifest(raw);
     ctx.state.bundleOfKey = indexKeys(ctx.state.manifest);
     ctx.state.keysOf = keysOfBundles(ctx.state.manifest);
+    indexLargeKeys(ctx.state.manifest, ctx.state.bundleOfKey, ctx.state.keysOf);
   } catch (error) {
     if (ctx.state.io !== undefined) throw error;
 

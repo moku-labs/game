@@ -292,7 +292,8 @@ export type NineBorders = readonly [number, number, number, number];
  * uploads the texture with its full mip chain, which Pixi builds on the GPU (`slice` ignores it: a slice shares the
  * source of its page). `size` is the size the texture answers when its image was packed smaller (`create` only; a
  * slice takes it from its frame's `sourceWidth` and `sourceHeight`). `drawn` is the largest size the picture is drawn
- * at, in units of its longer side: a dev build warns once when a view draws it larger.
+ * at, in units of its longer side: a dev build warns once when a view draws it larger. `pair` marks the small copy of a
+ * picture with two drawn sizes (the assets plugin sets it).
  *
  * @example
  * ```ts
@@ -308,6 +309,21 @@ export type CreateTextureOptions = {
   size?: { width: number; height: number };
   /** The largest size the picture is drawn at, in units of its longer side (dev builds read it). */
   drawn?: number;
+  /**
+   * The two sizes of a picture with a small and a large copy, set only by the assets plugin for a manifest file with
+   * `drawnLarge`, in dev and release builds: `small` is the drawn size of this (small) copy in units of its longer
+   * side, `large` the internal key of the large copy in the bundle `<bundle>@large`. Games never set it.
+   *
+   * @example
+   * ```ts
+   * // The assets plugin loads board.items.bow, drawn 42 units on the board and 128 in its window.
+   * const texture = ctx.require(rendererPlugin).sync.textures.create(bitmap, {
+   *   size: { width: 192, height: 192 },
+   *   pair: { small: 42, large: "board.items.bow#large" }
+   * });
+   * ```
+   */
+  pair?: { small: number; large: string };
 };
 
 /**
@@ -419,7 +435,8 @@ export type TexturesApi = {
    * @param options - `nine` is left, top, right and bottom in pixels; it becomes the texture's
    *   default nine-slice borders. `mips: true` uploads the full mip chain, generated on the GPU. `size` is the
    *   size the texture answers when the image is smaller: Pixi draws the image over that size. `drawn` is the
-   *   largest size it is drawn at, in units of its longer side, for the dev warning.
+   *   largest size it is drawn at, in units of its longer side, for the dev warning. `pair` marks the small copy of a
+   *   picture with two drawn sizes; set only by `assets`.
    * @returns The new texture.
    * @throws {Error} When the renderer does not draw.
    * @example
@@ -469,7 +486,8 @@ export type TexturesApi = {
    * @param frame - The frame in page pixels; with the four trim fields, also where it lies in its
    *   original image; with `sourceWidth` and `sourceHeight`, the source size of what it holds.
    * @param options - `nine` is left, top, right and bottom in pixels; it becomes the slice's
-   *   default nine-slice borders. `drawn` is the largest size it is drawn at, for the dev warning.
+   *   default nine-slice borders. `drawn` is the largest size it is drawn at, for the dev warning. `pair` marks the
+   *   small copy of a picture with two drawn sizes; set only by `assets`.
    * @returns The slice. `destroy` frees only this wrapper, never the page's source.
    * @throws {Error} When the renderer does not draw, and when the frame does not fit in the page
    *   (a manifest packed for other pages) or a trimmed frame does not fit in its original.

@@ -5,6 +5,7 @@
 import { nameComingBundles, nameSceneBundles, unloadBundle, usedMb } from "./budget";
 import { addCompanion } from "./companions";
 import { withDeps } from "./lifecycle";
+import { LARGE_KEY } from "./manifest";
 import { warmBundle } from "./ready";
 import { ignoreFailure, isPermanent, loadBundle, touch } from "./tiers";
 import type {
@@ -27,15 +28,12 @@ const REFUSED = "assets: this bundle cannot be unloaded";
  * Answers the texture of one asset key. This is the function `renderer` gets through
  * `textures.provide`, and the one `app.assets.texture` calls: `onInit` has no access to the
  * plugin's own API, so both sides stand on the state.
+ * A miss of a large copy (`<key>#large`) starts no load; only a dev build warns, once per
+ * `<bundle>@large` nobody named.
  *
  * @param ctx - Domain context of the plugin.
  * @param key - Asset key.
  * @returns The texture, or `undefined` while its bundle is not loaded.
- * @example
- * ```ts
- * // A sprite of the board asks for its art before the bundle arrived.
- * lookupTexture(ctx, "board.cell"); // undefined, one warning, and the bundle starts loading
- * ```
  */
 export function lookupTexture(ctx: AssetsCtx, key: string): Texture | undefined {
   const state = ctx.state;
@@ -54,6 +52,14 @@ export function lookupTexture(ctx: AssetsCtx, key: string): Texture | undefined 
     return record.textures.get(key);
   }
 
+  // A large copy is drawn only while the game names its `@large` bundle: a miss loads nothing, the view draws the
+  // small copy meanwhile (two sizes, delta-spec R5).
+  if (key.endsWith(LARGE_KEY)) {
+    warnLargeMissing(ctx, bundle, record);
+
+    return undefined;
+  }
+
   // `warned` latches the log line only: one key says "not loaded yet" once until its bundle loads,
   // however many sprites and frames ask for it.
   if (!state.warned.has(key)) {
@@ -69,6 +75,27 @@ export function lookupTexture(ctx: AssetsCtx, key: string): Texture | undefined 
   }
 
   return undefined;
+}
+
+/**
+ * Warns in a dev build, once per bundle, that a view wants the large copy of a picture while nobody named its
+ * `<bundle>@large`. A running load of it is no miss to warn about: something named it.
+ *
+ * @param ctx - Domain context of the plugin.
+ * @param bundle - The `@large` bundle the key lives in.
+ * @param record - Its record, if it was ever asked for.
+ */
+function warnLargeMissing(ctx: AssetsCtx, bundle: string, record: BundleRecord | undefined): void {
+  // A positive branch: Bun keeps the code after an early return its define folded, so a release build would ship it.
+  if (typeof __MOKU_GAME_DEV__ !== "undefined" && __MOKU_GAME_DEV__) {
+    if (record?.status === "loading" || ctx.state.largeWarned.has(bundle)) return;
+
+    ctx.state.largeWarned.add(bundle);
+    ctx.log.warn(
+      `assets: a large copy is wanted but ${bundle} is not loaded — name it in the window's bundles`,
+      { bundle }
+    );
+  }
 }
 
 /**

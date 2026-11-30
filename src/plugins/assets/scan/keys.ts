@@ -1,7 +1,7 @@
 /**
  * @file assets plugin, build time — the key rule. An asset key is the feature name, a dot and the
  * path inside `assets/` with every "/" turned into a dot; the extension and the `{tag=value}`
- * groups (`{nine=…}`, `{max=N}`) are dropped, unless a group is malformed: then the name stays
+ * groups (`{nine=…}`, `{max=N}`, `{max=N,M}`) are dropped, unless a group is malformed: then the name stays
  * whole and the scan notes why. Pure and free of the file system, so the editor applies the same rule later.
  */
 import type { AssetKind, NineSlice } from "../types";
@@ -15,6 +15,21 @@ const AUDIO = /\.(?:mp3|m4a)$/i;
 const TAG_GROUPS = /^(?:\{[^{}]*\})*$/;
 
 const WHOLE_NUMBER = /^\d+$/;
+
+/** The value of a max tag: one whole number, or two separated by a comma. */
+const MAX_VALUE = /^\d+(?:,\d+)?$/;
+
+/**
+ * The suffix of the bundle the scan generates for the large copies of a bundle's pictures with two drawn sizes:
+ * `board.family.ring` gets `board.family.ring@large`. A declared bundle may not end with it.
+ */
+export const LARGE_BUNDLE = "@large";
+
+/** The suffix of the internal key of a large copy: `ui.items.bow#large`. A key of a file may not end with it. */
+export const LARGE_KEY = "#large";
+
+/** The drawn sizes of a name or a bundle: one size, or the pair `[small, large]` with `0 < small < large`. */
+export type DrawnSizes = number | readonly [number, number];
 
 /**
  * Which number of a nine tag each side takes, in the order left, top, right, bottom, by how many
@@ -38,16 +53,16 @@ export type ParsedName = {
   /** The four borders of a nine tag, or `undefined` when the name carries none or a bad one. */
   nine: NineSlice | undefined;
   /**
-   * The drawn size of a `{max=N}` tag, in units of the longer side, or `undefined` when the name
-   * carries none, a bad one, or two.
+   * The drawn size of a `{max=N}` tag, in units of the longer side, or the pair `[N, M]` of a `{max=N,M}` tag;
+   * `undefined` when the name carries none, a bad one, or two.
    */
-  max: number | undefined;
+  max: DrawnSizes | undefined;
   /** The one line the scan notes when a tag is malformed or repeated, or `undefined`. */
   note: string | undefined;
 };
 
-/** One well-formed tag group: the borders of `{nine=…}` or the drawn size of `{max=N}`. */
-type Tag = { name: "nine"; nine: NineSlice } | { name: "max"; max: number };
+/** One well-formed tag group: the borders of `{nine=…}` or the drawn sizes of `{max=N}` / `{max=N,M}`. */
+type Tag = { name: "nine"; nine: NineSlice } | { name: "max"; max: DrawnSizes };
 
 /**
  * Wraps a scanner problem in the message shape of the framework.
@@ -124,21 +139,23 @@ function readNine(value: string): NineSlice | undefined {
 }
 
 /**
- * Reads the drawn size of a max tag: one whole number above 0.
+ * Reads the drawn sizes of a max tag: one whole number above 0, or two with `0 < small < large`.
  *
  * @param value - What stood behind the `=`.
- * @returns The size in units of the longer side, or `undefined` for anything else.
+ * @returns The size in units of the longer side, the pair, or `undefined` for anything else.
  * @example
  * ```ts
- * readMax("56"); // 56
+ * readMax("42,128"); // [42, 128]
  * ```
  */
-function readMax(value: string): number | undefined {
-  if (!WHOLE_NUMBER.test(value)) return undefined;
+function readMax(value: string): DrawnSizes | undefined {
+  if (!MAX_VALUE.test(value)) return undefined;
 
-  const max = Number(value);
+  const [small = 0, large] = value.split(",").map(Number);
 
-  return max > 0 ? max : undefined;
+  if (large === undefined) return small > 0 ? small : undefined;
+
+  return small > 0 && small < large ? [small, large] : undefined;
 }
 
 /**
@@ -182,13 +199,13 @@ function readTag(content: string, file: string): Tag | undefined {
  * @example
  * ```ts
  * malformedNote("features/ui/assets/bar{nine=1,2,3}.png", "nine=1,2,3");
- * // 'kept the whole name of "features/ui/assets/bar{nine=1,2,3}.png": the tag "{nine=1,2,3}" is not {nine=N}, {nine=H,V}, {nine=L,T,R,B} or {max=N}.'
+ * // 'kept the whole name of "features/ui/assets/bar{nine=1,2,3}.png": the tag "{nine=1,2,3}" is not {nine=N}, {nine=H,V}, {nine=L,T,R,B}, {max=N} or {max=N,M}.'
  * ```
  */
 function malformedNote(file: string, content: string): string {
   return (
     `kept the whole name of "${file}": the tag "{${content}}" is not ` +
-    "{nine=N}, {nine=H,V}, {nine=L,T,R,B} or {max=N}."
+    "{nine=N}, {nine=H,V}, {nine=L,T,R,B}, {max=N} or {max=N,M}."
   );
 }
 
@@ -199,9 +216,9 @@ function malformedNote(file: string, content: string): string {
  * @param tags - The tags of a name, in written order.
  * @returns The borders and the drawn sizes.
  */
-function metadataOf(tags: readonly Tag[]): { nine: NineSlice | undefined; maxes: number[] } {
+function metadataOf(tags: readonly Tag[]): { nine: NineSlice | undefined; maxes: DrawnSizes[] } {
   let nine: NineSlice | undefined;
-  const maxes: number[] = [];
+  const maxes: DrawnSizes[] = [];
 
   for (const tag of tags) {
     if (tag.name === "nine") nine = tag.nine;
@@ -213,9 +230,9 @@ function metadataOf(tags: readonly Tag[]): { nine: NineSlice | undefined; maxes:
 
 /**
  * Splits a file name into the name the key is built from and the metadata its tags carry: the
- * nine-slice borders of `{nine=…}` and the drawn size of `{max=N}`, in either order. A malformed
- * tag, or `{max}` written twice, is not a problem: the name stays whole, so the key shows the
- * mistake, and one note says why.
+ * nine-slice borders of `{nine=…}` and the drawn size of `{max=N}` (or the pair of `{max=N,M}`,
+ * `0 < N < M`), in either order. A malformed tag, or `{max}` written twice, is not a problem: the
+ * name stays whole, so the key shows the mistake, and one note says why.
  *
  * @param fileName - Name of the file, with its extension.
  * @param file - Path of the file, for the messages.
@@ -228,6 +245,8 @@ function metadataOf(tags: readonly Tag[]): { nine: NineSlice | undefined; maxes:
  * parseTags("panel{nine=48}.png", "features/ui/assets/panel{nine=48}.png");
  * // { stem: "panel", nine: { left: 48, top: 48, right: 48, bottom: 48 }, max: undefined, note: undefined }
  * parseTags("bow{max=56}.png", "features/ui/assets/items/bow{max=56}.png").max; // 56
+ * parseTags("bow{max=42,128}.png", "features/ui/assets/items/bow{max=42,128}.png").max; // [42, 128]
+ * parseTags("bow{max=128,42}.png", "features/ui/assets/items/bow{max=128,42}.png").stem; // "bow{max=128,42}", with a note
  * ```
  */
 export function parseTags(fileName: string, file: string): ParsedName {
@@ -274,7 +293,7 @@ export function parseTags(fileName: string, file: string): ParsedName {
   if (dotted !== undefined) {
     throw problem(
       `"${file}" has the malformed tag "{${dotted}}", whose "." cannot stay in a key. ` +
-        "Use {nine=N}, {nine=H,V}, {nine=L,T,R,B} or {max=N} with whole numbers."
+        "Use {nine=N}, {nine=H,V}, {nine=L,T,R,B}, {max=N} or {max=N,M} with whole numbers."
     );
   }
 
