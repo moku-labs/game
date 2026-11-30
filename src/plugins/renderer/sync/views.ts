@@ -1634,7 +1634,7 @@ export function attach(sctx: SyncCtx, entity: Entity, view: View): void {
 
   if (container === undefined) {
     warnUnknownLayer(sctx, entity, name);
-    detach(view.object);
+    detach(view.wrapper ?? view.object);
 
     return;
   }
