@@ -218,6 +218,29 @@ describe("sync layers", () => {
     expect(mock.ctx.state.sync.views.get(child)?.layer).toBe("");
   });
 
+  it("takes a parent out whole on an unknown layer and draws its own sprite again when it comes back", async () => {
+    const mock = await started();
+    const parent = mock.world.ecs.spawn(owner, [Layer({ name: "items" }), Transform(), Sprite()]);
+
+    mock.world.ecs.spawn(owner, [Transform(), Sprite(), Parent({ entity: parent })]);
+    mock.modules.sync.pass();
+
+    const view = mock.ctx.state.sync.views.get(parent);
+    const items = mock.ctx.state.sync.layers.get("items")?.container;
+
+    mock.world.ecs.set(parent, Layer, { name: "ghosts" });
+    mock.modules.sync.pass();
+
+    expect(view?.wrapper?.parent).toBeNull();
+    expect(view?.object.parent).toBe(view?.wrapper);
+
+    mock.world.ecs.set(parent, Layer, { name: "items" });
+    mock.modules.sync.pass();
+
+    expect(view?.wrapper?.parent).toBe(items);
+    expect(view?.object.parent).toBe(view?.wrapper);
+  });
+
   it("sorts the children of a wrapper by their Order", async () => {
     const mock = await started();
     const parent = mock.world.ecs.spawn(owner, [Layer({ name: "items" }), Transform(), Sprite()]);

@@ -1672,7 +1672,8 @@ function keepOrphan(sctx: SyncCtx, entity: Entity, view: View, parentEntity: Ent
 
 /**
  * Hangs a view where it belongs: under its parent, or in the container of the layer it names.
- * An entity with no layer and no parent is not drawn. A view whose parent has no view yet waits
+ * An entity with no layer and no parent is not drawn. A view on a layer the scene does not declare
+ * is taken out whole, with its wrapper and its children. A view whose parent has no view yet waits
  * as an orphan, detached, so it is never drawn in a layer while its parent waits. A view of a scene
  * build with no parent, or with a live parent, is held: it hangs nowhere until the commit (spec 31),
  * and no wrapper is made on the live parent before it.
@@ -1727,7 +1728,7 @@ export function attach(sctx: SyncCtx, entity: Entity, view: View): void {
 
   if (container === undefined) {
     warnUnknownLayer(sctx, entity, name);
-    detach(view.object);
+    detach(view.wrapper ?? view.object);
 
     return;
   }
