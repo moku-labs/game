@@ -23,6 +23,9 @@ const LARGE_ABOVE = 1.1;
 /** The layout the pick lays the rest box out in: one at a time, reused, so a pick makes no object. */
 const PICK_LAYOUT = createSpriteLayout();
 
+/** The rest box the pick lays out, written in place per pick (`restBoxOf`); its sizes start as fractions, so V8 keeps them as doubles. */
+const PICK_BOX: SpriteValue = { ...Sprite.defaults, width: 0.5, height: 0.5 };
+
 /**
  * The scale one link of a chain draws at, the larger of its two axes: `scale` times the per-axis factor.
  *
@@ -42,8 +45,29 @@ function linkScale(pose: Readonly<TransformValue>): number {
 }
 
 /**
+ * The box a view is drawn in at rest, written into `PICK_BOX`: per axis the rest `Sprite`'s size when above 0, else the
+ * size the `Sprite` carries (a size a game's own system writes, F111, while ui records 0), else 0, which lays the
+ * picture out at the texture's size; the rest's `fit` and `anchor`, else the carried ones.
+ *
+ * @param sctx - Domain context of the sync module.
+ * @param entity - The entity of the view.
+ * @param value - The `Sprite` it carries.
+ * @returns `PICK_BOX`.
+ */
+function restBoxOf(sctx: SyncCtx, entity: Entity, value: Readonly<SpriteValue>): SpriteValue {
+  const rest = sctx.ctx.deps.world.projection.restOf(entity, Sprite) ?? value;
+
+  PICK_BOX.width = rest.width > 0 ? rest.width : value.width;
+  PICK_BOX.height = rest.height > 0 ? rest.height : value.height;
+  PICK_BOX.fit = rest.fit;
+  PICK_BOX.anchor = rest.anchor;
+
+  return PICK_BOX;
+}
+
+/**
  * Tells whether a view draws a picture above 1.1 times its small size at rest: the longer side in units, its rest box
- * (`restOf(Sprite)`, else the `Sprite` it carries) laid out over the texture's size by its `fit`, times the rest scale
+ * (`restBoxOf`) laid out over the texture's size by its `fit`, times the rest scale
  * (`restOf(Transform)`, else its `Transform`) of the view and of each `Parent` ancestor, at most 60 links. It takes the
  * pair and answers a boolean, never the units or the limit: a fraction handed to or back from a call V8 does not inline
  * is boxed (16 B a pick, measured).
@@ -63,8 +87,7 @@ function drawsAbove(
   pair: Readonly<TexturePair>
 ): boolean {
   const { ecs, projection } = sctx.ctx.deps.world;
-  const box = projection.restOf(entity, Sprite) ?? value;
-  const stretch = layoutSpriteInto(PICK_LAYOUT, texture, box).drawScale;
+  const stretch = layoutSpriteInto(PICK_LAYOUT, texture, restBoxOf(sctx, entity, value)).drawScale;
   let units = Math.max(texture.width, texture.height) * Math.max(stretch.x, stretch.y);
   let current = entity;
 

@@ -2103,12 +2103,17 @@ export function dropView(sctx: SyncCtx, entity: Entity): void {
   state.entityOf.delete(view.object);
   state.viewOfTop.delete(view.wrapper ?? view.object);
   untrackKey(state, entity, view.textureKey);
-  if (view.wantKey !== view.textureKey) untrackKey(state, entity, view.wantKey);
 
-  if (view.frameKey !== "") {
+  // A view that wanted the large copy of its key may hold it; its pool is the small copy's (spec 37).
+  const wantedLarge = view.wantKey !== view.textureKey;
+
+  if (wantedLarge) untrackKey(state, entity, view.wantKey);
+
+  if (view.frameKey !== "" || wantedLarge) {
     const white = placeholderTexture(sctx);
 
-    // The pooled sprite must not keep a crop that the last user may be about to free.
+    // The pooled sprite must not keep a crop that the last user may be about to free, nor a large copy: the release
+    // of `<b>@large` drops the pools of `<k>#large`, never the `<k>` pool the sprite waits in.
     if (white !== undefined && isSprite(view.object)) view.object.texture = white;
     showCover(sctx, entity, view, "");
   }

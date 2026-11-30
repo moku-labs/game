@@ -18,7 +18,8 @@ import { installFakeDom } from "../../../renderer/__tests__/fake-dom";
 import { createFakePixi, type FakeSprite } from "../../../renderer/__tests__/fake-pixi";
 import { Sprite } from "../../../renderer/components";
 import type { PixiTexture } from "../../../renderer/types";
-import type { Entity } from "../../../world/types";
+import type { Entity, ViewHandle } from "../../../world/types";
+import type { ElementMotion } from "../../jsx/types";
 
 /** What the bow image asks for: a copy, or no prop at all. */
 type Asked = "small" | "large" | "none";
@@ -46,9 +47,23 @@ function detailProp(asked: Asked): { detail?: "small" | "large" } {
   return asked === "none" ? {} : { detail: asked };
 }
 
-/** A screen with the bow image, whose `detail` its local state names, a plain image, and the buttons that change it. */
+/** The `change.Sprite` hook of the hooked bow: a new look walks home over 100 ms. */
+const hooked: ElementMotion = {
+  change: { Sprite: (view: ViewHandle<unknown>) => view.toRest(Sprite, { ms: 100 }) }
+};
+
+/** The items of the keyed list: the first asks for the small copy, the second asks for nothing. */
+const LIST: readonly { id: string; asked: Asked }[] = [
+  { id: "first", asked: "small" },
+  { id: "second", asked: "none" }
+];
+
+/**
+ * A screen with the bow image, whose `detail` its local state names, the same bow under a `change.Sprite` hook, a list
+ * whose slot element a node without `detail` takes over when the list shifts, a plain image, and the buttons.
+ */
 const Detailed = defineComponent("Detailed", {
-  local: { asked: "large" as Asked },
+  local: { asked: "large" as Asked, shifted: false },
   view: (_props: object, local) => (
     <column key="detailRoot" style={{ width: 800, height: 800 }}>
       <image
@@ -57,7 +72,23 @@ const Detailed = defineComponent("Detailed", {
         style={{ width: 56, height: 56 }}
         {...detailProp(local.asked)}
       />
+      <image
+        key="hookedBow"
+        texture="items.bow"
+        motion={hooked}
+        style={{ width: 56, height: 56 }}
+        {...detailProp(local.asked)}
+      />
+      {LIST.slice(local.shifted ? 1 : 0, local.shifted ? 2 : 1).map((item, index) => (
+        <image
+          key={`slot${index}`}
+          texture="items.bow"
+          style={{ width: 56, height: 56 }}
+          {...detailProp(item.asked)}
+        />
+      ))}
       <image key="plain" texture="items.plain" style={{ width: 56, height: 56 }} />
+      <button key="shift" local={{ shifted: true }} style={control} />
       <button key="askSmall" local={{ asked: "small" }} style={control} />
       <button key="askNone" local={{ asked: "none" }} style={control} />
       <button key="askLarge" local={{ asked: "large" }} style={control} />
@@ -232,5 +263,35 @@ describe("T20: the detail prop of an image", () => {
     await tap("askSmall");
 
     expect(app.world.ecs.get(bow, Sprite)?.detail).toBe("small");
+  });
+  // Bug caught: an element reused for a node without the prop keeps the `detail` of the node it showed before, as a
+  // patch keeps a field it leaves out, and draws the small copy at 56 units.
+  it("returns to the automatic pick when a node without the prop takes over an element that had detail small", async () => {
+    const { app, find, tap, drawn, small, large } = await startDetail();
+    const slot = find("slot0");
+
+    expect(app.world.ecs.get(slot, Sprite)?.detail).toBe("small");
+    expect(drawn("slot0")).toBe(small);
+
+    await tap("shift");
+
+    expect(find("slot0")).toBe(slot);
+    expect(app.world.ecs.get(slot, Sprite)).not.toHaveProperty("detail");
+    expect(drawn("slot0")).toBe(large);
+  });
+
+  // Bug caught: an image with a `change.Sprite` hook writes only the fields that are no number while the hook plays,
+  // and a removed `detail` stays.
+  it("returns to the automatic pick through a change.Sprite hook too", async () => {
+    const { app, find, tap, drawn, small, large } = await startDetail();
+
+    await tap("askSmall");
+    expect(app.world.ecs.get(find("hookedBow"), Sprite)?.detail).toBe("small");
+    expect(drawn("hookedBow")).toBe(small);
+
+    await tap("askNone");
+
+    expect(app.world.ecs.get(find("hookedBow"), Sprite)).not.toHaveProperty("detail");
+    expect(drawn("hookedBow")).toBe(large);
   });
 });

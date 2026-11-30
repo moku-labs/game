@@ -178,8 +178,8 @@ function shapeMoved(before: Readonly<ShapeValue>, after: Readonly<ShapeValue>): 
 }
 
 /**
- * What moved in a `Sprite`: its tint, alpha and size are numbers; its texture, fit, anchor and
- * blend are not.
+ * What moved in a `Sprite`: its tint, alpha and size are numbers; its texture, fit, anchor,
+ * blend and detail (the copy of a picture with two sizes, spec 37) are not.
  *
  * @param before - The look last written.
  * @param after - The look of this render.
@@ -200,7 +200,8 @@ function spriteMoved(before: Readonly<SpriteValue>, after: Readonly<SpriteValue>
     before.fit !== after.fit ||
     before.anchor.x !== after.anchor.x ||
     before.anchor.y !== after.anchor.y ||
-    (after.blend !== undefined && before.blend !== after.blend);
+    (after.blend !== undefined && before.blend !== after.blend) ||
+    before.detail !== after.detail;
 
   return moveOf(numbers, others);
 }

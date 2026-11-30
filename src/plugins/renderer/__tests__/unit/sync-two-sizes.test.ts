@@ -170,6 +170,23 @@ describe("T13: the pick of a Sprite view", () => {
     expect(stage.wants(halved)).toBe(BOW_LARGE);
   });
 
+  // Bug caught (review W2): an axis of the rest box at 0 is laid out at the texture's whole size, so an image whose
+  // size a game's own system writes (F111: ui records 0, the sprite carries 42) wants the large copy and holds
+  // `<b>@large`.
+  it("reads the carried size on an axis the rest leaves at 0", async () => {
+    const stage = await startStage();
+    const sized = stage.spawn(...sprite(BOW, 42));
+    const tall = stage.spawn(Transform(), Sprite({ texture: BOW, width: 42, height: 0 }));
+
+    stage.mock.world.projection.setRest(sized, Sprite, { ...Sprite.defaults, texture: BOW });
+    stage.mock.world.projection.setRest(tall, Sprite, { ...Sprite.defaults, texture: BOW });
+    stage.pass();
+
+    // 42 x 42 from the sprite; 42 wide and, with no height anywhere, the texture's 192 tall.
+    expect(stage.wants(sized)).toBe(BOW);
+    expect(stage.wants(tall)).toBe(BOW_LARGE);
+  });
+
   // Bug caught: `detail` is ignored, so a window that asks for the sharp copy gets the small one, or a board that asks
   // for the small one loads the large.
   it("follows detail both ways", async () => {
@@ -360,6 +377,44 @@ describe("T15: tracking per copy", () => {
     expect(stage.wants(view)).toBe(BOW);
     expect(stage.drawn(view)).toBe(stage.small);
     expect(stage.users(BOW_LARGE)).toEqual([]);
+  });
+});
+
+describe("the pool of a view that drew a large copy (review W1)", () => {
+  // Bug caught: the sprite of a window image goes to the pool of `<k>` still holding the large copy; the release of
+  // `<b>@large` drops only the pools of `<k>#large`, so the pooled sprite keeps a destroyed texture.
+  it("hands its sprite to the pool on the white texture, and a reused sprite draws the small copy", async () => {
+    const stage = await startStage();
+    const state = stage.mock.ctx.state.sync;
+
+    stage.loaded.set(BOW_LARGE, stage.large);
+
+    const window = stage.spawn(...sprite(BOW, 128));
+
+    stage.pass();
+
+    const object = state.views.get(window)?.object as unknown as FakeSprite;
+
+    expect(object.texture).toBe(stage.large);
+
+    stage.mock.world.ecs.despawn(window);
+    stage.pass();
+
+    // `<b>@large` is released: its texture is freed and its key invalidated.
+    stage.loaded.delete(BOW_LARGE);
+    stage.large.destroy();
+    stage.mock.api.sync.textures.invalidate([BOW_LARGE]);
+    stage.pass();
+
+    expect(state.pools.get(`Sprite:${BOW}`)).toContain(object);
+    expect((object.texture as unknown as PixiTexture).destroyed).toBe(false);
+
+    const board = stage.spawn(...sprite(BOW, 42));
+
+    stage.pass();
+
+    expect(state.views.get(board)?.object).toBe(object);
+    expect(stage.drawn(board)).toBe(stage.small);
   });
 });
 

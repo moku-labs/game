@@ -584,7 +584,8 @@ export function createSyncApi(ctx: RendererCtx, deps: SyncDeps): SyncModule {
   /**
    * Step 5: the keys `textures.invalidate` marked resolve again, once. A `Sprite` view picks its copy first (spec 37):
    * its key may have resolved for the first time, or to a new texture. A pick with the same result touches no entry of
-   * `byKey`, so the walk of a key's users never meets an entity twice.
+   * `byKey`, so the walk of one key's users never meets an entity twice. A view tracked under `<k>` and `<k>#large`,
+   * both invalidated in one pass, is written once per key: a redundant write, harmless.
    */
   const applyInvalidated = (): void => {
     if (state.invalidated.size === 0) return;
