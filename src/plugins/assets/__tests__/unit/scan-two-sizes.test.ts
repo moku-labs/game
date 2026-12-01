@@ -159,8 +159,9 @@ describe("T2: a pair of drawn sizes in a bundle map (R1)", () => {
 });
 
 describe("T3: the scan of a picture with two sizes (R1, R2)", () => {
-  it("writes drawn and drawnLarge, and the bundle ui@large: lazy, the same feature, leave, no files", async () => {
-    // Bug caught: the generated bundle takes the tier of its owner (loads at boot) or never leaves.
+  it("writes drawn and drawnLarge, and the bundle ui@large: lazy, the same feature, its owner's release, no files", async () => {
+    // Bug caught: the generated bundle takes the tier of its owner (loads at boot), or leaves on every close while its
+    // owner stays on the budget release, so a second open of a window is cold again (0.15.197, the pairs lane).
     const result = await scan(
       await game(undefined, {
         "features/ui/assets/items/bow{max=42,128}.png": pngBytes(192, 192),
@@ -180,11 +181,22 @@ describe("T3: the scan of a picture with two sizes (R1, R2)", () => {
     expect(result.manifest.bundles["ui@large"]).toEqual({
       feature: "ui",
       tier: "lazy",
-      release: "leave",
       mb: 0,
       files: []
     });
     expect(Object.keys(result.manifest.bundles)).toEqual(["ui", "ui@large"]);
+  });
+
+  it('gives ui@large the release "leave" of an owner that leaves', async () => {
+    // Bug caught: the generated bundle keeps the large copies of an owner that leaves for the whole game.
+    const result = await scan(
+      await game('{ ui: { tier: "scene", release: "leave" } }', {
+        "features/ui/assets/items/bow{max=42,128}.png": pngBytes(192, 192)
+      })
+    );
+
+    expect(result.manifest.bundles.ui).toMatchObject({ release: "leave" });
+    expect(result.manifest.bundles["ui@large"]).toMatchObject({ tier: "lazy", release: "leave" });
   });
 
   it("gives the @large bundle of a sub-feature the parent and the folder of its bundle", async () => {
@@ -202,7 +214,6 @@ describe("T3: the scan of a picture with two sizes (R1, R2)", () => {
       parent: "episodes",
       dir: "features/episodes/ep01",
       tier: "lazy",
-      release: "leave",
       mb: 0,
       files: []
     });

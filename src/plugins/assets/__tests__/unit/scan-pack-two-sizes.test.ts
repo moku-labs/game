@@ -177,7 +177,9 @@ describe("T5: the pack of two 192-px items drawn [42, 128] at density 3 (R3)", (
     }
 
     expect(bundleOf(result.manifest, "ui").files).toHaveLength(2);
-    expect(bundleOf(result.manifest, "ui@large")).toMatchObject({ tier: "lazy", release: "leave" });
+    // `ui` stays on the budget, so its large copies do too.
+    expect(bundleOf(result.manifest, "ui@large")).toMatchObject({ tier: "lazy" });
+    expect(bundleOf(result.manifest, "ui@large")).not.toHaveProperty("release");
   });
 
   it("counts the large copies apart: large 2 and their MB, shrunk 2, and no note of the same file", async () => {
@@ -267,7 +269,6 @@ describe("T6: a pack without a density (R3)", () => {
     expect(bundleOf(result.manifest, "ui@large")).toEqual({
       feature: "ui",
       tier: "lazy",
-      release: "leave",
       mb: 0,
       files: []
     });

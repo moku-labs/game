@@ -1582,8 +1582,8 @@ function sumMb(files: readonly { mb: number }[]): number {
 }
 
 /**
- * Adds the bundle `<b>@large` of every bundle with a picture of two sizes: lazy, its owner's feature, released on
- * leave, the parent and the folder of its owner, and no files (dev serves the sources; the pack fills it). A bundle of
+ * Adds the bundle `<b>@large` of every bundle with a picture of two sizes: lazy, its owner's feature and release
+ * (absent is the budget), the parent and the folder of its owner, and no files (dev serves the sources; the pack fills it). A bundle of
  * that name that already holds files (a feature folder or a layer named `<b>@large`) is a problem, never overwritten.
  *
  * @param scan - State of the scan: the generated drafts are added to its drafts, a collision to its problems.
@@ -1605,7 +1605,9 @@ function addLargeDrafts(scan: ScanState): void {
       continue;
     }
 
-    drafts.set(home, { ...draft, tier: "lazy", release: "leave", files: [] });
+    // Its owner's release: a bundle the game keeps on the budget keeps its large copies there too, so a window opened
+    // again over it is warm; one that leaves takes them with it.
+    drafts.set(home, { ...draft, tier: "lazy", files: [] });
   }
 }
 
