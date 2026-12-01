@@ -115,7 +115,9 @@ function loadingOf(swap: Swap, bundle: string, sizes: Sizes): Loading {
     assets: emptyAssets(),
     // Dev serves the sources: a swap never reads a KTX2.
     astc: false,
-    warnAstc: noAstcWarning
+    warnAstc: noAstcWarning,
+    // The hot swap of a dev build writes no file lines.
+    trace: undefined
   };
 }
 

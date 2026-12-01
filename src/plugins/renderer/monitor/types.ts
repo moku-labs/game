@@ -291,6 +291,57 @@ export type CompileRing = {
 };
 
 /**
+ * The texture uploads of an agent build, one record each, in pre-sized columns written in turn (F260): the MiB and the
+ * ms of `onSourceUpdate`, the size, the frame and the boot flag, and by reference the key (the source's label,
+ * `"target"`, `"text"` or `"other"`) and the format. The oldest record not sent yet is overwritten when the ring is
+ * full and counted in `lost`. Made only in an agent build. Not public.
+ */
+export type UploadRing = {
+  mb: Float32Array;
+  ms: Float32Array;
+  width: Uint32Array;
+  height: Uint32Array;
+  frame: Uint32Array;
+  /** 1 for an upload up to the first drawn frame, as the `shader` events count the boot. */
+  boot: Uint8Array;
+  /** Pre-sized; references, never copies. */
+  key: (string | null)[];
+  /** Pre-sized; the source's format by reference, `null` when it has none. */
+  format: (string | null)[];
+  /** `[0]` the page clock before the upload, `[1]` after: staged, since a double handed to a call is boxed. */
+  staged: Float64Array;
+  /** The frame running now, set by the commit. */
+  frameNow: number;
+  /** 1 until the first drawn frame is committed. */
+  bootNow: number;
+  /** Records ever written. */
+  written: number;
+  /** Records sent as `upload` events or lost: the ones from `sent` to `written` wait for a flush with a listener. */
+  sent: number;
+  /** Records overwritten before a flush sent them, since the last flush that wrote the count. */
+  lost: number;
+};
+
+/**
+ * The boot phases of an agent build, each written once as an auto `mark` line `boot:<phase>` (F260): the page-clock ms
+ * of each phase in `BOOT_PHASES` order, NaN while unknown, the bits of those written, and what the commit watches for
+ * the two frame phases. Not public.
+ */
+export type BootMarks = {
+  at: Float64Array;
+  /** Bit `1 << index` for each phase written. */
+  written: number;
+  /** A scene was swapped in: the next drawn frame is the first scene frame. */
+  swapped: boolean;
+  /** The flow rests at a gate (`flow:rest`) and took no edge since. */
+  resting: boolean;
+  /** The commit still watches for the first scene frame or the first input. */
+  watching: boolean;
+  /** The flush still reads the page's timeline for the page, engine-start and assets-ready moments. */
+  reading: boolean;
+};
+
+/**
  * The owners of the filter applies of a frame, in a fixed table: the entity, its applies and pixels of the frame
  * (zeroed in `begin()`) and the kind of its last apply. A slot stays while its owner applies. The entities are held in
  * a `Float64Array`, exact for every entity, read with `cellF64` like the applies and pixels beside them. Not public.
@@ -368,6 +419,10 @@ export type MonitorSinks = {
   /** The owners of this frame's filter applies (agent builds). */
   owners: OwnerTable;
   compiles: CompileRing;
+  /** The texture uploads one by one: made with the perf state of an agent build, `undefined` in any other. */
+  uploads: UploadRing | undefined;
+  /** The kinds `sync` marked the sources with (`HostState.marks`), handed over at attach: a text page is `"text"`. */
+  sourceKinds: WeakMap<object, string> | undefined;
   /** The WebGPU pass sink, set at attach. */
   passes: PassSink | undefined;
   /** A pass counter runs (F8): the counting encoder exists, or the WebGL runner items are subscribed. */
@@ -650,6 +705,8 @@ export type PerfState = {
   firstDrawnAt: number;
   /** The number of the first drawn frame; NaN before. A compile up to it is a boot compile. */
   firstDrawnFrame: number;
+  /** The boot phases and which of their marks were written (F260). */
+  boot: BootMarks;
   /** The counts plugins registered. */
   counts: CountTable;
   /** The problem rules' accumulators. */
@@ -855,16 +912,20 @@ export type PerfMonitorApi = {
    */
   mark(label: string): void;
   /**
-   * Writes an event into the log at the frame it happens in. The engine's own plugins call it for a scene switch and a
-   * bundle load or unload; the diagnostic switches for a switch; the editor for a command it ran and its recorder. A
-   * thermal reading is not an event: it is its own `thermal` line. Agent builds only; nothing otherwise.
+   * Writes an event into the log at the frame it happens in. The engine's own plugins call it for a scene switch, a
+   * bundle load or unload and each file a load fetched (`action: "file"`, which marks no frame and gets `boot` here);
+   * the diagnostic switches for a switch; the editor for a command it ran and its recorder. A thermal reading is not an
+   * event: it is its own `thermal` line. Agent builds only; nothing otherwise.
    *
    * @param name - What happened.
    * @param detail - Plain JSON about it; `{}` when left out.
    * @example
    * ```ts
-   * // assets, right after a bundle of the episode finished loading:
-   * ctx.require(rendererPlugin).monitor.event("bundle", { bundle: "ep01", action: "load", tier: "lazy", mb: 12.5, reason: "enter" });
+   * // assets, right after a bundle of the episode finished loading: 14 files, 9.4 MiB read in 412.5 ms
+   * ctx.require(rendererPlugin).monitor.event("bundle", {
+   *   bundle: "ep01", action: "load", tier: "lazy", mb: 12.5, reason: "enter",
+   *   files: 14, bytes: 9_830_400, ms: 412.5, startT: 2310.2
+   * });
    * ```
    */
   event(name: PerfEventName, detail?: Readonly<Record<string, Json>>): void;

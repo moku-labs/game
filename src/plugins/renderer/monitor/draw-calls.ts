@@ -13,6 +13,7 @@
  * MSAA restore — and draws outside the three classes.
  */
 import type { PixiModule } from "../types";
+import { pageNow } from "./clock";
 import {
   COUNT,
   type CountingClasses,
@@ -23,6 +24,7 @@ import {
   SECTION
 } from "./types";
 import { cellF64 } from "./units";
+import { isTarget, recordUpload, type Source, uploadBytes } from "./uploads";
 
 /** The arguments of a batch draw: the batcher pipe and the batch. */
 type BatchArguments = Parameters<InstanceType<PixiModule["GpuBatchAdaptor"]>["execute"]>;
@@ -53,14 +55,8 @@ type InstructionSet = Parameters<InstanceType<PixiModule["BatcherPipe"]>["buildS
 /** The arguments of one filter apply. */
 type ApplyArguments = Parameters<InstanceType<PixiModule["FilterSystem"]>["applyFilter"]>;
 
-/** A texture source a texture system uploads. */
-type Source = InstanceType<PixiModule["Texture"]>["source"];
-
 /** The GPU texture the WebGPU texture system makes for a source. */
 type GpuSourceTexture = ReturnType<InstanceType<PixiModule["GpuTextureSystem"]>["initSource"]>;
-
-/** Bytes of one pixel of an uncompressed source: the engine's sources are 8-bit RGBA. */
-const BYTES_PER_PIXEL = 4;
 
 /**
  * How many native draws the graphics adaptor issued for one graphics object: one `drawIndexed`
@@ -166,37 +162,6 @@ function countApply(
 }
 
 /**
- * Tells whether a source is a render target: it has no upload method, as `countUpload` tells them apart.
- *
- * @param source - The source.
- * @returns True for a render target.
- */
-function isTarget(source: Source): boolean {
-  return source.uploadMethodId === "unknown";
-}
-
-/**
- * The bytes one upload of a source sends: 4 a pixel, or for a compressed source the sum of its
- * levels' `byteLength`.
- *
- * @param source - The source.
- * @returns The bytes.
- */
-function uploadBytes(source: Source): number {
-  const resource: unknown = source.resource;
-
-  if (source.uploadMethodId !== "compressed" || !Array.isArray(resource)) {
-    return source.pixelWidth * source.pixelHeight * BYTES_PER_PIXEL;
-  }
-
-  let bytes = 0;
-
-  for (const level of resource) if (ArrayBuffer.isView(level)) bytes += level.byteLength;
-
-  return bytes;
-}
-
-/**
  * Counts one upload of a source, in or between frames: an upload between two frames is zeroed
  * by the next `begin()`, so it is lost (Pixi uploads lazily at the first draw, inside a frame).
  * A render target has no upload method and no resource and is not counted, and nothing is while the `passes` section
@@ -214,6 +179,38 @@ function countUpload(sinks: MonitorSinks, source: Source): void {
 
   counts[COUNT.uploads] = cellF64(counts, COUNT.uploads) + 1;
   counts[COUNT.uploadBytes] = cellF64(counts, COUNT.uploadBytes) + uploadBytes(source);
+}
+
+/**
+ * Runs one upload of a counting texture system and counts it. An agent build with the `passes` section on also times
+ * it with two staged reads of the page clock and keeps its record in the upload ring (F260). No allocation.
+ *
+ * @param sinks - The sinks.
+ * @param source - The source to upload.
+ * @param upload - Pixi's own upload of the system.
+ */
+function updateCounted(
+  sinks: MonitorSinks,
+  source: Source,
+  upload: (source: Source) => void
+): void {
+  const ring = sinks.uploads;
+
+  if (
+    typeof __MOKU_GAME_AGENT__ !== "undefined" &&
+    __MOKU_GAME_AGENT__ &&
+    ring !== undefined &&
+    (sinks.sections & SECTION.passes) !== 0
+  ) {
+    ring.staged[0] = pageNow();
+    upload(source);
+    ring.staged[1] = pageNow();
+    recordUpload(sinks, ring, source);
+  } else {
+    upload(source);
+  }
+
+  countUpload(sinks, source);
 }
 
 /**
@@ -450,13 +447,21 @@ export function createCountingClasses(
     }
 
     /**
+     * Pixi's own upload, made once per system: a closure made per upload would allocate.
+     *
+     * @param source - The source.
+     */
+    private readonly upload = (source: Source): void => {
+      super.onSourceUpdate(source);
+    };
+
+    /**
      * Uploads the source, then counts it; the first upload goes through here too.
      *
      * @param source - The source.
      */
     protected override onSourceUpdate(source: Source): void {
-      super.onSourceUpdate(source);
-      countUpload(sinks, source);
+      updateCounted(sinks, source, this.upload);
     }
 
     /**
@@ -478,13 +483,21 @@ export function createCountingClasses(
     public static override readonly extension = pixi.GlTextureSystem.extension;
 
     /**
+     * Pixi's own upload, made once per system: a closure made per upload would allocate.
+     *
+     * @param source - The source.
+     */
+    private readonly upload = (source: Source): void => {
+      super.onSourceUpdate(source);
+    };
+
+    /**
      * Uploads the source, then counts it; the first upload goes through here too.
      *
      * @param source - The source.
      */
     protected override onSourceUpdate(source: Source): void {
-      super.onSourceUpdate(source);
-      countUpload(sinks, source);
+      updateCounted(sinks, source, this.upload);
     }
   }
 
