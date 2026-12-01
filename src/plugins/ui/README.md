@@ -330,6 +330,16 @@ alone moved writes them and plays nothing, and a look that says what it said wri
 running motion survives a restyle that changes nothing of it. The motion counts for the exit, as
 an extra's does. A visual traded for another (a variant's nine-slice) takes its motion with it.
 
+An element that a solve or the anchor pass only moves or resizes (no render or restyle of its own
+in that frame) writes just the fields of its visual that come from its rect (F249): `width` and
+`height` of a `Sprite` or a `NineSlice`, `w` and `h` of a `Shape`, the `box` of a wrapped `Text`,
+and the `alpha` of an image while it is sized to nothing or was before the move (0 while it is, its
+style's once it has a size again). The rest of its look was written by the render or restyle that
+last changed it, so what a motion or a game's system wrote since stays: a hand at style alpha 0
+that its loop raised to 0.9 keeps 0.9 when the counter it is anchored on grows. A visual the entity
+lacks, or one traded for another, is written whole; one with a `change` hook of its name goes the
+way above. The rest of the visual is still recorded from the style's look.
+
 ```tsx
 // The XP arc of the level ring walks to a new share in 520 ms instead of jumping.
 const arcMotion: Ui.ElementMotion = {
@@ -942,7 +952,7 @@ children lay out inside it as in any element; its style gives its look, and a `w
   follow holds its `x` and `y` from every track (`world.projection.mute`) and writes them; the loop
   gets them back in the frame the anchor stands and goes on from there. On a change of targets its
   children play their `change` hooks as any element whose rect moved; a follow that resizes the
-  anchor gives them their rects with none.
+  anchor gives them their rects with none, and their visuals take the new size alone (F249).
 - **Cost.** A frame of a still anchor and one of an anchor following a moving target (fractional
   numbers included), also under a loop, allocate nothing (`anchorStill`, `anchorMoving`,
   `anchorMovingLoop`): rects in place, `previous` by value, the `Transform` written field by field
