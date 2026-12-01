@@ -577,6 +577,7 @@ export function visualOf(element: Element): AnyComponentValue[] {
         style: writtenKeyOf(element),
         bind: node.props.bind as undefined,
         anchor: { x: 0, y: 0 },
+        alpha,
         // The laid-out width, only on a text of a style with `wrap: "box"` that wrapped at its box:
         // any other text carries no box, so a saved or described value has none.
         ...boxOf(element)
@@ -699,6 +700,7 @@ function keptTextOf(element: Element): AnyComponentValue[] {
   value.content = contentOf(props);
   value.style = writtenKeyOf(element);
   value.bind = props.bind as TextBind | undefined;
+  value.alpha = element.style.alpha ?? 1;
   if (boxed) value.box = measured ? element.rect.w : 0;
 
   return kept.values;
