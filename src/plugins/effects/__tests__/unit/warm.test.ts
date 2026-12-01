@@ -344,6 +344,24 @@ describe("the start in app.start (F258)", () => {
     expect(mock.state.warm.expectRelease).toBeUndefined();
   });
 
+  // Bug: a rejected `checks.settled` leaves the hand-over without an end: the token stays open, `warming()` stays true
+  // and a live `ready` waits with no cap until stop.
+  it("checks that reject still release the hand-over token (warming() ends)", async () => {
+    const mock = createMockEffects();
+
+    mock.renderer.device = mock.gpu.device;
+    mock.renderer.warmAnswer = "later";
+    mock.features.push({ name: "fixture", description: { filters: [Soft] } });
+    (mock.state.checks as { settled: Promise<void> }).settled = Promise.reject(new Error("boom"));
+    mock.start(true);
+    await settle();
+
+    expect(mock.renderer.expects).toHaveLength(1);
+    expect(mock.renderer.expects[0]?.releases).toBe(1);
+    expect(mock.renderer.warms).toEqual([]);
+    expect(mock.state.warm.expectRelease).toBeUndefined();
+  });
+
   // Bug: an app that stops while its checks wait keeps the renderer warming, and a later hand-over of the dead run
   // pushes probes into the next one.
   it("releases the token at stop, and a hand-over of the stopped run hands nothing over", async () => {

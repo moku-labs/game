@@ -241,29 +241,36 @@ export function stepReady(
   const state = ctx.state;
   const wait = state.readyWait;
 
+  // No wait: one field read.
   if (wait === "none") return;
 
   const rests = viewRests(ctx);
 
+  // Waived: the post is done, the wait ends once the view rests.
   if (wait === "waived") {
     if (rests) state.readyWait = "none";
 
     return;
   }
 
+  // View at rest, the warm-up still runs: keep waiting with no cap, the cap starts again for a later build.
+  const warming = rests && ctx.deps.renderer.sync.warming();
+
+  if (rests && warming) {
+    state.readySince = -1;
+
+    return;
+  }
+
+  // View at rest, the warm-up ended: post.
   if (rests) {
-    if (ctx.deps.renderer.sync.warming()) {
-      state.readySince = -1;
-
-      return;
-    }
-
     state.readyWait = "none";
     postReady(ctx);
 
     return;
   }
 
+  // View in work: the first frame starts the cap, a later one checks it.
   const now = frame.time.elapsed;
 
   if (state.readySince < 0) {
@@ -311,16 +318,19 @@ export function answerReady(ctx: AssetsCtx, bundles: readonly string[], live = t
     else state.readyWaiting.delete(name);
   }
 
-  if (missing.length === 0) {
-    if (!live || !warmPending(ctx)) return true;
+  // Nothing missing and no warm to wait for: go on.
+  if (missing.length === 0 && (!live || !warmPending(ctx))) return true;
 
-    waitForWarm(state, beginAsk(ctx));
+  const ask = beginAsk(ctx);
+
+  // Nothing missing, the warm still runs: rest until it ends.
+  if (missing.length === 0) {
+    waitForWarm(state, ask);
 
     return false;
   }
 
-  const ask = beginAsk(ctx);
-
+  // Warm each missing bundle; once all settled, post or wait for the warm view.
   Promise.all(missing.map(name => warmForReady(ctx, name))).then(() =>
     bundlesSettled(ctx, live, ask)
   );

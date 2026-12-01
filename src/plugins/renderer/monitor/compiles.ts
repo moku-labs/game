@@ -283,8 +283,15 @@ function noteLate(pc: PerfCtx, label: string | null): void {
   const { sinks } = pc;
   const warm = sinks.warm;
 
-  if (!sinks.inFrame || sinks.probed || warm === undefined || sinks.canWarm?.() !== true) return;
-  if (warm.done < warm.total || warm.expected > 0) return;
+  // Judge only a play frame of a renderer that warms, once its warm-up has finished and expects nothing more.
+  const cannotJudge =
+    !sinks.inFrame || sinks.probed || warm === undefined || sinks.canWarm?.() !== true;
+
+  if (cannotJudge) return;
+
+  const warmUpRuns = warm.done < warm.total || warm.expected > 0;
+
+  if (warmUpRuns) return;
 
   const filter = sinks.filterDepth > 0 ? (sinks.kindNames[sinks.filterKind] ?? "other") : null;
   const key = `${String(label)}|${String(filter)}`;

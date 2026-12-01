@@ -1823,13 +1823,14 @@ export type ProjectionApi = {
   /**
    * Whether a warm record is held back under a motion that owns its fields: the warm step read its item and does not
    * build it until no such motion runs (the dim's fade-in of a gated window, the tapped button's press tween). True
-   * from the frame the step passes the record over until it builds it, or the record is dropped. A caller that spends
-   * frame time of its own (the renderer's warm-up) waits on it. Index loop over the warm records; allocates nothing.
+   * from the frame the step passes the record over until it builds it, or the record is dropped. `assets` reads it so
+   * that `ready` does not answer before such a record is built (F268); `left()` stays infinite while it waits. Index
+   * loop over the warm records; allocates nothing.
    *
    * @returns True while any warm record waits for a motion to end.
    * @example
    * ```ts
-   * // The renderer's warm-up gives way while the ladder's warm record waits for the dim to fade in.
+   * // assets' `ready` answers false while the ladder's warm record waits for the dim to fade in.
    * const projection = ctx.require(worldPlugin).projection;
    * projection.waiting(); // true while the dim's fade-in holds the ladder's warm record
    * projection.waiting(); // false once the fade-in ended and the record was built
@@ -1839,8 +1840,9 @@ export type ProjectionApi = {
 
   /**
    * Whether a scene build aside runs: true from `build` to its `commit` or `discard`. A warm window in work is not a
-   * scene build, so it answers false while only one builds (`left()` is finite then all the same). One field read;
-   * allocates nothing.
+   * scene build, so it answers false while only one builds (`left()` is finite then all the same). Not the
+   * any-entity form of `isBuilding(entity)`, which answers true for warm-held views too. One field read; allocates
+   * nothing.
    *
    * @returns True while a scene builds aside.
    * @example

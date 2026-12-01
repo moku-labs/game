@@ -1156,7 +1156,14 @@ function startWarm(ectx: EffectsCtx, pixi: PixiModule): void {
 
   for (const kind of ectx.state.kinds.values()) if (kind.source === "core") warm.core.push(kind.id);
 
-  checksSettled(ectx).then(() => handOver(ectx, pixi, run, release));
+  // A settle that rejects hands nothing over, but never leaves the token open: `warming()` would stay true.
+  checksSettled(ectx).then(
+    () => handOver(ectx, pixi, run, release),
+    () => {
+      release();
+      if (warm.expectRelease === release) warm.expectRelease = undefined;
+    }
+  );
 }
 
 /**
