@@ -6,7 +6,8 @@
  * an `<anchor>` whose targets a local `step` names, with a rim filling it and a button inside it;
  * a second anchor sits in a container fitted to 0.5. Other screens hold an anchor whose style sets
  * a size and a place, an anchor that is the root of its screen under a swaying loop, and two
- * anchors whose rectangles tween their look. Real flow, world, text and Yoga; inert renderer,
+ * anchors whose rectangles tween their look, and a counter whose print an anchor holding a hand and
+ * a glow sits on (F249). Real flow, world, text and Yoga; inert renderer,
  * headless.
  */
 import type { Log } from "@moku-labs/common/browser";
@@ -252,6 +253,136 @@ const looking = projection({
   view: () => <Looking key="lookingView" />
 });
 
+/** The print of the counter screen: its count as text, empty at -1. */
+export const PRINT: AnchorTarget = { projection: "counter", key: "print" };
+
+/**
+ * The hand's motion, as the game's tap hint plays it (F249): 400 ms after it is drawn, a one-shot
+ * tween raises its alpha from the style's 0 to 0.9, then its scale pulses forever.
+ */
+const handLoop: ElementMotion = {
+  loop: view =>
+    view.all([
+      view.tween(Sprite, { alpha: 0.9 }, { ms: 100, delayMs: 400 }),
+      view.tween(
+        Transform,
+        { scale: 1 },
+        {
+          ms: 600,
+          delayMs: 500,
+          repeat: "forever",
+          segments: [
+            { at: 0.5, to: { scale: 1.1 } },
+            { at: 1, to: { scale: 1 } }
+          ]
+        }
+      )
+    ])
+};
+
+/**
+ * A counter whose print changes width with its count (two glyphs for 10, none for -1), and an
+ * anchor on it, padded by 4 on `pad-up`, holding a hand at style alpha 0 that its loop raises, a
+ * glow at 0.8 that a `go-bright` restyle halves and brightens to 1, and a nine-slice frame (F249).
+ */
+export const Counter = defineComponent("Counter", {
+  local: { count: 9, bright: false, pad: 0 },
+  view: (_props: object, local) => (
+    <stack key="counterRoot" style={{ width: 1080, height: 1920 }}>
+      <row key="printRow" style={{ left: 100, top: 100, width: 400, height: 60 }}>
+        <text key="print" content={local.count < 0 ? "" : String(local.count)} />
+      </row>
+      <anchor key="handWindow" to={PRINT} pad={local.pad}>
+        <image
+          key="hand"
+          texture="ui.coin"
+          motion={handLoop}
+          style={{ width: "100%", height: "100%", alpha: 0 }}
+        />
+        <image
+          key="glow"
+          texture="ui.coin"
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: local.bright ? "50%" : "100%",
+            height: "100%",
+            alpha: local.bright ? 1 : 0.8
+          }}
+        />
+        <stack
+          key="frame"
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: "100%",
+            height: "100%",
+            nineSlice: "ui.rim"
+          }}
+        />
+      </anchor>
+      <row key="counterControls" style={{ top: 1820, left: 0, width: 1080, height: 100 }}>
+        <button key="count-up" local={{ count: 10 }} style={{ width: 100, height: 100 }} />
+        <button key="count-none" local={{ count: -1 }} style={{ width: 100, height: 100 }} />
+        <button key="go-bright" local={{ bright: true }} style={{ width: 100, height: 100 }} />
+        <button key="pad-up" local={{ pad: 4 }} style={{ width: 100, height: 100 }} />
+      </row>
+    </stack>
+  )
+});
+
+/** The counter screen. */
+const counter = projection({
+  name: "counter",
+  layer: "ui",
+  from: () => ({ id: "counter" }),
+  view: () => <Counter key="counterView" />
+});
+
+/**
+ * A screen of one anchor on the world piece holding the three visuals a size follows: an image at
+ * style alpha 0, a filled rectangle and a nine-slice, each filling it. The perf fixture resizes the
+ * piece every frame, so each is a moved element (F249).
+ */
+const pieceHand = projection({
+  name: "pieceHand",
+  layer: "ui",
+  from: () => ({ id: "pieceHand" }),
+  view: () => (
+    <anchor key="pieceWindow" to={PIECE}>
+      <image
+        key="pieceImage"
+        texture="ui.coin"
+        style={{ width: "100%", height: "100%", alpha: 0 }}
+      />
+      <stack
+        key="pieceFill"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: "100%",
+          height: "100%",
+          fill: 0xff_ff_ff
+        }}
+      />
+      <stack
+        key="pieceFrame"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: "100%",
+          height: "100%",
+          nineSlice: "ui.rim"
+        }}
+      />
+    </anchor>
+  )
+});
+
 /** The tutorial screen. */
 const tutorial = projection({
   name: "tutorial",
@@ -279,8 +410,8 @@ const main = defineFlow("main", {
 /** The feature of the anchor fixture. */
 const anchorFeature = defineFeature("anchors", {
   flows: [main],
-  projections: [boardStrip, boardPieces, tutorial, styled, rootAnchor, looking],
-  ui: [Tutorial, Looking]
+  projections: [boardStrip, boardPieces, tutorial, styled, rootAnchor, looking, counter, pieceHand],
+  ui: [Tutorial, Looking, Counter]
 });
 
 /** Yields the microtask queue to the loop, the way a test waits without a timer. */

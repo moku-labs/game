@@ -4,9 +4,11 @@ import { Text } from "../../../text/components";
 import type { Element } from "../../jsx/types";
 import { restTransform } from "../../layout/motion";
 import { fitInto } from "../../layout/solve";
+import type { KeptFields } from "../../layout/types";
 import {
   fieldsLeftAlone,
   fitScaleOf,
+  keptMovedPatch,
   samePose,
   scaleByFits,
   visualOf,
@@ -522,5 +524,33 @@ describe("the delta 6 looks", () => {
     const [plain] = visualOf(elementOf({ type: "button", style: { fill: 1 } }));
 
     expect(plain?.value).toMatchObject({ kind: "rect", dash: 0 });
+  });
+});
+
+describe("keptMovedPatch (F249)", () => {
+  /** The Sprite of an image a move writes: every field `visualOf` builds. */
+  const sprite = { texture: "ui.coin", tint: 0xff_ff_ff, alpha: 0, width: 40, height: 0 };
+
+  it("leaves out a rect field the layout leaves alone", () => {
+    // Bug caught (F111 on a move): an image whose style states no height, sized by a game's system,
+    // goes back to 0 by 0, drawn at its texture's size, each time a solve moves it.
+    const cache = new Map<string, KeptFields>();
+
+    expect(keptMovedPatch(cache, "Sprite", sprite, ["width", "height"], ["height"])).toEqual({
+      width: 40
+    });
+  });
+
+  it("drops the alpha it wrote while the image was sized to nothing", () => {
+    // Bug caught: the kept record of a hidden image keeps `alpha`, so every later move writes the
+    // style's alpha over the one a motion raised (F249 again, once the print was empty).
+    const cache = new Map<string, KeptFields>();
+
+    keptMovedPatch(cache, "Sprite", sprite, ["width", "height", "alpha"], []);
+
+    expect(keptMovedPatch(cache, "Sprite", sprite, ["width", "height"], [])).toEqual({
+      width: 40,
+      height: 0
+    });
   });
 });

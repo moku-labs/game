@@ -1,5 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { type AnchorPerf, startAnchorPerf, startLoopPerf } from "./anchor.fixture";
+import { NineSlice, Shape, Sprite } from "../../../renderer/components";
+import { entityOf } from "../anchor-app";
+import {
+  type AnchorPerf,
+  type MovedPerf,
+  startAnchorPerf,
+  startLoopPerf,
+  startMovedPerf
+} from "./anchor.fixture";
 import { BUDGET, NOISE_BYTES } from "./budgets";
 import { bytesPerCall } from "./fixtures";
 
@@ -64,5 +72,36 @@ describe("ui anchor pass under a loop: heap per frame", () => {
     );
     expect(bytes).toBeLessThanOrEqual(BUDGET.anchorMovingLoop + NOISE_BYTES);
     expect([480.25, 481.75]).toContain(window?.x);
+  });
+});
+
+describe("ui moved write: heap per call", () => {
+  let perf: MovedPerf;
+
+  beforeAll(async () => {
+    perf = await startMovedPerf();
+  });
+
+  afterAll(async () => {
+    await perf.app.stop();
+  });
+
+  it("applies an image, a rectangle and a nine-slice an anchor resized within budget", async ({
+    annotate
+  }) => {
+    const bytes = bytesPerCall(perf.moving);
+    const { ecs } = perf.app.world;
+    const at = (key: string): number => entityOf(perf.app, { projection: "pieceHand", key });
+
+    // The three really follow: 64 u or 80 u wide after each call.
+    perf.moving();
+
+    const width = ecs.get(at("pieceImage"), Sprite)?.width;
+
+    await annotate(`applyAnchored, three moved children of an anchor: ${bytes} B a call`);
+    expect(bytes).toBeLessThanOrEqual(BUDGET.movedWrite + NOISE_BYTES);
+    expect([64, 80]).toContain(width);
+    expect(ecs.get(at("pieceFill"), Shape)?.w).toBe(width);
+    expect(ecs.get(at("pieceFrame"), NineSlice)?.height).toBe(width);
   });
 });

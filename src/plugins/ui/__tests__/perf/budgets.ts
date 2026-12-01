@@ -193,6 +193,17 @@ export const BUDGET = {
    */
   anchorMovingLoop: 0,
   /**
+   * F249 (change 2026-12-01-f249-anchor-keeps-tween): `applyAnchored` of the image, the rectangle
+   * and the nine-slice under an anchor on the world piece, each moved between 64 u and 80 u square
+   * in turn: the commit, the moved write and the repose. Run alone: 1 896 B with the whole write
+   * before the fix and 1 896 B with the rect fields alone after it; after the other windows of the
+   * file in the same run, 2 568 B before and 1 720 B after. Before the fix, one child at a time: the
+   * image 952 B, the nine-slice 936 B, the rectangle 152 B; `visualOf` builds a new `Sprite` and a
+   * new `NineSlice` value at every write, while the `Shape` is kept (F244). The line keeps 4 B over
+   * the measure.
+   */
+  movedWrite: 1900,
+  /**
    * F98 (change 2026-10-27-f99-f98-layout-guide): the system `ui.guide` over the guide of a rest
    * node standing on a world sprite: the target's root pose walked into the guide's kept pose, the
    * window padded and the four rects of the veil written in place, the viewport read, nothing
