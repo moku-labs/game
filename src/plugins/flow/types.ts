@@ -37,7 +37,8 @@ export type Events = {
    * An edge was taken and its state committed. Also the recovery of the safe node: `node` and
    * `next` are then the safe node and `outcome` is `"recover"`. `now` is the node's moment,
    * `clock.now()` read once after its `onEnter` stages (the moment its scene stands), the same one
-   * its body reads as `now`.
+   * its body reads as `now`. An edge no node ran (a slot's own edge, a substituted sub-flow, the
+   * recovery of the safe node) carries the clock's moment at that edge.
    */
   "flow:edge": {
     flow: string;
