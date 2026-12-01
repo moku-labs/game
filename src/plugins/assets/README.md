@@ -80,7 +80,7 @@ await fx(ready("ep01.memory")); // { kind: "ready", payload: { bundles: ["ep01.m
 |---|---|
 | Default | A feature or sub-feature without `assets.ts` has one bundle, named as the feature, tier `"feature"`, all files of `assets/`: `features/episodes/ep02/` gives the bundle `ep02`. A sub-feature with `strings/` and no file still has it (file-less), so its lazy strings travel with it. |
 | Names | A bundle name is the feature name, or starts with `feature.`. Anything else is a scanner error. A sub-feature's name is its inner folder name: `features/episodes/ep01/assets.ts` declares `ep01` and `ep01.*`, never `episodes.ep01`, and its parent cannot declare `ep01`. |
-| `release` | `"budget"` (the default, written as nothing) or `"leave"`: also unloaded at the next rest once its feature left, or once a scene that named it finished its exit (Preload and budget). `"leave"` on `boot` or `core` is a scanner error; any other value too. `defineBundles` copies it. |
+| `release` | `"budget"` (the default, written as nothing) or `"leave"`: also unloaded, by one of two paths (Preload and budget): a bundle a scene dropped goes once that scene's exit is over, also while its feature is on the stack (a `feature`-tier bundle waits for its feature); a bundle no scene named (warmed ahead) goes at a rest once its feature left the stack. `"leave"` on `boot` or `core` is a scanner error; any other value too. `defineBundles` copies it. |
 | `mipmaps` | `true` (every texture of the bundle) or globs relative to `assets/` (`["items/**"]`); a glob of one bundle marks its own files only, and a glob that matches no texture is a note. Any other value is a scanner error. A mipmapped texture is uploaded with its full chain, costs about a third more and stays loose in a pack. `defineBundles` copies the list. |
 | `astc` | `true` or globs relative to `assets/`, read like `mipmaps`: the pictures that also ship as ASTC 4×4 (a quarter of the GPU memory on a phone). Never an fx texture. A marked picture is always loose in a pack, gets a `.webp` and a `.ktx2`, and needs ARM astcenc to pack (or `--no-astc`); a device without ASTC loads its WebP. `defineBundles` copies the list. See "ASTC 4×4". |
 | `files` | A bundle with `files` takes the matching files out of the feature's default bundle. A file matched by two bundles is a scanner error naming both bundles. |
@@ -444,7 +444,9 @@ all: it is a leaving scene's, held while its elements play their exit (F51). The
 `assets.leave` of phase `sync` lets each loaded `"leave"` bundle of a leaving scene that nobody else
 holds go at the first `sync` that finds nothing carrying `Exiting`; there its feature on the stack
 holds only a `feature`-tier bundle, so a scene's bundle goes with its scene also while another scene
-of the same feature shows. It runs after the reconcile of
+of the same feature shows, a re-read of the same scene at a later node of its feature included. A
+bundle no scene ever named (warmed ahead through `assets.warm`) is not a leaving scene's: the rest
+path above holds it while its feature is on the stack. It runs after the reconcile of
 `layout`, so an exit that starts only in the frame after the switch (a root both scenes list, whose
 memory leaves when the state moves on) still holds the bundle (F51b); a scene that leaves with no
 exit lets it go in the frame after the switch. A fast walk marks nothing; a transit node marks
