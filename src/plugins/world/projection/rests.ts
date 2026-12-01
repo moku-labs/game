@@ -1,8 +1,9 @@
 /**
  * @file world/projection — the rest poses an owner records with `setRest`, written in place (F244 В). Each component
  * of an element keeps one record, its fields written again by every `setRest` that names the same fields; what a hook
- * or a game reads (`view.rest`, `restOf`) is a frozen copy, made at the first read after a `setRest` and kept until
- * the next one. So a rest pose nobody reads makes nothing, and a value once read keeps its fields and stays frozen.
+ * or a game reads (`view.rest`, `restOf`) is a frozen copy, made at the first read after a `setRest` that moved a field
+ * and kept until the next one: an equal `setRest` keeps it. So a rest pose nobody reads makes nothing, and a value once
+ * read keeps its fields and stays frozen.
  */
 import type { AnyComponentValue, ComponentType } from "../ecs/types";
 import type { RestPose } from "./types";
@@ -90,8 +91,8 @@ export function writeRest(pose: RestPose, type: ComponentType<object>, value: ob
   const fields = value as Readonly<FieldBag>;
 
   if (entry !== undefined && isKept(entry) && entry.type === type && fits(entry, defaults, value)) {
-    writeKept(entry.value, defaults, value);
-    entry.snapshot = undefined;
+    // The copy a read made stays while no field moved: an equal rest makes no new copy at the next read (spec 37).
+    if (writeKept(entry.value, defaults, value)) entry.snapshot = undefined;
 
     return;
   }
@@ -164,13 +165,37 @@ function isPose(value: object): value is Pose {
  *
  * @param kept - The kept record.
  * @param pose - The rest value of this call.
+ * @returns True when a field moved.
  */
-function writePose(kept: Pose, pose: Pose): void {
-  if (kept.x !== pose.x) kept.x = pose.x;
-  if (kept.y !== pose.y) kept.y = pose.y;
-  if (kept.rotation !== pose.rotation) kept.rotation = pose.rotation;
-  if (kept.scale !== pose.scale) kept.scale = pose.scale;
-  if (kept.pivot !== pose.pivot) kept.pivot = pose.pivot;
+function writePose(kept: Pose, pose: Pose): boolean {
+  let moved = false;
+
+  if (kept.x !== pose.x) {
+    kept.x = pose.x;
+    moved = true;
+  }
+
+  if (kept.y !== pose.y) {
+    kept.y = pose.y;
+    moved = true;
+  }
+
+  if (kept.rotation !== pose.rotation) {
+    kept.rotation = pose.rotation;
+    moved = true;
+  }
+
+  if (kept.scale !== pose.scale) {
+    kept.scale = pose.scale;
+    moved = true;
+  }
+
+  if (kept.pivot !== pose.pivot) {
+    kept.pivot = pose.pivot;
+    moved = true;
+  }
+
+  return moved;
 }
 
 /**
@@ -180,22 +205,25 @@ function writePose(kept: Pose, pose: Pose): void {
  * @param kept - The kept record.
  * @param defaults - The defaults of the component type.
  * @param value - The rest value of this call.
+ * @returns True when a field moved.
  */
-function writeKept(kept: FieldBag, defaults: Readonly<FieldBag>, value: object): void {
-  if (isPose(value) && isPose(kept)) {
-    writePose(kept, value);
-
-    return;
-  }
+function writeKept(kept: FieldBag, defaults: Readonly<FieldBag>, value: object): boolean {
+  if (isPose(value) && isPose(kept)) return writePose(kept, value);
 
   const fields = value as Readonly<FieldBag>;
+  let moved = false;
 
   // Per `setRest` of another shape: `for…in` over the record's own fields.
   for (const field in kept) {
     const next = field in fields ? fields[field] : defaults[field];
 
-    if (kept[field] !== next) kept[field] = next;
+    if (kept[field] !== next) {
+      kept[field] = next;
+      moved = true;
+    }
   }
+
+  return moved;
 }
 
 /**

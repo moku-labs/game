@@ -204,6 +204,37 @@ function blendOf(element: Element, blend: ResolvedStyle["blend"]): BlendField {
   return element.blended === true ? NORMAL_BLEND : NO_BLEND;
 }
 
+/** The detail field a sprite value is spread with: one field, or none. */
+type DetailField = Readonly<{ detail?: "small" | "large" }>;
+
+/** What an image without a `detail` prop spreads into its sprite: no field at all. */
+const NO_DETAIL: DetailField = Object.freeze({});
+
+/** What an image spreads while its `detail` prop names a copy, one frozen object per copy. */
+const DETAILS: Readonly<Record<"small" | "large", DetailField>> = Object.freeze({
+  small: Object.freeze({ detail: "small" }),
+  large: Object.freeze({ detail: "large" })
+});
+
+/**
+ * Which copy of a picture with two drawn sizes an image or an icon draws (spec 37): the `detail` prop while it names
+ * one, else no field, so the renderer picks and a game's describe and saved values stay as they were without it. The
+ * prop removed from a live element is written by `reconcile` as the whole sprite without the field (`dropsDetail`).
+ * Each answer is a frozen module constant: nothing is built.
+ *
+ * @param props - The props of the image or the icon.
+ * @returns `{ detail }`, or nothing.
+ * @example
+ * ```ts
+ * detailOf({ texture: "board.items.bow", detail: "large" }); // { detail: "large" }
+ * ```
+ */
+function detailOf(props: Record<string, unknown>): DetailField {
+  const detail = props.detail;
+
+  return detail === "small" || detail === "large" ? DETAILS[detail] : NO_DETAIL;
+}
+
 /**
  * The box a text wraps at: its laid-out width while it wraps at it, 0 once it fits again, so a
  * text that wrapped draws on one line, and no field on a text that never wrapped.
@@ -442,6 +473,94 @@ export function keptRestValue(
   return kept.record;
 }
 
+/**
+ * The fields of the visuals `visualOf` derives from the rect, all a moved element writes (F249), in one place: the size
+ * of a `Sprite` or a `NineSlice`, the `w` and `h` of a `Shape`, the `box` of a `Text`, and the `alpha` of an image
+ * while it is, or was, sized to nothing. The rest of a look depends on the style and the markup alone, which the render
+ * that changed them wrote, so a motion or a game's system that wrote one of them since keeps it: the clips, the arc's
+ * share and ends, the tint, the texture, the fit and the blend never depend on the rect.
+ */
+const MOVED_SIZE: readonly string[] = Object.freeze(["width", "height"]);
+const MOVED_SPRITE_HIDING: readonly string[] = Object.freeze(["width", "height", "alpha"]);
+const MOVED_SHAPE: readonly string[] = Object.freeze(["w", "h"]);
+const MOVED_TEXT: readonly string[] = Object.freeze(["box"]);
+
+/**
+ * The fields of a visual a moved element writes (F249): its size, or a text's box, and on an image sized to nothing now
+ * or before its move its alpha too, so it hides, and takes its style's alpha back once it has a size. Each answer is
+ * one frozen list of the module.
+ *
+ * @param element - The moved element, its rect and the one before it known.
+ * @param type - The component type of its visual.
+ * @returns The fields to write, or nothing for a visual ui does not draw: it is written whole.
+ */
+export function movedFieldsOf(
+  element: Element,
+  type: AnyComponentType
+): readonly string[] | undefined {
+  if (type === Shape) return MOVED_SHAPE;
+  if (type === NineSlice) return MOVED_SIZE;
+  if (type === Text) return MOVED_TEXT;
+  if (type !== Sprite) return undefined;
+
+  const { style } = element;
+  const hides = sizedToNothing(style, element.rect) || sizedToNothing(style, element.previous);
+
+  return hides ? MOVED_SPRITE_HIDING : MOVED_SIZE;
+}
+
+/**
+ * The patch of the fields of a value a moved element writes, read at once by the write it is passed to, which copies
+ * it (`ecs.set`): the fields of `fields` the value has and `owned` leaves to others, written into a record kept per
+ * component name. Fields that change get a new record.
+ *
+ * @param cache - The kept patches of moved writes, by component name.
+ * @param name - The component name.
+ * @param value - The component value the element carries now.
+ * @param fields - The fields a moved element writes (`movedFieldsOf`).
+ * @param owned - The fields left alone.
+ * @returns The fields to write, or nothing when none is left.
+ */
+export function keptMovedPatch(
+  cache: Map<string, KeptFields>,
+  name: string,
+  value: object,
+  fields: readonly string[],
+  owned: readonly string[]
+): object | undefined {
+  const values = value as Readonly<Record<string, unknown>>;
+  let kept = cache.get(name);
+  let slot = 0;
+  let same = kept !== undefined;
+
+  // Per moved write: `for…in` over the value, as `keptLivePatch` walks it: no key array, no new object while the fields
+  // stand.
+  for (const field in values) {
+    if (!fields.includes(field) || owned.includes(field)) continue;
+
+    same = writeSlot(kept, slot, field, values[field]) && same;
+    slot++;
+  }
+
+  if (slot === 0) return undefined;
+  if (same && kept !== undefined && slot === kept.names.length) return kept.record;
+
+  kept = keepFields(cache, name);
+
+  // `undefined` first: the record's shape then holds each field as any value, not as a double, so `ecs.set` copies the
+  // number the read above already boxed instead of boxing it again (16 B a field a write, measured).
+  for (const field in values) {
+    if (!fields.includes(field) || owned.includes(field)) continue;
+
+    kept.names.push(field);
+    kept.record[field] = undefined;
+  }
+
+  for (const field of kept.names) kept.record[field] = values[field];
+
+  return kept.record;
+}
+
 /** The sizes of a sprite ui leaves alone, by axis: one list each, never a new one. */
 const LEFT_NONE: readonly string[] = [];
 const LEFT_WIDTH: readonly string[] = ["width"];
@@ -527,7 +646,7 @@ const WITH_STYLE: readonly string[] = ["style"];
 /**
  * The visual component of an element: a sprite for an image or an icon (at alpha 0 while its style
  * states a size the layout makes 0: the renderer draws a sprite of width 0 at its texture's size,
- * so the size alone cannot say "nothing"), the text for a text (in the key of `writtenKeyOf`, with
+ * so the size alone cannot say "nothing"; with the copy its `detail` prop names), the text for a text (in the key of `writtenKeyOf`, with
  * its laid-out width as the box a `"box"` style wraps at), the nine-slice of its style (outlined
  * when the style sets `debug`, its rim alone when it sets `hollow`; the sprite and the nine-slice
  * blended by the style's `blend`), or a rounded rectangle, a triangle with `shape: "triangle"`, its
@@ -562,7 +681,9 @@ export function visualOf(element: Element): AnyComponentValue[] {
         height: rect.h,
         fit: spriteFitOf(node.props),
         // Only on an image that blended once: a variant that made it glow never leaves it glowing after.
-        ...blendOf(element, style.blend)
+        ...blendOf(element, style.blend),
+        // Only while the prop names a copy: without it the renderer picks.
+        ...detailOf(node.props)
       })
     ];
   }
@@ -577,6 +698,7 @@ export function visualOf(element: Element): AnyComponentValue[] {
         style: writtenKeyOf(element),
         bind: node.props.bind as undefined,
         anchor: { x: 0, y: 0 },
+        alpha,
         // The laid-out width, only on a text of a style with `wrap: "box"` that wrapped at its box:
         // any other text carries no box, so a saved or described value has none.
         ...boxOf(element)
@@ -699,6 +821,7 @@ function keptTextOf(element: Element): AnyComponentValue[] {
   value.content = contentOf(props);
   value.style = writtenKeyOf(element);
   value.bind = props.bind as TextBind | undefined;
+  value.alpha = element.style.alpha ?? 1;
   if (boxed) value.box = measured ? element.rect.w : 0;
 
   return kept.values;

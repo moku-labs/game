@@ -109,6 +109,24 @@ describe("the text field", () => {
     expectTypeOf(wrongStyle).not.toBeUndefined();
     expectTypeOf(wrongSlice).not.toBeUndefined();
   });
+
+  it("T20: takes the copy of a picture with two sizes on a game's image and icon, and no other word", () => {
+    // Bug caught: the game-typed tags lose `detail`, or take any string, so `detail="medium"` draws the automatic pick
+    // with no error where it is written.
+    type Tags = IntrinsicElementsFor<"items.bow", "body", "title">;
+
+    const sharp: Tags["image"] = { texture: "items.bow", detail: "large" };
+    const icon: Tags["icon"] = { name: "items.bow", detail: "small" };
+    // @ts-expect-error — `detail` is "small" or "large".
+    const medium: Tags["image"] = { texture: "items.bow", detail: "medium" };
+    // @ts-expect-error — `detail` is "small" or "large".
+    const mediumIcon: Tags["icon"] = { name: "items.bow", detail: "medium" };
+
+    expectTypeOf(sharp.detail).toEqualTypeOf<"small" | "large" | undefined>();
+    expectTypeOf(icon.detail).toEqualTypeOf<"small" | "large" | undefined>();
+    expectTypeOf(medium).not.toBeUndefined();
+    expectTypeOf(mediumIcon).not.toBeUndefined();
+  });
 });
 
 describe("popup", () => {

@@ -45,6 +45,7 @@ import {
 } from "./overlay";
 import { hudReturnReports } from "./overlay-return";
 import { forgetOverlays } from "./overlay-state";
+import { pickCopy } from "./pick";
 import { destroyPools, detach, dropPooled } from "./pools";
 import { parentOf } from "./pose";
 import { releaseStep } from "./release";
@@ -316,13 +317,15 @@ export function createSyncApi(ctx: RendererCtx, deps: SyncDeps): SyncModule {
 
   /**
    * Hangs a view again where it belongs now, under its parent or in its layer, at its own pose, sorted by the rule
-   * of the place it hangs in.
+   * of the place it hangs in. A `Sprite` of a picture with two sizes picks its copy again under its new chain (spec
+   * 37), and draws it when it changed.
    *
    * @param entity - The entity.
    * @param view - Its view.
    */
   const rehang = (entity: Entity, view: View): void => {
     attach(sctx, entity, view);
+    if (pickCopy(sctx, entity, view)) writeVisual(sctx, entity, view);
     applyTransform(sctx, entity, view);
     resort(sctx, entity, view);
   };
@@ -579,7 +582,10 @@ export function createSyncApi(ctx: RendererCtx, deps: SyncDeps): SyncModule {
   };
 
   /**
-   * Step 5: the keys `textures.invalidate` marked resolve again, once.
+   * Step 5: the keys `textures.invalidate` marked resolve again, once. A `Sprite` view picks its copy first (spec 37):
+   * its key may have resolved for the first time, or to a new texture. A pick with the same result touches no entry of
+   * `byKey`, so the walk of one key's users never meets an entity twice. A view tracked under `<k>` and `<k>#large`,
+   * both invalidated in one pass, is written once per key: a redundant write, harmless.
    */
   const applyInvalidated = (): void => {
     if (state.invalidated.size === 0) return;
@@ -595,6 +601,8 @@ export function createSyncApi(ctx: RendererCtx, deps: SyncDeps): SyncModule {
         withView(entity, view => {
           // Structural: the key resolved again, a bundle came or went, or a hot swap.
           deps.demand.mark(entity);
+          // The write picks the copy again with the texture it resolves (spec 37).
+          view.pickedFor = "";
           writeVisual(sctx, entity, view);
           applyTransform(sctx, entity, view);
         });

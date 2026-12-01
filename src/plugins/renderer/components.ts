@@ -121,6 +121,19 @@ export type SpriteValue = {
    * ```
    */
   blend?: SpriteBlend;
+  /**
+   * Which copy of a picture with two drawn sizes (`drawn: [small, large]`) the quad draws: `"large"` the large copy,
+   * `"small"` the small one. Absent by default: the renderer picks by the size the view is drawn at rest, the large
+   * copy above 1.1 times the small size. The large copy is drawn once its bundle `<bundle>@large` is loaded; until then
+   * the small one stands in. A key with one size ignores it.
+   *
+   * @example
+   * ```ts
+   * // The item window always shows the sharp bow, whatever size its layout gives it; the board's items pick by size.
+   * world.ecs.spawn(owner, [Layer({ name: "window" }), Transform({ x: 540, y: 960 }), Sprite({ texture: "board.items.bow", width: 56, height: 56, detail: "large" })]);
+   * ```
+   */
+  detail?: "small" | "large";
 };
 
 /**

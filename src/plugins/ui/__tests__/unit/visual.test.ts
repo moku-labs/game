@@ -4,9 +4,11 @@ import { Text } from "../../../text/components";
 import type { Element } from "../../jsx/types";
 import { restTransform } from "../../layout/motion";
 import { fitInto } from "../../layout/solve";
+import type { KeptFields } from "../../layout/types";
 import {
   fieldsLeftAlone,
   fitScaleOf,
+  keptMovedPatch,
   samePose,
   scaleByFits,
   visualOf,
@@ -299,6 +301,27 @@ describe("the kept Text of a text no change.Text hook watches", () => {
     expect(second[0]?.value).toMatchObject({ content: "Set 2 of 15" });
   });
 
+  // Bug caught (F251): the alpha of a text's style left out, so the text drew at full strength.
+  it("carries the alpha of the style, and 1 again once the style drops it", () => {
+    const element = textOf("Faded", { style: { alpha: 0.4 } });
+
+    expect(visualOf(element)[0]?.value).toMatchObject({ alpha: 0.4 });
+
+    element.style = {};
+
+    expect(visualOf(element)[0]?.value).toMatchObject({ alpha: 1 });
+  });
+
+  // Bug caught (F251): a text watched by a `change.Text` hook built its Text with no alpha, so the hook never saw one.
+  it("gives the alpha of the style to the Text a change.Text hook reads", () => {
+    const element = textOf("Faded", {
+      style: { alpha: 0.4 },
+      motion: { change: { Text: () => undefined } } as unknown as Element["motion"]
+    });
+
+    expect(visualOf(element)[0]?.value).toMatchObject({ alpha: 0.4 });
+  });
+
   // Bug caught: the box of a text that wrapped at its box, or the 0 of one that wrapped once, left out of the kept value.
   it("carries the laid-out width of a text that wraps at its box, and 0 once it fits", () => {
     const element = textOf("A long line", { measuredWidth: 150 });
@@ -501,5 +524,33 @@ describe("the delta 6 looks", () => {
     const [plain] = visualOf(elementOf({ type: "button", style: { fill: 1 } }));
 
     expect(plain?.value).toMatchObject({ kind: "rect", dash: 0 });
+  });
+});
+
+describe("keptMovedPatch (F249)", () => {
+  /** The Sprite of an image a move writes: every field `visualOf` builds. */
+  const sprite = { texture: "ui.coin", tint: 0xff_ff_ff, alpha: 0, width: 40, height: 0 };
+
+  it("leaves out a rect field the layout leaves alone", () => {
+    // Bug caught (F111 on a move): an image whose style states no height, sized by a game's system,
+    // goes back to 0 by 0, drawn at its texture's size, each time a solve moves it.
+    const cache = new Map<string, KeptFields>();
+
+    expect(keptMovedPatch(cache, "Sprite", sprite, ["width", "height"], ["height"])).toEqual({
+      width: 40
+    });
+  });
+
+  it("drops the alpha it wrote while the image was sized to nothing", () => {
+    // Bug caught: the kept record of a hidden image keeps `alpha`, so every later move writes the
+    // style's alpha over the one a motion raised (F249 again, once the print was empty).
+    const cache = new Map<string, KeptFields>();
+
+    keptMovedPatch(cache, "Sprite", sprite, ["width", "height", "alpha"], []);
+
+    expect(keptMovedPatch(cache, "Sprite", sprite, ["width", "height"], [])).toEqual({
+      width: 40,
+      height: 0
+    });
   });
 });

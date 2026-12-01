@@ -315,7 +315,8 @@ export type TextTagProps = Omit<CommonProperties, "style"> & {
 };
 
 /**
- * What an image takes: the texture key is required; `fit` is `"contain"` unless it says so.
+ * What an image takes: the texture key is required; `fit` is `"contain"` unless it says so; `detail` picks the copy
+ * of a picture with two drawn sizes.
  *
  * @example
  * ```ts
@@ -327,17 +328,43 @@ export type TextTagProps = Omit<CommonProperties, "style"> & {
  * };
  * ```
  */
-export type ImageProps = CommonProperties & { texture: ImageTexture; fit?: ImageFit };
+export type ImageProps = CommonProperties & {
+  texture: ImageTexture;
+  fit?: ImageFit;
+  /**
+   * Which copy of a picture with two drawn sizes the image draws: `"large"` the large copy, `"small"` the small one.
+   * Absent, the renderer picks by its size at rest; removing it returns to that pick. A key with one size ignores it.
+   *
+   * @example
+   * ```tsx
+   * <image texture={keys.items.bow} detail="large" />
+   * ```
+   */
+  detail?: "small" | "large";
+};
 
 /**
- * What an icon takes: the asset key is required; without a size it follows the line height.
+ * What an icon takes: the asset key is required; without a size it follows the line height; `detail` picks the copy of
+ * a picture with two drawn sizes.
  *
  * @example
  * ```ts
  * const props: IconProps = { name: "hud.gear", fit: "contain" };
  * ```
  */
-export type IconProps = CommonProperties & { name: IconName; fit?: ImageFit };
+export type IconProps = CommonProperties & {
+  name: IconName;
+  fit?: ImageFit;
+  /**
+   * Which copy of a picture with two drawn sizes the icon draws; absent, the renderer picks by its size at rest.
+   *
+   * @example
+   * ```tsx
+   * <icon name={keys.items.bow} detail="large" />
+   * ```
+   */
+  detail?: "small" | "large";
+};
 
 /**
  * What a panel takes: the common props. Its nine-slice is a style field, and it swallows every
@@ -519,8 +546,33 @@ export type IntrinsicElementsFor<
     textStyle?: TextStyleKey;
     placeholder?: string | Message<StringKey>;
   };
-  image: Restyled<CommonProperties, Asset> & { texture: Asset; fit?: "contain" | "cover" | "fill" };
-  icon: Restyled<CommonProperties, Asset> & { name: Asset; fit?: "contain" | "cover" | "fill" };
+  image: Restyled<CommonProperties, Asset> & {
+    texture: Asset;
+    fit?: "contain" | "cover" | "fill";
+    /**
+     * Which copy of a picture with two drawn sizes the image draws: `"large"` the large copy, `"small"` the small one.
+     * Absent, the renderer picks by its size at rest; removing it returns to that pick. A key with one size ignores it.
+     *
+     * @example
+     * ```tsx
+     * <image texture={keys.items.bow} detail="large" />
+     * ```
+     */
+    detail?: "small" | "large";
+  };
+  icon: Restyled<CommonProperties, Asset> & {
+    name: Asset;
+    fit?: "contain" | "cover" | "fill";
+    /**
+     * Which copy of a picture with two drawn sizes the icon draws; absent, the renderer picks by its size at rest.
+     *
+     * @example
+     * ```tsx
+     * <icon name={keys.items.bow} detail="large" />
+     * ```
+     */
+    detail?: "small" | "large";
+  };
   text: Omit<CommonProperties, "style"> & {
     content?: string | Message<StringKey>;
     bind?: TextBind;

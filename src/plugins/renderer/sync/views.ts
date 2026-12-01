@@ -41,6 +41,7 @@ import { stopLeave } from "./leave";
 import { bordersInto, drawOutline, type OutlineShape, type SliceBorders } from "./outline";
 import { noteLeaving } from "./overlay-range";
 import { stopOverlays } from "./overlay-state";
+import { drawnTexture, pickedFor, pickWith } from "./pick";
 import {
   acquire,
   destroyPools,
@@ -300,7 +301,8 @@ export function visualOf(sctx: SyncCtx, entity: Entity): Visual | undefined {
 }
 
 /**
- * Moves a view to another texture key: the pool it goes back to and the invalidate table follow.
+ * Moves a view to another texture key: the pool it goes back to and the invalidate table follow. The copy it wanted
+ * goes with the old key (spec 37): it wants the new key until it is picked again.
  *
  * @param state - The sync branch of the plugin state.
  * @param entity - The entity.
@@ -311,7 +313,9 @@ function retargetKey(state: SyncState, entity: Entity, view: View, key: string):
   if (view.textureKey === key) return;
 
   untrackKey(state, entity, view.textureKey);
+  if (view.wantKey !== view.textureKey) untrackKey(state, entity, view.wantKey);
   view.textureKey = key;
+  view.wantKey = key;
   view.poolKey = poolKeyOf(view.kind, key, isHollow(view.object));
   if (key !== "") trackKey(state, entity, key);
 }
@@ -625,7 +629,9 @@ export function applySprite(sctx: SyncCtx, entity: Entity, view: View): boolean 
 }
 
 /**
- * The body of `applySprite`: the texture or its crop, the blend, the stretch, the anchor and the hit box.
+ * The body of `applySprite`: the texture or its crop, the blend, the stretch, the anchor and the hit box. A new key or
+ * a new `detail` picks the copy again (spec 37). The view draws the copy it wants (`wantKey`); while the large copy
+ * answers nothing it draws its own key, with no placeholder and no warning for the large one.
  *
  * @param sctx - Domain context of the sync module.
  * @param entity - The entity.
@@ -637,10 +643,22 @@ function writeSprite(sctx: SyncCtx, entity: Entity, view: View): void {
 
   if (value === undefined || !isSprite(object)) return;
 
-  retargetKey(sctx.ctx.state.sync, entity, view, value.texture);
+  const scratch = sctx.ctx.state.sync.pick;
+  // Pick the copy again when it is owed (a build, a key resolved again) or the key or the `detail` changed: per frame
+  // two compares; the own key is resolved once for the pick and the write.
+  const owed = value.texture !== view.textureKey || pickedFor(value) !== view.pickedFor;
 
-  // per frame: the texture resolved without a result object (an alpha tween writes this every frame).
-  const texture = resolveTexture(sctx, value.texture);
+  if (owed) {
+    retargetKey(sctx.ctx.state.sync, entity, view, value.texture);
+    scratch.own = resolveTexture(sctx, value.texture);
+    pickWith(sctx, entity, view, value, scratch.own);
+  }
+
+  // Resolve what to draw, without a result object (an alpha tween writes this every frame); none is the placeholder.
+  const texture = drawnTexture(sctx, view, value.texture, owed);
+  const drawnKey = scratch.drawnKey;
+
+  scratch.own = undefined;
 
   if (texture === undefined) warnMissing(sctx, value.texture);
 
@@ -656,10 +674,11 @@ function writeSprite(sctx: SyncCtx, entity: Entity, view: View): void {
     return;
   }
 
+  // Lay the drawn copy out in the box, a cover sprite through its crop, and record the stretch and the hit box.
   const layout = layoutSpriteInto(LAYOUT, texture, value);
 
   if (layout.cover) {
-    const cover = coverTexture(sctx, entity, value.texture, texture, layout.box, layout.crop);
+    const cover = coverTexture(sctx, entity, drawnKey, texture, layout.box, layout.crop);
 
     writeLook(sctx, entity, object, cover.texture, value.tint);
     showCover(sctx, entity, view, cover.frameKey);
@@ -1858,6 +1877,8 @@ export function createView(sctx: SyncCtx, entity: Entity): boolean {
     poolKey: poolKeyOf(visual.kind, visual.textureKey, visual.hollow),
     layer: "",
     textureKey: visual.textureKey,
+    wantKey: visual.textureKey,
+    pickedFor: "",
     wrapper: undefined,
     placeholder: false,
     mask: undefined,
@@ -2046,10 +2067,16 @@ export function dropView(sctx: SyncCtx, entity: Entity): void {
   state.viewOfTop.delete(view.wrapper ?? view.object);
   untrackKey(state, entity, view.textureKey);
 
-  if (view.frameKey !== "") {
+  // A view that wanted the large copy of its key may hold it; its pool is the small copy's (spec 37).
+  const wantedLarge = view.wantKey !== view.textureKey;
+
+  if (wantedLarge) untrackKey(state, entity, view.wantKey);
+
+  if (view.frameKey !== "" || wantedLarge) {
     const white = placeholderTexture(sctx);
 
-    // The pooled sprite must not keep a crop that the last user may be about to free.
+    // The pooled sprite must not keep a crop that the last user may be about to free, nor a large copy: the release
+    // of `<b>@large` drops the pools of `<k>#large`, never the `<k>` pool the sprite waits in.
     if (white !== undefined && isSprite(view.object)) view.object.texture = white;
     showCover(sctx, entity, view, "");
   }

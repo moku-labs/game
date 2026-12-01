@@ -132,7 +132,16 @@ export default defineConfig({
           // The cold files run in the `perf-cold` project below, unoptimized.
           exclude: ["**/node_modules/**", "**/*.cold.perf.ts"],
           pool: "forks",
-          execArgv: ["--expose-gc", "--min-semi-space-size=256", "--max-semi-space-size=256"],
+          // `--retain-maps-for-n-gc`: the full GC before each window let V8 drop the maps the optimized code of the
+          // measured function embeds (no instance of them lives between windows), so that code was thrown away
+          // ("embedded weak objects cleared") and some windows ran unoptimized, ~600 B a call more: alloc threw
+          // "a GC inside the window" on CI (ui resolve.perf, PRs #268, #270, #271). Kept maps keep the code.
+          execArgv: [
+            "--expose-gc",
+            "--min-semi-space-size=256",
+            "--max-semi-space-size=256",
+            "--retain-maps-for-n-gc=1000"
+          ],
           fileParallelism: false,
           // Alloc measures three windows after a long warm-up; one renderer perf test hit the 5 s default once.
           testTimeout: 60_000,
@@ -157,7 +166,8 @@ export default defineConfig({
             "--expose-gc",
             "--max-opt=1",
             "--min-semi-space-size=256",
-            "--max-semi-space-size=256"
+            "--max-semi-space-size=256",
+            "--retain-maps-for-n-gc=1000"
           ],
           fileParallelism: false,
           testTimeout: 60_000

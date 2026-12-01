@@ -1,5 +1,10 @@
+import { setFlagsFromString } from "node:v8";
 import { describe, expect, it } from "vitest";
+import { resolveDefined } from "../../src/plugins/ui/__tests__/perf/resolve.fixture";
 import { alloc, WARM } from "./alloc";
+
+/** The bit of `%GetOptimizationStatus` set while a function runs optimized code (Maglev or TurboFan, Node 24). */
+const OPTIMIZED = 16;
 
 /** Calls of a full window in the GC tests. */
 const FULL = 10_000;
@@ -89,6 +94,28 @@ describe("alloc", () => {
         FULL
       )
     ).toThrow("alloc: a GC inside the window");
+  });
+
+  // Bug (CI, ui resolve.perf on PRs #268, #270, #271): the full GC before each window let V8 drop the maps that the
+  // optimized code of the measured function embeds, so that code was thrown away ("embedded weak objects cleared")
+  // and some windows ran it unoptimized, at about 600 B more a call. The windows disagreed and alloc threw.
+  it("keeps the measured function optimized across its windows", () => {
+    setFlagsFromString("--allow-natives-syntax");
+    const status = new Function("fn", "return %GetOptimizationStatus(fn)") as (
+      fn: unknown
+    ) => number;
+    const seen = { calls: 0, optimized: 0, unoptimized: 0 };
+    alloc(() => {
+      seen.calls++;
+      if (seen.calls > WARM) {
+        if (Math.floor(status(resolveDefined) / OPTIMIZED) % 2 === 0) seen.unoptimized++;
+        else seen.optimized++;
+      }
+      resolveDefined();
+    }, 2000);
+
+    expect(seen.optimized).toBeGreaterThan(0);
+    expect(seen.unoptimized).toBe(0);
   });
 
   it("throws without an exposed gc", () => {

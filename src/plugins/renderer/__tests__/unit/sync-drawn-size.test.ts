@@ -268,3 +268,88 @@ describe("the dev warning of the drawn size", () => {
     expect(stage.drawn.mock.ctx.state.sync.drawnCheckAt).toBe(0);
   });
 });
+
+/**
+ * Starts the stage with `items.cup`, the small copy of a picture drawn 42 units on the board (its pair, no `drawn`), and
+ * its large copy `items.cup#large`, drawn 128 units at most, both 100 x 100 slices; the large copy loaded or not.
+ *
+ * @param largeLoaded - The provider answers the large copy.
+ * @returns The stage.
+ */
+async function startPair(largeLoaded: boolean): Promise<Stage> {
+  const stage = await startStage();
+  const { mock } = stage.drawn;
+  const page = new pixi.Texture({ source: new pixi.TextureSource({ width: 512, height: 512 }) });
+  const slice = mock.api.sync.textures.slice;
+  const cup = new Map<string, PixiTexture>([
+    [
+      "items.cup",
+      // No `drawn`: the small copy's limit comes from its pair (R9).
+      slice(
+        page,
+        { x: 0, y: 300, width: 100, height: 100 },
+        { pair: { small: 42, large: "items.cup#large" } }
+      )
+    ]
+  ]);
+
+  if (largeLoaded) {
+    cup.set(
+      "items.cup#large",
+      slice(page, { x: 200, y: 300, width: 100, height: 100 }, { drawn: 128 })
+    );
+  }
+
+  mock.api.sync.textures.provide(key => cup.get(key));
+
+  return stage;
+}
+
+/**
+ * A sprite of `items.cup` drawn at a box.
+ *
+ * @param side - The width and height of its box, in units.
+ * @param detail - The copy it asks for, when it asks.
+ * @returns Its components.
+ */
+function cup(side: number, detail?: "small" | "large"): AnyComponentValue[] {
+  return [
+    Transform(),
+    Sprite({
+      texture: "items.cup",
+      width: side,
+      height: side,
+      ...(detail === undefined ? {} : { detail })
+    })
+  ];
+}
+
+describe("T17: the dev warning per copy of a picture with two sizes (spec 37, R9)", () => {
+  // Bug caught: the large copy's view is measured against the small copy's limit, and every opened window warns.
+  it("stays quiet for a large view at 128 units, and warns for the small copy at 60", async () => {
+    const stage = await startPair(true);
+
+    stage.drawn.spawn(...cup(128));
+    stage.frameAt(1000);
+    stage.frameAt(1000);
+
+    expect(stage.warnings()).toEqual([]);
+
+    stage.drawn.spawn(...cup(60, "small"));
+    stage.frameAt(1000);
+
+    expect(stage.warnings()).toEqual([[MESSAGE, { key: "items.cup", drawn: 42, onScreen: 60 }]]);
+  });
+
+  // Bug caught: a window that draws the small copy while its large copy loads warns about a picture that sharpens a
+  // moment later.
+  it("stays quiet for a view drawing the small copy in place of a large one not loaded", async () => {
+    const stage = await startPair(false);
+
+    stage.drawn.spawn(...cup(128));
+    stage.frameAt(1000);
+    stage.frameAt(1000);
+
+    expect(stage.warnings()).toEqual([]);
+  });
+});

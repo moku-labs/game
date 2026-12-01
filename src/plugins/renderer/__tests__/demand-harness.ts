@@ -54,6 +54,8 @@ export function viewOf(object: PixiContainer): View {
     poolKey: "Display:",
     layer: "",
     textureKey: "",
+    wantKey: "",
+    pickedFor: "",
     wrapper: undefined,
     placeholder: false,
     mask: undefined,

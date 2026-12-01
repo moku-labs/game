@@ -17,6 +17,7 @@ import {
   Parent,
   Shape,
   Sprite,
+  type SpriteValue,
   Transform,
   type TransformValue
 } from "../../renderer/components";
@@ -41,7 +42,7 @@ import {
   UiCounters
 } from "../components";
 import { asError, asHandle } from "../errors";
-import type { LayoutModule, Rect } from "../layout/types";
+import type { KeptFields, LayoutModule, Rect } from "../layout/types";
 import type { IsFlags, ResolvedStyle, Style, StylesModule } from "../styles/types";
 import type { UiCtx } from "../types";
 import {
@@ -49,7 +50,9 @@ import {
   CONTENT,
   fieldsLeftAlone,
   keptLivePatch,
+  keptMovedPatch,
   livePatch,
+  movedFieldsOf,
   namedKeyOf,
   namesFormat,
   visualOf
@@ -201,7 +204,7 @@ const CONTENT_ROW_STYLE: Style = Object.freeze({ origin: "topLeft", direction: "
 
 /**
  * The props, besides `style`, `state`, `content` and `bind`, that a live element is written from:
- * `texture`, `name` and `fit` reach its visual, `intent`, `payload`, `point`, `local` and `escape`
+ * `texture`, `name`, `fit` and `detail` reach its visual, `intent`, `payload`, `point`, `local` and `escape`
  * its input, `components` its extras. `bind` reaches its visual too; `compare` reads it itself, once,
  * because it also says whether a text keeps its `Text`. Every other prop is read from the node where
  * it is used, at every patch: `hosts`, the props of a windowed scroll, the props of a text field,
@@ -212,6 +215,7 @@ const WRITTEN: readonly string[] = [
   "texture",
   "name",
   "fit",
+  "detail",
   "components",
   "intent",
   "payload",
@@ -1202,6 +1206,10 @@ export function createReconciler(
   let textKept = false;
   // Whether that pass also finds the text style key of the frame unchanged, so `Text.style` stays (F182).
   let keyKept = true;
+  // Whether that pass writes a moved element: its visual takes the fields of its rect alone (F249).
+  let movedOnly = false;
+  // The patches of moved writes, kept by component name apart from the whole writes', so neither builds the other's.
+  const movedPatches = new Map<string, KeptFields>();
   // The roots the reconcile of this frame diffed: a render may bring a scroll a new `offset` prop.
   let rendered = 0;
   // Whether an entity belongs to the scene `world` builds aside (spec 31). Asked every time: the
@@ -1671,11 +1679,14 @@ export function createReconciler(
    * @param keepsText - Whether the markup's `content`, `style` and `bind` say what they said.
    * @param keepsKey - Whether the text style key of this frame is the one before; a new one is
    *   written into `Text.style` even when the markup says the same (F182).
+   * @param moved - Whether a solve or the anchor pass only moved the element: its visual takes the
+   *   fields of its rect alone (`writeVisual`, F249).
    */
-  function writeLive(element: Element, keepsText: boolean, keepsKey = true): void {
+  function writeLive(element: Element, keepsText: boolean, keepsKey = true, moved = false): void {
     state.written += 1;
     textKept = keepsText;
     keyKept = keepsKey;
+    movedOnly = moved;
     writeOrder(element);
 
     // Remove the visuals and inputs the element no longer carries. Per restyle: the two lists are
@@ -1704,10 +1715,11 @@ export function createReconciler(
 
   /**
    * Writes the visual of a live element. Without a `change` hook of its name, or for a visual
-   * traded in, it is written like every other value. With one, the look decides what is written
-   * (`writeLook`, F85): nothing for the same look, the other fields alone, or the hook's play, after
-   * which the track brings the numbers home; an element held for the swap of a scene build plays
-   * none and is written whole.
+   * traded in, it is written like every other value; on an element a solve only moved, the same
+   * visual takes the fields of its rect alone (`writeMoved`, F249). With a hook, the look decides
+   * what is written (`writeLook`, F85): nothing for the same look, the other fields alone, or the
+   * hook's play, after which the track brings the numbers home; an element held for the swap of a
+   * scene build plays none and is written whole.
    *
    * @param element - The live element.
    * @param value - The visual of this render.
@@ -1722,9 +1734,26 @@ export function createReconciler(
     // The look before, when it is one of this visual: a visual traded in has none to start from.
     const previous = look === undefined || look.type !== value.type ? true : look.value;
     const next = value.value;
-    // Written whole, as before F85: no hook can play, nothing to compare, or a value the entity lacks.
+
+    // Moved, with no hook: the render wrote the rest of the look, and what a motion or a system wrote since stays. A
+    // sprite that drops its `detail` is written whole below: a patch of its rect fields would keep it.
+    if (
+      movedOnly &&
+      !isHooked &&
+      previous !== true &&
+      !dropsDetail(element.entity, value) &&
+      writeMoved(element, value)
+    ) {
+      return;
+    }
+    // Written whole, as before F85: no hook can play, nothing to compare, a value the entity lacks, or a sprite that
+    // drops its `detail` (a patch would keep it).
     const writesWhole =
-      !isHooked || previous === true || next === true || !ecs.has(element.entity, value.type);
+      !isHooked ||
+      previous === true ||
+      next === true ||
+      !ecs.has(element.entity, value.type) ||
+      dropsDetail(element.entity, value);
 
     if (writesWhole) {
       writeValue(element, value);
@@ -1734,6 +1763,33 @@ export function createReconciler(
 
     // A hook may play: the look of this render against the one before decides the write.
     writeLook(lookWriter, element, value, previous, next);
+  }
+
+  /**
+   * Writes the fields of the visual of a moved element that its rect gives (`movedFieldsOf`): its
+   * size, an image's alpha while it is or was sized to nothing, a wrapped text's box. Never a field
+   * `leftAlone` keeps.
+   *
+   * @param element - The moved live element.
+   * @param value - The visual of this render, the same type as its look before.
+   * @returns False when the entity lacks the visual or ui knows no rect fields of it: it is written whole.
+   */
+  function writeMoved(element: Element, value: AnyComponentValue): boolean {
+    const { type } = value;
+    const fields = movedFieldsOf(element, type);
+
+    const writesWhole =
+      fields === undefined || value.value === true || !ecs.has(element.entity, type);
+
+    if (writesWhole) return false;
+
+    const name = type.componentName;
+    const owned = leftAlone(element, type, ecs.typeOf(name)?.owned ?? NO_OWNED);
+    const patch = keptMovedPatch(movedPatches, name, value.value, fields, owned);
+
+    if (patch !== undefined) ecs.set(element.entity, asHandle(type), patch);
+
+    return true;
   }
 
   /**
@@ -1767,6 +1823,37 @@ export function createReconciler(
   }
 
   /**
+   * Tells whether a value is the `Sprite` of an image whose `detail` prop was removed while the entity still carries
+   * `detail` (spec 37): a patch keeps the fields it leaves out, so the stored value is replaced, back to the renderer's
+   * pick. A live patch and an element reused for a node without the prop both meet it.
+   *
+   * @param entity - The element's entity.
+   * @param value - The value of this render.
+   * @returns True when the stored `Sprite` has `detail` and the new one has not.
+   */
+  function dropsDetail(entity: Entity, value: AnyComponentValue): boolean {
+    if (value.type !== Sprite || value.value === true) return false;
+
+    return ecs.get(entity, Sprite)?.detail !== undefined && !("detail" in value.value);
+  }
+
+  /**
+   * The stored `Sprite` of an element without its `detail`, this render's patch over it: the fields ui leaves alone (a
+   * size a game's system writes, F111) stay as the entity carries them.
+   *
+   * @param entity - The element's entity.
+   * @param patch - The fields this render writes.
+   * @returns The whole value to store.
+   */
+  function withoutDetail(entity: Entity, patch: Partial<SpriteValue>): SpriteValue {
+    // Once per removal of the prop: the stored fields but `detail`.
+    // eslint-disable-next-line sonarjs/no-unused-vars -- named only to leave it out of `kept`.
+    const { detail: _dropped, ...kept } = ecs.get(entity, Sprite) ?? Sprite.defaults;
+
+    return { ...kept, ...patch };
+  }
+
+  /**
    * The fields a write of the current pass leaves alone: those of `fieldsLeftAlone`, and on the
    * `Text` of a write with no new content in the markup its content, and its style too unless the
    * frame names another key for it (a style a named format answers always stays).
@@ -1791,7 +1878,8 @@ export function createReconciler(
   /**
    * Writes one visual or input value onto a live element: added when the entity lacks it, else
    * its fields patched, but never a tag or the state of a scroll, and never a field its type gives
-   * to a plugin. A `Tappable` that drops `point` is added again: it replaces the stored one whole.
+   * to a plugin. A `Tappable` that drops `point` is added again: it replaces the stored one whole. A `Sprite` that
+   * drops `detail` is stored whole without it, the fields left alone kept.
    *
    * @param element - The live element.
    * @param value - The value of this render.
@@ -1807,12 +1895,21 @@ export function createReconciler(
 
     const typeOwned = ecs.typeOf(value.type.componentName)?.owned ?? NO_OWNED;
     const owned = leftAlone(element, value.type, typeOwned);
-
-    ecs.set(
-      element.entity,
-      asHandle(value.type),
-      keptLivePatch(ctx.state.layout.livePatches, value.type.componentName, value.value, owned)
+    const patch = keptLivePatch(
+      ctx.state.layout.livePatches,
+      value.type.componentName,
+      value.value,
+      owned
     );
+
+    // A removed `detail`: the whole sprite without it, so the renderer picks again (spec 37).
+    if (dropsDetail(element.entity, value)) {
+      ecs.add(element.entity, { type: value.type, value: withoutDetail(element.entity, patch) });
+
+      return;
+    }
+
+    ecs.set(element.entity, asHandle(value.type), patch);
   }
 
   /**
@@ -2757,7 +2854,7 @@ export function createReconciler(
       if (element.slid === true) ecs.set(element.entity, Box, element.rect);
       else {
         modules.layout.commit(element, parent);
-        writeLive(element, true);
+        writeLive(element, true, true, true);
       }
 
       if (!quiet) hooked = modules.layout.change(element, element.previous, hint);

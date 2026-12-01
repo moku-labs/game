@@ -74,6 +74,8 @@ describe("renderer state", () => {
       poolKey: "Sprite:x",
       layer: "items",
       textureKey: "x",
+      wantKey: "x",
+      pickedFor: "",
       wrapper: undefined,
       placeholder: false,
       mask: undefined,

@@ -77,7 +77,13 @@ function dropClipped(view: View): void {
 
   const wrapper = wrapperOf(view);
 
-  if (wrapper !== undefined) for (const child of clipped.children) wrapper.addChild(child);
+  // Each `addChild` takes the child out of `clipped.children`, so the first child is moved until none is left: a
+  // for…of over that list skipped every other one. No copy of the list is made.
+  if (wrapper !== undefined) {
+    for (let child = clipped.children[0]; child !== undefined; child = clipped.children[0]) {
+      wrapper.addChild(child);
+    }
+  }
 
   detach(clipped);
   clipped.destroy();
