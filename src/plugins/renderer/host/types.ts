@@ -64,6 +64,11 @@ export type PoolState = {
   /** A trim ran (or was judged not worth it) since the last drawn frame: one per rest. */
   restDone: boolean;
   /**
+   * Clock ms of a window or overlay that closed with no trim since (F255): `restMs` after it, drawn or not, the
+   * trim takes any growth, not only `aboveMb`.
+   */
+  closedAt: number | undefined;
+  /**
    * Render-target bytes right after the last trim, less the held targets released since; 0 at start. Growth is
    * measured from here.
    */
@@ -623,6 +628,13 @@ export type HostInternal = {
    * Notes a scene change: the policy trims `restMs` after it; a later change moves the moment.
    */
   sceneChanged(): void;
+
+  /**
+   * Notes that a window or an overlay closed (F255): `restMs` after it, drawn frames or not, the policy trims whatever
+   * the targets grew by since the last trim, below `aboveMb` too, like the trim of a pause. A later close moves the
+   * moment. One number write; the trim spends it.
+   */
+  windowClosed(): void;
 
   /**
    * Gives back every idle render target of Pixi's pool now: one no shader binds is destroyed, one a bind group still

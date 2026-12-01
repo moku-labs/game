@@ -423,7 +423,7 @@ function note(
 
 /**
  * Drops a record whose entity lost `Overlay` or its view: its dim and its HUD render layer go in this frame, the HUD
- * let go first when it held it, `"gone"` is noted.
+ * let go first when it held it, `"gone"` is noted and the pool is told a window closed (F255).
  *
  * @param sctx - Domain context of the sync module.
  * @param record - The overlay that left.
@@ -439,6 +439,8 @@ function dropRecord(sctx: SyncCtx, record: OverlayRecord): void {
 
   note(sctx, record, "gone", modeReported(sctx.ctx.state.sync.overlay, record));
   sctx.ctx.state.sync.overlay.records.delete(record.entity);
+  // The window is closed: the first rest after it gives its idle render targets back, whatever their size (F255).
+  sctx.deps.host.windowClosed();
 }
 
 /**

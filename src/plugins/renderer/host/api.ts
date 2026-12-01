@@ -14,7 +14,7 @@ import type {
 } from "../types";
 import { liveDevice, liveGl, watchDevice } from "./device";
 import { createApplication, destroyApplication, resolveMount } from "./init";
-import { afterFrame, sceneChanged, trimPool } from "./pool";
+import { afterFrame, sceneChanged, trimPool, windowClosed } from "./pool";
 import { extractStage, idleTargetBytes, readPixels, textureUsage } from "./readback";
 import {
   allowRuleScale,
@@ -269,6 +269,8 @@ export function createHostApi(ctx: RendererCtx, deps: HostDeps): HostModule {
     afterFrame: (drawn: boolean): void => afterFrame(ctx, drawn),
 
     sceneChanged: (): void => sceneChanged(ctx),
+
+    windowClosed: (): void => windowClosed(ctx),
 
     trimPool: (reason: TrimReason): number => trimPool(ctx, reason),
 

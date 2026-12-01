@@ -1,48 +1,18 @@
 import * as pixi from "pixi.js";
-import { describe, expect, it, vi } from "vitest";
-import { createHostApi } from "../../host/api";
-import { createHostState } from "../../host/state";
-import type { HostModule, PixiModule, RendererCtx } from "../../types";
+import { describe, expect, it } from "vitest";
 import { BUDGET, NOISE } from "./budgets";
 import { bytesPerCall } from "./fixtures";
+import { realHostWithState } from "./pool-close.fixture";
 
 // ---------------------------------------------------------------------------
 // Perf: the frame after a pool trim that held a target a shader still binds (F187). `afterFrame` looks at each held
-// target every frame until its bind group lets go; that look allocates nothing.
+// target every frame until its bind group lets go; that look allocates nothing. The frames that carry the close flag
+// of a window (F255), and the write that sets it, allocate nothing either.
 // ---------------------------------------------------------------------------
-
-/**
- * Removes nothing: the test host installs no pass counting.
- */
-function uninstallNothing(): void {
-  // Nothing was installed.
-}
-
-/**
- * A ready host over the real Pixi module, its pool trim on.
- *
- * @returns The host module.
- */
-function realHost(): HostModule {
-  const state = createHostState();
-
-  state.pixi = pixi as unknown as PixiModule;
-  state.app = { renderer: { texture: { managedTextures: [] } } } as never;
-  state.ready = true;
-
-  const ctx = {
-    config: { poolTrim: { restMs: 1000, aboveMb: 16 } },
-    state: { host: state },
-    deps: { clock: { now: () => 0 } },
-    log: { debug: vi.fn(), warn: vi.fn(), error: vi.fn() }
-  } as unknown as RendererCtx;
-
-  return createHostApi(ctx, { installCounting: undefined, installPasses: () => uninstallNothing });
-}
 
 describe("the frame after a trim held a bound target (F187)", () => {
   it("allocates nothing while the target stays bound", () => {
-    const host = realHost();
+    const { host } = realHostWithState();
     const texture = pixi.TexturePool.getOptimalTexture({ width: 64, height: 64, resolution: 1 });
     const group = new pixi.BindGroup({ 0: texture.source });
 
@@ -54,5 +24,35 @@ describe("the frame after a trim held a bound target (F187)", () => {
     );
     expect(texture.source.destroyed).toBe(false);
     group.destroy();
+  });
+});
+
+describe("the frames that carry the close flag of a window (F255)", () => {
+  it("allocates nothing on a drawn frame with a close pending, nor without it", () => {
+    const { host, state } = realHostWithState();
+
+    host.afterFrame(true);
+    host.windowClosed();
+
+    expect(state.pool.closedAt).toBe(0);
+    expect(bytesPerCall(() => host.afterFrame(true))).toBeLessThanOrEqual(
+      BUDGET.poolClosedFrame + NOISE
+    );
+    // A drawn frame short of restMs after the close spends nothing.
+    expect(state.pool.closedAt).toBe(0);
+
+    const plain = realHostWithState();
+
+    expect(bytesPerCall(() => plain.host.afterFrame(true))).toBeLessThanOrEqual(
+      BUDGET.poolClosedFrame + NOISE
+    );
+  });
+
+  it("allocates nothing to note a close", () => {
+    const { host } = realHostWithState();
+
+    expect(bytesPerCall(() => host.windowClosed())).toBeLessThanOrEqual(
+      BUDGET.poolClosedFrame + NOISE
+    );
   });
 });

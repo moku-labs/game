@@ -28,7 +28,14 @@ function emptyWeakMap<Value>(): WeakMap<object, Value> {
  * @returns The pool branch of the host state.
  */
 export function createPoolState(): PoolState {
-  return { lastDrawnAt: undefined, sceneAt: undefined, restDone: false, baseline: 0, held: [] };
+  return {
+    lastDrawnAt: undefined,
+    sceneAt: undefined,
+    restDone: false,
+    closedAt: undefined,
+    baseline: 0,
+    held: []
+  };
 }
 
 /**

@@ -50,7 +50,14 @@ describe("renderer state", () => {
       marks: new WeakMap(),
       idle: new WeakSet(),
       pixelsFailed: false,
-      pool: { lastDrawnAt: undefined, sceneAt: undefined, restDone: false, baseline: 0, held: [] },
+      pool: {
+        lastDrawnAt: undefined,
+        sceneAt: undefined,
+        restDone: false,
+        closedAt: undefined,
+        baseline: 0,
+        held: []
+      },
       onTrim: []
     });
     expect(state.viewport.scale).toBe(1);

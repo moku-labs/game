@@ -950,7 +950,7 @@ localPoseOf(world.ecs, slot, { x: 90, y: 160, rotation: 0, scale: 0.5, pivot: { 
 | `onDemand` | `boolean` | `false` | Draw a frame only when something on the screen changed (see "Render on demand"). Off: every frame is drawn, as before. |
 | `monitor` | `{ budgetMs, frames, stillFrames?, stillMpx?, churnPerSecond?, churnSeconds?, churnAfterTrimMs?, sections? }` | `{ budgetMs: "rate", frames: 1024, stillFrames: 60, stillMpx: 0.25, churnPerSecond: 4, churnSeconds: 3, churnAfterTrimMs: 1000 }` | Agent builds: a frame over `budgetMs` is a spike (`"rate"`: one frame of the rate the loop can reach, the frame's rate or the display's when slower, 8.33 ms at 120 fps on a 120 Hz panel, 16.7 ms at 60 or on a 60 Hz panel); the ring keeps `frames` (64 to 16384), render passes 4x as many. The other keys are the thresholds of the `problem` rules (see "Problems") and `sections`, the sections a debug build starts with (see "Sections"); a key left out keeps its default, a section left out is on. |
 | `keptMb` | `number` | `64` | MiB the kept pictures may hold (see "Kept pictures"); the least recently drawn goes first when it is full. `0` keeps none. Not a finite number of at least 0 throws at `createApp`. |
-| `poolTrim` | `{ restMs, aboveMb } \| false` | `{ restMs: 1000, aboveMb: 16 }` | Gives back the render targets Pixi's pool keeps between frames: at rest, after a scene change, on a pause (see "Render targets and memory"). `false` keeps them until the app stops. Neither `false` nor two finite numbers of at least 0 throws at `createApp`. |
+| `poolTrim` | `{ restMs, aboveMb } \| false` | `{ restMs: 1000, aboveMb: 16 }` | Gives back the render targets Pixi's pool keeps between frames: at rest, `restMs` after a window closed (any growth), after a scene change, on a pause (see "Render targets and memory"). `false` keeps them until the app stops. Neither `false` nor two finite numbers of at least 0 throws at `createApp`. |
 | `warm` | `number` | `1` | Probe draws per drawn frame that create the GPU pipelines the game will need while it loads (see "Pipeline warm-up"). `0` turns the warm-up off. Not a whole number from 0 to 16 throws at `createApp`. |
 | `uploads` | `number` | `1` | Texture sources `sync.textures.upload` puts on the GPU per drawn frame (see "Uploading textures before they show"). One upload costs about 9 ms on a Galaxy A26 whatever its size, so the budget counts textures, not bytes. `0` turns the queue off: `upload` answers `false` and the first draw uploads, as before. Not a whole number from 0 to 8 throws at `createApp`. |
 | `shots` | `{ width, height, blur, keep? } \| undefined` | `undefined` | The size in texels (whole numbers from 1 to 512), the softness (sigma in reference units of the frame's width, finite, 0 or more, 0 is no blur) and the number of pictures `shots.take` keeps (a whole number of at least 1, 8 by default). `undefined`: no pipeline is made and `take` does nothing. A bad value throws at `createApp`. See "Shots of the frame". |
@@ -1233,7 +1233,8 @@ Pixi without the pool's buckets is trimmed with `TexturePool.clear(true)`, as be
 
 | Trim | When | Floor |
 |---|---|---|
-| rest | the screen drew nothing for `restMs` (`onDemand`'s skipped frames), once per rest | the targets grew by `aboveMb` MiB since the last trim |
+| rest | the screen drew nothing for `restMs` (`onDemand`'s skipped frames), once per rest | the targets grew by `aboveMb` MiB since the last trim; none for a rest after a window or overlay closed (below) |
+| window closed | `restMs` after a window or overlay closed, also while every frame is drawn; a second close moves the moment | none: whatever grew goes (reason `"rest"`) |
 | scene | `restMs` after a scene change (a new layer list from the scene), also while every frame is drawn; a second change moves the moment | `aboveMb` |
 | pause | `lifecycle:changed` with `paused` (the page in the background, a game's `pause()`) | none: whatever grew goes |
 
@@ -1245,6 +1246,18 @@ scene change judged not worth it is not looked at again until the next one. `poo
 touches the pool: exactly the behaviour before. `stats().textureMb` and `textureMbSplit.targets` show
 the drop; every trim logs `renderer:pool-trim` (debug) with its reason and the MiB freed, and an agent
 build writes a `pool-trim` event line (`{ reason, freedMb }`).
+
+**After a window closed (F255).** A window or overlay (an entity with `Overlay`) that is gone leaves its
+filter targets idle in the pool, often under `aboveMb`: on a Galaxy A26 a closed window left +9.8 MiB of
+targets and +33 MiB of Graphics memory that a rest never gave back, while a pause did. The moment `sync`
+drops the record of an overlay (the `"gone"` line of the `overlay` event; a warm window closes the same way,
+its view leaves with its exit and is despawned) it stamps the pool with the clock. `restMs` after the stamp,
+drawn frames or not (a ward that animates never rests; a rest that a scene change judged already is spent),
+the trim takes any growth since the last trim, like a pause, and spends the stamp. A later close moves the
+moment. The trim is a `"rest"` (the reasons of `PoolTrimDetail` are public and unchanged). Idle targets
+only: a target a bind group holds waits for its frame (F187), and a kept picture is a `host.keep` render
+texture, never in the pool. With no close, growth under `aboveMb` still waits as before. The stamp is a
+number write and a comparison in `afterFrame`: no allocation.
 
 What a trim costs: the next drawn frame that applies a filter takes new targets, only the ones it
 uses (one per filtered container on its stack, `effects.maxPasses` caps the applies). A render target
