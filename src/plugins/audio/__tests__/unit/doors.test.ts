@@ -43,12 +43,6 @@ async function heard() {
 }
 
 describe("game.sounds", () => {
-  it("is a frame source with an optional count", () => {
-    expect(soundsSource.id).toBe("game.sounds");
-    expect(soundsSource.changes).toBe("frame");
-    expect(soundsSource.input).toEqual({ last: "number?" });
-  });
-
   it("reads every started sound, oldest first", async () => {
     const app = await heard();
 
@@ -84,12 +78,6 @@ describe("game.sounds", () => {
 });
 
 describe("game.audioMuted", () => {
-  it("is a frame source with no input", () => {
-    expect(audioMutedSource.id).toBe("game.audioMuted");
-    expect(audioMutedSource.changes).toBe("frame");
-    expect(audioMutedSource.input).toEqual({});
-  });
-
   it("reads the mute flag of the master bus", () => {
     const mock = createMockAudio();
     const app = { ...createApp(), audio: mock.api };

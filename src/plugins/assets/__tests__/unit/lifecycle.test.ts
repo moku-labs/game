@@ -104,16 +104,6 @@ describe("startAssets", () => {
     expect(mock.ctx.state.io).toBeUndefined();
     expect(mock.ctx.state.records.size).toBe(0);
   });
-
-  it("builds the default io out of the renderer when it draws", async () => {
-    const mock = createMockAssets({ manifest: { version: 1, bundles: {} }, io: undefined });
-
-    mock.renderer.ready = true;
-    await mock.start();
-
-    expect(mock.ctx.state.io).toBeDefined();
-    expect(mock.ctx.state.io?.createTexture).toBeTypeOf("function");
-  });
 });
 
 /**

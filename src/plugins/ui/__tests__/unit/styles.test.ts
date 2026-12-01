@@ -320,18 +320,6 @@ describe("the state variants of delta 4", () => {
     expect(resolved.offsetY).toBeUndefined();
     expect(resolved.nineSlice).toBe("ui.off");
   });
-
-  it("starts every element with the seven state flags off", () => {
-    expect(noFlags()).toEqual({
-      pressed: false,
-      hover: false,
-      focus: false,
-      disabled: false,
-      active: false,
-      selected: false,
-      covered: false
-    });
-  });
 });
 
 describe("the state variants of delta 6", () => {

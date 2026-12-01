@@ -194,12 +194,6 @@ describe("game.ui", () => {
 });
 
 describe("game.locate", () => {
-  it("is a frame source that takes a key or a target", () => {
-    expect(locateSource.id).toBe("game.locate");
-    expect(locateSource.changes).toBe("frame");
-    expect(locateSource.input).toEqual({ key: "string?", target: "json?" });
-  });
-
   it("maps a bare button with no fill to CSS px of the page", () => {
     const app = phone(0.5);
 

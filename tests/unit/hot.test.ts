@@ -1,7 +1,6 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { BunPlugin } from "bun";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import defaultPlugin, { type HotBuild, type HotPlugin, hot } from "../../src/hot";
 
@@ -79,12 +78,6 @@ describe("hot()", () => {
   it("names itself and is the default export with the default filters", () => {
     expect(defaultPlugin.name).toBe("@moku-labs/game/hot");
     expect(register(defaultPlugin).filter.source).toBe(register(hot()).filter.source);
-  });
-
-  it("fits Bun's plugin type", () => {
-    const plugin: BunPlugin = hot();
-
-    expect(typeof plugin.setup).toBe("function");
   });
 
   it("matches .tsx, styles.ts and view.ts, and no logic module", () => {

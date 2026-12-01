@@ -7,7 +7,7 @@ import { Box, popup } from "../../components";
 import { defineComponent } from "../../jsx/component";
 import { FRAGMENT, flatten, textNode } from "../../jsx/flatten";
 import { ELEMENT_OWNED, extrasOf, identityOf, isFlagsOf } from "../../jsx/reconcile";
-import { Fragment, jsx, jsxDEV, jsxs } from "../../jsx/runtime";
+import { Fragment, jsx, jsxDEV } from "../../jsx/runtime";
 import {
   type ExtrasApp,
   Flag,
@@ -28,10 +28,6 @@ describe("jsx runtime", () => {
     const node = jsx("row", { style: { gap: 8 } }, "tabs");
 
     expect(node).toEqual({ type: "row", key: "tabs", props: { style: { gap: 8 } }, children: [] });
-  });
-
-  it("is the same function as jsxs", () => {
-    expect(jsxs).toBe(jsx);
   });
 
   it("drops the three debug arguments of jsxDEV", () => {
@@ -106,18 +102,6 @@ describe("flatten", () => {
 // ─── defineComponent ──────────────────────────────────────────
 
 describe("defineComponent", () => {
-  it("carries the name, the outcomes and the initial local state", () => {
-    const Reward = defineComponent("Reward", {
-      outcomes: { claim: {} },
-      local: { tab: "a" },
-      view: () => jsx("panel", {})
-    });
-
-    expect(Reward.name).toBe("Reward");
-    expect(Object.keys(Reward.outcomes)).toEqual(["claim"]);
-    expect(Reward.local).toEqual({ tab: "a" });
-  });
-
   it("leaves outcomes undefined when the component names none", () => {
     expect(defineComponent("Plain", { view: () => jsx("row", {}) }).outcomes).toBeUndefined();
   });

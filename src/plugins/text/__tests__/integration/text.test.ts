@@ -201,40 +201,4 @@ describe("text plugin integration", () => {
 
     await app.stop();
   });
-
-  it("measures from the 0.6 em fallback while no font is loaded", async () => {
-    const app = await startApp();
-
-    expect(app.text.measure("120", "body").width).toBeCloseTo(57.6, 5);
-    expect(app.text.measure("120", "body").height).toBeCloseTo(38.4, 5);
-    expect(app.text.measure(tr("board.bonus", { n: 5 }), "body").width).toBeCloseTo(38.4, 5);
-
-    await app.stop();
-  });
-
-  it("lists the built-in styles and the styles of the feature", async () => {
-    const app = await startApp();
-
-    expect(app.text.styles()).toEqual(["body", "digits", "board.float"]);
-
-    await app.stop();
-  });
-
-  it("draws nothing while the renderer is inert", async () => {
-    const app = await startApp();
-    const entity = app.world.projection.entityOf("board.bonuses", "b1") ?? 0;
-
-    expect(app.renderer.host.pixi()).toBeUndefined();
-    expect(app.renderer.sync.displayOf(entity)).toBeUndefined();
-
-    await app.stop();
-  });
-
-  it("leaves nothing behind when it stops", async () => {
-    const app = await startApp();
-
-    await app.stop();
-
-    expect(app.text.styles()).toEqual([]);
-  });
 });

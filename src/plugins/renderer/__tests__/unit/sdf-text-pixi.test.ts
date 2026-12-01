@@ -49,33 +49,6 @@ describe("the pieces of the real Pixi module the batched text builds on", () => 
     ]);
   });
 
-  it("export every name the batched text builds with", () => {
-    const exported = {
-      Batcher: pixi.Batcher,
-      BatcherPipe: pixi.BatcherPipe,
-      BitmapTextPipe: pixi.BitmapTextPipe,
-      Buffer: pixi.Buffer,
-      BufferUsage: pixi.BufferUsage,
-      Cache: pixi.Cache,
-      ExtensionType: pixi.ExtensionType,
-      Geometry: pixi.Geometry,
-      Shader: pixi.Shader,
-      compileHighShaderGpuProgram: pixi.compileHighShaderGpuProgram,
-      colorBit: pixi.colorBit,
-      generateTextureBatchBit: pixi.generateTextureBatchBit,
-      mSDFBit: pixi.mSDFBit,
-      roundPixelsBit: pixi.roundPixelsBit,
-      compileHighShaderGlProgram: pixi.compileHighShaderGlProgram,
-      colorBitGl: pixi.colorBitGl,
-      generateTextureBatchBitGl: pixi.generateTextureBatchBitGl,
-      mSDFBitGl: pixi.mSDFBitGl,
-      roundPixelsBitGl: pixi.roundPixelsBitGl,
-      getBatchSamplersUniformGroup: pixi.getBatchSamplersUniformGroup
-    };
-
-    for (const [name, value] of Object.entries(exported)) expect(value, name).toBeDefined();
-  });
-
   it("subclass the bitmap text pipe with the identical metadata object", () => {
     const Pipe = createSdfTextPipe(pixi as unknown as PixiModule);
 

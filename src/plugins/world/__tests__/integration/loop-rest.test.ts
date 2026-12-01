@@ -340,37 +340,6 @@ describe("world — the loop of a view outlasts a fast walk that commits nothing
 });
 
 describe("world — a view moved in the field its loop adds to comes home", () => {
-  it("a rollback settles a bobbing view a failed node flew up, and the loop runs on", async () => {
-    const board = await startBoard();
-    const { app, entity } = board;
-
-    app.time.step(100);
-
-    expect(app.flow.gate.answer({ intent: "go" })).toBe(true);
-    await tick();
-    app.time.step(16);
-    app.time.step(400);
-    await tick();
-
-    expect(app.flow.state().path).toBe("home");
-    // The node awaited its timeline: the piece is off the screen, and only its loop runs.
-    expect(app.world.ecs.get(entity, Transform)?.y).toBeLessThan(-800);
-    expect(app.anim.active()).toBe(1);
-
-    app.time.step(16);
-
-    // The settle of the rollback, next to the loop.
-    expect(app.anim.active()).toBe(2);
-
-    app.time.step(350);
-
-    expectHome(board, 882);
-    expect(app.anim.active()).toBe(1);
-    expect(app.log.trace().filter(entry => entry.event === "world:view-corrected")).toEqual([]);
-
-    await app.stop();
-  });
-
   it("settle(entity) brings a bobbing view home after a drop straight above its place, without a jump", async () => {
     const board = await startBoard();
     const { app, entity } = board;

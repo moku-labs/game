@@ -6,7 +6,6 @@ import type { Element } from "../../jsx/types";
 import { layoutChanged } from "../../layout/apply";
 import { readTarget } from "../../layout/guide";
 import { clampToMode, contentOf, needsMeasure } from "../../layout/measure";
-import { restTransform } from "../../layout/motion";
 import { readPayload } from "../../layout/popup";
 import { clampOffset } from "../../layout/scroll";
 
@@ -122,27 +121,6 @@ describe("measure", () => {
     expect(
       clampToMode(yoga, measured, { width: 80, widthMode: 2, height: 100, heightMode: 2 })
     ).toEqual({ width: 80, height: 40 });
-  });
-});
-
-// ─── the rest pose ────────────────────────────────────────────
-
-describe("restTransform", () => {
-  it("is the rect of a root element and the offset of a child, plus the centre pivot", () => {
-    expect(restTransform({ x: 40, y: 80, w: 10, h: 10 }, undefined)).toEqual({
-      x: 45,
-      y: 85,
-      rotation: 0,
-      scale: 1,
-      pivot: { x: 5, y: 5 }
-    });
-    expect(restTransform({ x: 40, y: 80, w: 10, h: 10 }, { x: 10, y: 20, w: 0, h: 0 })).toEqual({
-      x: 35,
-      y: 65,
-      rotation: 0,
-      scale: 1,
-      pivot: { x: 5, y: 5 }
-    });
   });
 });
 

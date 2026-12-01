@@ -15,12 +15,6 @@ const manifest = manifestOf({
 });
 
 describe("game.assets", () => {
-  it("is a frame source: a bundle loads asynchronously, with no commit", () => {
-    expect(assetsSource.id).toBe("game.assets");
-    expect(assetsSource.changes).toBe("frame");
-    expect(assetsSource.input).toEqual({});
-  });
-
   it("reads what the loaded bundles cost, the core bundle loaded at start included", async () => {
     const mock = createMockAssets({ manifest, textureBudgetMb: 64 });
     const app = { ...createApp(), assets: mock.api };

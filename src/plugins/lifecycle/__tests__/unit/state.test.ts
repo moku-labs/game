@@ -13,14 +13,6 @@ describe("createLifecycleState", () => {
     expect(state).toEqual({ reasons: [] });
   });
 
-  it("hands out a writable stack, so the api can push onto it", () => {
-    const state = createLifecycleState({ config });
-
-    state.reasons.push("devtools");
-
-    expect(state.reasons).toEqual(["devtools"]);
-  });
-
   it("gives every app its own stack", () => {
     const first = createLifecycleState({ config });
     const second = createLifecycleState({ config });

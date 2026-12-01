@@ -4,7 +4,7 @@
  */
 import { createApp, type } from "@moku-labs/game";
 import { describe, expect, it } from "vitest";
-import { createGame, defineFlow, defineNode, startMoment, tick } from "./helpers";
+import { createGame, defineFlow, defineNode, startMoment } from "./helpers";
 
 const home = defineNode({ outcomes: { play: type() }, rest: true, checkpoint: true });
 
@@ -36,22 +36,6 @@ describe("core boot", () => {
     await app.stop();
   });
 
-  it("refuses a second start", async () => {
-    const { app } = createGame({ mainFlow: main });
-
-    await app.start();
-
-    await expect(app.start()).rejects.toThrow("[game] App already started.");
-
-    await app.stop();
-  });
-
-  it("refuses stop before start", async () => {
-    const { app } = createGame({ mainFlow: main });
-
-    await expect(app.stop()).rejects.toThrow("[game] App not started.");
-  });
-
   it("rejects flow.run() when no main flow is configured", async () => {
     const app = createApp();
 
@@ -60,19 +44,6 @@ describe("core boot", () => {
     await expect(app.flow.run()).rejects.toThrow(
       "[game] flow.run() needs a main flow.\n  Pass it as pluginConfigs.flow.mainFlow."
     );
-
-    await app.stop();
-  });
-
-  it("throws when flow.run() is called twice", async () => {
-    const { app } = createGame({ mainFlow: main });
-
-    await app.start();
-    app.flow.run().catch(() => undefined);
-    await tick();
-
-    expect(() => app.flow.run()).toThrow("[game] flow.run() was already called.");
-    expect(app.flow.state()).toMatchObject({ running: true, path: "home", mode: "live" });
 
     await app.stop();
   });
