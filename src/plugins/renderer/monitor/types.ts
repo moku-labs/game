@@ -5,7 +5,7 @@ import type { Json } from "../../model/types";
 import type * as Time from "../../time/types";
 import type { HostApi, HostInternal } from "../host/types";
 import type { KeptStats, SourceStats } from "../kept/types";
-import type { SyncApi, SyncInternal } from "../sync/types";
+import type { SyncApi, SyncInternal, WarmState } from "../sync/types";
 import type { DemandModule, KeptModule, PixiModule, RendererCtx } from "../types";
 import type { ViewportApi, ViewportInternal } from "../viewport/types";
 import type {
@@ -258,13 +258,22 @@ export const COST = {
 export const OWNER_SLOTS = 32;
 
 /**
- * One pipeline or program compile, or one shader module, a wrapper saw: its frame, its label (by reference), the CPU
- * time of the creation call, and where it happened: the pass of the frame, the filter kind and its owner. Not public.
+ * One pipeline or program compile, or one shader module, a wrapper saw: its frame, its label (by reference), its time,
+ * and where it happened: the pass of the frame, the filter kind and its owner. A WebGPU pipeline made in a frame waits
+ * for the GPU queue's answer (F258): its `ms` is the call's time until the queue says the frame's work is done. Not
+ * public.
  */
 export type CompileRecord = {
   frame: number;
   label: string | null;
+  /** The time the `shader` event sends: the GPU-queue wait of a pipeline made in a frame, else the call's time. */
   ms: number;
+  /** The page clock at the creation call: the start of the queue wait. */
+  started: number;
+  /** The CPU time of the creation call: `ms` while the wait is unknown, and when it never comes. */
+  callMs: number;
+  /** The GPU queue's answer is awaited: the `shader` events stop at this record until it lands or 2 s pass. */
+  pending: boolean;
   /** A WebGPU shader module, not a pipeline: not a compile of the frame's count. */
   module: boolean;
   /** The index of the pass of the frame it happened in; -1 before the first pass or outside a frame. */
@@ -288,6 +297,10 @@ export type CompileRing = {
   written: number;
   /** Records sent as `shader` events: the ones from `sent` to `written` wait for a flush with a listener. */
   sent: number;
+  /** The engine's own device while its queue can tell when a frame's work is done; `undefined` otherwise. */
+  device: GPUDevice | undefined;
+  /** The frame running now wrote a pending record: its end asks the queue once. */
+  waiting: boolean;
 };
 
 /**
@@ -433,6 +446,12 @@ export type MonitorSinks = {
   sections: number;
   /** The `SECTION` bits a switch asked for: they apply at the start of the next frame, so a frame is measured whole. */
   sectionsNext: number;
+  /** The warm-up step of the frame drew probes (F258): its pipelines are the warm-up's own, never late. */
+  probed: boolean;
+  /** The warm-up state of `sync`, handed over at attach: `renderer:late-pipeline` reads its counts and keys. */
+  warm: WarmState | undefined;
+  /** Whether the renderer can warm now, `sync.canWarm`, handed over at attach. */
+  canWarm: (() => boolean) | undefined;
 };
 
 /**
@@ -1054,6 +1073,14 @@ export type MonitorInternal = {
    * @param drawn - True when the render phase drew the frame.
    */
   end(drawn: boolean): void;
+
+  /**
+   * Notes whether the warm-up step of the frame drew probes, right after it ran (F258): a pipeline made in a frame
+   * without probes, once the warm-up is over, is warned as `renderer:late-pipeline` in an agent build.
+   *
+   * @param drew - True when the step drew a probe.
+   */
+  probed(drew: boolean): void;
 
   /**
    * Tells whether a capture waits for a drawn frame: the render phase then draws one.

@@ -448,6 +448,53 @@ describe("warm next: the motion gate (W2)", () => {
   });
 });
 
+describe("warm next: waiting() and building() (F258)", () => {
+  // Bug: the renderer holds its warm-up while a record waits under a motion; a flag that is true with no record
+  // waiting holds it for good, one that stays false lets the warm-up run through the dim's fade-in.
+  it("waiting() is true while a record is held under an owned motion, false once it is built, and false with no record", () => {
+    const { world } = gatedWorld([sheetSpec()]);
+
+    expect(world.api.projection.waiting()).toBe(false);
+
+    press(world);
+    world.frame(16);
+
+    expect(recordOf(world, SHEET)?.waiting).toBe(true);
+    expect(world.api.projection.waiting()).toBe(true);
+
+    settleFrames(world);
+    world.frame(16);
+
+    expect(heldOf(world, SHEET)).not.toBe(0);
+    expect(world.api.projection.waiting()).toBe(false);
+  });
+
+  // Bug: a record dropped while it waits stays in the count: the flag is true with nothing to build.
+  it("waiting() is false once the waiting record is unmounted", () => {
+    const { world } = gatedWorld([sheetSpec()]);
+
+    press(world);
+    world.frame(16);
+
+    expect(world.api.projection.waiting()).toBe(true);
+
+    world.api.projection.unmount([SHEET]);
+
+    expect(world.api.projection.waiting()).toBe(false);
+  });
+
+  // Bug: building() answers true for a warm window in work: the renderer takes the whole warm-up for a scene build.
+  it("building() is false while only a warm window builds", () => {
+    const { world, parts } = gatedWorld();
+
+    parts.done = false;
+    commit(world, { gate: "dim" });
+
+    expect(world.api.projection.left()).toBeLessThan(Number.POSITIVE_INFINITY);
+    expect(world.api.projection.building()).toBe(false);
+  });
+});
+
 describe("warm next: the keys (W4)", () => {
   // Bug: the open view's scrim takes the key of the dim's scrim while it is built: `entityOf` answers an element nobody
   // sees and a tap lands on nothing; or after the swap it still answers the dim's, which is gone.

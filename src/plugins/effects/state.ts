@@ -119,6 +119,6 @@ export function createEffectsState(): State {
     over: { particles: false, passes: 0, fullScreen: false },
     removers: [],
     diagnostics: { kinds: NO_KINDS, off: new Set<string>(), offList: NO_KINDS },
-    warm: { started: false, core: [], probes: [] }
+    warm: { started: false, core: [], probes: [], expectRelease: undefined }
   };
 }

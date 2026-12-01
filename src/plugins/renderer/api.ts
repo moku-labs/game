@@ -115,8 +115,8 @@ function exposeHost(host: HostModule): HostApi {
 }
 
 /**
- * Reduces the sync module to what `input`, `assets`, `effects`, the doors and a debugging game
- * call. There is no `layers` member: layers are declared by the scene, through
+ * Reduces the sync module to what `input`, `assets` (and its `ready`, through `warming`), `effects`, the doors and a
+ * debugging game call. There is no `layers` member: layers are declared by the scene, through
  * `world.projection.setLayers`.
  *
  * @param sync - The full sync module.
@@ -136,7 +136,8 @@ function exposeSync(sync: SyncModule): SyncApi {
     leave: sync.leave,
     renderPasses: sync.renderPasses,
     loopsHeld: sync.loopsHeld,
-    displayOf: sync.displayOf
+    displayOf: sync.displayOf,
+    warming: sync.warming
   };
 }
 

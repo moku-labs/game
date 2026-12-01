@@ -1108,26 +1108,39 @@ function answerNow(answer: Promise<boolean>): Promise<boolean | "pending"> {
  * @param ectx - Domain context of the effects plugin.
  * @param pixi - The module the renderer loaded.
  * @param run - The check run the hand-over belongs to: a run that stopped meanwhile hands nothing over.
+ * @param release - The renderer's hand-over token of this run (`sync.filters.expect`): closed on every way out, so
+ * `renderer.sync.warming()` ends with the probes and never waits for filters that will not come.
  * @returns Resolves when every probe was handed over.
  */
-async function handOver(ectx: EffectsCtx, pixi: PixiModule, run: number): Promise<void> {
+async function handOver(
+  ectx: EffectsCtx,
+  pixi: PixiModule,
+  run: number,
+  release: () => void
+): Promise<void> {
   const { warm } = ectx.state;
 
-  if (ectx.state.checks.run !== run || !warm.started) return;
+  try {
+    if (ectx.state.checks.run !== run || !warm.started) return;
 
-  const probes = probesOf(ectx, pixi);
-  const first = probes.next();
+    const probes = probesOf(ectx, pixi);
+    const first = probes.next();
 
-  if (first.done === true) return;
-  if ((await answerNow(handProbe(ectx, first.value))) === false) return;
-  if (ectx.state.checks.run !== run || !warm.started) return;
+    if (first.done === true) return;
+    if ((await answerNow(handProbe(ectx, first.value))) === false) return;
+    if (ectx.state.checks.run !== run || !warm.started) return;
 
-  for (const probe of probes) handProbe(ectx, probe);
+    for (const probe of probes) handProbe(ectx, probe);
+  } finally {
+    release();
+    if (warm.expectRelease === release) warm.expectRelease = undefined;
+  }
 }
 
 /**
- * Starts the warm-up hand-over at the first frame with a ready host (F4): notes the Pixi-core kinds, in registration
- * order, and, off the frame path, once every shader check of this run answered, hands the probes over.
+ * Starts the warm-up hand-over (F4, F258): notes the Pixi-core kinds, in registration order, opens the renderer's
+ * hand-over token before the checks, and, off the frame path, once every shader check of this run answered, hands the
+ * probes over and closes the token.
  *
  * @param ectx - Domain context of the effects plugin.
  * @param pixi - The module the renderer loaded.
@@ -1135,13 +1148,29 @@ async function handOver(ectx: EffectsCtx, pixi: PixiModule, run: number): Promis
 function startWarm(ectx: EffectsCtx, pixi: PixiModule): void {
   const { warm, checks } = ectx.state;
   const run = checks.run;
+  const release = ectx.deps.renderer.sync.filters.expect();
 
   warm.started = true;
   warm.core = [];
+  warm.expectRelease = release;
 
   for (const kind of ectx.state.kinds.values()) if (kind.source === "core") warm.core.push(kind.id);
 
-  checksSettled(ectx).then(() => handOver(ectx, pixi, run));
+  checksSettled(ectx).then(() => handOver(ectx, pixi, run, release));
+}
+
+/**
+ * Starts what the first drawn frame needs, once: the renderer's hand-over token and the warm-up, then the shader
+ * checks. `effects` calls it in `onStart` when the host is ready, the filter system on its first run otherwise; the
+ * `started` flags make the second call do nothing.
+ *
+ * @param ectx - Domain context of the effects plugin.
+ * @param pixi - The module the renderer loaded.
+ */
+export function startFilterWork(ectx: EffectsCtx, pixi: PixiModule): void {
+  // The token first: the checks may already be answering when the warm-up starts, and none may slip by it.
+  if (!ectx.state.warm.started) startWarm(ectx, pixi);
+  if (!ectx.state.checks.started) startChecks(ectx);
 }
 
 /**
@@ -1191,10 +1220,9 @@ export function createFilterSystem(ectx: EffectsCtx): AnySystem {
 
       if (pixi === undefined) return;
 
-      // The shader checks start at the first frame with a ready host, whatever is on screen.
-      if (!ectx.state.checks.started) startChecks(ectx);
-      // So does the warm-up: its probes go to the renderer once the checks settled.
-      if (!ectx.state.warm.started) startWarm(ectx, pixi);
+      // The checks and the warm-up start in `onStart` with a ready host; this is the fallback for a host that was not
+      // ready then (and for the checks, a node entry may have started them).
+      startFilterWork(ectx, pixi);
       if (ectx.state.checks.gl.length > 0) pollChecks(ectx);
 
       runSync(ectx, pixi);

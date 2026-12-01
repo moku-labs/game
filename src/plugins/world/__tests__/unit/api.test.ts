@@ -39,6 +39,7 @@ const ECS_INTERNALS = ["onOwnerLeft", "runPhase", "flush", "clearChanges", "clea
 const PROJECTION_MEMBERS = [
   "adopt",
   "build",
+  "building",
   "built",
   "causeOf",
   "commit",
@@ -70,7 +71,8 @@ const PROJECTION_MEMBERS = [
   "settle",
   "show",
   "unmount",
-  "viewOf"
+  "viewOf",
+  "waiting"
 ];
 
 const PROJECTION_INTERNALS = [

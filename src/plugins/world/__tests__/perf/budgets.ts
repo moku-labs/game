@@ -132,6 +132,10 @@ export const BUDGET = {
   warmNextPoll: 0,
   /** F202: the warm step under an owned motion with a closed sheet waiting: the walk that passes it over. New: 0 B. */
   warmWaitingWalk: 0,
+  /** F258: `projection.waiting()` over a warm record that waits under an owned motion: an index loop. New: 0 B. */
+  warmWaitingFlag: 0,
+  /** F258: `projection.building()` with a scene build running: one field read. New: 0 B. */
+  buildBuilding: 0,
   /** F202: `applyEntry` of a live key whose item is the same object, nothing warm. New: 0 B. */
   entrySame: 0,
   /** F202: the swap check of a live key with a new item, nothing warm: one size read. New: 0 B. */

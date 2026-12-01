@@ -520,6 +520,19 @@ export function createProjectionApi(ctx: WorldCtx, deps: ProjectionDeps): Projec
       return budget - (ctx.deps.clock.now() - state.frameStart);
     },
 
+    waiting: (): boolean => {
+      const list = state.warmList;
+      const count = list.length;
+
+      for (let index = 0; index < count; index += 1) {
+        if (list[index]?.waiting === true) return true;
+      }
+
+      return false;
+    },
+
+    building: (): boolean => state.building !== undefined,
+
     isBuilding: (entity: Entity): boolean =>
       state.building?.entities.has(entity) === true || state.warmHeld.has(entity),
 

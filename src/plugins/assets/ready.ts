@@ -2,8 +2,9 @@
  * @file assets plugin — a bundle ready to show. `warm` loads a bundle and puts its textures on the
  * GPU before a scene shows them (F60): on a Galaxy A26 the frame that showed 6 cold textures took
  * 55 ms, 8 ms once they were uploaded before. The `ready` effect lets a node rest on that work and
- * stay answerable (F52). A `ready` also waits for the warm view the world builds aside (F202): the
- * system `assets.ready` posts it once that build ended, reading one field a frame at rest. Otherwise
+ * stay answerable (F52). A `ready` also waits for the warm view the world builds aside (F202), for a warm
+ * record that waits under an owned motion (F268) and for the renderer's pipeline warm-up (F258): the
+ * system `assets.ready` posts it once those ended, reading one field a frame at rest. Otherwise
  * nothing here is on the frame path: one promise per bundle, and the inbox event is posted from a
  * promise.
  */
@@ -137,23 +138,49 @@ export function ageReadyWaiting(state: State): void {
 }
 
 /**
- * The longest a `ready` waits for a warm view in work once its bundles settled, in game-clock ms (F202): then it posts
- * anyway, so a build that never ends never holds a window.
+ * The longest a `ready` waits for a build in work (F202) or a waiting warm record (F268) once its bundles settled, in
+ * game-clock ms: then it posts anyway, so a build that never ends never holds a window. The cap applies only while the
+ * view does not rest, whatever `renderer.sync.warming()` says (the probes are paused during a build, so the warm-up
+ * cannot end then). Once the view rests, the wait for the warm-up has no cap: it always ends (drawn, failed, stopped).
  */
 export const READY_WARM_CAP_MS = 400;
 
 /**
- * Tells whether a warm view is in work for a `ready` to wait on: `world.projection.left()` is finite (a warm record
- * builds, or a scene build runs), and no capped post waived the wait.
+ * Tells whether the warm view is at rest: no build in work (`world.projection.left()` is infinite) and no warm record
+ * waiting under an owned motion (`world.projection.waiting()`, F268).
+ *
+ * @param ctx - Domain context of the plugin.
+ * @returns True when nothing is built or waits to be built.
+ */
+function viewRests(ctx: AssetsCtx): boolean {
+  const projection = ctx.deps.world.projection;
+
+  return projection.left() === Number.POSITIVE_INFINITY && !projection.waiting();
+}
+
+/**
+ * Tells whether a warm view is in work for a `ready` to wait on: a warm record builds, a scene build runs, or a record
+ * waits (the view does not rest), and no capped post waived the wait.
  *
  * @param ctx - Domain context of the plugin.
  * @returns True while the `ready` waits for the build too.
  */
 function warmInWork(ctx: AssetsCtx): boolean {
-  return (
-    ctx.state.readyWait !== "waived" &&
-    ctx.deps.world.projection.left() !== Number.POSITIVE_INFINITY
-  );
+  return ctx.state.readyWait !== "waived" && !viewRests(ctx);
+}
+
+/**
+ * Tells whether a live `ready` waits for something beyond its bundles: the warm view in work, or, once the view rests,
+ * the renderer's pipeline warm-up (F258). A waived build (the cap posted) is not waited for again, but the warm-up
+ * still is once the view rests.
+ *
+ * @param ctx - Domain context of the plugin.
+ * @returns True when the post of the `ready` is left to the system `assets.ready`.
+ */
+function warmPending(ctx: AssetsCtx): boolean {
+  if (warmInWork(ctx)) return true;
+
+  return viewRests(ctx) && ctx.deps.renderer.sync.warming();
 }
 
 /**
@@ -181,24 +208,26 @@ function postReady(ctx: AssetsCtx): void {
 }
 
 /**
- * The bundles a `ready` answered `false` for settled: it posts at once, or, in a live game with a warm view in work,
- * leaves the post to the system `assets.ready`.
+ * The bundles a `ready` answered `false` for settled: it posts at once, or, in a live game with a warm view in work or
+ * a warm-up running, leaves the post to the system `assets.ready`.
  *
  * @param ctx - Domain context of the plugin.
  * @param live - Whether the effect ran in live mode.
  * @param ask - The number `beginAsk` gave the ask.
  */
 function bundlesSettled(ctx: AssetsCtx, live: boolean, ask: number): void {
-  if (live && warmInWork(ctx)) waitForWarm(ctx.state, ask);
+  if (live && warmPending(ctx)) waitForWarm(ctx.state, ask);
   else settleAsk(ctx, ask);
 }
 
 /**
  * One frame of the system `assets.ready` (phase `sync`): with no wait it reads one field. A `ready` waiting for the
- * warm view in work posts once `left()` turns infinite (the record became ready, or was discarded, paused or dropped by
- * a scene build or a restore: every end of it counts), or `READY_WARM_CAP_MS` after its first frame, which waives the
- * wait until the build ends, so the re-ask goes on and nothing posts again. A waived wait ends when `left()` turns
- * infinite.
+ * warm view in work posts once the view rests (`left()` turns infinite and no record waits: the record became ready, or
+ * was discarded, paused or dropped by a scene build or a restore: every end of it counts) and the renderer's warm-up
+ * ended. Before the view rests the cap decides: `READY_WARM_CAP_MS` after its first frame it posts, whatever
+ * `warming()` says, and waives the wait until the view rests, so the re-ask goes on and nothing posts again. At rest
+ * with `warming()` true it keeps waiting with no cap and starts the cap again for a later build; the warm-up always
+ * ends. A waived wait ends when the view rests.
  *
  * @param ctx - Domain context of the plugin.
  * @param frame - What the system run gets: the frame's `Time`.
@@ -214,7 +243,7 @@ export function stepReady(
 
   if (wait === "none") return;
 
-  const rests = ctx.deps.world.projection.left() === Number.POSITIVE_INFINITY;
+  const rests = viewRests(ctx);
 
   if (wait === "waived") {
     if (rests) state.readyWait = "none";
@@ -223,6 +252,12 @@ export function stepReady(
   }
 
   if (rests) {
+    if (ctx.deps.renderer.sync.warming()) {
+      state.readySince = -1;
+
+      return;
+    }
+
     state.readyWait = "none";
     postReady(ctx);
 
@@ -241,11 +276,12 @@ export function stepReady(
 
 /**
  * The handler of the `ready` effect (F52). Headless it answers `true` before any name check, as the
- * `load` effect does. Every bundle there and no warm view in work: `true`, and nothing is posted.
- * Otherwise it starts the warm of each bundle that is not there, answers `false`, and posts
+ * `load` effect does. Every bundle there, no warm view in work and no pipeline warm-up running: `true`, and
+ * nothing is posted. Otherwise it starts the warm of each bundle that is not there, answers `false`, and posts
  * `{ type: "ready" }` into `flow.inbox` once all of them settled and, in live mode, the warm view in
- * work is built (F202: the open view of a gated window, built under its dim; at most
- * `READY_WARM_CAP_MS` later, see `stepReady`), for the rest this ask leads to only (F204,
+ * work is built (F202: the open view of a gated window, built under its dim, or a record that waits under an owned
+ * motion, F268; at most `READY_WARM_CAP_MS` later, see `stepReady`) and the renderer's pipeline warm-up ended (F258,
+ * with no cap once the view rests; `ready([])` waits for these alone), for the rest this ask leads to only (F204,
  * `settleAsk`): a `ready` nobody rests on would end the next wait at once. The posting does not
  * wait on the node's signal: the warm is shared work. A bundle it answers `false` for
  * is rested on (`readyWaiting`) until a `ready` finds it there: neither the budget nor the `"leave"`
@@ -254,7 +290,7 @@ export function stepReady(
  *
  * @param ctx - Domain context of the plugin.
  * @param bundles - The bundle names of the descriptor.
- * @param live - Whether the effect runs in live mode: a fast walk builds no warm view and waits for none.
+ * @param live - Whether the effect runs in live mode: a fast walk builds no warm view, runs no warm-up and waits for none.
  * @returns True when the node may go on, false when it should rest until the inbox event `ready`.
  * @throws {Error} When the manifest has no such bundle.
  */
@@ -276,7 +312,7 @@ export function answerReady(ctx: AssetsCtx, bundles: readonly string[], live = t
   }
 
   if (missing.length === 0) {
-    if (!live || !warmInWork(ctx)) return true;
+    if (!live || !warmPending(ctx)) return true;
 
     waitForWarm(state, beginAsk(ctx));
 
