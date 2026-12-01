@@ -299,6 +299,27 @@ describe("the kept Text of a text no change.Text hook watches", () => {
     expect(second[0]?.value).toMatchObject({ content: "Set 2 of 15" });
   });
 
+  // Bug caught (F251): the alpha of a text's style left out, so the text drew at full strength.
+  it("carries the alpha of the style, and 1 again once the style drops it", () => {
+    const element = textOf("Faded", { style: { alpha: 0.4 } });
+
+    expect(visualOf(element)[0]?.value).toMatchObject({ alpha: 0.4 });
+
+    element.style = {};
+
+    expect(visualOf(element)[0]?.value).toMatchObject({ alpha: 1 });
+  });
+
+  // Bug caught (F251): a text watched by a `change.Text` hook built its Text with no alpha, so the hook never saw one.
+  it("gives the alpha of the style to the Text a change.Text hook reads", () => {
+    const element = textOf("Faded", {
+      style: { alpha: 0.4 },
+      motion: { change: { Text: () => undefined } } as unknown as Element["motion"]
+    });
+
+    expect(visualOf(element)[0]?.value).toMatchObject({ alpha: 0.4 });
+  });
+
   // Bug caught: the box of a text that wrapped at its box, or the 0 of one that wrapped once, left out of the kept value.
   it("carries the laid-out width of a text that wraps at its box, and 0 once it fits", () => {
     const element = textOf("A long line", { measuredWidth: 150 });

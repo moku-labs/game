@@ -10,6 +10,7 @@ import type { FrameMeasure } from "../../time/types";
 import type { SystemTiming } from "../../world/types";
 import type { DemandReason } from "../demand/types";
 import { DEMAND_REASONS } from "../reasons";
+import { noteBootFrame } from "./boot";
 import { pageNow } from "./clock";
 import { commitEdges } from "./edges";
 import { annotateLongFrame, usedHeapBytes } from "./long-frames";
@@ -38,6 +39,7 @@ import {
   SECTION
 } from "./types";
 import { BYTES_PER_MB, cellF32, cellF64, cellU8, cellU16 } from "./units";
+import { noteUploadFrame } from "./uploads";
 
 /** A flush once a second of page clock. */
 const FLUSH_MS = 1000;
@@ -626,9 +628,9 @@ function commitSystems(pc: PerfCtx, slot: number): void {
 }
 
 /**
- * The end of the commit: the problem rules' run of the frame while `problems` is on (a lap of its own), the pending spike, the first drawn frame, a `display`
+ * The end of the commit: the problem rules' run of the frame while `problems` is on (a lap of its own), the pending spike, the first drawn frame, the two frame phases of the boot marks while they are watched, a `display`
  * event after a resize, a restore, a turn or a display rate `time` learned, and the frame closes, the next one starting
- * with clean flags. The last lap of the base.
+ * with clean flags and the upload ring told its number. The last lap of the base.
  *
  * @param pc - The perf context.
  * @param measure - What `time` measured of the frame.
@@ -654,6 +656,8 @@ function closeCommit(
     perf.firstDrawnAt = measure.at + measure.workMs;
     perf.firstDrawnFrame = measure.frame;
   }
+  // The boot marks' two frame phases (F260); once both are known, this one flag.
+  if (perf.boot.watching) noteBootFrame(perf, measure);
   if ((perf.flags & (CHANGED.resize | CHANGED.restore)) !== 0 || turned(pc) || retuned(pc)) {
     writeDisplay(pc);
   }
@@ -663,6 +667,9 @@ function closeCommit(
   perf.agentMs = 0;
   perf.frame = measure.frame + 1;
   sinks.inFrame = false;
+  if (sinks.uploads !== undefined) {
+    noteUploadFrame(sinks.uploads, perf.frame, !Number.isNaN(perf.firstDrawnFrame));
+  }
   lap(perf, COST.base);
 }
 

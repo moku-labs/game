@@ -4,6 +4,7 @@
  * classes write into, and the performance monitor of an agent build.
  */
 import type { MonitorConfig } from "../types";
+import { createBootMarks } from "./boot";
 import { PERF_GAP_BUCKETS } from "./log-types";
 import { createEventRing, createFrameRing } from "./ring";
 import { ALL_SECTIONS, bitsOf, switched } from "./sections";
@@ -24,6 +25,7 @@ import {
   type ProblemState,
   SECTIONS_ALL
 } from "./types";
+import { createUploadRing } from "./uploads";
 
 /** Compiles the compile ring keeps. */
 const COMPILE_SLOTS = 64;
@@ -226,6 +228,8 @@ export function createSinks(draws?: DrawCounter): MonitorSinks {
     filterOwner: 0,
     owners: createOwnerTable(),
     compiles: createCompileRing(),
+    uploads: undefined,
+    sourceKinds: undefined,
     passes: undefined,
     measuring: false,
     rebuildsWindow: 0,
@@ -248,6 +252,8 @@ export function createPerfState(config: Readonly<MonitorConfig>, sinks: MonitorS
 
   sinks.sections = bitsOf(sections);
   sinks.sectionsNext = sinks.sections;
+  // The uploads one by one (F260): an agent build alone makes the ring.
+  sinks.uploads = createUploadRing();
 
   return {
     budget: config.budgetMs,
@@ -290,6 +296,7 @@ export function createPerfState(config: Readonly<MonitorConfig>, sinks: MonitorS
     startup: undefined,
     firstDrawnAt: Number.NaN,
     firstDrawnFrame: Number.NaN,
+    boot: createBootMarks(),
     counts: createCountTable(),
     problems: createProblemState(config),
     timer: undefined,

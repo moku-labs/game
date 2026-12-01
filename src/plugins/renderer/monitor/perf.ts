@@ -7,6 +7,7 @@
  */
 import type { Json } from "../../model/types";
 import type { ThermalReading } from "../../time/types";
+import { noteBootPath } from "./boot";
 import { pageNow } from "./clock";
 import { commitFrame } from "./commit";
 import { attachCompileCounting } from "./compiles";
@@ -25,8 +26,8 @@ import { resetTicks } from "./ticks";
 import { MEASURE, type MonitorSinks, type PerfCtx, type PerfState } from "./types";
 
 /**
- * Notes the flow path of the frames from now on, interned once; a rest on a path other than the last rest path writes
- * an auto mark named by it.
+ * Notes the flow path of the frames from now on, interned once, and for the boot marks whether the flow rests at a gate;
+ * a rest on a path other than the last rest path writes an auto mark named by it.
  *
  * @param pc - The perf context.
  * @param path - The flow path.
@@ -36,6 +37,7 @@ export function notePath(pc: PerfCtx, path: string, rest: boolean): void {
   const { perf } = pc;
 
   perf.pathId = internPath(perf, path);
+  noteBootPath(perf.boot, rest);
 
   if (!rest || path === perf.restPath) return;
 
@@ -258,6 +260,7 @@ export function attachPerf(pc: PerfCtx): void {
   sinks.passes = undefined;
   sinks.filterKinds = ctx.state.sync.filterKinds;
   sinks.filterOwners = ctx.state.sync.filterOwners;
+  sinks.sourceKinds = ctx.state.host.marks;
 
   const counted = ctx.state.host.uninstallCounting !== undefined;
   const kind = pc.deps.host.kind();
@@ -311,6 +314,7 @@ export function stopPerf(perf: PerfState, sinks: MonitorSinks): void {
   sinks.passes = undefined;
   sinks.filterKinds = undefined;
   sinks.filterOwners = undefined;
+  sinks.sourceKinds = undefined;
   sinks.filterOwner = 0;
   sinks.inFrame = false;
   clearCounts(perf.counts);
