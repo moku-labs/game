@@ -389,12 +389,15 @@ async function switchTo(ctx: ScenesCtx, target: string, run: RunContext): Promis
 
 /**
  * Reads again what the mounted scene names, at a node that keeps it: a bundle it names now and
- * did not before is awaited, and `assets` learns the new list. Nothing is mounted again, nothing
- * is emitted and the loop is not woken. A scene without `bundles` is never re-read.
+ * did not before is awaited, and `assets` learns the new list. In live mode the node also waits,
+ * as a switch does, for the textures of the bundles newly named to reach the GPU (`untilWarmed`), so
+ * the frame that first draws them uploads nothing (F254); a bundle named before is not warmed again,
+ * a fast walk does not warm, and headless the warm answers at once. Nothing is mounted again,
+ * nothing is emitted and the loop is not woken. A scene without `bundles` is never re-read.
  *
  * @param ctx - Domain context of the plugin.
  * @param run - The runner's mode and signal.
- * @returns A promise that resolves once the new bundles are in, at once when nothing changed.
+ * @returns A promise that resolves once the new bundles are in and on the GPU, at once when nothing changed.
  * @throws {Error} Whatever `bundles` or a load threw.
  */
 async function reread(ctx: ScenesCtx, run: RunContext): Promise<void> {
@@ -410,6 +413,15 @@ async function reread(ctx: ScenesCtx, run: RunContext): Promise<void> {
   await untilAborted(ctx, named, run.signal);
 
   if (run.signal.aborted) return;
+
+  if (run.mode === "live") {
+    const fresh = named.filter(bundle => !state.named.includes(bundle));
+
+    await untilWarmed(ctx, fresh, run.signal);
+
+    // A stop answers a waiting upload instead of rejecting it; `stopScenes` clears `teardown`.
+    if (run.signal.aborted || state.teardown === undefined) return;
+  }
 
   state.named = named;
   ctx.deps.assets.sceneBundles(named);
