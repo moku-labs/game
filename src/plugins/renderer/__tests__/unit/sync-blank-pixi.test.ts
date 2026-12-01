@@ -252,6 +252,34 @@ describe("the fill of a blank (spec 26 R1.3a)", () => {
   });
 });
 
+describe("a clip turned off (dropClipped)", () => {
+  // Bug: the children went back to the wrapper with a for…of over the masked container's own list, which each
+  // `addChild` shrinks, so every other child stayed in the destroyed container, off the stage.
+  it("hangs every child of a clipping box back in its wrapper, in order", async () => {
+    const drawn = await started();
+    const box = drawn.spawn(
+      Transform({ x: 100, y: 100 }),
+      Shape({ w: 200, h: 200, fill: 0x22_22_22, clip: true })
+    );
+    const children = [childOf(drawn, box, 1), childOf(drawn, box, 2), childOf(drawn, box, 3)];
+
+    drawn.frames(2);
+    expect(viewOf(drawn, box).clipped).toBeDefined();
+
+    drawn.mock.world.ecs.set(box, Shape, { clip: false });
+    drawn.frames(2);
+
+    const wrapper = topOf(drawn, box);
+    const tops = children.map(child => topOf(drawn, child));
+
+    expect(viewOf(drawn, box).clipped).toBeUndefined();
+    expect(tops.map(top => top.parent === wrapper)).toEqual([true, true, true]);
+    expect(tops.map(top => wrapper.children.indexOf(top))).toEqual(
+      tops.map(top => wrapper.children.indexOf(top)).toSorted((a, b) => a - b)
+    );
+  });
+});
+
 describe("the holes of the prototype stay closed (spec 26 R1.3a, b)", () => {
   // Bug (hole 1): a childless blank is drawn, so Pixi runs its padded filter over an empty area every frame.
   it("runs no filter pass for a childless blank with a padded filter and a filter area", async () => {
