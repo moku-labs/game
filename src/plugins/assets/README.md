@@ -346,6 +346,34 @@ status, contentType })` is written and every waiter rejects with
 response had a `content-type`, it follows the status: `(200, text/html)`. An abort is not
 a failure and is never logged.
 
+### In the performance log of an agent build
+
+An agent build (`__MOKU_GAME_AGENT__`) writes each bundle load into `renderer.monitor` (F260). Every file the load
+fetches is one `bundle` event, written when the file is ready; a slice of an atlas page fetches nothing and has no line:
+
+```json
+{ "bundle": "ui", "action": "file", "key": "ui.panel", "kind": "image", "bytes": 48213, "fetchMs": 31.5,
+  "decodeMs": 9.25, "source": "network", "startT": 812.4, "boot": true }
+```
+
+| Field | What |
+|---|---|
+| `key` | The asset key; the page id for an atlas page; the font's key for a font's `.fnt` and for each of its pages; the URL for the manifest. |
+| `kind` | `"image"` (a loose picture, a font page), `"ktx2"` (the ASTC file of a marked picture), `"page"` (an atlas page), `"font"` (the `.fnt`), `"audio"`, `"json"` (the manifest: `bundle` is `null`). |
+| `bytes` | The size of the body read; for the manifest, the `decodedBodySize` of its resource timing entry, `null` without one. |
+| `fetchMs` | From the request to the body read; for the manifest, to its parsed JSON. |
+| `decodeMs` | The decode step: image decode and `createTexture`, or `readKtx2` and `createCompressedTexture`. `null` for a font (`text` parses and installs it later, at its first use), a sound (never decoded here) and the manifest. |
+| `source` | From the URL's `PerformanceResourceTiming`: `"cache"` when `transferSize` is 0 and `decodedBodySize` above 0, `"network"` when `transferSize` is above 0, else `null` (no entry, or a cross-origin file without timing). The page keeps 2000 resource entries from the first load on. |
+| `startT` | Page ms (`performance.now()`) at the request of the file. |
+| `boot` | Added by the monitor: `true` before the first drawn frame. |
+
+A KTX2 that did not load writes no line: its WebP's line follows. The bundle's own line (`action: "load"`) adds the
+files and bytes the load read, `ms` from the request until every file and page was ready, and `startT`, the page ms of
+the request: `{ bundle, action: "load", tier, mb, reason, files, bytes, ms, startT }`. Each texture a load makes gets
+its key as its source's `label` (the page id for a page), so the renderer's `upload` events name it. Once the `boot`
+tier is in, `bootTiers` marks the page `moku:assets-ready`, which the monitor writes as `boot:assets-ready`. Nothing of
+this runs in another build.
+
 ## Preload and budget
 
 The `flow:rest` hook marks the release (below), enforces the budget and rebuilds the background

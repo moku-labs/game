@@ -698,7 +698,11 @@ export type PerfLongFrameLine = PerfLine<"longFrame"> &
  * `{ on, off }`: the names of the sections on and off, in the order of `MONITOR_SECTIONS`; `"scale"` is a move of the
  * render scale of the adaptive frame rate, detail `{ from, to, reason, fps }`; `"scene:build"` is the start of a
  * scene built aside on a live switch (spec 31), detail `{ from, to }`, and the `"scene"` line of its commit carries
- * `buildFrames`, `buildMs` and the budget of a frame it ran with, `budgetMs`, too).
+ * `buildFrames`, `buildMs` and the budget of a frame it ran with, `budgetMs`, too; `"upload"` is also one texture
+ * upload of an agent build, detail `{ key, mb, ms, width, height, format, frame, boot }`, or `{ lost }` for the uploads
+ * a full ring dropped; `"bundle"` with `action: "file"` is one file of a bundle load, detail `{ bundle, action, key,
+ * kind, bytes, fetchMs, decodeMs, source, startT, boot }`, and the `action: "load"` line adds `files`, `bytes`, `ms`
+ * and `startT` (F260)).
  */
 export type PerfEventName =
   | "scene"
@@ -901,7 +905,9 @@ export type PerfEventLine = PerfLine<"event"> & {
 };
 
 /**
- * A mark: what follows has a name.
+ * A mark: what follows has a name. `auto` is true for the mark of a new rest path, and for the boot marks of an agent
+ * build (F260), each written once: `boot:page`, `boot:engine-start`, `boot:assets-ready`, `boot:first-scene-frame`,
+ * `boot:first-input`, whose `t` is the epoch of the phase.
  */
 export type PerfMarkLine = PerfLine<"mark"> & { label: string; auto: boolean };
 
