@@ -67,7 +67,10 @@ const DEFAULT_WIDTH = 390;
 /** The device scale when the setup names none. */
 const DEFAULT_SCALE = 2;
 
-/** How long the page may take to expose `game` and `doors`, and to stop loading, in milliseconds. */
+/**
+ * How long the page may take to expose `game` and `doors`, and to stop loading, in milliseconds; also the most real
+ * time a settle waits for a warm of the assets to load at a `ready` gate (F248).
+ */
 const READY_MS = 15_000;
 
 /**
@@ -498,7 +501,8 @@ async function checkpoint(play: Play, entry: CheckpointEntry, where: string): Pr
     test: test.name,
     where,
     settleFrames: run.settleFrames,
-    finish: entry.finish
+    finish: entry.finish,
+    readyMs: READY_MS
   });
 
   if (shot.screen === undefined) {
@@ -525,7 +529,7 @@ async function checkpoint(play: Play, entry: CheckpointEntry, where: string): Pr
 async function playSteps(play: Play, found: Map<string, PixelFound>): Promise<void> {
   const { test, run } = play;
   const repro = { ...test.start, route: [] };
-  const base = { test: test.name, settleFrames: run.settleFrames };
+  const base = { test: test.name, settleFrames: run.settleFrames, readyMs: READY_MS };
 
   if (run.verifyFrames)
     await callPage(play.page, pageVerify, { test: test.name, where: "the start" });

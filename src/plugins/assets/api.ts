@@ -20,6 +20,7 @@ import type {
   Texture,
   Usage
 } from "./types";
+import { shareWarming, warmingOf } from "./warming";
 
 /** The one message both refusals of `unload` carry. */
 const REFUSED = "assets: this bundle cannot be unloaded";
@@ -227,8 +228,7 @@ function usage(ctx: AssetsCtx): Usage {
  */
 export function createAssetsApi(ctx: KernelSlice): Api {
   const assets = withDeps(ctx);
-
-  return {
+  const api: Api = {
     load: (bundle: string): Promise<void> => loadBundle(assets, bundle, undefined, "request"),
     warm: (bundle: string): Promise<void> => warmBundle(assets, bundle),
     unload: (bundle: string): void => unload(assets, bundle),
@@ -244,4 +244,12 @@ export function createAssetsApi(ctx: KernelSlice): Api {
       add: (companion: BundleCompanion): (() => void) => addCompanion(ctx.state, companion)
     }
   };
+
+  // The dev source `game.warming` reads the warms of this app (F248). A positive branch: a release build's
+  // define folds it, and the reader leaves the bundle.
+  if (typeof __MOKU_GAME_DEV__ !== "undefined" && __MOKU_GAME_DEV__) {
+    shareWarming(api, () => warmingOf(ctx.state));
+  }
+
+  return api;
 }

@@ -605,7 +605,8 @@ preload, no event and no budget work.
 | `swap.ts` | The replace itself: `createSwap` (the handler behind `ui:hot-swap`), one bundle after another. |
 | `preload.ts` | `bundlesOfNode`, `neighbourhood`, the background queue. |
 | `budget.ts` | `usedMb`, `bundleKeys` (the frozen key list of a bundle), `pickVictim` (skips a drawn or reload-held bundle), `enforceBudget`, `unloadBundle` (it forgets the bundle's warm), `releaseAssets` (slices, then pages, then font pages), `releaseLeftBundles` (the release a rest marked), `nameSceneBundles`, `nameComingBundles`, `isHeld`, `featuresOnStack`, and `releaseSceneLeft` (the body of the system `assets.leave`). |
-| `inspect.ts` | The `game.assets` source of the `/inspect` door. |
+| `inspect.ts` | The `game.assets` and `game.warming` sources of the `/inspect` door. |
+| `warming.ts` | `warmingOf` (what the warms in flight of a state wait for), `shareWarming` (a dev build's API factory shares the reader, keyed by the API) and `readWarming` (the body of `game.warming`). |
 | `browser.ts` | The default io: the global `fetch`, `createImageBitmap`, `renderer.sync.textures` (`create`, `slice`, `destroy`). |
 | `scan/` | Build time only, reachable through `@moku-labs/game/assets`: the walk, the key rule, the image and font readers, the two emitters and the CLI. |
 | `scan/pack/` | Build time only: the production packer behind `--pack` (`pack`, `groups`, `layout`, `trim`, `encode`, `names`, `cache`, `copy`, `repeats`, `notes`). The only place that imports `sharp` and `maxrects-packer` (lint rule L11). |
@@ -986,6 +987,16 @@ and `importStrings`, and `scan/cli.ts` imports nothing from `i18n/`.
 `inspect.ts` holds `game.assets` (key `assets` in `sources`) of the editor's read door,
 `@moku-labs/game/inspect`, safe in a production build. No input. It reads `usage()` and is read
 again every frame (`changes: "frame"`), because a bundle loads without a model commit.
+
+`game.warming` (key `warming` in `sources`, F248) answers what the warms in flight still wait for:
+`{ loading, uploading, posting }`. `loading` names the bundles whose warm still loads (fetch, decode,
+companions: real time, no frame needed), `uploading` the bundles whose warm loaded and whose textures
+wait for `renderer.uploads` a drawn frame, both sorted by name; `posting` is true while a `ready`
+waits for the warm view in work before its post (F202). A gate that rests on `ready` takes its edge
+only once all three are empty. The pixel leg of `moku-game visual` reads it at every settle: it waits
+in real time while a warm loads and steps frames while one uploads or posts. Dev builds only: the
+API factory shares the reader behind `__MOKU_GAME_DEV__`, so a release build, like a game without
+assets, answers that nothing waits.
 
 ## Dependencies
 
