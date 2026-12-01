@@ -80,7 +80,7 @@ await fx(ready("ep01.memory")); // { kind: "ready", payload: { bundles: ["ep01.m
 |---|---|
 | Default | A feature or sub-feature without `assets.ts` has one bundle, named as the feature, tier `"feature"`, all files of `assets/`: `features/episodes/ep02/` gives the bundle `ep02`. A sub-feature with `strings/` and no file still has it (file-less), so its lazy strings travel with it. |
 | Names | A bundle name is the feature name, or starts with `feature.`. Anything else is a scanner error. A sub-feature's name is its inner folder name: `features/episodes/ep01/assets.ts` declares `ep01` and `ep01.*`, never `episodes.ep01`, and its parent cannot declare `ep01`. |
-| `release` | `"budget"` (the default, written as nothing) or `"leave"`: also unloaded at the next rest once its feature left, or once a scene that named it finished its exit (Preload and budget). `"leave"` on `boot` or `core` is a scanner error; any other value too. `defineBundles` copies it. |
+| `release` | `"budget"` (the default, written as nothing) or `"leave"`: also unloaded, by one of two paths (Preload and budget): a bundle a scene dropped goes once that scene's exit is over, also while its feature is on the stack (a `feature`-tier bundle waits for its feature); a bundle no scene named (warmed ahead) goes at a rest once its feature left the stack. `"leave"` on `boot` or `core` is a scanner error; any other value too. `defineBundles` copies it. |
 | `mipmaps` | `true` (every texture of the bundle) or globs relative to `assets/` (`["items/**"]`); a glob of one bundle marks its own files only, and a glob that matches no texture is a note. Any other value is a scanner error. A mipmapped texture is uploaded with its full chain, costs about a third more and stays loose in a pack. `defineBundles` copies the list. |
 | `astc` | `true` or globs relative to `assets/`, read like `mipmaps`: the pictures that also ship as ASTC 4×4 (a quarter of the GPU memory on a phone). Never an fx texture. A marked picture is always loose in a pack, gets a `.webp` and a `.ktx2`, and needs ARM astcenc to pack (or `--no-astc`); a device without ASTC loads its WebP. `defineBundles` copies the list. See "ASTC 4×4". |
 | `files` | A bundle with `files` takes the matching files out of the feature's default bundle. A file matched by two bundles is a scanner error naming both bundles. |
@@ -444,7 +444,9 @@ all: it is a leaving scene's, held while its elements play their exit (F51). The
 `assets.leave` of phase `sync` lets each loaded `"leave"` bundle of a leaving scene that nobody else
 holds go at the first `sync` that finds nothing carrying `Exiting`; there its feature on the stack
 holds only a `feature`-tier bundle, so a scene's bundle goes with its scene also while another scene
-of the same feature shows. It runs after the reconcile of
+of the same feature shows, a re-read of the same scene at a later node of its feature included. A
+bundle no scene ever named (warmed ahead through `assets.warm`) is not a leaving scene's: the rest
+path above holds it while its feature is on the stack. It runs after the reconcile of
 `layout`, so an exit that starts only in the frame after the switch (a root both scenes list, whose
 memory leaves when the state moves on) still holds the bundle (F51b); a scene that leaves with no
 exit lets it go in the frame after the switch. A fast walk marks nothing; a transit node marks
@@ -603,7 +605,8 @@ preload, no event and no budget work.
 | `swap.ts` | The replace itself: `createSwap` (the handler behind `ui:hot-swap`), one bundle after another. |
 | `preload.ts` | `bundlesOfNode`, `neighbourhood`, the background queue. |
 | `budget.ts` | `usedMb`, `bundleKeys` (the frozen key list of a bundle), `pickVictim` (skips a drawn or reload-held bundle), `enforceBudget`, `unloadBundle` (it forgets the bundle's warm), `releaseAssets` (slices, then pages, then font pages), `releaseLeftBundles` (the release a rest marked), `nameSceneBundles`, `nameComingBundles`, `isHeld`, `featuresOnStack`, and `releaseSceneLeft` (the body of the system `assets.leave`). |
-| `inspect.ts` | The `game.assets` source of the `/inspect` door. |
+| `inspect.ts` | The `game.assets` and `game.warming` sources of the `/inspect` door. |
+| `warming.ts` | `warmingOf` (what the warms in flight of a state wait for), `shareWarming` (a dev build's API factory shares the reader, keyed by the API) and `readWarming` (the body of `game.warming`). |
 | `browser.ts` | The default io: the global `fetch`, `createImageBitmap`, `renderer.sync.textures` (`create`, `slice`, `destroy`). |
 | `scan/` | Build time only, reachable through `@moku-labs/game/assets`: the walk, the key rule, the image and font readers, the two emitters and the CLI. |
 | `scan/pack/` | Build time only: the production packer behind `--pack` (`pack`, `groups`, `layout`, `trim`, `encode`, `names`, `cache`, `copy`, `repeats`, `notes`). The only place that imports `sharp` and `maxrects-packer` (lint rule L11). |
@@ -984,6 +987,16 @@ and `importStrings`, and `scan/cli.ts` imports nothing from `i18n/`.
 `inspect.ts` holds `game.assets` (key `assets` in `sources`) of the editor's read door,
 `@moku-labs/game/inspect`, safe in a production build. No input. It reads `usage()` and is read
 again every frame (`changes: "frame"`), because a bundle loads without a model commit.
+
+`game.warming` (key `warming` in `sources`, F248) answers what the warms in flight still wait for:
+`{ loading, uploading, posting }`. `loading` names the bundles whose warm still loads (fetch, decode,
+companions: real time, no frame needed), `uploading` the bundles whose warm loaded and whose textures
+wait for `renderer.uploads` a drawn frame, both sorted by name; `posting` is true while a `ready`
+waits for the warm view in work before its post (F202). A gate that rests on `ready` takes its edge
+only once all three are empty. The pixel leg of `moku-game visual` reads it at every settle: it waits
+in real time while a warm loads and steps frames while one uploads or posts. Dev builds only: the
+API factory shares the reader behind `__MOKU_GAME_DEV__`, so a release build, like a game without
+assets, answers that nothing waits.
 
 ## Dependencies
 

@@ -5,7 +5,7 @@
  * `/inspect` bundle carries no command.
  */
 import { timelinesSource } from "../../anim/inspect";
-import { assetsSource } from "../../assets/inspect";
+import { assetsSource, warmingSource } from "../../assets/inspect";
 import { audioMutedSource, soundsSource } from "../../audio/inspect";
 import { effectsSource, filtersSource } from "../../effects/inspect";
 import { modelSource } from "../../model/inspect";
@@ -60,5 +60,6 @@ export const sources = Object.freeze({
   diff: diffSource,
   schema: schemaSource,
   at: atSource,
-  timelines: timelinesSource
+  timelines: timelinesSource,
+  warming: warmingSource
 });

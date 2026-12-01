@@ -378,6 +378,159 @@ describe("pageStep while the leg holds the pause", () => {
   });
 });
 
+/** What the cold window of `coldWindow` did, and where its graph stands. */
+type ColdWindow = {
+  released: boolean;
+  uploadsLeft: number;
+  postIn: number;
+  steps: number;
+  stepsWhileLoading: number;
+  path: string;
+  gate: readonly string[];
+};
+
+/**
+ * Puts a page in which a window rests at its `ready` gate, `shop/wait` (F248). Its bundle loads in real time until the
+ * test sets `released`; its textures then go up in `uploads` stepped frames, and a post waiting for the warm view
+ * comes `postIn` stepped frames after that. The frame of the last of them posts `ready`, and the window opens at the
+ * gate `shop/close`. The doors read `game.warming` from that.
+ *
+ * @param uploads - The stepped frames the upload takes once the bundle loaded.
+ * @param postIn - The stepped frames the post of `ready` waits for the warm view after the upload.
+ * @returns What the page did, and the switch that ends the load.
+ */
+function coldWindow(uploads: number, postIn = 0): ColdWindow {
+  const page: ColdWindow = {
+    released: false,
+    uploadsLeft: uploads,
+    postIn,
+    steps: 0,
+    stepsWhileLoading: 0,
+    path: "shop/wait",
+    gate: ["ready"]
+  };
+  const warming = { id: "game.warming" };
+  /**
+   * Runs one stepped frame of the page: an upload, or a frame of the warm view, and the post on the last of them.
+   */
+  const frame = (): void => {
+    page.steps += 1;
+
+    if (!page.released) {
+      page.stepsWhileLoading += 1;
+    } else if (page.uploadsLeft > 0) {
+      page.uploadsLeft -= 1;
+    } else if (page.postIn > 0) {
+      page.postIn -= 1;
+    }
+
+    if (page.released && page.uploadsLeft === 0 && page.postIn === 0) {
+      page.path = "shop/close";
+      page.gate = ["close"];
+    }
+  };
+
+  vi.stubGlobal("game", {
+    flow: { state: () => ({ running: true, pending: { gate: page.gate }, path: page.path }) },
+    anim: { finishAll: () => {} },
+    renderer: { capture: () => Promise.resolve(undefined) }
+  });
+  vi.stubGlobal("doors", {
+    read: (_game: unknown, source: unknown) =>
+      source === warming
+        ? {
+            loading: page.released ? [] : ["shop"],
+            uploading: page.released && page.uploadsLeft > 0 ? ["shop"] : [],
+            posting: page.released && page.uploadsLeft === 0 && page.postIn > 0
+          }
+        : {},
+    run: (_game: unknown, command: { id: string }) => {
+      if (command.id === "game.step") frame();
+
+      return Promise.resolve({});
+    },
+    sources: { warming },
+    commands: { tap: { id: "game.tap" }, step: { id: "game.step" } }
+  });
+  vi.stubGlobal("requestAnimationFrame", (callback: (time: number) => void) => {
+    setTimeout(() => callback(0), 0);
+
+    return 0;
+  });
+
+  return page;
+}
+
+/**
+ * Waits real time, the browser's frames running.
+ *
+ * @param ms - How long.
+ * @returns A promise that settles after it.
+ */
+function realTime(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+/** The tap that opens the shop window, as the leg sends it. */
+const openShop = {
+  test: "shop",
+  where: "step 1 (tap)",
+  name: "tap" as const,
+  input: { key: "shop" },
+  settleFrames: 600
+};
+
+describe("the settle at the ready gate of a cold window (F248)", () => {
+  // Bug: the settle counted the graph settled as soon as the gate was set, with the window's bundle still loading;
+  // the `ready` post then landed inside whichever later step the disk, the cache and the CPU let it reach.
+  it("waits in real time with no frame stepped while the bundle loads, then steps until the gate takes its edge", async () => {
+    const page = coldWindow(2);
+    const seen = { done: false };
+    const answer = pageStep(openShop).then(found => {
+      seen.done = true;
+
+      return found;
+    });
+
+    await realTime(40);
+
+    expect(seen.done).toBe(false);
+    expect(page.steps).toBe(0);
+
+    page.released = true;
+
+    expect(await answer).toEqual({ ok: true, value: undefined });
+    expect(page.stepsWhileLoading).toBe(0);
+    expect(page.path).toBe("shop/close");
+    // Two frames of upload, then one frame more for the ui of the gate: the same count whenever the load ended.
+    expect(page.steps).toBe(3);
+  });
+
+  // Bug: the settle returned at a gate whose `ready` waits for the warm view (F202): the next step took the edge.
+  it("steps on while the post of ready waits for the warm view in work", async () => {
+    const page = coldWindow(0, 3);
+
+    page.released = true;
+
+    expect(await pageStep(openShop)).toEqual({ ok: true, value: undefined });
+    expect(page.path).toBe("shop/close");
+    expect(page.steps).toBe(4);
+  });
+
+  // Bug: a bundle that never loads (a file the dev server does not serve) holds the leg forever, or fails it with no
+  // name of what it waited for.
+  it("answers the error that names the bundle still loading after readyMs, with no frame stepped", async () => {
+    const page = coldWindow(2);
+
+    expect(await pageStep({ ...openShop, readyMs: 40 })).toEqual({
+      ok: false,
+      error:
+        '[game] Visual test "shop", step 1 (tap) did not settle: the warm of shop still loads after 0.04 s.\n  The graph stands at "shop/wait"; check that the dev server serves the files of shop.'
+    });
+    expect(page.steps).toBe(0);
+  });
+});
+
 describe("the check of skipped frames", () => {
   it("turns verifyFrames on, then fails the step after which the page logged a missed frame, with its line", async () => {
     const { app } = await pageGame();

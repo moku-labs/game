@@ -84,6 +84,7 @@ From `@moku-labs/game/inspect`. `Changes` is when `watch` reads the source again
 | `schema` | `game.schema` | none | frame | `world.ecs.schema()`: every component and tag the world met, sorted by name, with the JSON kind of each field |
 | `at` | `game.at` | `{ x: "number", y: "number" }` | frame | What lies under a page point in CSS px, topmost first: `[{ entity, owner, key, layer }]`. `[]` while the renderer is inert |
 | `timelines` | `game.timelines` | none | frame | `anim.timelines()`: `{ running, ended }`, the running timelines (`timeline`, `animation`, `startFrame`, `slots`, `entities`, `marks`) and the last 16 ended ones (`startFrame`, `endFrame`, `reason`), oldest first. Only in a game that composes `animPlugin` |
+| `warming` | `game.warming` | none | frame | What the warms of `assets` in flight wait for (F248): `{ loading, uploading, posting }`, the bundles whose warm still loads (real time), the bundles whose textures wait for the upload of drawn frames, sorted by name, and whether a `ready` waits for the warm view in work (F202). The pixel leg reads it at a `ready` gate. Dev builds only: a release build, like a game without `assets`, answers that nothing waits |
 
 ## Base commands
 

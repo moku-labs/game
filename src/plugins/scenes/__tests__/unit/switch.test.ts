@@ -759,6 +759,125 @@ describe("the re-read at a node of the mounted scene", () => {
     expect(mock.time.wakes).toBe(1);
   });
 
+  // Bug (F254): a re-read only loads the new bundle, so its textures upload inside Pixi's render, in the frame that
+  // first draws them (a 6 MiB panorama: 6 long frames at a memory cut).
+  it("warms only the bundle the re-read newly names, and opens the node once the warm answered", async () => {
+    const mock = wardMock();
+
+    await mock.enter({ scene: "ward" });
+    mock.assets.warm.calls.length = 0;
+    mock.model.set({}, { episode: "ep02" });
+
+    const warm = Promise.withResolvers<void>();
+    const settled = { done: false };
+
+    mock.assets.warm.gate = warm.promise;
+
+    const entering = mock.enter({ scene: "ward", rest: true }).then(() => {
+      settled.done = true;
+    });
+
+    await flush();
+
+    // "location" was named before and is not warmed again; "ep02" is new.
+    expect(mock.assets.warm.calls).toEqual(["ep02"]);
+    expect(settled.done).toBe(false);
+    expect(mock.state.named).toEqual(["location", "ep01"]);
+
+    warm.resolve();
+    await entering;
+
+    expect(mock.state.named).toEqual(["location", "ep02"]);
+    expect(mock.assets.named.at(-1)).toEqual(["location", "ep02"]);
+  });
+
+  // Bug (F254): a re-read that names nothing new warms again at every node.
+  it("does not warm at a node whose re-read names nothing new", async () => {
+    const mock = wardMock();
+
+    await mock.enter({ scene: "ward" });
+    mock.assets.warm.calls.length = 0;
+
+    await mock.enter({ rest: true });
+    mock.model.set({}, { episode: "ep02" });
+    await mock.enter({ rest: true });
+    mock.assets.warm.calls.length = 0;
+    await mock.enter({ rest: true });
+
+    expect(mock.assets.warm.calls).toEqual([]);
+  });
+
+  // Bug (F254): a restore (a fast walk) waits for uploads it never shows, as a fast switch would.
+  it("does not warm at a re-read of a fast rest node", async () => {
+    const mock = wardMock();
+
+    await mock.enter({ scene: "ward" });
+    mock.assets.warm.calls.length = 0;
+    mock.model.set({}, { episode: "ep02" });
+    mock.assets.warm.gate = new Promise<void>(() => undefined);
+    await mock.enter({ rest: true }, { mode: "fast" });
+
+    expect(mock.assets.warm.calls).toEqual([]);
+    expect(mock.state.named).toEqual(["location", "ep02"]);
+  });
+
+  // Bug (F254): a failed warm rolls the node back, though the bundle is loaded and its first draw uploads it.
+  it("warns on a re-read warm that fails and still takes the new list", async () => {
+    const mock = wardMock();
+    const error = new Error("unloaded");
+
+    await mock.enter({ scene: "ward" });
+    mock.model.set({}, { episode: "ep02" });
+    mock.assets.warm.gate = Promise.reject(error);
+    await mock.enter({ rest: true });
+
+    expect(mock.state.named).toEqual(["location", "ep02"]);
+    expect(mock.log.warn).toHaveBeenCalledWith(
+      "scenes: a bundle's textures were not uploaded before the switch",
+      { bundle: "ep02", error }
+    );
+  });
+
+  // Bug (F254): a node aborted while the new textures upload hangs, or learns a list whose bundles never arrived.
+  it("keeps the named list when the node is aborted during the re-read warm", async () => {
+    const mock = wardMock();
+    const controller = new AbortController();
+
+    await mock.enter({ scene: "ward" });
+    mock.model.set({}, { episode: "ep02" });
+    mock.assets.warm.gate = new Promise<void>(() => undefined);
+
+    const entering = mock.enter({ rest: true }, { signal: controller.signal });
+
+    await flush();
+    controller.abort();
+    await entering;
+
+    expect(mock.state.named).toEqual(["location", "ep01"]);
+    expect(mock.assets.named).toEqual([["location", "ep01"]]);
+  });
+
+  // Bug (F254): a stop answers the waiting warm, and the re-read writes into a stopped plugin.
+  it("takes no list when the plugin stopped while the re-read warm waited", async () => {
+    const mock = wardMock();
+
+    await mock.enter({ scene: "ward" });
+    mock.model.set({}, { episode: "ep02" });
+
+    const warm = Promise.withResolvers<void>();
+
+    mock.assets.warm.gate = warm.promise;
+
+    const entering = mock.enter({ rest: true });
+
+    await flush();
+    mock.stop();
+    warm.resolve();
+    await entering;
+
+    expect(mock.assets.named).toEqual([["location", "ep01"]]);
+  });
+
   // Bug: every node entry starts a load, and an in-flight load delays every node.
   it("loads nothing at a node of the mounted scene when bundles names the same list", async () => {
     const mock = wardMock();

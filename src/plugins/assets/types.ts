@@ -920,6 +920,28 @@ export type Usage = {
 };
 
 /**
+ * What the warms in flight still wait for, read through the dev source `game.warming` (F248). `loading`: the
+ * bundles whose warm still loads (fetch, decode, companions), which takes real time and no frame. `uploading`: the
+ * bundles whose warm loaded and waits for its textures to go to the GPU, one `renderer.uploads` batch per drawn frame.
+ * `posting`: a `ready` answered `false` and waits for the warm view in work before its post (F202), in later frames.
+ * Bundles are sorted by name.
+ *
+ * @example
+ * ```ts
+ * // A tap opened the shop window: its bundle is fetched, the board's textures wait for the next drawn frame.
+ * const warming: Warming = { loading: ["shop"], uploading: ["board"], posting: false };
+ * ```
+ */
+export type Warming = {
+  /** Bundles whose warm still loads: real time, no frame needed. */
+  loading: readonly string[];
+  /** Bundles whose warm loaded and waits for the upload of drawn frames. */
+  uploading: readonly string[];
+  /** A `ready` waits for the warm view in work before it posts (F202). */
+  posting: boolean;
+};
+
+/**
  * assets plugin events.
  *
  * @example
@@ -1256,9 +1278,11 @@ export type HotSwap = GlobalEvents["ui:hot-swap"];
 
 /**
  * When a bundle leaves besides the budget. `"budget"` (default): only the LRU unloads it when memory
- * runs out. `"leave"`: also unloaded at the next rest once no node of its feature is on the stack
- * and no mounted scene names it; a scene that named it and left holds it until its elements played
- * their exit, and it goes at the next phase `sync` after that.
+ * runs out. `"leave"`: also unloaded once nothing holds it, by one of two paths. A bundle a scene
+ * dropped (the mounted scene named it and stops naming it, at a switch or at a re-read) goes at the
+ * next phase `sync` after its elements played their exit, also while a node of its feature is on the
+ * stack; only a `feature`-tier bundle waits for its feature. A bundle no scene named (warmed ahead,
+ * loaded by hand) goes at a rest once no node of its feature is on the stack.
  *
  * @example
  * ```ts
