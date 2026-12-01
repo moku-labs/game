@@ -473,6 +473,94 @@ export function keptRestValue(
   return kept.record;
 }
 
+/**
+ * The fields of the visuals `visualOf` derives from the rect, all a moved element writes (F249), in one place: the size
+ * of a `Sprite` or a `NineSlice`, the `w` and `h` of a `Shape`, the `box` of a `Text`, and the `alpha` of an image
+ * while it is, or was, sized to nothing. The rest of a look depends on the style and the markup alone, which the render
+ * that changed them wrote, so a motion or a game's system that wrote one of them since keeps it: the clips, the arc's
+ * share and ends, the tint, the texture, the fit and the blend never depend on the rect.
+ */
+const MOVED_SIZE: readonly string[] = Object.freeze(["width", "height"]);
+const MOVED_SPRITE_HIDING: readonly string[] = Object.freeze(["width", "height", "alpha"]);
+const MOVED_SHAPE: readonly string[] = Object.freeze(["w", "h"]);
+const MOVED_TEXT: readonly string[] = Object.freeze(["box"]);
+
+/**
+ * The fields of a visual a moved element writes (F249): its size, or a text's box, and on an image sized to nothing now
+ * or before its move its alpha too, so it hides, and takes its style's alpha back once it has a size. Each answer is
+ * one frozen list of the module.
+ *
+ * @param element - The moved element, its rect and the one before it known.
+ * @param type - The component type of its visual.
+ * @returns The fields to write, or nothing for a visual ui does not draw: it is written whole.
+ */
+export function movedFieldsOf(
+  element: Element,
+  type: AnyComponentType
+): readonly string[] | undefined {
+  if (type === Shape) return MOVED_SHAPE;
+  if (type === NineSlice) return MOVED_SIZE;
+  if (type === Text) return MOVED_TEXT;
+  if (type !== Sprite) return undefined;
+
+  const { style } = element;
+  const hides = sizedToNothing(style, element.rect) || sizedToNothing(style, element.previous);
+
+  return hides ? MOVED_SPRITE_HIDING : MOVED_SIZE;
+}
+
+/**
+ * The patch of the fields of a value a moved element writes, read at once by the write it is passed to, which copies
+ * it (`ecs.set`): the fields of `fields` the value has and `owned` leaves to others, written into a record kept per
+ * component name. Fields that change get a new record.
+ *
+ * @param cache - The kept patches of moved writes, by component name.
+ * @param name - The component name.
+ * @param value - The component value the element carries now.
+ * @param fields - The fields a moved element writes (`movedFieldsOf`).
+ * @param owned - The fields left alone.
+ * @returns The fields to write, or nothing when none is left.
+ */
+export function keptMovedPatch(
+  cache: Map<string, KeptFields>,
+  name: string,
+  value: object,
+  fields: readonly string[],
+  owned: readonly string[]
+): object | undefined {
+  const values = value as Readonly<Record<string, unknown>>;
+  let kept = cache.get(name);
+  let slot = 0;
+  let same = kept !== undefined;
+
+  // Per moved write: `for…in` over the value, as `keptLivePatch` walks it: no key array, no new object while the fields
+  // stand.
+  for (const field in values) {
+    if (!fields.includes(field) || owned.includes(field)) continue;
+
+    same = writeSlot(kept, slot, field, values[field]) && same;
+    slot++;
+  }
+
+  if (slot === 0) return undefined;
+  if (same && kept !== undefined && slot === kept.names.length) return kept.record;
+
+  kept = keepFields(cache, name);
+
+  // `undefined` first: the record's shape then holds each field as any value, not as a double, so `ecs.set` copies the
+  // number the read above already boxed instead of boxing it again (16 B a field a write, measured).
+  for (const field in values) {
+    if (!fields.includes(field) || owned.includes(field)) continue;
+
+    kept.names.push(field);
+    kept.record[field] = undefined;
+  }
+
+  for (const field of kept.names) kept.record[field] = values[field];
+
+  return kept.record;
+}
+
 /** The sizes of a sprite ui leaves alone, by axis: one list each, never a new one. */
 const LEFT_NONE: readonly string[] = [];
 const LEFT_WIDTH: readonly string[] = ["width"];

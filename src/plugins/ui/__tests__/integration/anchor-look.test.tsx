@@ -1,0 +1,165 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { NineSlice, Sprite } from "../../../renderer/components";
+import { Box } from "../../components";
+import { type AnchorApp, entityOf, frames, mount, press, startAnchorApp } from "../anchor-app";
+
+// ---------------------------------------------------------------------------
+// Integration: what a moved element writes (F249). A solve or the anchor pass
+// that only moves or resizes a live element writes the fields its rect gives:
+// its size, and the alpha of an image sized to nothing. The rest of its look
+// was written by the render that made it, and what a motion or a game's system
+// wrote since stays. Real world, real Yoga, plain Bun, inert renderer: a glyph
+// of the fallback font is 19.2 u wide, rounded up to whole units by ui.
+// ---------------------------------------------------------------------------
+
+/** The hand on the counter's print: style alpha 0, raised to 0.9 by its loop. */
+const HAND = { projection: "counter", key: "hand" };
+
+/** The glow on the counter's print: style alpha 0.8, no motion. */
+const GLOW = { projection: "counter", key: "glow" };
+
+/** The nine-slice frame filling the anchor. */
+const FRAME = { projection: "counter", key: "frame" };
+
+/** The counter's print. */
+const PRINT = { projection: "counter", key: "print" };
+
+/** The app of the running test, stopped after it. */
+let running: AnchorApp | undefined;
+
+afterEach(async () => {
+  await running?.stop();
+  running = undefined;
+});
+
+/**
+ * Starts the fixture with the counter mounted, its print showing 9, after `count` frames.
+ *
+ * @param count - The frames to run after the mount.
+ * @returns The app.
+ */
+async function counter(count = 3): Promise<AnchorApp> {
+  running = await startAnchorApp();
+  mount(running, ["counter"]);
+  frames(running, count);
+
+  return running;
+}
+
+/**
+ * The stored `Sprite` of a keyed image, failing the test when it has none.
+ *
+ * @param app - The running app.
+ * @param target - The image.
+ * @returns Its `Sprite`.
+ */
+function spriteOf(app: AnchorApp, target: typeof HAND) {
+  const sprite = app.world.ecs.get(entityOf(app, target), Sprite);
+
+  if (sprite === undefined) throw new Error(`no Sprite on "${target.key}"`);
+
+  return sprite;
+}
+
+/**
+ * The `Box` of a keyed element.
+ *
+ * @param app - The running app.
+ * @param target - The element.
+ * @returns Its `Box`.
+ */
+function boxOf(app: AnchorApp, target: typeof HAND) {
+  return app.world.ecs.get(entityOf(app, target), Box) ?? { x: 0, y: 0, w: 0, h: 0 };
+}
+
+describe("an image on an anchor whose target resizes (F249)", () => {
+  it("keeps the alpha its loop raised while its size follows the new print", async () => {
+    // Bug caught (F249): the re-layout wrote the hand's whole Sprite from its style, alpha back to
+    // 0, and nothing raised it again: the tap hint vanished when the counter's print grew.
+    const app = await counter();
+
+    // The loop waits 400 ms, then raises the alpha in 100 ms.
+    frames(app, 40);
+    expect(spriteOf(app, HAND).alpha).toBeCloseTo(0.9);
+
+    const narrow = boxOf(app, PRINT).w;
+
+    press(app, "count-up", "counter");
+    frames(app, 3);
+
+    const print = boxOf(app, PRINT);
+    const hand = spriteOf(app, HAND);
+
+    expect(print.w).toBeGreaterThan(narrow);
+    expect(hand.alpha).toBeCloseTo(0.9);
+    expect(hand.width).toBe(print.w);
+    expect(hand.height).toBe(print.h);
+  });
+
+  it("gives an image with no hook its new size and keeps the alpha a system wrote", async () => {
+    // Bug caught: a moved write that skips the size leaves the glow at the print's old width; one
+    // that writes the whole look puts the system's alpha back to the style's.
+    const app = await counter();
+
+    app.world.ecs.set(entityOf(app, GLOW), Sprite, { alpha: 0.5 });
+    press(app, "count-up", "counter");
+    frames(app, 3);
+
+    const print = boxOf(app, PRINT);
+    const glow = spriteOf(app, GLOW);
+
+    expect(glow.width).toBe(print.w);
+    expect(glow.height).toBe(print.h);
+    expect(glow.alpha).toBe(0.5);
+  });
+
+  it("gives a nine-slice both sides of an anchor padded around the print", async () => {
+    // Bug caught: a moved write that drops a size field of the nine-slice leaves the frame at the
+    // height of the unpadded print.
+    const app = await counter();
+
+    press(app, "pad-up", "counter");
+    frames(app, 3);
+
+    const print = boxOf(app, PRINT);
+    const frame = app.world.ecs.get(entityOf(app, FRAME), NineSlice);
+
+    expect(frame?.width).toBe(print.w + 8);
+    expect(frame?.height).toBe(print.h + 8);
+  });
+
+  it("hides an image sized to nothing and gives it its style's alpha back once sized", async () => {
+    // Bug caught: a moved write without the alpha leaves an image sized to nothing drawn at its
+    // texture's size (a sprite of width 0 draws whole), or leaves it at alpha 0 once it has a size.
+    const app = await counter();
+
+    press(app, "count-none", "counter");
+    frames(app, 3);
+
+    expect(boxOf(app, GLOW).w).toBe(0);
+    expect(spriteOf(app, GLOW).alpha).toBe(0);
+
+    press(app, "count-up", "counter");
+    frames(app, 3);
+
+    const glow = spriteOf(app, GLOW);
+
+    expect(glow.width).toBe(boxOf(app, PRINT).w);
+    expect(glow.alpha).toBe(0.8);
+  });
+
+  it("writes the new alpha of a restyle that also resizes the image", async () => {
+    // Bug caught: a restyle whose size change moves the element loses its new alpha when the moved
+    // write is taken for the whole write of the render.
+    const app = await counter();
+
+    app.world.ecs.set(entityOf(app, GLOW), Sprite, { alpha: 0.5 });
+    press(app, "go-bright", "counter");
+    frames(app, 3);
+
+    const glow = spriteOf(app, GLOW);
+
+    expect(glow.width).toBe(Math.round(boxOf(app, PRINT).w / 2));
+    expect(glow.alpha).toBe(1);
+  });
+});
