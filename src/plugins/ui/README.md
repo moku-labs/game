@@ -61,7 +61,7 @@ component is set, so `changed()` names none of its components.
 | nothing | the comparison |
 | `style`, `state`, a pointer or focus flag, a covered root | its style is resolved again and its components are written. Its layout node is written and its root solves once when a rect may move, and for a new `style` prop |
 | `content` | its layout node is written and measured again, its root solves once, its components are written |
-| `bind`, `texture`, `name`, `fit`, `intent`, `payload`, `local`, `escape`, `components` | its components are written. No style pass, no solve |
+| `bind`, `texture`, `name`, `fit`, `detail`, `intent`, `payload`, `local`, `escape`, `components` | its components are written. No style pass, no solve |
 | `motion` | the element takes the new hooks for its next play. Nothing is written and a running tween goes on (F168); a `loop` that is really another one replaces the running one |
 | `hosts`, the props of a windowed `scroll`, the `snap`, `offset`, `glideMs`, `aim`, `jump` and `locked` of a `scroll`, the props of an `input`, the children | read at every render where they are used. The element itself is not written |
 | the viewport (size, orientation, safe area), a dev hot swap | every element is patched in full once: style, layout node, components |
@@ -91,7 +91,7 @@ draw adds 0 to both, solves nothing and sets no component.
 
 | Tag | Visual | Input |
 |---|---|---|
-| `image`, `icon` | `Sprite` at the rect, `fit` prop `"contain"` (default), `"cover"` or `"fill"`, `style.tint`, `style.alpha`, `style.blend`; a size its style states (`width`, `height`, or both edges of an absolute element) laid out at 0, alpha 0: it draws nothing and takes no tap (the renderer draws a sprite of width 0 at its texture's size), and its style's alpha comes back with a size; a style that states no size leaves it 0 by 0 at its own alpha, drawn as its `Sprite` says (its texture's size, or the size a game's own system writes; ui never writes that size again, so it survives a new viewport, a covered root and a restore, as does an axis the style does not state and the layout leaves at 0) | none |
+| `image`, `icon` | `Sprite` at the rect, `fit` prop `"contain"` (default), `"cover"` or `"fill"`, `detail` prop (see below), `style.tint`, `style.alpha`, `style.blend`; a size its style states (`width`, `height`, or both edges of an absolute element) laid out at 0, alpha 0: it draws nothing and takes no tap (the renderer draws a sprite of width 0 at its texture's size), and its style's alpha comes back with a size; a style that states no size leaves it 0 by 0 at its own alpha, drawn as its `Sprite` says (its texture's size, or the size a game's own system writes; ui never writes that size again, so it survives a new viewport, a covered root and a restore, as does an axis the style does not state and the layout leaves at 0) | none |
 | `text` | `Text`, at the `style.alpha` of its element style (1 without one; a `change.Text` hook sees it change); a string `style` is the text style key; `bind={bind(Counter, "value")}` shows a numeric field of a component the element carries (only `bind()` makes a bind) | none |
 | any other tag with `style.nineSlice` | `NineSlice` at the rect, `style.alpha`, `style.tint`, `style.debug`, `style.blend` | as below |
 | any other tag with `style.nineSlice` and `style.hollow: true` | the same `NineSlice` with `hollow: true`: the rim alone, the centre left unfilled; the hit box stays the whole rect | as below |
@@ -201,6 +201,22 @@ and does nothing on a rectangle, a shape or a text; no `lint()` rule reports tha
 ```tsx
 <image key="glow" texture="art.glow" style={{ blend: "screen", alpha: 0.8 }} />
 <button key="claim" intent="claim" style={{ nineSlice: "ui.button", is: { hover: { blend: "add" } } }} />
+```
+
+### Two sizes of one picture
+
+`image` and `icon` take `detail?: "small" | "large"`: which copy of a picture with two drawn sizes the element draws
+(spec 37; the game declares the two sizes with `drawn: { "items/*.png": [42, 128] }`, see the assets README). Without
+the prop the renderer picks by the size the element is drawn at rest (above 1.1 times the small size the large copy),
+and no `detail` field is written, so a game's describe and saved values stay as they were. The prop is written into
+`Sprite.detail`; removed from a live element (or from an element reused for a node without it), the `Sprite` is
+written whole without the field, back to the automatic pick. A key with one size ignores it. The large copy draws once
+its bundle `<bundle>@large` is loaded: a window names it in its scene's `bundles`, and the small copy stands in until
+it lands.
+
+```tsx
+// The item window always shows the sharp bow, whatever size its layout gives it.
+<image key="bow" texture={keys.items.bow} detail="large" style={{ width: 56, height: 56 }} />
 ```
 
 ## Extra components

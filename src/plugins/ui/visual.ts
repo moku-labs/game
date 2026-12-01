@@ -204,6 +204,37 @@ function blendOf(element: Element, blend: ResolvedStyle["blend"]): BlendField {
   return element.blended === true ? NORMAL_BLEND : NO_BLEND;
 }
 
+/** The detail field a sprite value is spread with: one field, or none. */
+type DetailField = Readonly<{ detail?: "small" | "large" }>;
+
+/** What an image without a `detail` prop spreads into its sprite: no field at all. */
+const NO_DETAIL: DetailField = Object.freeze({});
+
+/** What an image spreads while its `detail` prop names a copy, one frozen object per copy. */
+const DETAILS: Readonly<Record<"small" | "large", DetailField>> = Object.freeze({
+  small: Object.freeze({ detail: "small" }),
+  large: Object.freeze({ detail: "large" })
+});
+
+/**
+ * Which copy of a picture with two drawn sizes an image or an icon draws (spec 37): the `detail` prop while it names
+ * one, else no field, so the renderer picks and a game's describe and saved values stay as they were without it. The
+ * prop removed from a live element is written by `reconcile` as the whole sprite without the field (`dropsDetail`).
+ * Each answer is a frozen module constant: nothing is built.
+ *
+ * @param props - The props of the image or the icon.
+ * @returns `{ detail }`, or nothing.
+ * @example
+ * ```ts
+ * detailOf({ texture: "board.items.bow", detail: "large" }); // { detail: "large" }
+ * ```
+ */
+function detailOf(props: Record<string, unknown>): DetailField {
+  const detail = props.detail;
+
+  return detail === "small" || detail === "large" ? DETAILS[detail] : NO_DETAIL;
+}
+
 /**
  * The box a text wraps at: its laid-out width while it wraps at it, 0 once it fits again, so a
  * text that wrapped draws on one line, and no field on a text that never wrapped.
@@ -527,7 +558,7 @@ const WITH_STYLE: readonly string[] = ["style"];
 /**
  * The visual component of an element: a sprite for an image or an icon (at alpha 0 while its style
  * states a size the layout makes 0: the renderer draws a sprite of width 0 at its texture's size,
- * so the size alone cannot say "nothing"), the text for a text (in the key of `writtenKeyOf`, with
+ * so the size alone cannot say "nothing"; with the copy its `detail` prop names), the text for a text (in the key of `writtenKeyOf`, with
  * its laid-out width as the box a `"box"` style wraps at), the nine-slice of its style (outlined
  * when the style sets `debug`, its rim alone when it sets `hollow`; the sprite and the nine-slice
  * blended by the style's `blend`), or a rounded rectangle, a triangle with `shape: "triangle"`, its
@@ -562,7 +593,9 @@ export function visualOf(element: Element): AnyComponentValue[] {
         height: rect.h,
         fit: spriteFitOf(node.props),
         // Only on an image that blended once: a variant that made it glow never leaves it glowing after.
-        ...blendOf(element, style.blend)
+        ...blendOf(element, style.blend),
+        // Only while the prop names a copy: without it the renderer picks.
+        ...detailOf(node.props)
       })
     ];
   }

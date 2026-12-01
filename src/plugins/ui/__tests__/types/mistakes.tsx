@@ -191,3 +191,13 @@ export const anchorPadString = (
     pad="4"
   />
 );
+
+/** An image asking for a copy of a picture with two sizes that does not exist (spec 37). */
+export const wrongDetail = (
+  <image
+    key="detail"
+    texture="items.bow"
+    // @ts-expect-error — `detail` is "small" or "large".
+    detail="medium"
+  />
+);

@@ -17,6 +17,7 @@ import {
   Parent,
   Shape,
   Sprite,
+  type SpriteValue,
   Transform,
   type TransformValue
 } from "../../renderer/components";
@@ -201,7 +202,7 @@ const CONTENT_ROW_STYLE: Style = Object.freeze({ origin: "topLeft", direction: "
 
 /**
  * The props, besides `style`, `state`, `content` and `bind`, that a live element is written from:
- * `texture`, `name` and `fit` reach its visual, `intent`, `payload`, `point`, `local` and `escape`
+ * `texture`, `name`, `fit` and `detail` reach its visual, `intent`, `payload`, `point`, `local` and `escape`
  * its input, `components` its extras. `bind` reaches its visual too; `compare` reads it itself, once,
  * because it also says whether a text keeps its `Text`. Every other prop is read from the node where
  * it is used, at every patch: `hosts`, the props of a windowed scroll, the props of a text field,
@@ -212,6 +213,7 @@ const WRITTEN: readonly string[] = [
   "texture",
   "name",
   "fit",
+  "detail",
   "components",
   "intent",
   "payload",
@@ -1722,9 +1724,14 @@ export function createReconciler(
     // The look before, when it is one of this visual: a visual traded in has none to start from.
     const previous = look === undefined || look.type !== value.type ? true : look.value;
     const next = value.value;
-    // Written whole, as before F85: no hook can play, nothing to compare, or a value the entity lacks.
+    // Written whole, as before F85: no hook can play, nothing to compare, a value the entity lacks, or a sprite that
+    // drops its `detail` (a patch would keep it).
     const writesWhole =
-      !isHooked || previous === true || next === true || !ecs.has(element.entity, value.type);
+      !isHooked ||
+      previous === true ||
+      next === true ||
+      !ecs.has(element.entity, value.type) ||
+      dropsDetail(element.entity, value);
 
     if (writesWhole) {
       writeValue(element, value);
@@ -1767,6 +1774,37 @@ export function createReconciler(
   }
 
   /**
+   * Tells whether a value is the `Sprite` of an image whose `detail` prop was removed while the entity still carries
+   * `detail` (spec 37): a patch keeps the fields it leaves out, so the stored value is replaced, back to the renderer's
+   * pick. A live patch and an element reused for a node without the prop both meet it.
+   *
+   * @param entity - The element's entity.
+   * @param value - The value of this render.
+   * @returns True when the stored `Sprite` has `detail` and the new one has not.
+   */
+  function dropsDetail(entity: Entity, value: AnyComponentValue): boolean {
+    if (value.type !== Sprite || value.value === true) return false;
+
+    return ecs.get(entity, Sprite)?.detail !== undefined && !("detail" in value.value);
+  }
+
+  /**
+   * The stored `Sprite` of an element without its `detail`, this render's patch over it: the fields ui leaves alone (a
+   * size a game's system writes, F111) stay as the entity carries them.
+   *
+   * @param entity - The element's entity.
+   * @param patch - The fields this render writes.
+   * @returns The whole value to store.
+   */
+  function withoutDetail(entity: Entity, patch: Partial<SpriteValue>): SpriteValue {
+    // Once per removal of the prop: the stored fields but `detail`.
+    // eslint-disable-next-line sonarjs/no-unused-vars -- named only to leave it out of `kept`.
+    const { detail: _dropped, ...kept } = ecs.get(entity, Sprite) ?? Sprite.defaults;
+
+    return { ...kept, ...patch };
+  }
+
+  /**
    * The fields a write of the current pass leaves alone: those of `fieldsLeftAlone`, and on the
    * `Text` of a write with no new content in the markup its content, and its style too unless the
    * frame names another key for it (a style a named format answers always stays).
@@ -1791,7 +1829,8 @@ export function createReconciler(
   /**
    * Writes one visual or input value onto a live element: added when the entity lacks it, else
    * its fields patched, but never a tag or the state of a scroll, and never a field its type gives
-   * to a plugin. A `Tappable` that drops `point` is added again: it replaces the stored one whole.
+   * to a plugin. A `Tappable` that drops `point` is added again: it replaces the stored one whole. A `Sprite` that
+   * drops `detail` is stored whole without it, the fields left alone kept.
    *
    * @param element - The live element.
    * @param value - The value of this render.
@@ -1807,12 +1846,21 @@ export function createReconciler(
 
     const typeOwned = ecs.typeOf(value.type.componentName)?.owned ?? NO_OWNED;
     const owned = leftAlone(element, value.type, typeOwned);
-
-    ecs.set(
-      element.entity,
-      asHandle(value.type),
-      keptLivePatch(ctx.state.layout.livePatches, value.type.componentName, value.value, owned)
+    const patch = keptLivePatch(
+      ctx.state.layout.livePatches,
+      value.type.componentName,
+      value.value,
+      owned
     );
+
+    // A removed `detail`: the whole sprite without it, so the renderer picks again (spec 37).
+    if (dropsDetail(element.entity, value)) {
+      ecs.add(element.entity, { type: value.type, value: withoutDetail(element.entity, patch) });
+
+      return;
+    }
+
+    ecs.set(element.entity, asHandle(value.type), patch);
   }
 
   /**

@@ -1665,3 +1665,30 @@ export function setRestFixture(): () => void {
     setRest(entity, RestPose, REST_POSES[turn] ?? REST_POSES[0]);
   };
 }
+
+/**
+ * One `setRest` of a pose equal to the one recorded, then one `restOf`, as ui records the rest of an element at each
+ * layout and the renderer's pick of two sizes reads it (spec 37, T21): the frozen copy the first read made is handed
+ * out again.
+ *
+ * @returns One `setRest` and one `restOf`, and a check that the read handed out the first copy.
+ */
+export function equalRestFixture(): { call: () => void; sameCopy: () => boolean } {
+  const world = createMockWorld();
+  const entity = world.api.ecs.spawn(OWNER, [RestPose()]);
+  const { setRest, restOf } = world.api.projection;
+  const pose = REST_POSES[0];
+
+  setRest(entity, RestPose, pose);
+
+  const first = restOf(entity, RestPose);
+  let last = first;
+
+  return {
+    call: (): void => {
+      setRest(entity, RestPose, pose);
+      last = restOf(entity, RestPose);
+    },
+    sameCopy: (): boolean => first !== undefined && last === first
+  };
+}

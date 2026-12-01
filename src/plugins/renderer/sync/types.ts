@@ -9,7 +9,7 @@ import type {
   LayerSort,
   LayerSpec
 } from "../../world/types";
-import type { OverlayValue, ShapeValue, TransformValue } from "../components";
+import type { OverlayValue, ShapeValue, SpriteValue, TransformValue } from "../components";
 import type { DemandReason, Unseen } from "../demand/types";
 import type { HostApi, HostInternal } from "../host/types";
 import type { FilterCache, KeptState, RetakeWhy, WhyLive } from "../kept/types";
@@ -42,6 +42,7 @@ import type {
 import type { Point, ViewportApi, ViewportInternal } from "../viewport/types";
 import type { HiddenCtx, HiddenReason } from "./hidden";
 import type { ShapeViewClass } from "./shape-view";
+import type { SpriteLayout } from "./sizing";
 
 /**
  * Which component gave an entity its display object. `"adapter"` is a component a plugin above
@@ -156,6 +157,17 @@ export type View = {
   /** Name of the layer container the object hangs in, or `""` while it is parented. */
   layer: string;
   textureKey: string;
+  /**
+   * The key of the copy the view wants to draw (spec 37): `textureKey`, or for a `Sprite` of a picture with two drawn
+   * sizes the key of its large copy (`<k>#large`) when the pick chose it. The view is tracked under `textureKey` always
+   * and under this key too while it differs; it draws `textureKey` while this key answers nothing.
+   */
+  wantKey: string;
+  /**
+   * What the last pick of a `Sprite` view was for: its `detail`, or `"auto"` without one, so a write that changes it
+   * picks again. `""` while a pick is owed: a new view, a key that resolves again. Unread for any other view.
+   */
+  pickedFor: string;
   /** The container that holds this entity's children, created when it is first named a parent. */
   wrapper: PixiContainer | undefined;
   /** No provider answered: the view draws the 64x64 magenta square until a bundle arrives. */
@@ -323,7 +335,40 @@ export type CreateTextureOptions = {
    * });
    * ```
    */
-  pair?: { small: number; large: string };
+  pair?: Readonly<TexturePair>;
+};
+
+/**
+ * The pair of a small copy as `sync` keeps it: the small size in units of its longer side and the key of the large
+ * copy.
+ *
+ * @example
+ * ```ts
+ * const pair: TexturePair = { small: 42, large: "board.items.bow#large" };
+ * ```
+ */
+export type TexturePair = { small: number; large: string };
+
+/**
+ * What the pick of two sizes and a sprite write fill in place (spec 37), kept in the sync state so neither makes an
+ * object: the layout and the box of a pick, and the texture of the view's own key a write resolved for its pick with
+ * the key of the copy it draws.
+ *
+ * @example
+ * ```ts
+ * // Made once by the sync state; the pick lays out into `layout` and `box`, the write reads `drawnKey` after it.
+ * const scratch: PickScratch = { layout: createSpriteLayout(), box: { ...Sprite.defaults }, own: undefined, drawnKey: "" };
+ * ```
+ */
+export type PickScratch = {
+  /** The layout a pick lays the rest box out in. */
+  layout: SpriteLayout;
+  /** The rest box a pick lays out; its sizes start as fractions, so V8 keeps them as doubles. */
+  box: SpriteValue;
+  /** The texture of the view's own key, while the write that resolved it for its pick runs. */
+  own: PixiTexture | undefined;
+  /** The key of the copy the sprite write draws. */
+  drawnKey: string;
 };
 
 /**
@@ -458,7 +503,7 @@ export type TexturesApi = {
    * A texture from ASTC 4×4 levels, through Pixi's own `CompressedSource`. The level bytes are dropped after upload.
    *
    * @param file - Padded size, levels (largest first) and the content frame.
-   * @param options - `nine`, `size` and `drawn` as for `create`; `mips` is ignored, the chain is `file.levels`.
+   * @param options - `nine`, `size`, `drawn` and `pair` as for `create`; `mips` is ignored, the chain is `file.levels`.
    * @returns The texture; its source is marked as art.
    * @throws {Error} When the renderer does not draw.
    * @example
@@ -2622,6 +2667,13 @@ export type SyncState = {
    * of `create` and `slice` (dev builds of `assets` pass it). Weak: a destroyed texture's entry goes with it.
    */
   drawnLimits: WeakMap<PixiTexture, number>;
+  /**
+   * The small copy of each picture with two drawn sizes (spec 37): its small size in units of its longer side and the
+   * key of its large copy, from `CreateTextureOptions.pair`. Weak: a destroyed texture's entry goes with it.
+   */
+  pairs: WeakMap<PixiTexture, Readonly<TexturePair>>;
+  /** What the pick of two sizes and a sprite write fill in place (spec 37). */
+  pick: PickScratch;
   /** Keys the dev check of the drawn size already warned of, so one key warns once. */
   drawnWarned: Set<string>;
   /** The engine's clock, ms, from which the next dev check of the drawn size walks: once a second. */
