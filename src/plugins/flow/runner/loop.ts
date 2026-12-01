@@ -27,19 +27,17 @@ import { clearNode, dropBody, enterNode } from "./timing";
 import type { AnyFlow, AnyNode, Bookmark, Modules, SlotNode } from "./types";
 
 /**
- * Reads the moment a node is entered: the game clock its edge is journalled with. An agent build
- * also starts the page-clock time of the node's stay here. Inline and positive, as world's system
- * timing: Bun folds the guard under a production `define`, so a release bundle drops `timing.ts`.
+ * In an agent build, starts the page-clock time of the node's stay at the node's entry, before its
+ * `onEnter` stages. Inline and positive, as world's system timing: Bun folds the guard under a
+ * production `define`, so a release bundle drops `timing.ts`. The game-clock moment of the node is
+ * read later, after the stages, so it is not read here.
  *
  * @param ctx - Domain context of the flow plugin.
- * @returns The `clock.now()` moment of the entry.
  */
-function entryMoment(ctx: FlowCtx): number {
+function enterTiming(ctx: FlowCtx): void {
   if (typeof __MOKU_GAME_AGENT__ !== "undefined" && __MOKU_GAME_AGENT__) {
     enterNode(ctx.state.runner.timing);
   }
-
-  return ctx.deps.clock.now();
 }
 
 /**
@@ -75,9 +73,10 @@ function takeEvent(
 
 /**
  * Runs one node: wait for the pointer, the recovery the loop owes the safe node, `onEnter` stages,
- * open the transaction, derive the node's guide, produce the outcome, then commit on the edge or
- * recover. A `guide` that throws on entry fails the node before its gate opens or its body runs:
- * it is aborted with `"failed"`, as for a stage that throws.
+ * read the node's moment (`clock.now()`, once, after the stages), open the transaction, derive the
+ * node's guide, produce the outcome, then commit on the edge or recover. A `guide` that throws on
+ * entry fails the node before its gate opens or its body runs: it is aborted with `"failed"`, as for
+ * a stage that throws.
  *
  * @param ctx - Domain context of the flow plugin.
  * @param modules - Injected sibling APIs.
@@ -112,7 +111,7 @@ async function runNode(
 
   state.abort = abort;
 
-  const now = entryMoment(ctx);
+  enterTiming(ctx);
 
   try {
     await runEnterCallbacks(ctx, nodeInfo(path, location, node), abort.signal);
@@ -130,6 +129,9 @@ async function runNode(
     return handleFailure(ctx, modules, undefined, error, path, safe);
   }
 
+  // The scene stands now: a cold scene's load and build ran in the stages, so the node's moment,
+  // its body's `now` and its edge's journal entry are read after them, once.
+  const now = ctx.deps.clock.now();
   const step: Step = {
     location,
     node,

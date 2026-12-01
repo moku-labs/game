@@ -11,12 +11,17 @@ afterEach(() => {
 });
 
 describe("startAudio", () => {
-  it("registers the three fx handlers, none of them for fast mode", () => {
+  it("registers the four fx handlers, none of them for fast mode", () => {
     const mock = createMockAudio();
 
     mock.start();
 
-    expect(mock.flow.registered.map(entry => entry.kind)).toEqual(["sfx", "stopSfx", "music"]);
+    expect(mock.flow.registered.map(entry => entry.kind)).toEqual([
+      "sfx",
+      "stopSfx",
+      "music",
+      "cue"
+    ]);
     expect(mock.flow.registered.every(entry => entry.runInFast)).toBe(false);
   });
 
@@ -61,7 +66,7 @@ describe("startAudio", () => {
 });
 
 describe("stopAudio", () => {
-  it("removes the three handlers, the window listeners, and closes the context", async () => {
+  it("removes the four handlers, the window listeners, and closes the context", async () => {
     const fakeWindow = installFakeWindow();
     const context = createFakeContext();
     const mock = createMockAudio({ context });
@@ -69,7 +74,7 @@ describe("stopAudio", () => {
     mock.start();
     await mock.stop();
 
-    expect(mock.flow.removed).toEqual(["sfx", "stopSfx", "music"]);
+    expect(mock.flow.removed).toEqual(["sfx", "stopSfx", "music", "cue"]);
     expect(fakeWindow.listeners).toHaveLength(0);
     expect(context.closes).toBe(1);
     expect(mock.state.context).toBeUndefined();

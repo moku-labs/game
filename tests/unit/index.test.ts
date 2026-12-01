@@ -55,6 +55,7 @@ describe("root index", () => {
     expect(kit.play).toBe(engine.play);
     expect(kit.tr).toBe(engine.tr);
     expect(kit.music).toBe(engine.music);
+    expect(kit.cue).toBe(engine.cue);
     expect(kit.defineEmitter).toBe(engine.defineEmitter);
     expect(kit.Emitter).toBe(engine.Emitter);
     expect(kit.Displacement).toBe(engine.Displacement);
@@ -71,6 +72,7 @@ describe("root index", () => {
       "Overlay",
       "Sprite",
       "bind",
+      "cue",
       "defineAnimation",
       "defineBundles",
       "defineComponent",

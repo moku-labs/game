@@ -453,7 +453,7 @@ app.log.trace().filter(entry => entry.event === "flow:fx-cosmetic-failed");
 
 | Helper | `await fx(...)` resolves | Why |
 |---|---|---|
-| `schedule(moment)`, `guide(options)` | `void` | The handler returns nothing |
+| `schedule(moment?)`, `guide(options)` | `void` | The handler returns nothing |
 | `load(bundle)` | `Assets.LoadResult \| undefined` | `{ loaded, mb }` from `assets`; `undefined` in an app without `assets`, the app of `game.headless()` included |
 | `popup(component, props)` | `Answered<outcome names>` | The gate's answer, one of the component's outcomes, with `at`: `clock.now()` when the answer arrived, in live and fast mode, so `until = answer.at + 780`. A payload-less answer has no `payload` key |
 | `music(key)`, `sfx(key)`, `haptic(kind)`, `play(animation, slots)` | `void` | Cosmetic: nothing to read |
@@ -725,7 +725,7 @@ would never let `app.start()` resolve.
 
 | Event | Payload | When |
 |---|---|---|
-| `flow:edge` | `{ flow, node, outcome, payload, next, patches, index, now }` | After the commit of an edge. A slot emits its own `done` edge after its last contribution ended, also when it had none; each one is a journal entry. A contribution that exits an outcome its slot declares makes the slot emit its own edge of that outcome right after the contribution's last edge: `node` is the slot node, `outcome` the declared name, `payload` the contribution's. The recovery of the safe node is an edge too: `node` and `next` are the safe node, `outcome` is `"recover"`. |
+| `flow:edge` | `{ flow, node, outcome, payload, next, patches, index, now }` | After the commit of an edge. A slot emits its own `done` edge after its last contribution ended, also when it had none; each one is a journal entry. A contribution that exits an outcome its slot declares makes the slot emit its own edge of that outcome right after the contribution's last edge: `node` is the slot node, `outcome` the declared name, `payload` the contribution's. The recovery of the safe node is an edge too: `node` and `next` are the safe node, `outcome` is `"recover"`. `now` is the node's moment: `clock.now()` read once after the node's `onEnter` stages, the moment its scene stands; the body reads the same moment as `now`. |
 | `flow:rest` | `{ path, checkpoint }` | On entering a rest node, also one that starts a slot contribution (`"afterOrder/show"`). The save goes to the provider and `bookmark()` names this node. Also once when a bookmark is entered, for a transit node too: `path` is then no rest node and `checkpoint` is false. And once after the recovery of the safe node, before that node is entered. |
 | `flow:error` | `{ path, error, rolledBackTo, retry }` | After a rollback. The log has the same failure first, as the error entry `flow:error`. See [When a node fails](#when-a-node-fails). |
 
@@ -786,4 +786,4 @@ screen has something new to show, so the idle cap is lifted for it) and, in an a
 `agentClock()` at init, the page clock of the edge timer, `lifecycle` for the hook,
 `model` for the store and the `model:committed` hook that derives a node's guide again, `clock` for
 `now`, `onElapsed`, `poke` and the `schedule` effect. A node
-never touches the clock: it writes `await fx(schedule(rules.nextDue(player, tables)))`.
+never touches the clock: it writes `await fx(schedule(rules.nextDue(player, tables)))`, or `await fx(schedule())` to cancel the pending timer.

@@ -35,7 +35,9 @@ import type { AnyFlow, DefineNode, GameState, RunnerApi, RunnerState } from "./r
 export type Events = {
   /**
    * An edge was taken and its state committed. Also the recovery of the safe node: `node` and
-   * `next` are then the safe node and `outcome` is `"recover"`.
+   * `next` are then the safe node and `outcome` is `"recover"`. `now` is the node's moment,
+   * `clock.now()` read once after its `onEnter` stages (the moment its scene stands), the same one
+   * its body reads as `now`.
    */
   "flow:edge": {
     flow: string;
