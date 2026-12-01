@@ -63,8 +63,11 @@ export type PoolState = {
   sceneAt: number | undefined;
   /** A trim ran (or was judged not worth it) since the last drawn frame: one per rest. */
   restDone: boolean;
-  /** A window or overlay closed since the last trim: the next rest trims any growth, not only `aboveMb` (F255). */
-  closed: boolean;
+  /**
+   * Clock ms of a window or overlay that closed with no trim since (F255): `restMs` after it, drawn or not, the
+   * trim takes any growth, not only `aboveMb`.
+   */
+  closedAt: number | undefined;
   /**
    * Render-target bytes right after the last trim, less the held targets released since; 0 at start. Growth is
    * measured from here.
@@ -627,8 +630,9 @@ export type HostInternal = {
   sceneChanged(): void;
 
   /**
-   * Notes that a window or an overlay closed (F255): the first rest after it trims whatever the targets grew by since
-   * the last trim, below `aboveMb` too, like the trim of a pause. One boolean write; the trim of the rest spends it.
+   * Notes that a window or an overlay closed (F255): `restMs` after it, drawn frames or not, the policy trims whatever
+   * the targets grew by since the last trim, below `aboveMb` too, like the trim of a pause. A later close moves the
+   * moment. One number write; the trim spends it.
    */
   windowClosed(): void;
 

@@ -28,18 +28,18 @@ describe("the frame after a trim held a bound target (F187)", () => {
 });
 
 describe("the frames that carry the close flag of a window (F255)", () => {
-  it("allocates nothing on a drawn frame with the flag set, nor without it", () => {
+  it("allocates nothing on a drawn frame with a close pending, nor without it", () => {
     const { host, state } = realHostWithState();
 
     host.afterFrame(true);
     host.windowClosed();
 
-    expect(state.pool.closed).toBe(true);
+    expect(state.pool.closedAt).toBe(0);
     expect(bytesPerCall(() => host.afterFrame(true))).toBeLessThanOrEqual(
       BUDGET.poolClosedFrame + NOISE
     );
-    // Drawn frames never spend the flag: only the rest does.
-    expect(state.pool.closed).toBe(true);
+    // A drawn frame short of restMs after the close spends nothing.
+    expect(state.pool.closedAt).toBe(0);
 
     const plain = realHostWithState();
 

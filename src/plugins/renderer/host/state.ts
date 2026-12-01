@@ -32,7 +32,7 @@ export function createPoolState(): PoolState {
     lastDrawnAt: undefined,
     sceneAt: undefined,
     restDone: false,
-    closed: false,
+    closedAt: undefined,
     baseline: 0,
     held: []
   };

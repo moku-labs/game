@@ -255,16 +255,19 @@ describe("the pool trim after a window closed (F255)", () => {
     expect(rig.clears).toEqual([true]);
   });
 
-  it("a close waits for the rest: no trim while frames are drawn, and none when nothing grew", async () => {
+  it("a close trims restMs later even while every frame is drawn, not a millisecond before, and nothing when nothing grew", async () => {
     const rig = await startedPool();
 
     rig.idle(10);
     rig.frame(0, true);
     rig.mock.modules.host.windowClosed();
-    rig.frame(16, true);
-    rig.frame(2000, true);
+    rig.frame(999, true);
 
     expect(rig.clears).toEqual([]);
+
+    rig.frame(1000, true);
+
+    expect(rig.clears).toEqual([true]);
 
     const calm = await startedPool();
 

@@ -1,7 +1,7 @@
 /**
  * @file renderer/host — the pool trim (C14): gives back the idle render targets Pixi's global `TexturePool` keeps,
  * strictly between frames. A target a shader still binds waits for the frame that lets it go (F187). A trim runs at
- * rest, `restMs` after a scene change, on a pause, and at the first rest after a window closed (F255). The trim
+ * rest, `restMs` after a scene change, on a pause, and `restMs` after a window closed (F255). The trim
  * reaches the monitor of an agent build through the listeners it registers with `onTrim`, so this file never imports
  * the monitor (LEAD-FIXES-3 O24).
  */
@@ -23,8 +23,8 @@ function targetBytes(app: PixiApplication, kinds: SourceKinds): number {
 }
 
 /**
- * Which trim is due after a frame: a rest once the screen drew nothing for `restMs`, once per rest; else a scene
- * change `restMs` ago.
+ * Which trim is due after a frame: a rest once the screen drew nothing for `restMs`, once per rest; else `restMs` after
+ * a window closed (F255), drawn or not, which is a `"rest"` too; else a scene change `restMs` ago.
  *
  * @param pool - The pool branch of the host state.
  * @param config - The trim config.
@@ -45,6 +45,9 @@ function dueReason(
     now - pool.lastDrawnAt >= config.restMs;
 
   if (rested) return "rest";
+
+  // A window that closed: its idle targets go a second later, also while every frame is drawn (a ward that animates).
+  if (pool.closedAt !== undefined && now - pool.closedAt >= config.restMs) return "rest";
 
   return pool.sceneAt !== undefined && now - pool.sceneAt >= config.restMs ? "scene" : undefined;
 }
@@ -144,7 +147,7 @@ export function trimPool(ctx: RendererCtx, reason: TrimReason): number {
 
   state.pool.baseline = after;
   state.pool.restDone = true;
-  state.pool.closed = false;
+  state.pool.closedAt = undefined;
   state.pool.sceneAt = undefined;
   ctx.log.debug("renderer:pool-trim", { reason, freedMb });
 
@@ -159,8 +162,8 @@ export function trimPool(ctx: RendererCtx, reason: TrimReason): number {
 /**
  * The trim policy after each frame, once the frame closed: a rest or a settled scene change trims when the targets
  * grew by `aboveMb` since the last trim; less is judged not worth it, and the rest or the scene change is done. The
- * first rest after a window or overlay closed (`windowClosed`) trims any growth, as a pause does (F255). One boolean
- * read on a frame where nothing is due.
+ * rest `restMs` after a window or overlay closed (`windowClosed`), drawn or not, trims any growth, as a pause
+ * does (F255). A few comparisons on a frame where nothing is due.
  *
  * @param ctx - Domain context of the renderer plugin.
  * @param drawn - True when the frame was drawn.
@@ -188,16 +191,16 @@ export function afterFrame(ctx: RendererCtx, drawn: boolean): void {
 
   if (due === undefined) return;
 
-  // The first rest after a window closed trims any growth (F255); every other trim waits for `aboveMb`.
-  const closed = pool.closed && due === "rest";
+  // A rest after a window closed trims any growth (F255); every other trim waits for `aboveMb`.
+  const closed = pool.closedAt !== undefined && due === "rest";
   const worth = closed ? 1 : config.aboveMb * BYTES_PER_MB;
 
   if (targetBytes(app, state) - pool.baseline < worth) {
     // One look per rest or scene change: a still screen does not walk the textures every frame.
     pool.restDone = true;
     pool.sceneAt = undefined;
-    // That rest was the one after the close: nothing grew, so there is nothing to give back.
-    if (closed) pool.closed = false;
+    // The close was judged: nothing grew, so there is nothing to give back.
+    if (closed) pool.closedAt = undefined;
 
     return;
   }
@@ -222,17 +225,14 @@ export function trimOnPause(ctx: RendererCtx): number {
 }
 
 /**
- * Remembers that a window or an overlay closed: the first rest after it trims any growth, below `aboveMb` too (F255).
- * The trim is logged and told to the listeners as a `"rest"` (the reason is public). A rest is judged even when the
- * close came with no drawn frame after the last one.
+ * Remembers that a window or an overlay closed: `restMs` after it, drawn frames or not, the policy trims any growth,
+ * below `aboveMb` too (F255). The trim is logged and told to the listeners as a `"rest"` (the reason is public). A
+ * later close moves the moment.
  *
  * @param ctx - Domain context of the renderer plugin.
  */
 export function windowClosed(ctx: RendererCtx): void {
-  const pool = ctx.state.host.pool;
-
-  pool.closed = true;
-  pool.restDone = false;
+  ctx.state.host.pool.closedAt = ctx.deps.clock.now();
 }
 
 /**
