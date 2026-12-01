@@ -1256,9 +1256,11 @@ export type HotSwap = GlobalEvents["ui:hot-swap"];
 
 /**
  * When a bundle leaves besides the budget. `"budget"` (default): only the LRU unloads it when memory
- * runs out. `"leave"`: also unloaded at the next rest once no node of its feature is on the stack
- * and no mounted scene names it; a scene that named it and left holds it until its elements played
- * their exit, and it goes at the next phase `sync` after that.
+ * runs out. `"leave"`: also unloaded once nothing holds it, by one of two paths. A bundle a scene
+ * dropped (the mounted scene named it and stops naming it, at a switch or at a re-read) goes at the
+ * next phase `sync` after its elements played their exit, also while a node of its feature is on the
+ * stack; only a `feature`-tier bundle waits for its feature. A bundle no scene named (warmed ahead,
+ * loaded by hand) goes at a rest once no node of its feature is on the stack.
  *
  * @example
  * ```ts
