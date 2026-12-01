@@ -199,10 +199,11 @@ export const BUDGET = {
    * before the fix and 1 896 B with the rect fields alone after it; after the other windows of the
    * file in the same run, 2 568 B before and 1 720 B after. Before the fix, one child at a time: the
    * image 952 B, the nine-slice 936 B, the rectangle 152 B; `visualOf` builds a new `Sprite` and a
-   * new `NineSlice` value at every write, while the `Shape` is kept (F244). The line keeps 4 B over
-   * the measure.
+   * new `NineSlice` value at every write, while the `Shape` is kept (F244). Rebased on two sizes 1b (#276, the sprite's
+   * `detail`), the whole file in one run: 2 584 B with the whole write, 2 024 B with the rect fields alone. The line keeps
+   * 6 B over the measure.
    */
-  movedWrite: 1900,
+  movedWrite: 2030,
   /**
    * F98 (change 2026-10-27-f99-f98-layout-guide): the system `ui.guide` over the guide of a rest
    * node standing on a world sprite: the target's root pose walked into the guide's kept pose, the
