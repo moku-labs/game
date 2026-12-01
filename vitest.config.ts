@@ -97,6 +97,10 @@ export default defineConfig({
     // The engine logs every warning of a test app through ctx.log. A passed test keeps them to
     // itself; a failed one prints them beside its error.
     silent: "passed-only",
+    // A hang still fails; a slow machine does not. With several sessions testing at once (load average 100–300) the 5 s
+    // default timed out 53 tests in one full run, each of them green alone in 0.5–4 s.
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
     projects: [
       {
         // An inline project inherits the root config only with `extends: true`.
