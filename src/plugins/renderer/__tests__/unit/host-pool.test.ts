@@ -232,6 +232,50 @@ describe("the pool trim: aboveMb", () => {
   });
 });
 
+describe("the pool trim after a window closed (F255)", () => {
+  it("the first rest after a close trims growth below aboveMb, as a rest; the next rest does not", async () => {
+    const rig = await startedPool();
+
+    rig.idle(10);
+    rig.frame(0, true);
+    rig.mock.modules.host.windowClosed();
+    rig.frame(1000, false);
+
+    expect(rig.clears).toEqual([true]);
+    expect(rig.mock.log.debug).toHaveBeenCalledWith("renderer:pool-trim", {
+      reason: "rest",
+      freedMb: 10
+    });
+
+    // The close was spent: growth under aboveMb waits again.
+    rig.idle(10);
+    rig.frame(1100, true);
+    rig.frame(2100, false);
+
+    expect(rig.clears).toEqual([true]);
+  });
+
+  it("a close waits for the rest: no trim while frames are drawn, and none when nothing grew", async () => {
+    const rig = await startedPool();
+
+    rig.idle(10);
+    rig.frame(0, true);
+    rig.mock.modules.host.windowClosed();
+    rig.frame(16, true);
+    rig.frame(2000, true);
+
+    expect(rig.clears).toEqual([]);
+
+    const calm = await startedPool();
+
+    calm.frame(0, true);
+    calm.mock.modules.host.windowClosed();
+    calm.frame(1000, false);
+
+    expect(calm.clears).toEqual([]);
+  });
+});
+
 describe("the pool trim on a pause", () => {
   it("a pause trims whatever grew, below aboveMb too", async () => {
     const rig = await startedPool();

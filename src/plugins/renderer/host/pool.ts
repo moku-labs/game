@@ -1,8 +1,9 @@
 /**
  * @file renderer/host — the pool trim (C14): gives back the idle render targets Pixi's global `TexturePool` keeps,
  * strictly between frames. A target a shader still binds waits for the frame that lets it go (F187). A trim runs at
- * rest, `restMs` after a scene change, and on a pause. The trim reaches the monitor of an agent build through the
- * listeners it registers with `onTrim`, so this file never imports the monitor (LEAD-FIXES-3 O24).
+ * rest, `restMs` after a scene change, on a pause, and at the first rest after a window closed (F255). The trim
+ * reaches the monitor of an agent build through the listeners it registers with `onTrim`, so this file never imports
+ * the monitor (LEAD-FIXES-3 O24).
  */
 import { BYTES_PER_MB, roundTo } from "../monitor/units";
 import type { PixiApplication, PixiModule, PixiTexture, PoolTrim, RendererCtx } from "../types";
@@ -143,6 +144,7 @@ export function trimPool(ctx: RendererCtx, reason: TrimReason): number {
 
   state.pool.baseline = after;
   state.pool.restDone = true;
+  state.pool.closed = false;
   state.pool.sceneAt = undefined;
   ctx.log.debug("renderer:pool-trim", { reason, freedMb });
 
@@ -156,7 +158,9 @@ export function trimPool(ctx: RendererCtx, reason: TrimReason): number {
 
 /**
  * The trim policy after each frame, once the frame closed: a rest or a settled scene change trims when the targets
- * grew by `aboveMb` since the last trim; less is judged not worth it, and the rest or the scene change is done.
+ * grew by `aboveMb` since the last trim; less is judged not worth it, and the rest or the scene change is done. The
+ * first rest after a window or overlay closed (`windowClosed`) trims any growth, as a pause does (F255). One boolean
+ * read on a frame where nothing is due.
  *
  * @param ctx - Domain context of the renderer plugin.
  * @param drawn - True when the frame was drawn.
@@ -184,10 +188,16 @@ export function afterFrame(ctx: RendererCtx, drawn: boolean): void {
 
   if (due === undefined) return;
 
-  if (targetBytes(app, state) - pool.baseline < config.aboveMb * BYTES_PER_MB) {
+  // The first rest after a window closed trims any growth (F255); every other trim waits for `aboveMb`.
+  const closed = pool.closed && due === "rest";
+  const worth = closed ? 1 : config.aboveMb * BYTES_PER_MB;
+
+  if (targetBytes(app, state) - pool.baseline < worth) {
     // One look per rest or scene change: a still screen does not walk the textures every frame.
     pool.restDone = true;
     pool.sceneAt = undefined;
+    // That rest was the one after the close: nothing grew, so there is nothing to give back.
+    if (closed) pool.closed = false;
 
     return;
   }
@@ -209,6 +219,20 @@ export function trimOnPause(ctx: RendererCtx): number {
   if (!state.ready || app === undefined) return 0;
 
   return targetBytes(app, state) > state.pool.baseline ? trimPool(ctx, "pause") : 0;
+}
+
+/**
+ * Remembers that a window or an overlay closed: the first rest after it trims any growth, below `aboveMb` too (F255).
+ * The trim is logged and told to the listeners as a `"rest"` (the reason is public). A rest is judged even when the
+ * close came with no drawn frame after the last one.
+ *
+ * @param ctx - Domain context of the renderer plugin.
+ */
+export function windowClosed(ctx: RendererCtx): void {
+  const pool = ctx.state.host.pool;
+
+  pool.closed = true;
+  pool.restDone = false;
 }
 
 /**

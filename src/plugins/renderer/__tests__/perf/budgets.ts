@@ -331,6 +331,8 @@ export const BUDGET = {
   // F187: new. `afterFrame` of a drawn frame while a trim holds a target a bind group still binds: one listener count
   // a held target, nothing made.
   poolHeldFrame: 0,
+  // F255: new. `afterFrame` while the close flag is set, drawn and at rest: one boolean read, nothing made.
+  poolClosedFrame: 0,
   // 2в: new. A wrapper of a parent view through the pool: reset in place, stored, taken back; no container made.
   wrapperPoolTrip: 0,
   // R1.3a: new. What a blank adds to a view's life: its container out of the wrapper pool, "empty" on and off, back
