@@ -204,6 +204,34 @@ describe("T10 (stage 2): the release of board@large (R5)", () => {
   });
 });
 
+describe("the release of a board@large whose owner stays on the budget", () => {
+  // Bug caught (0.15.197, the pairs lane): every `@large` left on the leave rule, so a window opened again over a
+  // budget bundle was cold, with its dim and its loader, though its small copies stayed.
+  it("keeps board@large through a close and the rest after it, as its owner", async () => {
+    const mock = createMockAssets({
+      manifest: {
+        version: 1,
+        bundles: {
+          board: { feature: "board", tier: "scene", mb: 0.282, files: [item("bow"), item("cup")] },
+          "board@large": { feature: "board", tier: "lazy", mb: 0, files: [] }
+        }
+      }
+    });
+
+    await mock.start();
+    mock.flow.graph = graphOf({ main: { board: { owner: "board", scene: "board", rest: true } } });
+    mock.flow.stack = [{ flow: "main", node: "board", input: 0 }];
+    await mock.api.load("board");
+    await mock.api.load("board@large");
+
+    // The window that drew the bow's large copy closed; the board draws its small copies.
+    mock.renderer.drawn = new Set(["board.items.bow", "board.items.cup"]);
+    releaseLeftBundles(mock.assetsCtx);
+
+    expect(mock.api.isLoaded("board@large")).toBe(true);
+  });
+});
+
 describe("T11: an empty packed board@large (R3, R5)", () => {
   // Bug caught: a pack that shrank nothing leaves board@large with no files, and its load never settles or warns.
   it("loads at once and warns nothing", async () => {

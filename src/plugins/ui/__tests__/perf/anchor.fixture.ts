@@ -8,6 +8,9 @@
 import { vi } from "vitest";
 import { Transform, type TransformValue } from "../../../renderer/components";
 import type { AnySystem, SystemContext } from "../../../world/types";
+import * as anchorModule from "../../anchor";
+import type { JsxModule } from "../../jsx/types";
+import type { UiCtx } from "../../types";
 import {
   createAnchorApp,
   entityOf,
@@ -27,6 +30,9 @@ const NO_FRAME = Object.freeze({}) as unknown as SystemContext;
 
 /** The two fractional places the piece moves between, one a call. */
 const PLACES = [512.25, 513.75] as const;
+
+/** What the anchor pass applies an element with. */
+type AnchoredJsx = Pick<JsxModule, "applyAnchored">;
 
 /** The started app, its pass, and the kinds of frame a window measures. */
 export type AnchorPerf = {
@@ -109,6 +115,69 @@ export async function startAnchorPerf(): Promise<AnchorPerf> {
   frames(app, 30);
 
   return stepsOf(app, pass);
+}
+
+/** The started app, and one step that moves the three children of the piece's anchor. */
+export type MovedPerf = { app: ReturnType<typeof createAnchorApp>; moving: Step };
+
+/** The two sides the children of the piece's anchor take in turn, one a call. */
+const SIDES = [64, 80] as const;
+
+/**
+ * Starts the fixture with the piece and an anchor on it holding an image, a filled rectangle and a
+ * nine-slice, and catches the module the anchor pass applies an element with. Its `moving` step
+ * gives each child the other of two square sizes in place, as the pass's relayout writes it, and
+ * applies it as a follow of the anchor's size does: each is a moved element, written again (F249).
+ *
+ * @returns The app and its step.
+ */
+export async function startMovedPerf(): Promise<MovedPerf> {
+  const caught: { ctx?: UiCtx; jsx?: AnchoredJsx } = {};
+  const create = anchorModule.createAnchorPass;
+
+  vi.spyOn(anchorModule, "createAnchorPass").mockImplementation((ctx, jsx) => {
+    caught.ctx = ctx;
+    caught.jsx = jsx;
+
+    return create(ctx, jsx);
+  });
+
+  const { app } = await startPass();
+  const { ctx, jsx } = caught;
+
+  if (ctx === undefined || jsx === undefined) throw new Error("perf: ui made no anchor pass");
+
+  mount(app, ["board.pieces", "pieceHand"]);
+  frames(app, 5);
+
+  const children = ["pieceImage", "pieceFill", "pieceFrame"].map(key => {
+    const element = ctx.state.jsx.elements.get(entityOf(app, { projection: "pieceHand", key }));
+
+    if (element === undefined) throw new Error(`perf: no element "${key}"`);
+
+    return element;
+  });
+  const at = { turn: 0 };
+
+  return {
+    app,
+    moving: (): void => {
+      at.turn = 1 - at.turn;
+
+      const side = SIDES[at.turn] ?? 0;
+
+      for (const element of children) {
+        const { rect, previous } = element;
+
+        previous.w = rect.w;
+        previous.h = rect.h;
+        rect.w = side;
+        rect.h = side;
+        element.moved = true;
+        jsx.applyAnchored(element, true);
+      }
+    }
+  };
 }
 
 /**
