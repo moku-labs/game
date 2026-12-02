@@ -270,6 +270,8 @@ export type AstcEntry = {
   contentWidth: number;
   contentHeight: number;
   levels: number[];
+  /** How the frames of an atlas page compare with its WebP (`--astc-try`); absent for a marked picture. */
+  frames?: Array<{ key: string; webp: number; astc: number }>;
 };
 
 /**
@@ -293,6 +295,34 @@ export function astcCacheKey(input: AstcKeyInput): string {
       mips: input.mips,
       scale: Math.round(input.scale * SCALE_PARTS) / SCALE_PARTS,
       members: [[input.key, input.source]]
+    })
+  );
+}
+
+/** What the cache key of one tried atlas page's KTX2 is computed from. */
+export type AstcPageKeyInput = {
+  /** The cache key of its group: the members, their sources and the layout follow from it. */
+  group: string;
+  /** Its place among the pages of the group. */
+  index: number;
+  /** The version of the ASTC encoder. */
+  encoder: string;
+};
+
+/**
+ * Computes the cache key of one tried atlas page's KTX2 and its comparison.
+ *
+ * @param input - The group, the place and the encoder.
+ * @returns The key.
+ */
+export function astcPageKey(input: AstcPageKeyInput): string {
+  return sha256(
+    JSON.stringify({
+      format: FORMAT,
+      kind: "astc-page",
+      group: input.group,
+      index: input.index,
+      astc: { encoder: input.encoder, preset: ASTC_PRESET, block: ASTC_BLOCK }
     })
   );
 }

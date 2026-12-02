@@ -270,13 +270,18 @@ function parseAtlasPages(value: unknown): readonly AtlasPage[] | undefined {
 
   return value
     .filter(entry => isRecord(entry))
-    .map(entry => ({
-      id: stringAt(entry, "id"),
-      path: stringAt(entry, "path"),
-      width: numberAt(entry, "width"),
-      height: numberAt(entry, "height"),
-      mb: numberAt(entry, "mb")
-    }))
+    .map(entry => {
+      const astc = parseAstc(entry.astc);
+
+      return {
+        id: stringAt(entry, "id"),
+        path: stringAt(entry, "path"),
+        width: numberAt(entry, "width"),
+        height: numberAt(entry, "height"),
+        mb: numberAt(entry, "mb"),
+        ...(typeof astc === "object" ? { astc } : {})
+      };
+    })
     .toSorted((left, right) => left.id.localeCompare(right.id));
 }
 

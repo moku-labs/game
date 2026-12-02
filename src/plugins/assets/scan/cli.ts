@@ -11,6 +11,7 @@ import { createBrandConsole } from "@moku-labs/common/cli";
 import type { Manifest, ManifestBundle } from "../types";
 import { CACHE_FOLDER } from "./pack/cache";
 import { type PackResult, packAssets } from "./pack/pack";
+import { ASTC_EDGE, type AstcTry } from "./pack/tried";
 import { applyOutputs, scanAssets } from "./scan";
 
 const MANIFEST_FILE = "manifest.json";
@@ -25,6 +26,9 @@ const EXCHANGE_EXTENSION = ".json";
 
 /** What `--density` takes, as its refusal names it. */
 const DENSITY_VALUE = "a number above 0";
+
+/** What `--astc-edge` takes. */
+const EDGE_VALUE = "a number of 0 or more";
 
 /** The note of a pack run that has drawn sizes and no density: nothing shrinks. */
 const NO_DENSITY_NOTE = "drawn is read only with assets.density.";
@@ -158,6 +162,8 @@ type Options = {
   density: number | undefined;
   /** False after `--no-astc`: a pack writes marked pictures as WebP only. */
   astc: boolean;
+  /** What `--astc-try` asks of a pack. */
+  astcTry: AstcTry | undefined;
 };
 
 /** The flags that take a value: a path, or the locale of `--source`. */
@@ -169,7 +175,9 @@ type ValueFlag =
   | "--export"
   | "--import"
   | "--source"
-  | "--density";
+  | "--density"
+  | "--astc-try"
+  | "--astc-edge";
 
 /** The flags that stand alone. */
 type Switch = "--check" | "--no-cache" | "--pseudo" | "--no-astc";
@@ -220,7 +228,9 @@ function isValueFlag(flag: string | undefined): flag is ValueFlag {
     flag === "--export" ||
     flag === "--import" ||
     flag === "--source" ||
-    flag === "--density"
+    flag === "--density" ||
+    flag === "--astc-try" ||
+    flag === "--astc-edge"
   );
 }
 
@@ -237,6 +247,8 @@ function isValueFlag(flag: string | undefined): flag is ValueFlag {
 function valueWord(flag: ValueFlag): string {
   if (flag === "--source") return "a locale";
   if (flag === "--density") return DENSITY_VALUE;
+  if (flag === "--astc-try") return 'page ids or "passing"';
+  if (flag === "--astc-edge") return EDGE_VALUE;
 
   return "a path";
 }
@@ -365,6 +377,25 @@ function withLayers(layers: Layers): { layers?: Layers } {
 }
 
 /**
+ * Refuses `--astc-try` outside a pack with ASTC, and `--astc-edge` alone.
+ *
+ * @param flags - The flags as they were given.
+ * @throws {Error} When they do not go together.
+ */
+function refuseAstcTry(flags: Flags): void {
+  const { values, switches } = flags;
+
+  if (values["--astc-try"] === undefined) {
+    if (values["--astc-edge"] === undefined) return;
+
+    throw problem('"--astc-edge" goes with "--astc-try".');
+  }
+
+  if (values["--pack"] === undefined) throw problem('"--astc-try" goes with "--pack".');
+  if (switches.has("--no-astc")) throw problem('"--astc-try" needs ASTC; drop "--no-astc".');
+}
+
+/**
  * Refuses the flags that do not go together, before anything is read or written. An exchange
  * with the translators runs alone; only `--pseudo` may join an import, because the compile after
  * it writes the pseudo-locale too.
@@ -398,6 +429,8 @@ function refuseConflicts(flags: Flags): void {
     throw problem('"--pseudo" is for a dev run; drop it from "--pack".');
   }
 
+  refuseAstcTry(flags);
+
   if (packing && switches.has("--check")) throw problem('"--pack" writes files; drop "--check".');
 }
 
@@ -421,6 +454,33 @@ function densityOf(given: string | undefined): number | undefined {
     throw problem(`"--density" needs ${DENSITY_VALUE}.`);
 
   return density;
+}
+
+/**
+ * Reads `--astc-try` and `--astc-edge`.
+ *
+ * @param pages - The value of `--astc-try`: page ids apart by commas, or `passing`.
+ * @param edge - The value of `--astc-edge`.
+ * @returns What the pack tries, or `undefined` without the flag.
+ * @throws {Error} When there is no id, or the limit is not a number of 0 or more.
+ * @example
+ * ```ts
+ * astcTryOf("ui/main-0, ui/main-1", undefined); // { pages: ["ui/main-0", "ui/main-1"], edge: 0.97 }
+ * ```
+ */
+function astcTryOf(pages: string | undefined, edge: string | undefined): AstcTry | undefined {
+  if (pages === undefined) return undefined;
+
+  const ids = pages
+    .split(",")
+    .map(id => id.trim())
+    .filter(id => id !== "");
+  const limit = edge === undefined ? ASTC_EDGE : Number(edge);
+
+  if (ids.length === 0) throw problem('"--astc-try" needs page ids or "passing".');
+  if (!Number.isFinite(limit) || limit < 0) throw problem(`"--astc-edge" needs ${EDGE_VALUE}.`);
+
+  return { pages: ids.length === 1 && ids[0] === "passing" ? "passing" : ids, edge: limit };
 }
 
 /**
@@ -466,7 +526,8 @@ function parseArgv(argv: readonly string[]): Options {
     importDir: resolveGiven(values["--import"]),
     layers: parseLayers(flags.layers),
     density: densityOf(values["--density"]),
-    astc: !switches.has("--no-astc")
+    astc: !switches.has("--no-astc"),
+    astcTry: astcTryOf(values["--astc-try"], values["--astc-edge"])
   };
 }
 
@@ -736,6 +797,32 @@ async function runKeys(options: Options, compile: StringsCompiler, ui: ScanUi): 
 }
 
 /**
+ * Prints what `--astc-try` did: one line per page, and under it its frames that are worse than their WebP by more than
+ * the limit, the worst first.
+ *
+ * @param result - What the pack wrote.
+ * @param edge - The limit.
+ * @param ui - Where the lines go.
+ */
+function reportTried(result: PackResult, edge: number, ui: ScanUi): void {
+  for (const page of result.astcTry ?? []) {
+    const state = page.taken ? `as ASTC, ${page.mb} MB` : "stays WebP";
+    const line =
+      `astc try: "${page.id}" ${state}, ${page.worse} of ${plural(page.frames, "frame")} ` +
+      `worse than its WebP by more than ${edge}`;
+
+    if (!page.taken || page.worse === 0) ui.info(line);
+    else ui.warn(line);
+
+    if (!page.taken) continue;
+
+    for (const frame of page.worst) {
+      ui.warn(`  ${frame.key}  edge ${frame.webp.toFixed(2)} → ${frame.astc.toFixed(2)}`);
+    }
+  }
+}
+
+/**
  * The `--pack` run: the same scan and key list as a dev run, the strings compile, then the packer
  * at the density of `--density`, with ASTC unless `--no-astc`. The keys are written as a dev run writes them; the dev manifest
  * is not touched, the packed one goes to `--manifest`. Drawn sizes without a density are one
@@ -781,7 +868,8 @@ async function runPack(
     manifestFile: options.manifest,
     cache: options.cache ? path.join(process.cwd(), CACHE_FOLDER) : false,
     density: options.density,
-    astc: options.astc
+    astc: options.astc,
+    astcTry: options.astcTry
   });
 
   for (const [name, bundle] of Object.entries(result.manifest.bundles)) {
@@ -793,6 +881,7 @@ async function runPack(
   const astc = astcLine(result, options.astc, markedCount(scan.manifest));
 
   if (astc !== undefined) ui.info(astc);
+  if (options.astcTry !== undefined) reportTried(result, options.astcTry.edge, ui);
   for (const note of result.notes) ui.warn(note);
 
   return 0;

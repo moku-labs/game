@@ -24,6 +24,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { BunPlugin } from "bun";
 import { findFeatureOwners } from "../project/features";
+import { type AstcTryFlags, astcTryArguments } from "./astc-try";
 import type { CliDeps } from "./cli";
 import {
   type EngineFingerprint,
@@ -68,6 +69,8 @@ export type BuildRun = {
   debug?: DebugLevel;
   /** True after `--no-astc`: the pack step writes the pictures marked for ASTC as WebP only. */
   noAstc?: true;
+  /** The pages of `--astc-try`; a debug page only. */
+  astcTry?: AstcTryFlags;
   /** The `host:port` of `--editor`; debug only. Left out, the page agent dials `DEFAULT_EDITOR`, a test app's none (`EDITOR_OFF`). */
   editor?: string;
 };
@@ -209,6 +212,7 @@ export function keysArguments(
  * @param settings - The resolved config.
  * @param noCache - True to pack without the cache.
  * @param noAstc - True to pack without ASTC (no astcenc needed).
+ * @param astcTry - The pages of `--astc-try`.
  * @returns The flags for the scanner's command line.
  * @example
  * ```ts
@@ -221,7 +225,8 @@ export function packArguments(
   root: string,
   settings: ResolvedGameConfig,
   noCache: boolean,
-  noAstc = false
+  noAstc = false,
+  astcTry?: AstcTryFlags
 ): string[] {
   const density = settings.assets.density;
 
@@ -231,7 +236,8 @@ export function packArguments(
     path.join(root, "dist", "assets"),
     ...(density === undefined ? [] : ["--density", String(density)]),
     ...(noCache ? ["--no-cache"] : []),
-    ...(noAstc ? ["--no-astc"] : [])
+    ...(noAstc ? ["--no-astc"] : []),
+    ...astcTryArguments(astcTry)
   ];
 }
 
@@ -827,7 +833,9 @@ export async function runBuild(run: BuildRun, deps: CliDeps): Promise<number> {
 
   // A debug run resolves the agent before anything is written.
   const debug = run.debug === undefined ? undefined : debugPageOf(run, run.debug, settings, deps);
-  const packed = await deps.assets(packArguments(run.root, settings, false, run.noAstc === true));
+  const packed = await deps.assets(
+    packArguments(run.root, settings, false, run.noAstc === true, run.astcTry)
+  );
 
   if (packed !== 0) return packed;
 

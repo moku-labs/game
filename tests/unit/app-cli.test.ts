@@ -1118,7 +1118,7 @@ describe("the command line", () => {
       "moku-game <command> [options]",
       "",
       "  dev [--port 3000] [--packed]          serve the game with hot reload",
-      "  build [--out dist/web] [--no-astc] [--debug [--editor host:port|lan]]  pack the assets and build the page; --debug adds the editor agent and control",
+      "  build [--out dist/web] [--no-astc] [--debug [--editor host:port|lan] [--astc-try <page ids>|passing [--astc-edge n]]]  pack the assets and build the page; --debug adds the editor agent and control",
       "  native build <target> [--simulator] [--debug [--editor host:port|lan]]  build the native app (ios, macos, android)",
       "  native build <target> --store --build-number <n>  a store build: an .aab on android, an .ipa on ios",
       "  native build <target> --store --dev --build-number <n> [--editor host:port|lan]  a store-signed test app from native.dev",
@@ -1126,7 +1126,7 @@ describe("the command line", () => {
       "  native dev <target>                   run the native shell on the dev server",
       "  native doctor | native clean          check or remove the native project",
       "  keys [--check]                        write generated/assets.ts and generated/manifest.json",
-      "  pack [--no-cache] [--no-astc]          pack the assets into dist/assets; --no-astc writes WebP only, no astcenc",
+      "  pack [--no-cache] [--no-astc] [--astc-try <page ids>|passing [--astc-edge n]]  pack the assets into dist/assets; --no-astc writes WebP only, no astcenc; --astc-try writes atlas pages as ASTC too, for a trial",
       "  sizes [--json]                        print drawn sizes from the visual baselines",
       "  visual [--update] [--only <name>]     run tests/visual/index.ts: headless, pixels on a Mac",
       "    [--no-pixels | --pixels] [--webgl] [--packed] [--no-verify-frames] [--dir tests/visual/baselines]",
@@ -1327,6 +1327,57 @@ describe("pack, build and --no-astc (T15)", () => {
 
     expect(code).toBe(2);
     expect(scans[0]?.at(-1)).toBe("--no-astc");
+  });
+});
+
+describe("pack, build, native and --astc-try (F275)", () => {
+  it("pack and build --debug hand the pages and the limit to the scanner", async () => {
+    const root = makeGame();
+    const packed = await run(
+      ["pack", "--astc-try", "ui/main-0,ui/main-1", "--astc-edge", "1.5"],
+      root
+    );
+    const scans: string[][] = [];
+
+    await run(["build", "--debug", "--astc-try", "passing"], root, {
+      assets: async argv => {
+        scans.push(argv);
+
+        return 2;
+      }
+    });
+
+    expect(packed.seen.scans[0]?.slice(-4)).toEqual([
+      "--astc-try",
+      "ui/main-0,ui/main-1",
+      "--astc-edge",
+      "1.5"
+    ]);
+    expect(scans[0]?.slice(-2)).toEqual(["--astc-try", "passing"]);
+  });
+
+  // Bug caught: a release or a store build carries an experiment nobody approved.
+  it.each([
+    [["build", "--astc-try", "passing"], "[game] build: --astc-try goes with --debug."],
+    [
+      ["native", "build", "android", "--astc-try", "passing"],
+      "[game] native: --astc-try goes with --debug."
+    ],
+    [
+      ["native", "build", "android", "--store", "--build-number", "1", "--astc-try", "passing"],
+      "[game] native: --astc-try never goes into a store build."
+    ],
+    [["build", "--debug", "--astc-edge", "1"], "[game] build: --astc-edge goes with --astc-try."],
+    [
+      ["pack", "--astc-try", "ui/main-0;rm"],
+      '[game] pack: --astc-try needs page ids or "passing", got "ui/main-0;rm".'
+    ],
+    [
+      ["pack", "--astc-try", "passing", "--astc-edge", "x"],
+      '[game] pack: --astc-edge needs a number of 0 or more, got "x".'
+    ]
+  ])("%j is refused", async (argv, message) => {
+    expect(await errorsOf(argv, makeGame())).toEqual([message]);
   });
 });
 

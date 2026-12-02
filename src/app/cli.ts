@@ -13,6 +13,7 @@ import type { BrandConsole } from "@moku-labs/common/cli";
 import type { ScanOptions } from "../plugins/assets/scan/scan";
 import type { Manifest } from "../plugins/assets/types";
 import type { parseVisualArgv, runVisualTests } from "../visual";
+import { astcTryOf } from "./astc-try";
 import { type BuildRun, type DebugLevel, keysArguments, packArguments, runBuild } from "./build";
 import type { KeysWatcher } from "./keys";
 import { type Interfaces, lanAddressOf } from "./lan";
@@ -172,6 +173,8 @@ const ALL_OPTIONS = {
   check: { type: "boolean" },
   "no-cache": { type: "boolean" },
   "no-astc": { type: "boolean" },
+  "astc-try": { type: "string" },
+  "astc-edge": { type: "string" },
   tests: { type: "string" },
   url: { type: "string" },
   update: { type: "boolean" },
@@ -196,10 +199,20 @@ const VISUAL_FLAGS = /^(?:update|only|no-pixels|pixels|dir|webgl|packed|no-verif
 /** The flags of one command besides the global ones. */
 const COMMAND_OPTIONS: Readonly<Record<Command, readonly (keyof typeof ALL_OPTIONS)[]>> = {
   dev: ["port", "packed"],
-  build: ["out", "debug", "editor", "no-astc"],
-  native: ["simulator", "debug", "editor", "store", "dev", "build-number", "upload"],
+  build: ["out", "debug", "editor", "no-astc", "astc-try", "astc-edge"],
+  native: [
+    "simulator",
+    "debug",
+    "editor",
+    "store",
+    "dev",
+    "build-number",
+    "upload",
+    "astc-try",
+    "astc-edge"
+  ],
   keys: ["check"],
-  pack: ["no-cache", "no-astc"],
+  pack: ["no-cache", "no-astc", "astc-try", "astc-edge"],
   sizes: ["json"],
   visual: [
     "tests",
@@ -253,7 +266,7 @@ const USAGE = [
   "moku-game <command> [options]",
   "",
   "  dev [--port 3000] [--packed]          serve the game with hot reload",
-  "  build [--out dist/web] [--no-astc] [--debug [--editor host:port|lan]]  pack the assets and build the page; --debug adds the editor agent and control",
+  "  build [--out dist/web] [--no-astc] [--debug [--editor host:port|lan] [--astc-try <page ids>|passing [--astc-edge n]]]  pack the assets and build the page; --debug adds the editor agent and control",
   "  native build <target> [--simulator] [--debug [--editor host:port|lan]]  build the native app (ios, macos, android)",
   "  native build <target> --store --build-number <n>  a store build: an .aab on android, an .ipa on ios",
   "  native build <target> --store --dev --build-number <n> [--editor host:port|lan]  a store-signed test app from native.dev",
@@ -261,7 +274,7 @@ const USAGE = [
   "  native dev <target>                   run the native shell on the dev server",
   "  native doctor | native clean          check or remove the native project",
   "  keys [--check]                        write generated/assets.ts and generated/manifest.json",
-  "  pack [--no-cache] [--no-astc]          pack the assets into dist/assets; --no-astc writes WebP only, no astcenc",
+  "  pack [--no-cache] [--no-astc] [--astc-try <page ids>|passing [--astc-edge n]]  pack the assets into dist/assets; --no-astc writes WebP only, no astcenc; --astc-try writes atlas pages as ASTC too, for a trial",
   "  sizes [--json]                        print drawn sizes from the visual baselines",
   "  visual [--update] [--only <name>]     run tests/visual/index.ts: headless, pixels on a Mac",
   "    [--no-pixels | --pixels] [--webgl] [--packed] [--no-verify-frames] [--dir tests/visual/baselines]",
@@ -605,6 +618,8 @@ async function runNativeVerb(parsed: Parsed, deps: CliDeps): Promise<number> {
 
   refuseExtra(parsed, 2);
 
+  const astcTry = nativeAstcTryOf(parsed);
+
   // `--store` reads first: its refusal of `--debug` names the store on every target.
   const store = nativeStoreOf(parsed, verb, target);
   const debug = nativeDebugOf(parsed, verb, target, deps.interfaces);
@@ -622,6 +637,7 @@ async function runNativeVerb(parsed: Parsed, deps: CliDeps): Promise<number> {
     ...(target === undefined ? {} : { target }),
     ...(verb === "build" && parsed.values.simulator === true ? { simulator: true } : {}),
     ...debug,
+    ...(astcTry === undefined ? {} : { astcTry }),
     ...(version === undefined ? {} : { version }),
     ...(verb === "clean" ? testProjectsThere(parsed.root, deps) : {})
   };
@@ -844,6 +860,24 @@ function warnIosStore(settings: ResolvedGameConfig, target: string | undefined, 
 }
 
 /**
+ * Reads `--astc-try` of `moku-game native`: a debug app's only.
+ *
+ * @param parsed - The command line.
+ * @returns The flags, or `undefined` without them.
+ * @throws {Error} When a store build or a build without `--debug` has them, or a value is refused.
+ */
+function nativeAstcTryOf(parsed: Parsed): NativeVerbOptions["astcTry"] {
+  const { store, debug } = parsed.values;
+  const astcTry = astcTryOf("native", parsed.values["astc-try"], parsed.values["astc-edge"]);
+
+  if (astcTry === undefined) return undefined;
+  if (store === true) throw new Error("[game] native: --astc-try never goes into a store build.");
+  if (debug === undefined) throw new Error("[game] native: --astc-try goes with --debug.");
+
+  return astcTry;
+}
+
+/**
  * Reads `--debug` and `--editor` of `moku-game native`: they go with `native build android` and
  * `native build ios` only for now. A dev store build (`--store --dev`) takes `--editor` alone,
  * which `nativeStoreOf` has let through.
@@ -1005,7 +1039,8 @@ async function runScan(parsed: Parsed, deps: CliDeps): Promise<number> {
           parsed.root,
           settings,
           parsed.values["no-cache"] === true,
-          parsed.values["no-astc"] === true
+          parsed.values["no-astc"] === true,
+          astcTryOf("pack", parsed.values["astc-try"], parsed.values["astc-edge"])
         );
 
   return deps.assets(argv);
@@ -1113,6 +1148,12 @@ function runBuildCommand(parsed: Parsed, deps: CliDeps): Promise<number> {
     throw new Error("[game] build: --editor goes with --debug.");
   }
 
+  const astcTry = astcTryOf("build", parsed.values["astc-try"], parsed.values["astc-edge"]);
+
+  if (debug === undefined && astcTry !== undefined) {
+    throw new Error("[game] build: --astc-try goes with --debug.");
+  }
+
   noteFullAlias(parsed, deps.ui);
 
   const out = parsed.values.out ?? path.join(parsed.root, "dist", "web");
@@ -1121,6 +1162,7 @@ function runBuildCommand(parsed: Parsed, deps: CliDeps): Promise<number> {
     out: path.resolve(deps.cwd, out),
     servePlugins: parsed.servePlugins,
     ...(parsed.values["no-astc"] === true ? { noAstc: true as const } : {}),
+    ...(astcTry === undefined ? {} : { astcTry }),
     ...(debug === undefined ? {} : { debug }),
     ...(editor === undefined ? {} : { editor: editorOf(editor, "build", deps.interfaces) })
   };

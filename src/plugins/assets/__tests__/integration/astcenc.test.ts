@@ -69,7 +69,7 @@ describe("T13: the real astcenc", () => {
     }
 
     const sharpEncoder = await loadEncoder();
-    const astcenc = await createAstcenc(binary, runProcess, sharpEncoder.png);
+    const astcenc = await createAstcenc(binary, runProcess, sharpEncoder.png, sharpEncoder.decode);
     const scratch = await mkdtemp(path.join(tmpdir(), "moku-astcenc-t13-"));
 
     try {
@@ -95,6 +95,11 @@ describe("T13: the real astcenc", () => {
       const decoded = await runProcess(binary, ["-dl", astc, back, "-silent"]);
 
       expect(decoded.code).toBe(0);
+
+      // F275: the encoder's own decode answers the same pixels, so a page is compared the right way up.
+      const own = await astcenc.decode?.(blocks, 8, 8);
+
+      expect(own?.data).toEqual(redOverBlue().data);
 
       const pixels = await sharpEncoder.decode(new Uint8Array(await readFile(back)));
 

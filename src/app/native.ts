@@ -6,6 +6,7 @@
  */
 import path from "node:path";
 import type { Cli, Config, createApp, LaunchConfig, Target } from "@moku-labs/native";
+import { type AstcTryFlags, astcTryArguments } from "./astc-try";
 import type { DebugLevel } from "./build";
 import { TEST_APP_SUFFIX } from "./config";
 import type { PlistValue, ResolvedGameConfig } from "./types";
@@ -84,6 +85,8 @@ export type NativeVerbOptions = {
   debug?: DebugLevel;
   /** The `host:port` the page agent of the debug app, or of the test app of `--store --dev`, dials, when `--editor` gave one. */
   editor?: string;
+  /** The pages of `--astc-try`, for the web build of a debug app. */
+  astcTry?: AstcTryFlags;
   /** The `version` of the game's `package.json`, unchecked. */
   version?: string;
   /** A store build: `native build ios` or `android` with `--store`. */
@@ -111,7 +114,11 @@ export type StoreInput = {
 };
 
 /** The debug profile of a native build: the web build's `--debug` level and its `--editor`. */
-type NativeDebug = { level: DebugLevel; editor?: string | undefined };
+type NativeDebug = {
+  level: DebugLevel;
+  editor?: string | undefined;
+  astcTry?: AstcTryFlags | undefined;
+};
 
 /**
  * What one run adds to `config.ts`: a build number means a store build, `editor` is the link of a
@@ -587,7 +594,12 @@ function webBuildOf(where: NativeWhere, debug: NativeDebug | undefined): string 
   const level = debug.level === "full" ? "--debug" : "--debug=read";
   const editor = debug.editor === undefined ? "" : ` --editor ${debug.editor}`;
 
-  return `${where.command} build ${level}${editor}`;
+  // The flags are checked: page ids and a number, nothing a shell reads.
+  const tried = astcTryArguments(debug.astcTry)
+    .map(word => ` ${word}`)
+    .join("");
+
+  return `${where.command} build ${level}${editor}${tried}`;
 }
 
 /**
@@ -962,11 +974,11 @@ async function runVerb(
  * @returns The extras of `nativeConfigOf`.
  */
 function extrasOf(options: NativeVerbOptions): NativeExtras {
-  const { debug, editor, store, unsigned, version, simulator } = options;
+  const { debug, editor, astcTry, store, unsigned, version, simulator } = options;
   const isLinkedTestApp = debug === undefined && store?.dev === true && editor !== undefined;
 
   return {
-    ...(debug === undefined ? {} : { debug: { level: debug, editor } }),
+    ...(debug === undefined ? {} : { debug: { level: debug, editor, astcTry } }),
     ...(store === undefined ? {} : { buildNumber: store.buildNumber }),
     ...(store?.dev === true ? { dev: true } : {}),
     ...(isLinkedTestApp ? { editor } : {}),
