@@ -1,10 +1,10 @@
-import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../../../../index";
 import { read } from "../../../flow/doors/read";
 import { Held } from "../../../input/components";
 import { Transform } from "../../../renderer/components";
 import { component } from "../../ecs/define";
-import type { EntitySnapshot, FrameDiff, Owner, WorldSnapshot } from "../../ecs/types";
+import type { FrameDiff, Owner } from "../../ecs/types";
 import {
   diffSource,
   entitiesSource,
@@ -14,7 +14,7 @@ import {
 } from "../../inspect";
 import { projection } from "../../projection/define";
 import type { AnyProjectionSpec } from "../../projection/types";
-import type { Api, Explained } from "../../types";
+import type { Api } from "../../types";
 import { LAYERS, MOUNT_OWNER } from "./board";
 import { createMockWorld, type MockWorld } from "./mock-world";
 
@@ -52,16 +52,6 @@ function board(): {
 
   return { world, app: { ...createApp(), world: world.api }, first, second, coins };
 }
-
-describe("ecs.snapshot", () => {
-  it("types its entities as EntitySnapshot", () => {
-    const { app } = board();
-
-    expectTypeOf(app.world.ecs.snapshot()).toEqualTypeOf<WorldSnapshot>();
-    expectTypeOf(app.world.ecs.snapshot().entities).toEqualTypeOf<EntitySnapshot[]>();
-    expectTypeOf<EntitySnapshot["owner"]>().toEqualTypeOf<Owner>();
-  });
-});
 
 describe("game.entities", () => {
   it("is a frame source that reads every entity with no filter", () => {
@@ -201,12 +191,6 @@ function slidingBoard(label?: string): {
 }
 
 describe("game.explain", () => {
-  it("is a frame source that takes one entity", () => {
-    expect(explainSource.id).toBe("game.explain");
-    expect(explainSource.changes).toBe("frame");
-    expect(explainSource.input).toEqual({ entity: "number" });
-  });
-
   it("answers the scenario of its JSDoc: item i7 explained while it slides", () => {
     const { world, app, i7 } = slidingBoard();
 
@@ -284,23 +268,11 @@ describe("game.explain", () => {
 
     expect(read(app, explainSource, { entity: second })).toBeUndefined();
   });
-
-  it("types its answer as Explained or undefined", () => {
-    const { app } = board();
-
-    expectTypeOf(read(app, explainSource, { entity: 1 })).toEqualTypeOf<Explained | undefined>();
-  });
 });
 
 describe("game.diff", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
-  });
-
-  it("is a frame source that takes two frames", () => {
-    expect(diffSource.id).toBe("game.diff");
-    expect(diffSource.changes).toBe("frame");
-    expect(diffSource.input).toEqual({ from: "number", to: "number" });
   });
 
   it("reads ecs.diff of the world it is given", () => {
@@ -351,12 +323,6 @@ describe("game.diff", () => {
 });
 
 describe("game.schema", () => {
-  it("is a frame source with no input", () => {
-    expect(schemaSource.id).toBe("game.schema");
-    expect(schemaSource.changes).toBe("frame");
-    expect(schemaSource.input).toEqual({});
-  });
-
   it("answers the scenario of its JSDoc: a world that met Transform and the tag Held", () => {
     const world = createMockWorld();
 

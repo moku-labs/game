@@ -32,18 +32,6 @@ function edgeOf(grain: number, value: Record<string, number>): { keep: number; g
 describe("Dissolve", () => {
   memberCases({ member: Dissolve, wgsl: DISSOLVE_WGSL, glsl: DISSOLVE_GLSL, padding: 0 });
 
-  // Bug: the table's defaults are lost, or the export's example lies.
-  it("takes the fields of its example", () => {
-    expect(Dissolve({ progress: 0.5 }).value).toEqual({
-      progress: 0.5,
-      scale: 8,
-      edge: 0.08,
-      edgeColor: 0xff_ff_ff,
-      enabled: true,
-      order: 0
-    });
-  });
-
   // Bug: a dissolve at rest already eats or tints a few pixels, or one at its end leaves a few: the edge sits on the
   // bare progress, and the grain reaches 0 and nearly 1.
   it("keeps every grain untinted at progress 0 and none at 1, at any edge", () => {

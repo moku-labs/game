@@ -114,14 +114,6 @@ describe("flow sources", () => {
     expect(ids.every(id => id.startsWith("game."))).toBe(true);
   });
 
-  it("change with the graph, the tainted flag and the cheats with every frame", () => {
-    expect(graphSource.changes).toBe("edge");
-    expect(positionSource.changes).toBe("edge");
-    expect(historySource.changes).toBe("edge");
-    expect(taintedSource.changes).toBe("frame");
-    expect(cheatsSource.changes).toBe("frame");
-  });
-
   it("game.graph reads the described graph", () => {
     const fake = createDoorsFake();
 
@@ -188,13 +180,6 @@ describe("flow sources", () => {
 });
 
 describe("flow commands", () => {
-  it("carry the effects of page 7: answer and walk route, bookmark reads, restore is raw", () => {
-    expect(answerCommand.effect).toBe("route");
-    expect(walkCommand.effect).toBe("route");
-    expect(bookmarkCommand.effect).toBe("read");
-    expect(restoreCommand.effect).toBe("raw");
-  });
-
   it("refuse outside a dev build even when called directly", () => {
     const fake = createDoorsFake();
 

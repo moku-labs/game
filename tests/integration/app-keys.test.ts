@@ -235,7 +235,8 @@ describe.skipIf(typeof Bun === "undefined" || process.platform !== "darwin")(
         exit: 0,
         stderr: ""
       });
-      expect(lines.at(-1)).toBe('["lazy","feature"]');
+      // The answer is the last JSON line: a scan's "› keys:" log may still land after it.
+      expect(lines.findLast(line => line.startsWith("["))).toBe('["lazy","feature"]');
     });
 
     it("rewrites the stamp for new bytes in an existing image with that image as changed, and not generated/assets.ts", async () => {

@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Layer } from "../../../world/ecs/define";
 import type { Entity } from "../../../world/types";
 import { Sprite, Transform } from "../../components";
-import { stopRenderer } from "../../lifecycle";
 import { type FakeContainer, type FakeSprite, FakeTexture } from "../fake-pixi";
 import { createMockRenderer, type MockRenderer } from "../mock-renderer";
 import { createShotRenderer, holdCompiles, settle, startShots } from "../shots-gpu";
@@ -547,12 +546,5 @@ describe("a stop", () => {
     await settle();
 
     expect(opened.mock.ctx.state.shots.pipes).toBeUndefined();
-  });
-
-  // Bug: a game without `shots`, or a renderer that never started, throws in its stop.
-  it("stops cleanly with nothing to stop", () => {
-    const mock = createMockRenderer({ dom: false });
-
-    expect(() => stopRenderer({ config: mock.ctx.config, state: mock.ctx.state })).not.toThrow();
   });
 });

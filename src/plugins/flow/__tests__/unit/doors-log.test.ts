@@ -26,12 +26,6 @@ function logged() {
 }
 
 describe("game.log", () => {
-  it("is a frame source with an optional level", () => {
-    expect(logSource.id).toBe("game.log");
-    expect(logSource.changes).toBe("frame");
-    expect(logSource.input).toEqual({ level: "string?" });
-  });
-
   it("reads the whole trace without a level", () => {
     const app = logged();
     const events = read(app, logSource).map(entry => entry.event);

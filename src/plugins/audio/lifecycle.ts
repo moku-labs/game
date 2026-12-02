@@ -9,7 +9,7 @@ import { timePlugin } from "../time";
 import { cancelRenewal, createContext, ignoreFailure } from "./context";
 import { applyAllGains, buildGraph } from "./graph";
 import { stopAllNamed } from "./named";
-import { musicOf, playMusic, playSfx, stopMusic, stopNamedSfx } from "./playback";
+import { cueMusic, musicOf, playMusic, playSfx, stopMusic, stopNamedSfx } from "./playback";
 import { applySession, resetSession } from "./session";
 import { disposeStream } from "./stream";
 import type { AudioCtx, Deps, KernelSlice, State } from "./types";
@@ -44,7 +44,7 @@ export function withDeps(ctx: KernelSlice): AudioCtx {
 
 /**
  * Starts the plugin in `onStart`: the audio session first, before any sound exists, then the
- * three effect handlers, then the context with its graph and its unlock. The unlock asks the
+ * four effect handlers, then the context with its graph and its unlock. The unlock asks the
  * context to run at once: a shell that lets audio play is unlocked with no touch, and a browser
  * that wants a gesture gets the two listeners. The handlers are registered even headless, so a node that
  * awaits a sound resolves in plain Bun exactly as it does in a browser.
@@ -67,7 +67,8 @@ export function startAudio(ctx: KernelSlice): void {
       {
         runInFast: false
       }
-    )
+    ),
+    fx.handle("cue", descriptor => cueMusic(audio, descriptor), { runInFast: false })
   );
 
   const context = createContext(ctx.config);
@@ -81,7 +82,7 @@ export function startAudio(ctx: KernelSlice): void {
 }
 
 /**
- * Frees everything `onStart` opened: the three handler registrations, the two window listeners,
+ * Frees everything `onStart` opened: the four handler registrations, the two window listeners,
  * a renewal that waits or runs, the music track, every named sound and every loop, the mounted
  * scene (a start again begins before any scene), every streamed track still fading with its timer,
  * the journal, the audio session and the context itself. The tracks are freed before the close,

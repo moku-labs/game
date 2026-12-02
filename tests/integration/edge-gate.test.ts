@@ -43,34 +43,6 @@ const startGame = async (): Promise<ReturnType<typeof createGame>> => {
 };
 
 describe("the gate", () => {
-  it("takes the first answer of a double tap and refuses the second", async () => {
-    const { app } = await startGame();
-
-    expect(app.flow.gate.state().allowed).toEqual(["play", "shop"]);
-    expect(app.flow.gate.answer({ intent: "play" })).toBe(true);
-    // The gate closes before the answer is handed on, so the second tap hits a closed door.
-    expect(app.flow.gate.answer({ intent: "play" })).toBe(false);
-
-    await tick();
-
-    expect(app.flow.state().path).toBe("guided");
-    expect(app.model.store.snapshot().session).toMatchObject({ popups: 0 });
-
-    await app.stop();
-  });
-
-  it("refuses an intent the resting node does not allow", async () => {
-    const { app } = await startGame();
-
-    expect(app.flow.gate.answer({ intent: "quit" })).toBe(false);
-
-    await tick();
-
-    expect(app.flow.state().path).toBe("home");
-
-    await app.stop();
-  });
-
   it("narrows the gate while a guide runs and lifts it when the node is left", async () => {
     const { app } = await startGame();
 

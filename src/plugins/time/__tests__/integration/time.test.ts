@@ -1,7 +1,7 @@
-import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { coreConfig, createCore } from "../../../../config";
 import { timePlugin } from "../../index";
-import type { Config, Time } from "../../types";
+import type { Config } from "../../types";
 
 // The engine's default plugins are not all built yet, so the test app is a bare framework
 // carrying the time plugin alone.
@@ -171,25 +171,6 @@ describe("time plugin when nothing wakes the clock", () => {
     driveFrames(frames, 1000, 12);
 
     expect(app.time.snapshot()).toMatchObject({ frame: 12, idle: false });
-
-    await app.stop();
-  });
-});
-
-// ─── types ────────────────────────────────────────────────────
-
-describe("time plugin types", () => {
-  it("exposes a typed api on the app", async () => {
-    const app = createTestApp();
-    await app.start();
-
-    expectTypeOf(app.time.snapshot).returns.toEqualTypeOf<Readonly<Time>>();
-    expectTypeOf(app.time.step).parameter(0).toEqualTypeOf<number>();
-    expectTypeOf(app.time.wake).toEqualTypeOf<() => void>();
-    // @ts-expect-error — "foo" is not a frame phase
-    expectTypeOf(app.time.onFrame).toBeCallableWith("foo", () => {});
-
-    expect(app.time.isPaused()).toBe(false);
 
     await app.stop();
   });

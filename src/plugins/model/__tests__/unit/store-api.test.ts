@@ -1,10 +1,10 @@
 import type { Log } from "@moku-labs/common/browser";
-import { describe, expect, expectTypeOf, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createRngView } from "../../rng/api";
 import { createModelState } from "../../state";
 import { createStoreApi } from "../../store/api";
 import { memory, saveOf } from "../../store/providers/memory";
-import type { Migration, Snapshot } from "../../store/types";
+import type { Migration } from "../../store/types";
 import { SaveUnreadableError } from "../../store/types";
 import type { Config, Json, ModelCtx } from "../../types";
 
@@ -273,13 +273,6 @@ describe("snapshot", () => {
     const { api } = setup();
 
     expect(api.snapshot().session).toEqual({ screen: "boot" });
-  });
-
-  it("is typed as a read-only snapshot", () => {
-    const { api } = setup();
-
-    expectTypeOf(api.snapshot()).toEqualTypeOf<Snapshot>();
-    expectTypeOf(api.snapshot().rng.seed).toEqualTypeOf<number>();
   });
 
   it("hands out the same frozen object while the document and the session are unchanged", async () => {

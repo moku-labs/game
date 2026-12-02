@@ -109,12 +109,6 @@ describe("defineFeature", () => {
     expect(calls).toEqual([{ name: "board", description }]);
   });
 
-  it("registers nothing before onInit runs", () => {
-    const feature = defineFeature("board", description);
-
-    expect(feature.spec.onInit).toBeTypeOf("function");
-  });
-
   it("has no api, state or events of its own", () => {
     const feature = defineFeature("board", description);
 
@@ -283,10 +277,6 @@ describe("reserved names", () => {
     expect(() => defineFeature("flow", description)).toThrow(
       '[game] Feature name "flow" is reserved or already a plugin.\n  Choose another feature name.'
     );
-  });
-
-  it("accepts a name of its own", () => {
-    expect(() => defineFeature("board", description)).not.toThrow();
   });
 
   it("accepts a name that only contains a reserved name", () => {

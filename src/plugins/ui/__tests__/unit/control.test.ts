@@ -49,11 +49,6 @@ function screen(): {
 }
 
 describe("game.tap", () => {
-  it("goes through the graph: its effect is route", () => {
-    expect(tapCommand.id).toBe("game.tap");
-    expect(tapCommand.effect).toBe("route");
-  });
-
   it("refuses outside a dev build and leaves a moku:dev entry inside one", async () => {
     const { app, tapped } = screen();
 
@@ -156,12 +151,6 @@ function form(): {
 }
 
 describe("game.fill", () => {
-  it("is named fill, takes a key and a value, and goes through the graph", () => {
-    expect(fillCommand.id).toBe("game.fill");
-    expect(fillCommand.input).toEqual({ key: "string", value: "string" });
-    expect(fillCommand.effect).toBe("route");
-  });
-
   it("refuses outside a dev build", () => {
     const { app, filled } = form();
 

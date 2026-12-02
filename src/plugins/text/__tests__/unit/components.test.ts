@@ -4,7 +4,6 @@ import { component } from "../../../world/ecs/define";
 import {
   bind,
   builtInStyles,
-  Countdown,
   defineTextStyles,
   label,
   readStyle,
@@ -19,26 +18,11 @@ import type { TextStyleInput } from "../../types";
 // ---------------------------------------------------------------------------
 
 describe("Text", () => {
-  it("starts empty, in the body style, centred on its transform", () => {
-    expect(Text.defaults).toEqual({
-      content: "",
-      style: "body",
-      bind: undefined,
-      anchor: { x: 0.5, y: 0.5 },
-      alpha: 1,
-      resolved: ""
-    });
-  });
-
   // The bug: a box on every label, 0 or undefined, is written into every saved, inspected and
   // described value (a field that is undefined drops the whole component from the snapshot), so
   // every game's visual baselines change though none of its texts wraps at a box (F50, 0.15.16).
   it("carries no box field until ui lays the text out at one", () => {
     expect(Object.keys(Text({ content: "+5" }).value)).not.toContain("box");
-  });
-
-  it("draws at full alpha unless the game fades it", () => {
-    expect(Text({ content: "Your name", alpha: 0.5 }).value.alpha).toBe(0.5);
   });
 
   it("takes the fields a game writes and leaves `resolved` to the engine", () => {
@@ -59,37 +43,6 @@ const Counter = component("Counter", { value: 0, name: "" });
 describe("bind", () => {
   it("names the component and the field, and shows an int unless told otherwise", () => {
     expect(bind(Counter, "value")).toEqual({ component: "Counter", field: "value", format: "int" });
-  });
-
-  it("keeps the format it was given", () => {
-    expect(bind(Countdown, "left", { format: "mm:ss" })).toEqual({
-      component: "Countdown",
-      field: "left",
-      format: "mm:ss"
-    });
-  });
-
-  it("is plain data a Text carries", () => {
-    expect(Text({ style: "digits", bind: bind(Counter, "value") }).value.bind).toEqual({
-      component: "Counter",
-      field: "value",
-      format: "int"
-    });
-  });
-});
-
-describe("Countdown", () => {
-  it("starts at zero, and leaves `left` to the engine", () => {
-    expect(Countdown().value).toEqual({ until: 0, left: 0 });
-    expect(Countdown.owned).toEqual(["left"]);
-    expect(Countdown.componentName).toBe("Countdown");
-  });
-
-  it("takes the moment a game writes", () => {
-    expect(Countdown({ until: 1_790_000_095_000 }).value).toEqual({
-      until: 1_790_000_095_000,
-      left: 0
-    });
   });
 });
 

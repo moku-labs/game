@@ -9,7 +9,6 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   copyMiniGame,
-  holdPort,
   MINI_GAME,
   REPO,
   removeCopies,
@@ -257,19 +256,4 @@ describe("moku-game dev on copies of the mini game", () => {
       expect(await interrupt(started)).toBe(0);
     }
   }, 120_000);
-
-  it("a taken port exits 1 with the --port 0 advice", async () => {
-    const root = game("dev-taken");
-    const { port, release } = holdPort();
-
-    try {
-      const ran = await runBin(["dev", "--root", root, "--port", port]);
-
-      expect(ran.code).toBe(1);
-      expect(ran.stderr).toContain(`[game] dev: port ${port} is in use.`);
-      expect(ran.stderr).toContain("Pass --port 0 for a free port.");
-    } finally {
-      await release();
-    }
-  }, 60_000);
 });

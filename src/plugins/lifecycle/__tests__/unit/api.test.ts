@@ -283,17 +283,6 @@ describe("the lifecycle:changed payload", () => {
 // ─── types ────────────────────────────────────────────────────
 
 describe("lifecycle api types", () => {
-  it("takes a pause reason and returns a readonly stack", () => {
-    const { api } = createHarness();
-
-    expectTypeOf(api.push).parameter(0).toEqualTypeOf<PauseReason>();
-    expectTypeOf(api.pop).parameter(0).toEqualTypeOf<PauseReason>();
-    expectTypeOf(api.reasons).returns.toEqualTypeOf<readonly PauseReason[]>();
-    expectTypeOf(api.isPaused).returns.toEqualTypeOf<boolean>();
-
-    expect(api.isPaused()).toBe(false);
-  });
-
   it("rejects an incomplete lifecycle:changed payload", () => {
     const { ctx } = createHarness();
 

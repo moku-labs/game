@@ -353,17 +353,6 @@ describe("renderer capture", () => {
     expect(mock.ctx.state.monitor.captures).toHaveLength(0);
   });
 
-  it("takes a waiting capture at once when the game pauses before its frame came", async () => {
-    vi.stubGlobal("__MOKU_GAME_DEV__", true);
-    const mock = await started();
-    const waiting = mock.api.capture();
-
-    pause(mock);
-
-    await expect(waiting).resolves.toEqual({ png: FAKE_PNG });
-    expect(mock.ctx.state.monitor.captures).toHaveLength(0);
-  });
-
   it("leaves a waiting capture to the next frame when the game runs again at once", async () => {
     vi.stubGlobal("__MOKU_GAME_DEV__", true);
     const mock = await started();

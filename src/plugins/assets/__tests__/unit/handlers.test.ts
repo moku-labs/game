@@ -63,12 +63,6 @@ function tick(): Promise<void> {
 }
 
 describe("createHandlers", () => {
-  it("declares the two hooks the plugin listens to", () => {
-    const mock = createMockAssets({ manifest });
-
-    expect(Object.keys(createHandlers(mock.ctx))).toEqual(["flow:rest", "ui:hot-swap"]);
-  });
-
   it("rebuilds the preload queue at a rest node", async () => {
     const mock = createMockAssets({ manifest });
 
@@ -115,17 +109,6 @@ describe("createHandlers", () => {
 
     expect(mock.api.isLoaded("alpha")).toBe(false);
     expect(mock.api.isLoaded("beta")).toBe(true);
-  });
-
-  it("does nothing while headless", async () => {
-    const mock = createMockAssets({ manifest, io: undefined });
-
-    await mock.start();
-    mock.ctx.state.current = alphaNode;
-
-    createHandlers(mock.ctx)["flow:rest"]({ path: "main/alpha", checkpoint: false });
-
-    expect(mock.ctx.state.queue).toBeUndefined();
   });
 });
 

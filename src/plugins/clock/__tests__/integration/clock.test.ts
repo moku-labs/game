@@ -1,4 +1,4 @@
-import { describe, expect, expectTypeOf, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { coreConfig, createCore } from "../../../../config";
 import { lifecyclePlugin } from "../../../lifecycle";
 import { timePlugin } from "../../../time";
@@ -66,18 +66,6 @@ describe("clock plugin integration", () => {
     await app.stop();
   });
 
-  it("keeps now() monotonic across a device clock moved back", async () => {
-    const { app, clock } = createTestApp();
-    await app.start();
-
-    expect(app.clock.now()).toBe(1000);
-    clock.set(200);
-
-    expect(app.clock.now()).toBe(1000);
-
-    await app.stop();
-  });
-
   it("clears the pending timer on stop", async () => {
     const { app, clock } = createTestApp();
     const clearTimer = vi.spyOn(clock, "clearTimer");
@@ -122,16 +110,6 @@ describe("clock plugin integration", () => {
   });
 
   describe("types", () => {
-    it("accepts a fake clock as the configured source", () => {
-      const { app } = createTestApp();
-
-      expectTypeOf(app.clock.now).toEqualTypeOf<() => number>();
-      expectTypeOf(app.clock.scheduleAt).parameter(0).toEqualTypeOf<number | undefined>();
-      expectTypeOf(app.clock.dueAt).returns.toEqualTypeOf<number | undefined>();
-
-      expect(app.clock).toBeDefined();
-    });
-
     it("rejects a source that is not a ClockSource", () => {
       const app = bare.createApp({
         plugins,

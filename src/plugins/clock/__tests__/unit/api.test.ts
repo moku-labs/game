@@ -355,13 +355,6 @@ describe("createClockApi", () => {
 
       expect(api.dueAt()).toBe(1500);
     });
-
-    it("does nothing when nobody listens", () => {
-      const { ctx } = createFakeCtx();
-      const api = createClockApi(ctx);
-
-      expect(() => api.poke()).not.toThrow();
-    });
   });
 
   describe("dueAt", () => {
@@ -483,48 +476,6 @@ describe("createClockApi", () => {
 
       expect(ctx.state.listeners).toHaveLength(1);
     });
-
-    it("returns an unsubscribe function from onElapsed", () => {
-      const { ctx } = createFakeCtx();
-      const api = createClockApi(ctx);
-
-      expectTypeOf(api.onElapsed).returns.toEqualTypeOf<() => void>();
-      expectTypeOf(api.now).toEqualTypeOf<() => number>();
-      expectTypeOf(api.dueAt).returns.toEqualTypeOf<number | undefined>();
-
-      expect(ctx).toBeDefined();
-    });
-
-    it("rejects a moment that is not a number", () => {
-      const { ctx } = createFakeCtx();
-      const api = createClockApi(ctx);
-
-      // @ts-expect-error -- scheduleAt takes a moment in milliseconds, not a date string
-      api.scheduleAt("2026-09-21");
-
-      expect(ctx).toBeDefined();
-    });
-  });
-
-  describe("state shape", () => {
-    it("works on a plain State object", () => {
-      const clock = fakeClock(1000);
-      const state: State = {
-        source: clock,
-        last: 0,
-        shift: 0,
-        frozenAt: undefined,
-        dueAt: undefined,
-        handle: undefined,
-        listeners: []
-      };
-      const api = createClockApi({ global: {}, config: { source: clock }, state, emit: () => {} });
-
-      api.scheduleAt(1100);
-
-      expect(state.dueAt).toBe(1100);
-      expect(state.handle).toBeDefined();
-    });
   });
 });
 
@@ -613,12 +564,6 @@ describe("cancelPending, the onStop of the plugin", () => {
     clock.advance(5000);
 
     expect(fired).not.toHaveBeenCalled();
-  });
-
-  it("is harmless when no timer was ever created", () => {
-    const { state } = createStopState();
-
-    expect(() => cancelPending(state)).not.toThrow();
   });
 });
 

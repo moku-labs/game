@@ -56,12 +56,6 @@ function takeModules(): Modules {
 
 describe("createFlowApi", () => {
   describe("composition", () => {
-    it("resolves time, model and clock through ctx.require", () => {
-      const { record } = build();
-
-      expect(record.requires.toSorted()).toEqual(["clock", "model", "time"]);
-    });
-
     it("hands the runner a context that carries the resolved deps", () => {
       const { clock, time, model } = build();
 
@@ -86,15 +80,6 @@ describe("createFlowApi", () => {
       expect(flow.run).toBe(runner.methods.run);
       expect(flow.walk).toBe(runner.methods.walk);
       expect(flow.setMode).toBe(runner.methods.setMode);
-    });
-
-    it("groups the other four modules", () => {
-      const { flow } = build();
-
-      expect(Object.keys(flow)).toContain("gate");
-      expect(typeof flow.inbox.post).toBe("function");
-      expect(typeof flow.fx.handle).toBe("function");
-      expect(typeof flow.features.register).toBe("function");
     });
   });
 

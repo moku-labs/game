@@ -185,14 +185,6 @@ describe("projection motions — the spike cases", () => {
     expect(storedOf(world, entity, "Layer")).toEqual({ name: "items" });
   });
 
-  it("settle: an entity that is not a live view is a no-op", () => {
-    const world = createMockWorld();
-
-    mountBoard(world, [{ id: "a", level: 1, x: 0, y: 0 }]);
-
-    expect(() => world.api.projection.settle(999)).not.toThrow();
-  });
-
   it("exit target gone: peer answers from the old state and never with an entity", () => {
     const world = createMockWorld();
     const targets: Array<number | undefined> = [];

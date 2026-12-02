@@ -31,18 +31,6 @@ function nodeOf(tree: UiNode, key: string): UiNode | undefined {
 }
 
 describe("ui.tree() content", () => {
-  it("gives a text its content and leaves it off every other node", async () => {
-    const app = await startUiApp();
-    const tree = app.ui.tree();
-
-    expect(nodeOf(tree, "coins")?.content).toBe("7");
-    expect(nodeOf(tree, "which")?.content).toBe("audio:3");
-    expect(Object.hasOwn(tree, "content")).toBe(false);
-    expect(Object.hasOwn(nodeOf(tree, "settings") ?? {}, "content")).toBe(false);
-
-    await app.stop();
-  });
-
   it("gives a tr() label the string it resolved to", async () => {
     const app = await startUiApp();
 

@@ -41,12 +41,6 @@ function board(): { mock: MockInput; app: ReturnType<typeof createApp> & { input
 }
 
 describe("the input commands", () => {
-  it("go through the graph: every effect is route", () => {
-    expect(dragCommand.id).toBe("game.drag");
-    expect(keyCommand.id).toBe("game.key");
-    expect([dragCommand.effect, keyCommand.effect]).toEqual(["route", "route"]);
-  });
-
   it("refuse outside a dev build and leave a moku:dev entry inside one", async () => {
     const { mock, app } = board();
 

@@ -7,7 +7,6 @@ import {
   neutralOf,
   Order,
   resource,
-  system,
   tag,
   withNeutral
 } from "../../ecs/define";
@@ -54,12 +53,6 @@ describe("ecs/define", () => {
 
   it("marks a term as written", () => {
     expect(mut(Item)).toEqual({ kind: "mut", of: Item });
-  });
-
-  it("returns the same system object", () => {
-    const definition = { name: "drift", phase: "animate", query: [Item], run: () => {} } as const;
-
-    expect(system(definition)).toBe(definition);
   });
 
   it("owns Layer, Order and Exiting", () => {

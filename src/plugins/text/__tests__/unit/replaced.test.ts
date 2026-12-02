@@ -501,3 +501,47 @@ describe("the assets:replaced hook — a key no label is drawn with", () => {
     expect(before?.destroyed).toBe(false);
   });
 });
+
+describe("the assets:bundle-loaded hook — a font that arrives after its label was built (F269)", () => {
+  it("builds the label again in the font, though its string stands still", () => {
+    const mock = drawing();
+    // TITLE is not loaded yet: the label is built and measured without its font.
+    const { object, shown } = mounted(mock, 1, { content: "12", style: "hud.title" });
+    const before = object.children[0];
+
+    mock.assets.fonts.set(TITLE, { fnt: miniFontJson, texture: newPage });
+    mock.hooks["assets:bundle-loaded"]({ bundle: "scene", tier: "scene", mb: 1, reason: "enter" });
+    frame(mock, 1, object, shown);
+
+    expect(mock.renderer.installed).toContain(TITLE);
+    expect(before?.destroyed).toBe(true);
+    expect(object.children[0]).not.toBe(before);
+    expect(object.children[0]?.kind).toBe("BitmapText");
+    expect(object.children[0]?.text).toBe("12");
+  });
+
+  it("builds the label again in the font a bundle brought back, after it left under the label", () => {
+    const mock = drawing();
+    // BODY is installed: the label is built in it, then its bundle goes and comes back (an overlay
+    // opened over the screen and closed). The old page is destroyed with the bundle.
+    const { object, shown } = mounted(mock, 1, { content: "12" });
+    const before = object.children[0];
+
+    mock.assets.fonts.delete(BODY);
+    mock.hooks["assets:bundle-unloaded"]({
+      bundle: "ui",
+      tier: "lazy",
+      mb: 1,
+      reason: "leave",
+      keys: [BODY]
+    });
+    mock.assets.fonts.set(BODY, { fnt: miniFontJson, texture: newPage });
+    mock.hooks["assets:bundle-loaded"]({ bundle: "ui", tier: "lazy", mb: 1, reason: "enter" });
+    frame(mock, 1, object, shown);
+
+    expect(mock.renderer.pages.get(BODY)).toBe(newPage);
+    expect(before?.destroyed).toBe(true);
+    expect(object.children[0]).not.toBe(before);
+    expect(object.children[0]?.text).toBe("12");
+  });
+});
