@@ -1,0 +1,59 @@
+name: Demos rerun
+
+# Reruns a `/demos full` run whose jobs got no runner. GitHub cancels a job that no hosted runner
+# takes in 15 minutes; such a job has no step and the annotation matched below. A real failure, next
+# to it or alone, is never retried. At most two retries, counted by `run_attempt`.
+#
+# `workflow_run` is privileged and runs from main: no checkout, no PR code, API calls only.
+on:
+  workflow_run:
+    workflows: ["Demos on comment"]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  rerun:
+    if: >-
+      contains(fromJSON('["failure", "cancelled"]'), github.event.workflow_run.conclusion) &&
+      github.event.workflow_run.run_attempt <= 2
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # read the jobs, rerun the failed ones
+      checks: read # the annotations
+    steps:
+      - name: Rerun when every failed job got no runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+          # The failed jobs, without the aggregators, which only repeat the others' result. A job
+          # that ran is written with `ran`: its own failure, or a person's cancel.
+          gh api --paginate "repos/$REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" --jq '
+            .jobs[]
+            | select(.conclusion != "success" and .conclusion != "skipped")
+            | select(.name != "demos / fast" and .name != "demos / full")
+            | [.id, (if .conclusion == "cancelled" and (.steps | length) == 0 and (.runner_name // "") == "" then "idle" else "ran" end), .name]
+            | @tsv' > failed.tsv
+          if [ ! -s failed.tsv ]; then
+            echo "No failed job but the aggregators: nothing to rerun."
+            exit 0
+          fi
+          while IFS=$'\t' read -r id kind name; do
+            if [ "$kind" = ran ]; then
+              echo "$name failed on its own: no rerun."
+              exit 0
+            fi
+            gh api --paginate "repos/$REPO/check-runs/$id/annotations?per_page=100" --jq '.[].message' > notes.txt < /dev/null
+            if ! grep -qF 'was not acquired by Runner' notes.txt; then
+              echo "$name was cancelled for another reason: no rerun."
+              exit 0
+            fi
+            echo "$name got no runner."
+          done < failed.tsv
+          echo "Rerunning the failed jobs of attempt $ATTEMPT."
+          gh api -X POST "repos/$REPO/actions/runs/$RUN/rerun-failed-jobs"
