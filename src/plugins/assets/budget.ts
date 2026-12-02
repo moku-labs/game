@@ -190,8 +190,9 @@ export function unloadBundle(ctx: AssetsCtx, bundle: string, reason: UnloadReaso
 
   record.status = "idle";
   record.lastUsed = 0;
-  // Its textures are gone from the GPU: a reload warms again (F60).
+  // Its textures are gone from the GPU: a reload warms again (F60). Whoever drew it outside the views asks again.
   state.warmed.delete(bundle);
+  state.drawnOutside.delete(bundle);
 
   unloadCompanions(ctx, state.companions, bundle);
   noteUnload(state, bundle, reason);
@@ -462,7 +463,8 @@ export function releaseSceneLeft(ctx: AssetsCtx): void {
 /**
  * Lets the mounted scene's bundles go when a node of another scene is entered, before that node loads anything
  * (F266): each loaded `"leave"` bundle the mounted scene names that nothing else holds, that is not in the preload
- * queue and that no view draws is unloaded with the reason `"leave"`. Only a bundle of textures alone goes here: `used`
+ * queue, that no view draws and that nothing asked of through `app.assets.texture` (particles, filters, inline text
+ * images) is unloaded with the reason `"leave"`. Only a bundle of textures alone goes here: `used`
  * cannot tell whether a sound or a font still plays. A drawn one stays and goes after the exit, as
  * before (`releaseSceneLeft`). While a warm record waits under a motion (`world.projection.waiting()`) nothing goes:
  * the view it builds next may draw it (F250). Headless it does nothing.
@@ -481,7 +483,7 @@ export function releaseSceneSwitched(ctx: AssetsCtx): void {
     if (record?.status !== "loaded" || entry?.release !== "leave") continue;
     // `used` answers for textures only: a bundle with a sound or a font, or with no texture, goes after the exit.
     if (record.textures.size === 0 || record.audio.size > 0 || record.fonts.size > 0) continue;
-    if (state.queue?.bundles.includes(name) === true) continue;
+    if (state.queue?.bundles.includes(name) === true || state.drawnOutside.has(name)) continue;
 
     // A `<bundle>@large` never lives with its feature; a scene's bundle goes with the scene.
     const holders = name.endsWith(LARGE_BUNDLE) ? NO_FEATURES : sceneLeftStack(ctx, name);

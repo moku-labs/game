@@ -780,6 +780,12 @@ export type State = {
    * rest is let go: the node it was asked for was left another way (Back).
    */
   readyWaiting: Map<string, number>;
+  /**
+   * Bundles a key was asked of through `app.assets.texture` since they loaded: particles, filters, inline text images
+   * or the game itself draw them where `renderer.sync.textures.used` cannot see. Never let go before the exit of their
+   * scene (F266); forgotten when they unload.
+   */
+  drawnOutside: Set<string>;
   /** How many `ready` asks answered `false` so far: only the latest one posts its inbox event (F204). */
   readyAsk: number;
   /**

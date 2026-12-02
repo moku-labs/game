@@ -158,6 +158,28 @@ export async function lookupHit(): Promise<() => void> {
 }
 
 /**
+ * A particle system's ask, through `app.assets.texture`, for a key of a loaded bundle it asked for before: the bundle
+ * is marked already (F266), so the ask is a hit and a set probe.
+ *
+ * @returns The call particles make on every spawn.
+ */
+export async function textureMarked(): Promise<() => void> {
+  const mock = createMockAssets({
+    manifest: manifestOf({
+      board: { feature: "board", tier: "scene", keys: ["board.cell", "board.bg"] }
+    })
+  });
+
+  await mock.start();
+  await loadBundle(mock.assetsCtx, "board", undefined, "request");
+  mock.api.texture("board.cell");
+
+  return () => {
+    mock.api.texture("board.cell");
+  };
+}
+
+/**
  * A board view's ask for the large copy of its picture while `board@large` is not loaded (change
  * 2026-11-30-two-sizes, delta-spec R5): a quiet miss, no load. With the dev flag on, the one warning of the bundle is
  * written here, outside the measured window; the caller stubs the flag, and the `afterEach` of the test file

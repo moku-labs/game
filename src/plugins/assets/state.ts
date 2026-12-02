@@ -53,6 +53,7 @@ export function createAssetsState(): State {
     reloadHeld: emptySet(),
     leftDrawn: [],
     readyWaiting: emptyMap(),
+    drawnOutside: emptySet(),
     readyAsk: 0,
     readyPlace: "gone",
     readyHeld: false,

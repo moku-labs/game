@@ -16,6 +16,8 @@ export const BUDGET = {
   leftStillDrawn: 0,
   // A view asks for a key of a loaded bundle (F184, change 2026-11-15-f184-budget-drawn): a touch and two map reads.
   lookupHit: 0,
+  // `app.assets.texture` on a bundle it marked before (F266): a hit and one set probe. New.
+  textureMarked: 0,
   // A board view asks for `<key>#large` while `<bundle>@large` is not loaded (change 2026-11-30-two-sizes, R5): a
   // suffix test, two map reads and, in a dev build, one set read after the first warning. New.
   lookupLargeMiss: 0,

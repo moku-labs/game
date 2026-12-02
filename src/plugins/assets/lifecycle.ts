@@ -359,6 +359,7 @@ export function releaseAll(state: State): void {
   state.reloadHeld.clear();
   state.leftDrawn.length = 0;
   state.readyWaiting.clear();
+  state.drawnOutside.clear();
   state.thrashWarned.clear();
   state.scenes.clear();
   state.featureOfFlow.clear();

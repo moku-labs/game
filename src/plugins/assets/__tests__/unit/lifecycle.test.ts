@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { NodeInfo } from "../../../flow/types";
+import { unloadBundle } from "../../budget";
 import { load } from "../../bundles";
 import { createHandlers } from "../../handlers";
 import { releaseAll } from "../../lifecycle";
@@ -614,6 +615,27 @@ describe("the switch to another scene (F266)", () => {
     expect(drawn.api.isLoaded("ep01")).toBe(true);
     expect(ready.api.isLoaded("ep01")).toBe(true);
     expect(sound.api.isLoaded("ep01")).toBe(true);
+  });
+
+  // Bug: particles, a filter or an inline text image draw from a bundle `used` cannot see; it goes mid-fade and they
+  // draw from destroyed textures.
+  it("keeps a bundle asked through app.assets.texture, as particles, filters and text images ask, until it unloads", async () => {
+    const asked = await wardMounted();
+
+    asked.api.texture("ep01.room");
+    await enter(asked, idle);
+
+    expect(asked.api.isLoaded("ep01")).toBe(true);
+
+    // The mark goes with the bundle: loaded again and asked only by views, it goes early once more.
+    const again = await wardMounted();
+
+    again.api.texture("ep01.room");
+    unloadBundle(again.assetsCtx, "ep01", "request");
+    await again.api.load("ep01");
+    await enter(again, idle);
+
+    expect(again.api.isLoaded("ep01")).toBe(false);
   });
 
   it("lets nothing go while a warm record waits under a motion (F250)", async () => {

@@ -9,13 +9,14 @@
  * running a step reads three fields. A look with a transition (spec 36) ends its run at `play`, which `transition.ts`
  * draws from then on; the meetings of the two runs (a show, a land, a drop during a transition) are decided here.
  */
+import type { Entity } from "../../world/types";
 import type { ShapeValue } from "../components";
 import type { PixiContainer } from "../types";
 import type { ViewportSize } from "../viewport/types";
 import { layerContainer } from "./layers";
 import { detach } from "./pools";
 import { paintShape } from "./shape-path";
-import { placeholderTexture, resolveTexture, warnMissing } from "./textures";
+import { placeholderTexture, resolveTexture, trackKey, untrackKey, warnMissing } from "./textures";
 import {
   endTransition,
   playableOf,
@@ -102,6 +103,21 @@ function objectsOf(sctx: SyncCtx): LeaveObjects | undefined {
   leave.objects = { top, veil, frame, held, ring, spinner, picture: { shaders: new Map() } };
 
   return leave.objects;
+}
+
+/** The entity the loader's texture key is tracked under: no entity of the world is negative, and no view has it. */
+const LOADER_ENTITY: Entity = -1;
+
+/**
+ * Forgets the loader's texture key of a look that ends or is replaced (F266).
+ *
+ * @param state - The sync branch of the plugin state.
+ * @param run - The look's run.
+ */
+function forgetLoaderKey(state: SyncState, run: LeaveRun): void {
+  const key = run.look.loader?.texture;
+
+  if (run.texture !== undefined && key !== undefined) untrackKey(state, LOADER_ENTITY, key);
 }
 
 /**
@@ -259,7 +275,10 @@ function takeDown(sctx: SyncCtx, outMs?: number): void {
   const leave = sctx.ctx.state.sync.leave;
   const run = leave.run;
 
-  if (run !== undefined) unlift(sctx, run, outMs ?? run.look.cover?.outMs ?? 0);
+  if (run !== undefined) {
+    unlift(sctx, run, outMs ?? run.look.cover?.outMs ?? 0);
+    forgetLoaderKey(sctx.ctx.state.sync, run);
+  }
 
   delete leave.run;
 
@@ -502,11 +521,19 @@ export function showLeave(sctx: SyncCtx, look: LeaveLook): void {
 
   const before = state.leave.run;
 
-  if (before !== undefined) unlift(sctx, before, before.look.cover?.outMs ?? 0);
+  if (before !== undefined) {
+    unlift(sctx, before, before.look.cover?.outMs ?? 0);
+    forgetLoaderKey(state, before);
+  }
 
   const now = sctx.ctx.deps.clock.now();
   const level = before?.look.cover === undefined ? 0 : before.level;
   const loader = loaderOf(sctx, look);
+
+  // No view draws the loader's texture: `used` counts it under an entity of its own while the look runs (F266).
+  if (loader.texture !== undefined && look.loader?.texture !== undefined) {
+    trackKey(state, LOADER_ENTITY, look.loader.texture);
+  }
 
   state.leave.run = {
     look,

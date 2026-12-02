@@ -331,6 +331,29 @@ describe("the loader", () => {
     });
   });
 
+  // Bug (F266): the loader's texture is resolved once and drawn by no view, so `used` misses it and the assets release
+  // frees its bundle under the veil.
+  it("counts its texture key as used while its look runs, and lets it go with the look", async () => {
+    const mock = await drawing();
+    const texture = new FakeTexture({ source: { width: 96, height: 96, destroyed: false } });
+
+    mock.api.sync.textures.provide(key =>
+      key.startsWith("ui.loader") ? (texture as never) : undefined
+    );
+    showAt(mock, 0, { cover: VEIL, loader: { afterMs: 0, texture: "ui.loader.ring" } });
+
+    expect(mock.api.sync.textures.used(["ui.loader.ring"])).toBe(true);
+
+    showAt(mock, 100, { cover: VEIL, loader: { afterMs: 0, texture: "ui.loader.star" } });
+
+    expect(mock.api.sync.textures.used(["ui.loader.ring"])).toBe(false);
+    expect(mock.api.sync.textures.used(["ui.loader.star"])).toBe(true);
+
+    mock.api.sync.leave.drop();
+
+    expect(mock.api.sync.textures.used(["ui.loader.star"])).toBe(false);
+  });
+
   // Bug: a loader projection is made at the tap (its views built for a switch that never shows them), its layer
   // leaves the scene before `afterMs`, is drawn under the veil, or stays out of the root after the fade-out.
   it("asks for its layer once at afterMs, draws it above the veil, and puts it back in its place after the fade-out", async () => {

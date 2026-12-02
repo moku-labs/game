@@ -79,6 +79,22 @@ export function lookupTexture(ctx: AssetsCtx, key: string): Texture | undefined 
 }
 
 /**
+ * The texture `app.assets.texture` answers: the provider's, and the key's bundle is marked as drawn outside the
+ * views (particles, filters, inline text images), so a switch never lets it go before its scene's exit (F266).
+ *
+ * @param ctx - Domain context of the plugin.
+ * @param key - Asset key.
+ * @returns The texture, or `undefined` while its bundle is not loaded.
+ */
+function askTexture(ctx: AssetsCtx, key: string): Texture | undefined {
+  const bundle = ctx.state.bundleOfKey.get(key);
+
+  if (bundle !== undefined) ctx.state.drawnOutside.add(bundle);
+
+  return lookupTexture(ctx, key);
+}
+
+/**
  * Warns in a dev build, once per bundle, that a view wants the large copy of a picture while nobody named its
  * `<bundle>@large`. A running load of it is no miss to warn about: something named it.
  *
@@ -256,7 +272,7 @@ export function createAssetsApi(ctx: KernelSlice): Api {
     warm: (bundle: string): Promise<void> => warmBundle(assets, bundle),
     unload: (bundle: string): void => unload(assets, bundle),
     isLoaded: (bundle: string): boolean => isLoaded(assets, bundle),
-    texture: (key: string): Texture | undefined => lookupTexture(assets, key),
+    texture: (key: string): Texture | undefined => askTexture(assets, key),
     font: (key: string): FontAsset | undefined => loadedRecord(assets, key)?.fonts.get(key),
     audio: (key: string): AudioAsset | undefined => loadedRecord(assets, key)?.audio.get(key),
     usage: (): Usage => usage(assets),

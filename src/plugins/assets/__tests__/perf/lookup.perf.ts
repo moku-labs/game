@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BUDGET, NOISE } from "./budgets";
-import { bytesPerCall, lookupHit, lookupLargeMiss } from "./fixtures";
+import { bytesPerCall, lookupHit, lookupLargeMiss, textureMarked } from "./fixtures";
 
 // ---------------------------------------------------------------------------
 // Perf: the hit path of the texture provider (change 2026-11-15-f184-budget-drawn). `renderer` asks it for every view
@@ -15,6 +15,11 @@ describe("lookupTexture, heap bytes per call", () => {
   // Bug: the loop guard moves into the hit path, or the hit builds a key list or a closure per call.
   it("a key of a loaded bundle: nothing", async () => {
     expect(bytesPerCall(await lookupHit())).toBeLessThanOrEqual(BUDGET.lookupHit + NOISE);
+  });
+
+  // F266: particles ask `app.assets.texture` on every spawn. Bug: the mark of the bundle allocates once it is set.
+  it("app.assets.texture on a bundle marked before: nothing", async () => {
+    expect(bytesPerCall(await textureMarked())).toBeLessThanOrEqual(BUDGET.textureMarked + NOISE);
   });
 
   // T12c (change 2026-11-30-two-sizes): every board item asks for its large copy whenever the renderer re-picks.
