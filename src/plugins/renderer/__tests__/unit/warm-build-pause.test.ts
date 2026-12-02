@@ -137,6 +137,7 @@ describe("the warm-up while world builds", () => {
     });
 
     expect(first.probes).toEqual([]);
-    expect(run.frame().probes).toEqual(["filter", "filter", "filter", "filter"]);
+    // Four variants and the plain draw, which rides in the frame of the fourth.
+    expect(run.frame().probes).toEqual(["filter", "filter", "filter", "filter", "filter"]);
   });
 });

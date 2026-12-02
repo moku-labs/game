@@ -576,7 +576,8 @@ export type ReadyBundles<Key extends string> = (
 ) => Descriptor<boolean | undefined>;
 
 /**
- * What the `load` effect resolves with, so a loading node can write its own progress.
+ * What the `load` effect resolves with, so a loading node can write its own progress. `mb` is the manifest's RGBA size;
+ * `usage()` gives what was uploaded.
  *
  * @example
  * ```ts
@@ -668,6 +669,11 @@ export type BundleRecord = LoadedAssets & {
   status: "idle" | "loading" | "loaded";
   inflight: Inflight | undefined;
   lastUsed: number;
+  /**
+   * What the last load uploaded, in MB: the manifest's `mb`, less each picture that went up as its KTX2, which counts
+   * its `astc.mb` instead (F273). The budget and `usage()` sum it.
+   */
+  mb: number;
 };
 
 /**
@@ -760,6 +766,14 @@ export type State = {
   bundleOfKey: Map<string, string>;
   /** Bundle name to its asset keys, frozen, built with `bundleOfKey`: the budget and an unload read it, never `files.map`. */
   keysOf: Map<string, readonly string[]>;
+  /** Asset key of a picture with two drawn sizes to the key of its large copy, `<key>#large`, built with `bundleOfKey` (F262). */
+  largeOf: Map<string, string>;
+  /**
+   * `<bundle>@large` to its base bundle and the keys its copies stand in for: while the base bundle is not loaded, a view
+   * of such a key draws the large copy under its own key (F262), so a load or an unload of the `@large` bundle tells
+   * `renderer` about those keys too, and a view of one holds the bundle.
+   */
+  standIns: Map<string, { base: string; keys: readonly string[] }>;
   /** Bundles the budget unloaded since the last rest: a view that asks again for one of them starts the hold (F184). */
   budgetUnloaded: Set<string>;
   /**
@@ -980,7 +994,7 @@ export type Warming = {
  * ```
  */
 export type Events = {
-  /** Every file of a bundle is a texture now. */
+  /** Every file of a bundle is a texture now. `mb` is the manifest's RGBA size; `usage()` gives what was uploaded. */
   "assets:bundle-loaded": { bundle: string; tier: Tier; mb: number; reason: LoadReason };
   /**
    * One more file of a running load settled. `loaded` counts the settled files (a font once, with
@@ -994,7 +1008,7 @@ export type Events = {
    * The textures of a bundle were destroyed. `keys` names every asset that went with it. `reason`
    * "leave": its feature left, or a scene that named it finished its exit (release "leave"). For a `<bundle>@large`,
    * `keys` are the internal `<key>#large` of its large copies; a listener that keeps something per key ignores keys it
-   * does not know.
+   * does not know. `mb` is the manifest's RGBA size; `usage()` gives what was uploaded.
    */
   "assets:bundle-unloaded": {
     bundle: string;
@@ -1146,9 +1160,9 @@ export type Api = {
   audio(key: string): AudioAsset | undefined;
 
   /**
-   * What the loaded bundles cost, sorted by name. `lastUsed` is the use counter, not a clock. `textureMb` is the
-   * manifest cost of the loaded bundles, counted from the load on, drawn or not, and the budget evicts by it; it is not
-   * GPU memory, which `renderer.stats().textureMb` gives.
+   * What the loaded bundles cost, sorted by name. `lastUsed` is the use counter, not a clock. `textureMb` is what
+   * the loaded bundles uploaded, counted from the load on, drawn or not: the manifest's RGBA `mb`, a picture loaded as
+   * its KTX2 at its `astc.mb` (F273). The budget evicts by it; the measured GPU memory is `renderer.stats().textureMb`.
    *
    * @returns The used and allowed megabytes and one entry per loaded bundle.
    * @example

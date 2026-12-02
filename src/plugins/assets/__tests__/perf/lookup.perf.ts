@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BUDGET, NOISE } from "./budgets";
-import { bytesPerCall, lookupHit, lookupLargeMiss, textureMarked } from "./fixtures";
+import {
+  bytesPerCall,
+  lookupHit,
+  lookupLargeAlone,
+  lookupLargeMiss,
+  textureMarked,
+  textureMarkedLarge
+} from "./fixtures";
 
 // ---------------------------------------------------------------------------
 // Perf: the hit path of the texture provider (change 2026-11-15-f184-budget-drawn). `renderer` asks it for every view
@@ -22,6 +29,12 @@ describe("lookupTexture, heap bytes per call", () => {
     expect(bytesPerCall(await textureMarked())).toBeLessThanOrEqual(BUDGET.textureMarked + NOISE);
   });
 
+  it("app.assets.texture on a key its marked large copy answers: nothing", async () => {
+    expect(bytesPerCall(await textureMarkedLarge())).toBeLessThanOrEqual(
+      BUDGET.textureMarkedLarge + NOISE
+    );
+  });
+
   // T12c (change 2026-11-30-two-sizes): every board item asks for its large copy whenever the renderer re-picks.
   // Bug: the miss builds the warning text or its fields again after the first warning, or a release build pays for it.
   it("a large copy of an unloaded @large bundle, dev build after its one warning: nothing", async () => {
@@ -35,6 +48,14 @@ describe("lookupTexture, heap bytes per call", () => {
   it("a large copy of an unloaded @large bundle, release build: nothing", async () => {
     expect(bytesPerCall(await lookupLargeMiss())).toBeLessThanOrEqual(
       BUDGET.lookupLargeMiss + NOISE
+    );
+  });
+
+  // F262: a window that names only board@large asks for the board item's own key after every re-pick.
+  // Bug: the miss builds `<key>#large` per call, or a status union boxes, instead of reading the map built once.
+  it("a key whose base bundle is not loaded, answered by its large copy: nothing", async () => {
+    expect(bytesPerCall(await lookupLargeAlone())).toBeLessThanOrEqual(
+      BUDGET.lookupLargeAlone + NOISE
     );
   });
 });

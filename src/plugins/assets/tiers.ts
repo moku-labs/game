@@ -4,7 +4,7 @@
  * files, and the bundle counts as loaded only after them. The loaders of one image, one font and
  * one sound are exported: the dev hot swap of `swap.ts` reads a changed file through them.
  */
-import { bundleKeys, enforceBudget, releaseAssets } from "./budget";
+import { bundleKeys, enforceBudget, invalidateStandIns, releaseAssets } from "./budget";
 import { loadCompanions, unloadCompanions } from "./companions";
 import { readKtx2 } from "./ktx2";
 import {
@@ -83,6 +83,8 @@ export type Loading = {
   warnAstc: (key: string, reason: string) => void;
   /** The file lines of an agent build's performance log (F260); `undefined` in every other build. */
   trace: LoadTrace | undefined;
+  /** The MB the pictures loaded as KTX2 saved against their RGBA `mb`, summed as they land (F273). */
+  astcSavedMb: number;
 };
 
 /** A running load once its atlas pages are on the way: the promise of each page by its id. */
@@ -260,7 +262,8 @@ function recordOf(state: State, bundle: string): BundleRecord {
     status: "idle",
     ...emptyAssets(),
     inflight: undefined,
-    lastUsed: 0
+    lastUsed: 0,
+    mb: 0
   };
 
   state.records.set(bundle, created);
@@ -481,6 +484,11 @@ function hasKtx2(
  */
 async function loadLoose(run: Loading, file: ManifestFile): Promise<Texture> {
   const compressed = hasKtx2(run, file) ? await loadCompressed(run, file, file.astc) : undefined;
+
+  // The GPU holds the KTX2, not the RGBA the manifest's `mb` counts (F273).
+  if (compressed !== undefined && typeof file.astc === "object") {
+    run.astcSavedMb += file.mb - file.astc.mb;
+  }
 
   return (
     compressed ??
@@ -747,6 +755,7 @@ function reportSettled(ctx: AssetsCtx, progress: Progress, signal: AbortSignal):
  * @param assets - The textures, fonts, sounds and pages the load produced.
  * @param reason - Why the load was started.
  * @param trace - The trace of an agent build's load: its totals join the `load` line.
+ * @param mb - What the load uploaded, in MB: the budget counts it (F273).
  */
 function finish(
   ctx: AssetsCtx,
@@ -754,9 +763,12 @@ function finish(
   entry: ManifestBundle,
   assets: LoadedAssets,
   reason: LoadReason,
-  trace: LoadTrace | undefined
+  trace: LoadTrace | undefined,
+  mb: number
 ): void {
   const record = recordOf(ctx.state, bundle);
+
+  record.mb = mb;
 
   record.textures = assets.textures;
   record.fonts = assets.fonts;
@@ -774,6 +786,7 @@ function finish(
   for (const key of keys) ctx.state.warned.delete(key);
 
   ctx.deps.renderer.sync.textures.invalidate(keys);
+  invalidateStandIns(ctx.state, ctx.deps.renderer.sync.textures, bundle);
 
   ctx.emit("assets:bundle-loaded", { bundle, tier: entry.tier, mb: entry.mb, reason });
 
@@ -868,6 +881,8 @@ async function runLoad(
     typeof __MOKU_GAME_AGENT__ !== "undefined" && __MOKU_GAME_AGENT__
       ? startTrace(ctx, bundle)
       : undefined;
+  // What the pictures loaded as KTX2 saved, read off the run once every file landed (F273).
+  let astcSavedMb = 0;
 
   try {
     // The companions start first: what travels with the bundle comes in parallel with its files.
@@ -884,7 +899,8 @@ async function runLoad(
       assets,
       astc,
       warnAstc: astcWarner(ctx),
-      trace
+      trace,
+      astcSavedMb: 0
     };
     const run: Running = { ...loading, pages: startPages(loading, entry.pages ?? []) };
     // Load every file in parallel; each one that settles moves the progress on.
@@ -903,13 +919,14 @@ async function runLoad(
     throwFirstFailure(files);
     throwFirstFailure(pages);
     throwFirstFailure(companionsDone);
+    astcSavedMb = run.astcSavedMb;
   } catch (error) {
     fail(ctx, { io, bundle, inflight, companions }, assets, error);
 
     return;
   }
 
-  finish(ctx, bundle, entry, assets, reason, trace);
+  finish(ctx, bundle, entry, assets, reason, trace, entry.mb - astcSavedMb);
 }
 
 /**
@@ -1203,7 +1220,10 @@ async function readManifest(ctx: AssetsCtx): Promise<void> {
     ctx.state.manifest = parseManifest(raw);
     ctx.state.bundleOfKey = indexKeys(ctx.state.manifest);
     ctx.state.keysOf = keysOfBundles(ctx.state.manifest);
-    indexLargeKeys(ctx.state.manifest, ctx.state.bundleOfKey, ctx.state.keysOf);
+    const large = indexLargeKeys(ctx.state.manifest, ctx.state.bundleOfKey, ctx.state.keysOf);
+
+    ctx.state.largeOf = large.largeOf;
+    ctx.state.standIns = large.standIns;
   } catch (error) {
     if (ctx.state.io !== undefined) throw error;
 

@@ -49,6 +49,8 @@ export function createAssetsState(): State {
     manifest: emptyManifest(),
     bundleOfKey: emptyMap(),
     keysOf: emptyMap(),
+    largeOf: emptyMap(),
+    standIns: emptyMap(),
     budgetUnloaded: emptySet(),
     reloadHeld: emptySet(),
     leftDrawn: [],

@@ -28,14 +28,29 @@ const DEFAULT_SETTLE_FRAMES = 600;
 /** A pixel differs above a channel delta of 24; one in a thousand may. */
 const DEFAULT_TOLERANCE = { ratio: 0.001, threshold: 24 } as const;
 
+/**
+ * The pack's compression moves up to 1.3 % of a screen the sources draw the same (F259 noise measure); a different
+ * picture, such as another moment of a motion, moves more.
+ */
+const PACKED_TOLERANCE = { ratio: 0.015, threshold: 24 } as const;
+
 /** The flags without a value, and what each one sets. */
 const SWITCHES: Readonly<Record<string, VisualFlags>> = {
   "--update": { update: true },
   "--no-pixels": { pixels: false },
   "--pixels": { pixels: true },
   "--webgl": { renderer: "webgl" },
+  "--packed": { packed: true },
   "--no-verify-frames": { verifyFrames: false }
 };
+
+/** Why a packed run may not write baselines. */
+const PACKED_UPDATE =
+  "[game] visual: --packed only reads baselines.\n  Write them from the sources: run with --update and without --packed.";
+
+/** Why a packed run needs the pixel leg. */
+const PACKED_PIXELS =
+  "[game] visual: --packed needs the pixel leg.\n  Run it on a Mac or pass --pixels, or drop --packed.";
 
 /** The lines the runner writes: a `BrandConsole` fits. */
 type ReportConsole = {
@@ -64,8 +79,8 @@ function valueAfter(argv: readonly string[], index: number, placeholder: string)
 
 /**
  * Reads the flags of the visual tests from a command line: `--update`, `--no-pixels`, `--pixels`,
- * `--webgl`, `--no-verify-frames`, `--only <name>` (repeatable) and `--dir <path>`. `--pixels`
- * forces the pixel leg on off a Mac; the last of `--pixels` and `--no-pixels` wins.
+ * `--webgl`, `--packed`, `--no-verify-frames`, `--only <name>` (repeatable) and `--dir <path>`.
+ * `--pixels` forces the pixel leg on off a Mac; the last of `--pixels` and `--no-pixels` wins.
  * `--no-verify-frames` keeps the browser leg from checking the frames the renderer skips. An argument it does not know is left
  * to the script that got it, so a test runner's own arguments pass through. `moku-game visual`
  * reads its flags with it.
@@ -80,6 +95,7 @@ function valueAfter(argv: readonly string[], index: number, placeholder: string)
  * parseVisualArgv(["--no-pixels", "--dir", "shots"]); // { pixels: false, dir: "shots" }
  * parseVisualArgv(["--webgl"]); // { renderer: "webgl" }
  * parseVisualArgv(["--pixels"]); // { pixels: true }
+ * parseVisualArgv(["--packed"]); // { packed: true }
  * parseVisualArgv(["--no-verify-frames"]); // { verifyFrames: false }
  * ```
  */
@@ -106,7 +122,8 @@ export function parseVisualArgv(argv: readonly string[]): VisualFlags {
  * @param setup - The setup, for its `page`.
  * @param options - The options the script passed.
  * @returns The options with every default filled in.
- * @throws {Error} When a flag of `argv` misses its value.
+ * @throws {Error} When a flag of `argv` misses its value, or a packed run asks for `update` or
+ *   has no pixel leg.
  */
 export function resolveVisualOptions(setup: VisualSetup, options: VisualOptions = {}): VisualRun {
   const flags = parseVisualArgv(options.argv ?? process.argv.slice(2));
@@ -116,11 +133,18 @@ export function resolveVisualOptions(setup: VisualSetup, options: VisualOptions 
     update: options.update ?? flags.update ?? false,
     pixels:
       options.pixels ?? flags.pixels ?? (setup.page !== undefined && process.platform === "darwin"),
+    packed: options.packed ?? flags.packed ?? false,
     verifyFrames: options.verifyFrames ?? flags.verifyFrames ?? true,
     renderer: options.renderer ?? flags.renderer ?? "webgpu",
     settleFrames: options.settleFrames ?? DEFAULT_SETTLE_FRAMES,
     tolerance: options.tolerance ?? { ...DEFAULT_TOLERANCE }
   };
+
+  // A packed run compares the pack with the sources' baselines: its default allows the compression.
+  if (options.tolerance === undefined && run.packed) run.tolerance = { ...PACKED_TOLERANCE };
+
+  if (run.packed && run.update) throw new Error(PACKED_UPDATE);
+  if (run.packed && !run.pixels) throw new Error(PACKED_PIXELS);
 
   return only === undefined ? run : { ...run, only };
 }
@@ -303,7 +327,10 @@ async function withPixelLeg(
  * are shared with the WebGPU leg and compared as always. A checkpoint saves
  * `state.json` and `describe.json` in `<dir>/<test>/<checkpoint>/`, and the browser leg
  * `screen.webp`, lossless: a missing file is written, `--update` rewrites every file of the tests
- * run, a JSON file is compared exactly. The browser leg opens the dev page in Chrome with WebGPU
+ * run, a JSON file is compared exactly. With `packed` (`--packed`) the pixel leg only reads: a
+ * missing `screen.webp` fails the test, no picture is written, and a difference goes to
+ * `screen.packed.actual.webp` and `screen.packed.diff.webp` (`screen.webgl.packed.*` in the WebGL
+ * leg). The browser leg opens the dev page in Chrome with WebGPU
  * through `playwright-core`, pauses its game, plays each test there on stepped frames of 1000/60
  * ms, so two runs see the same game time, checks the page's state against `state.json` and
  * compares the picture in the page: a pixel differs above `tolerance.threshold`, and the screen
@@ -317,7 +344,8 @@ async function withPixelLeg(
  * @param options - Overrides of the flags of `argv` and of the defaults.
  * @returns The report: `ok` when no test failed and nothing is `"different"`.
  * @throws {Error} When a test is not well formed, two tests share a name, `only` names no test,
- *   a flag misses its value, or the browser leg fails as a whole: no `page`, no
+ *   a flag misses its value, `packed` comes with `update` or without the pixel leg, or the
+ *   browser leg fails as a whole: no `page`, no
  *   `playwright-core`, no Chrome, or a page that does not open, expose `game` and `doors`, start,
  *   draw with the requested backend or stop loading. In the WebGL leg, also when `only` names a
  *   test without `webgl: true`.

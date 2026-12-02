@@ -30,7 +30,8 @@ const REFUSED = "assets: this bundle cannot be unloaded";
  * `textures.provide`, and the one `app.assets.texture` calls: `onInit` has no access to the
  * plugin's own API, so both sides stand on the state.
  * A miss of a large copy (`<key>#large`) starts no load; only a dev build warns, once per
- * `<bundle>@large` nobody named.
+ * `<bundle>@large` nobody named. A key whose base bundle is not loaded answers its large copy while its
+ * `<bundle>@large` holds it, and starts no load while that bundle loads (F262).
  *
  * @param ctx - Domain context of the plugin.
  * @param key - Asset key.
@@ -61,6 +62,15 @@ export function lookupTexture(ctx: AssetsCtx, key: string): Texture | undefined 
     return undefined;
   }
 
+  // F262: a window that names only `<bundle>@large` draws the large copy; its miss loads no base bundle.
+  const large = state.largeOf.get(key);
+
+  if (large !== undefined) {
+    const copy = largeCopy(ctx, large);
+
+    if (copy !== NO_COPY) return copy === LARGE_LOADING ? undefined : copy;
+  }
+
   // `warned` latches the log line only: one key says "not loaded yet" once until its bundle loads,
   // however many sprites and frames ask for it.
   if (!state.warned.has(key)) {
@@ -78,18 +88,65 @@ export function lookupTexture(ctx: AssetsCtx, key: string): Texture | undefined 
   return undefined;
 }
 
+/** What `largeCopy` answers while the `@large` bundle of a key loads. */
+const LARGE_LOADING = "loading";
+
+/** What `largeCopy` answers when the `@large` bundle of a key holds no texture of it and is not loading. */
+const NO_COPY = "none";
+
+/**
+ * The large copy of a key whose base bundle is not loaded (F262): its texture when its `<bundle>@large` is loaded and
+ * holds it, `"loading"` while that bundle loads, `"none"` otherwise (a dev `@large` serves no texture). A loaded
+ * bundle is touched, as a hit is.
+ *
+ * @param ctx - Domain context of the plugin.
+ * @param large - The key of the large copy, `<key>#large`.
+ * @returns The texture, `"loading"` or `"none"`.
+ */
+function largeCopy(ctx: AssetsCtx, large: string): Texture | typeof LARGE_LOADING | typeof NO_COPY {
+  const state = ctx.state;
+  const bundle = state.bundleOfKey.get(large);
+  const record = bundle === undefined ? undefined : state.records.get(bundle);
+
+  if (record?.status === "loading") return LARGE_LOADING;
+  if (record?.status !== "loaded") return NO_COPY;
+
+  const texture = record.textures.get(large);
+
+  if (texture === undefined) return NO_COPY;
+
+  touch(state, record);
+
+  return texture;
+}
+
 /**
  * The texture `app.assets.texture` answers: the provider's, and the key's bundle is marked as drawn outside the
- * views (particles, filters, inline text images), so a switch never lets it go before its scene's exit (F266).
+ * views (particles, filters, inline text images), so a switch never lets it go before its scene's exit (F266). So is
+ * the `@large` bundle that answers while the key's own is not loaded (F262).
  *
  * @param ctx - Domain context of the plugin.
  * @param key - Asset key.
  * @returns The texture, or `undefined` while its bundle is not loaded.
  */
 function askTexture(ctx: AssetsCtx, key: string): Texture | undefined {
-  const bundle = ctx.state.bundleOfKey.get(key);
+  const state = ctx.state;
+  const bundle = state.bundleOfKey.get(key);
 
-  if (bundle !== undefined) ctx.state.drawnOutside.add(bundle);
+  if (bundle !== undefined) state.drawnOutside.add(bundle);
+
+  // Its large copy answers while the base bundle is not loaded (F262): the bundle of that copy is drawn as well.
+  const large = state.largeOf.get(key);
+
+  if (
+    large !== undefined &&
+    bundle !== undefined &&
+    state.records.get(bundle)?.status !== "loaded"
+  ) {
+    const home = state.bundleOfKey.get(large);
+
+    if (home !== undefined) state.drawnOutside.add(home);
+  }
 
   return lookupTexture(ctx, key);
 }
@@ -247,7 +304,7 @@ function usage(ctx: AssetsCtx): Usage {
 
     if (record.status !== "loaded" || entry === undefined) continue;
 
-    bundles.push({ name, tier: entry.tier, mb: entry.mb, lastUsed: record.lastUsed });
+    bundles.push({ name, tier: entry.tier, mb: record.mb, lastUsed: record.lastUsed });
   }
 
   bundles.sort((left, right) => left.name.localeCompare(right.name));

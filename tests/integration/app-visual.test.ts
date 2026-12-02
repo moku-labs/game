@@ -7,7 +7,7 @@
  * way the command runs its child, a serve plugin changes the page.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { writeVisualPage } from "../../src/app/visual";
@@ -51,7 +51,7 @@ function serveInChild(root: string, bun: string[] = [], servePlugins: string[] =
   const script = `
     const { serveVisualPage } = await import(${JSON.stringify(path.join(REPO, "src", "app", "visual.ts"))});
     const server = await serveVisualPage(
-      { root: process.cwd(), preload: [], servePlugins: ${JSON.stringify(servePlugins)} },
+      { root: process.cwd(), preload: [], servePlugins: ${JSON.stringify(servePlugins)}, packed: false },
       { resolve: (specifier, from) => Bun.resolveSync(specifier, from), loadPage: file => import(file) }
     );
     const html = await (await fetch(server.url)).text();
@@ -77,6 +77,54 @@ function serveInChild(root: string, bun: string[] = [], servePlugins: string[] =
   if (ran.status !== 0) throw new Error(`The Bun child failed.\n  ${ran.stderr}.`);
 
   return JSON.parse(ran.stdout.slice(ran.stdout.indexOf("{"))) as Served;
+}
+
+/** What the child saw of a packed visual page: the manifest it serves, and a file of the pack. */
+type ServedPacked = { manifest: string; fileStatus: number; file: string };
+
+/**
+ * Serves the visual page of a game packed, in a Bun child, fetches `/manifest.json` and one file
+ * of `dist/assets`, and stops the server.
+ *
+ * @param root - The game folder, with `dist/assets`.
+ * @param file - The path of the file under `dist/assets`, with a leading slash.
+ * @returns The manifest body, and the status and body of the file.
+ */
+function servePackedInChild(root: string, file: string): ServedPacked {
+  const script = `
+    const { serveVisualPage } = await import(${JSON.stringify(path.join(REPO, "src", "app", "visual.ts"))});
+    const server = await serveVisualPage(
+      { root: process.cwd(), preload: [], servePlugins: [], packed: true },
+      { resolve: (specifier, from) => Bun.resolveSync(specifier, from), loadPage: file => import(file) }
+    );
+    const manifest = await (await fetch(new URL("/manifest.json", server.url))).text();
+    const response = await fetch(new URL(${JSON.stringify(file)}, server.url));
+    const body = await response.text();
+    await server.stop(true);
+    process.stdout.write(JSON.stringify({ manifest, fileStatus: response.status, file: body }));
+  `;
+  // eslint-disable-next-line sonarjs/no-os-command-from-path -- the Bun on PATH is the one the project scripts run.
+  const ran = spawnSync("bun", ["--eval", script], {
+    cwd: root,
+    encoding: "utf8",
+    env: { ...process.env, MOKU_GAME_CHILD: "1" },
+    timeout: 50_000
+  });
+
+  if (ran.status !== 0) throw new Error(`The Bun child failed.\n  ${ran.stderr}.`);
+
+  return JSON.parse(ran.stdout.slice(ran.stdout.indexOf("{"))) as ServedPacked;
+}
+
+/**
+ * Bun's resolver, as the command passes it to the page writer.
+ *
+ * @param specifier - What the page imports.
+ * @param from - The folder it imports from.
+ * @returns The resolved path.
+ */
+function resolve(specifier: string, from: string): string {
+  return Bun.resolveSync(specifier, from);
 }
 
 /** The flags every run of this file starts with: the mini game, its tests and baselines. */
@@ -129,7 +177,7 @@ describe("moku-game visual on the mini game", () => {
     writeFileSync(plugin, MARK_PLUGIN);
 
     const page = await writeVisualPage(
-      { root, preload: [], servePlugins: [plugin] },
+      { root, preload: [], servePlugins: [plugin], packed: false },
       (specifier, from) => Bun.resolveSync(specifier, from)
     );
 
@@ -142,6 +190,39 @@ describe("moku-game visual on the mini game", () => {
     // Bundled without the bunfig, as the bin process itself would, the page misses the change.
     expect(serveInChild(root, [], [plugin]).marked).toBe(false);
   }, 60_000);
+
+  it("serves dist/assets and its manifest for a packed page, not the dev manifest", () => {
+    const root = copyMiniGame("visual-packed");
+
+    copies.push(root);
+    mkdirSync(path.join(root, "dist", "assets"), { recursive: true });
+    writeFileSync(path.join(root, "dist", "assets", "manifest.json"), '{ "marker": "the pack" }');
+    writeFileSync(path.join(root, "dist", "assets", "only-in-pack.txt"), "packed file");
+
+    expect(servePackedInChild(root, "/only-in-pack.txt")).toEqual({
+      manifest: '{ "marker": "the pack" }',
+      fileStatus: 200,
+      file: "packed file"
+    });
+  }, 60_000);
+
+  it.skipIf(typeof Bun === "undefined")(
+    "writes the page of a packed run without generated/manifest.json",
+    async () => {
+      const root = copyMiniGame("visual-packed-page");
+
+      copies.push(root);
+      rmSync(path.join(root, "generated", "manifest.json"), { force: true });
+
+      await expect(
+        writeVisualPage({ root, preload: [], servePlugins: [], packed: false }, resolve)
+      ).rejects.toThrow("no generated/manifest.json");
+      await expect(
+        writeVisualPage({ root, preload: [], servePlugins: [], packed: true }, resolve)
+      ).resolves.toHaveProperty("html");
+    },
+    60_000
+  );
 
   it("exits 1 when the tests module is missing", async () => {
     const ran = await runBin(["visual", "--root", "tests/fixtures/mini-game", "--no-pixels"]);

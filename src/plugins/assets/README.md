@@ -23,7 +23,7 @@ only uses the texture *type*.
 | `texture(key): Texture \| undefined` | The texture of a loaded key; touches the use counter of its bundle. A key of a bundle that is not loaded: `undefined`, one dev warning naming key and bundle, and a background `load` of that bundle. The warning is once per key until its bundle loads: a miss after an unload warns again, so the early ask of a window held warm hides no later miss. Headless: `undefined`. |
 | `font(key): { fnt, texture } \| undefined` | The `.fnt` file as text and the texture of its first page; touches the use counter. `text` installs it with `renderer.sync.fonts.install`. A bundle that is not loaded, another kind and headless: `undefined`, silently — no warning and no background load. |
 | `audio(key): { bytes, mime } \| undefined` | A loaded sound: its bytes, undecoded, and the MIME type of its container, `"audio/mpeg"` for an `.mp3` and `"audio/mp4"` for an `.m4a`. `audio` decodes the bytes once, or streams them from a `blob:` URL built with `mime`, and drops them when `assets:bundle-unloaded` names the key. Same silent miss as `font`. |
-| `usage(): { textureMb, budgetMb, bundles }` | Loaded bundles only, sorted by name. `lastUsed` is the use counter, never a clock. `textureMb` is the cost of the loaded bundles by the manifest, counted from the load on, drawn or not; the budget evicts by it. It is not GPU memory: `renderer.stats().textureMb` is, split by kind in `textureMbSplit`. |
+| `usage(): { textureMb, budgetMb, bundles }` | Loaded bundles only, sorted by name. `lastUsed` is the use counter, never a clock. `textureMb` is what the loaded bundles uploaded, counted from the load on, drawn or not: the manifest's RGBA `mb`, a picture loaded as its KTX2 at its `astc.mb` (F273); the budget evicts by it. It is not GPU memory: `renderer.stats().textureMb` is, split by kind in `textureMbSplit`. |
 | `has(bundle): boolean` | Whether the manifest carries the bundle, loaded or not; the same live and headless. A strings-only sub-feature has a file-less bundle, so `has` is true for it; a code-only sub-feature has none. |
 | `sceneBundles(named): void` | Called by `scenes` after every switch and every re-read whose list changed: the bundles the mounted scene names (its `bundle`, then its `bundles(state)`). Each call replaces the list. A listed bundle is held: never a budget victim, never released by `release: "leave"`. A bundle the list named before and names no more stays held until a phase `sync` finds nothing carrying `Exiting` (F51, F51b). It empties the coming list (`sceneComing`): the coming scene is the mounted one now. A game never calls it. |
 | `sceneComing(named): void` | Called by `scenes` at the build start of a live switch, while the scene before stays mounted (F61 S2): the bundles the scene being built names. Each call replaces the list. A listed bundle is held as a mounted scene's: never a budget victim, never released by `release: "leave"`. While the list is set, a bundle the scene on screen no longer names (a re-read before the switch) stays held too: the world keeps that scene as it stood until the swap, so its pictures still draw. The next `sceneBundles` empties it; a discarded build calls `sceneComing([])`. A game never calls it. |
@@ -475,7 +475,8 @@ textures only (no sound, no font: `used` cannot vouch for them; an empty bundle 
 warm record waits under a motion (`world.projection.waiting()`, F250). Anything else goes after the
 exit, as above. Particles, filter inputs and inline images in text take their textures through
 `app.assets.texture`, so a bundle they drew from waits for the exit; a game that calls it itself
-marks the bundle the same way. The mark goes when the bundle unloads. The leave loader's texture
+marks the bundle the same way, and the `@large` bundle whose copy answered (F262). The mark goes when
+the bundle unloads. The leave loader's texture
 counts as drawn for `used` while its look runs.
 
 **A drawn `"leave"` bundle waits (F246).** Before either release unloads a bundle it asks
@@ -891,6 +892,7 @@ Without a pair, packs, manifests, keys and the CLI output are byte for byte what
 | One index | `<key>#large` belongs to `<bundle>@large` in dev and packed alike. A packed manifest lists it; a dev manifest serves the sources and lists no file in `<bundle>@large`, so the plugin adds the key when it reads the manifest (for every file with `drawnLarge`, built once). `renderer.sync.textures.used` and the `"leave"` release read the same keys in both builds. |
 | No load on a miss | `texture("<key>#large")` while `<bundle>@large` is not loaded answers `undefined` and does nothing else: it starts no load, never arms the hold of a bundle the budget unloaded, and never warns per key. A large copy is drawn only while the game names its bundle; the view draws the small copy meanwhile. |
 | Dev warning | A dev build warns once per bundle when a large copy is wanted and nobody named its bundle: `assets: a large copy is wanted but board@large is not loaded — name it in the window's bundles`. A running load of it is no miss to warn about. A dev `<bundle>@large` that is loaded holds no texture (dev draws the source) and stays silent. |
+| Large alone (F262) | A window may name only `<bundle>@large`. While `<bundle>` is not loaded, `texture("<key>")` answers the large copy when `<bundle>@large` holds it, and while `<bundle>@large` loads it answers `undefined` and starts no load of `<bundle>`, so the window never holds the small pages too. A dev `<bundle>@large` holds no texture, so in dev the miss loads `<bundle>` as before. A load or an unload of `<bundle>@large` invalidates the keys of `<bundle>` that have a large copy as well, and while `<bundle>` is not loaded a view of one of those keys holds `<bundle>@large` against the release and the budget. The key-to-large-copy map is built once with the manifest: the miss allocates nothing (`lookup.perf.ts`). |
 | Texture option | The small copy of every picture with `drawnLarge` is made with `pair: { small: drawn, large: "<key>#large" }` (`CreateTextureOptions.pair`), in dev and release builds. |
 | Release | `<bundle>@large` takes the release of its bundle. On the budget (no `release`) it stays loaded like its bundle, so a window opened again over it is warm; the budget takes it as any other bundle. With `release: "leave"` its feature on the flow stack never holds it: it goes at the next rest once no view draws one of its `<key>#large` and no scene, `ready` or node bundle names it. The budget never takes it while a view draws a large copy of it. `assets:bundle-unloaded` names its `<key>#large` keys in `keys`. |
 | Read as `<key>` | Particles, filter inputs, inline images of a text and the leave loader read the picture by `<key>`: they get the small copy. |
@@ -972,9 +974,10 @@ by its identifier, not its content type (a native asset server may serve it as `
 its path is refused by the reader and falls back to the WebP. Dev (`moku-game dev`, the editor, the hot swap) serves
 the sources and never sees a KTX2.
 
-**The budget.** File and bundle `mb` stay RGBA sizes, and `textureBudgetMb` and `usage()` read them: on an ASTC device
-the budget counts a marked picture at four times its real cost, so it evicts earlier than it must. The renderer's
-`stats().textureMb` counts the real size.
+**The budget.** File and bundle `mb` in the manifest stay RGBA sizes, and so do the `mb` of the bundle events. The
+budget and `usage()` count what each load uploaded (F273): a marked picture that went up as its KTX2 counts its
+`astc.mb`, a picture loaded as WebP (a device without ASTC, a KTX2 that fell back, the dev hot swap) its RGBA `mb`. The
+renderer's `stats().textureMb` remains the measured GPU size.
 
 ## Strings from the command line
 

@@ -11,6 +11,7 @@ import { pickVictim, releaseSceneLeft } from "../../budget";
 import { neighbourhood } from "../../preload";
 import { passReadyNode, stepReady } from "../../ready";
 import { loadBundle } from "../../tiers";
+import type { MockAssets } from "../unit/mock-assets";
 import { createMockAssets, graphOf, leaving, manifestOf, sceneOf } from "../unit/mock-assets";
 
 /** Calls before a window: the check reaches its optimized tier first. */
@@ -222,6 +223,83 @@ export async function lookupLargeMiss(): Promise<() => void> {
   }
 
   return () => void lookupTexture(mock.assetsCtx, "board.items.bow#large");
+}
+
+/**
+ * The mock with `board@large` loaded and its base bundle `board` not, as a window that names only the first has it.
+ *
+ * @returns The mock plugin.
+ */
+async function largeAlone(): Promise<MockAssets> {
+  const bow = {
+    key: "board.items.bow",
+    path: "features/board/assets/items/bow.png",
+    width: 192,
+    height: 192,
+    mb: 0.141,
+    drawn: 42,
+    drawnLarge: 128
+  };
+  const mock = createMockAssets({
+    manifest: {
+      version: 1,
+      bundles: {
+        board: { feature: "board", tier: "scene", mb: 0.141, files: [bow] },
+        "board@large": {
+          feature: "board",
+          tier: "lazy",
+          release: "leave",
+          mb: 0.141,
+          files: [{ ...bow, key: "board.items.bow#large", drawn: 128 }]
+        }
+      }
+    }
+  });
+
+  await mock.start();
+  await loadBundle(mock.assetsCtx, "board@large", undefined, "request");
+
+  return mock;
+}
+
+/**
+ * A window's ask for a key whose base bundle `board` is not loaded while `board@large` is, as a pack writes it (F262):
+ * the key answers its large copy and loads nothing.
+ *
+ * @returns The call the renderer makes.
+ */
+export async function lookupLargeAlone(): Promise<() => void> {
+  const mock = await largeAlone();
+
+  // The fixture must measure the path it names: the large copy answers, the base bundle is never asked for.
+  if (
+    lookupTexture(mock.assetsCtx, "board.items.bow") === undefined ||
+    mock.ctx.state.records.has("board")
+  ) {
+    throw new Error("lookupLargeAlone: the key did not answer its large copy");
+  }
+
+  return () => void lookupTexture(mock.assetsCtx, "board.items.bow");
+}
+
+/**
+ * A particle system's repeated ask, through `app.assets.texture`, for a key its large copy answers: the `@large` bundle
+ * is marked already (F262, F266).
+ *
+ * @returns The call particles make on every spawn.
+ */
+export async function textureMarkedLarge(): Promise<() => void> {
+  const mock = await largeAlone();
+
+  mock.api.texture("board.items.bow");
+
+  if (!mock.ctx.state.drawnOutside.has("board@large")) {
+    throw new Error("textureMarkedLarge: the answering bundle is not marked");
+  }
+
+  return () => {
+    mock.api.texture("board.items.bow");
+  };
 }
 
 /**
