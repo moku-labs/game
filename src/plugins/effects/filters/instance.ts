@@ -264,6 +264,16 @@ function bindsUniforms(definition: FilterDefinition): boolean {
 }
 
 /**
+ * Whether a filter's text reads the back through `uBackSampler`: a backdrop's shared fragment.
+ *
+ * @param definition - The filter definition.
+ * @returns True when it does.
+ */
+function readsBackSampler(definition: FilterDefinition): boolean {
+  return definition.backdrop && definition.quadSource !== undefined;
+}
+
+/**
  * Builds an instance of ours with both programs; Pixi draws the one of the running backend. The
  * one uniform group binds as `fu` on WebGPU and by bare uniform name on WebGL, where the GLSL
  * header declares each name. `GpuProgram.from` and `GlProgram.from` cache by source, so every
@@ -323,8 +333,8 @@ function createOurs(
     resources[input.sampler] = empty.style;
   }
 
-  // The shared fragment of a backdrop reads the back through its own sampler: the one style of every pooled texture.
-  if (definition.backdrop && quadSource !== undefined) resources.uBackSampler = empty.style;
+  // The shared fragment of a backdrop reads the back through its own sampler: each apply binds its input's.
+  if (readsBackSampler(definition)) resources.uBackSampler = empty.style;
 
   // A backdrop asks Pixi for the canvas under the view: Pixi copies it and binds it at group 0 binding 3.
   const filter = new pixi.Filter({
@@ -913,7 +923,19 @@ function bindInput(instance: OursInstance, index: number, last: PixiTexture): vo
 }
 
 /**
- * Points every input's texture and sampler back at Pixi's empty texture: a filter never holds a
+ * Binds the sampler the shared fragment of a backdrop reads the back through, where another is bound.
+ *
+ * @param instance - The instance.
+ * @param style - The sampler: the view's input's for an apply, Pixi's empty one between applies.
+ */
+function bindBackSampler(instance: OursInstance, style: PixiTexture["source"]["style"]): void {
+  const { resources } = instance.filter;
+
+  if (resources.uBackSampler !== style) resources.uBackSampler = style;
+}
+
+/**
+ * Points every input's texture and sampler, and a backdrop's back sampler, back at Pixi's empty texture: a filter never holds a
  * pooled texture between applies, which a pool trim at rest may destroy.
  *
  * @param pixi - The module the renderer loaded.
@@ -933,6 +955,8 @@ function unbindInputs(pixi: PixiModule, instance: OursInstance): void {
     if (resources[input.texture] !== empty) resources[input.texture] = empty;
     if (resources[input.sampler] !== empty.style) resources[input.sampler] = empty.style;
   }
+
+  if (readsBackSampler(instance.definition)) bindBackSampler(instance, empty.style);
 }
 
 /**
@@ -1008,6 +1032,7 @@ function applyInputs(
     }
 
     if (definition.backdrop) bindBack(instance, back);
+    if (readsBackSampler(definition)) bindBackSampler(instance, input.source.style);
 
     manager.applyFilter(instance.filter, input, output, clearMode);
   } finally {

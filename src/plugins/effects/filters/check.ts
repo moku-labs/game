@@ -5,8 +5,7 @@
  * renderer's device on WebGPU, the GLSL through its WebGL context on WebGL, in parallel where the driver can
  * (`KHR_parallel_shader_compile`). An error is logged with its line, once per definition. The `load` stage of a node
  * entry waits for the answers, so no mounted scene shows a filtered view unfiltered while its shader is checked. On
- * WebGPU a kind's quad program is compiled after its body answered, and the definition answers with it: a quad that
- * fails logs one line and only takes the quad away, the kind stays ok and its views keep today's path.
+ * WebGPU a kind's text is the fragment of its quad too, so the one compile answers for both (F258).
  */
 import type { NodeInfo } from "../../flow/types";
 import { pageNow } from "../../renderer/monitor/clock";

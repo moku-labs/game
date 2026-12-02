@@ -413,6 +413,27 @@ describe("the apply of a backdrop filter — on the real Pixi module", () => {
     expect(body).toEqual({ filter: instance.filter, from: input, to: output, clear: false });
   });
 
+  // Bug: the back is read through another sampler than the view's input: other pixels in a game of nearest textures. Or
+  // the sampler of a pooled texture stays bound, and a trim that destroys it takes the group with it.
+  it("reads the back through the input's sampler, and holds it for the apply only", () => {
+    const mock = started([Frosted]);
+    const instance = build(mock, "fixture.frosted", Frosted().value);
+    const { input, output } = textures(2);
+    const { manager } = recorder(backAt(2));
+    const { resources } = instance.filter;
+    const bound: unknown[] = [];
+    const draw = manager.applyFilter.bind(manager);
+
+    manager.applyFilter = (filter, ...rest) => {
+      if (filter === instance.filter) bound.push(resources.uBackSampler);
+      draw(filter, ...rest);
+    };
+    instance.filter.apply(manager, input, output, false);
+
+    expect(bound).toEqual([input.source.style]);
+    expect(resources.uBackSampler).toBe(pixi.Texture.EMPTY.source.style);
+  });
+
   // Bug: the chain of a backdrop runs at the view's resolution while it reads a back of another: its blur is too
   // wide or too narrow by their ratio; or it runs again in every frame.
   it("runs a chain from back at the back's resolution, once over many frames, and again when the back's changes", () => {
