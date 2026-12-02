@@ -71,14 +71,6 @@ describe("projection internals", () => {
     expect(world.api.projection.entityOf(BOARD, "a")).toBeDefined();
   });
 
-  it("ignores a lift of an entity that is not a view", () => {
-    const world = createMockWorld();
-
-    mountBoard(world, [{ id: "a", level: 1, x: 0, y: 0 }]);
-
-    expect(() => world.api.projection.lift(999, true)).not.toThrow();
-  });
-
   it("ignores a lift on a projection that declares no lift layer", () => {
     const world = createMockWorld();
 

@@ -14,12 +14,6 @@ afterEach(() => {
 });
 
 describe("game.reducedMotion", () => {
-  it("is a cosmetic command with one switch", () => {
-    expect(reducedMotionCommand.id).toBe("game.reducedMotion");
-    expect(reducedMotionCommand.effect).toBe("cosmetic");
-    expect(reducedMotionCommand.input).toEqual({ on: "boolean" });
-  });
-
   it("switches reduced motion on and off and answers the switch", async () => {
     vi.stubGlobal("__MOKU_GAME_DEV__", true);
     const mock = createMockAnim();

@@ -449,8 +449,8 @@ export { defineStyle } from "./plugins/ui/styles/define";
 export type { TextTagStyle } from "./plugins/ui/styles/types";
 export { resolve } from "./plugins/ui/styles/resolve";
 export { defineTokens } from "./plugins/ui/styles/tokens";
-// audio: the music descriptor (sfx is anim's)
-export { music } from "./plugins/audio/descriptors";
+// audio: the music descriptor and the cue that decodes a track ahead (sfx is anim's)
+export { cue, music } from "./plugins/audio/descriptors";
 // effects: particles and filters as data on entities
 export {
   Alpha,

@@ -13,6 +13,7 @@ import type { CaptureSpan } from "./capture";
 import { cancelCaptures, captureFrame, serveCaptures } from "./capture";
 import { pageNow } from "./clock";
 import { openFrame } from "./commit";
+import { askQueueWait } from "./compiles";
 import { readCounts, registerCount } from "./counts";
 import type {
   FrameRing,
@@ -364,10 +365,16 @@ export function createMonitorApi(ctx: RendererCtx, deps: MonitorDeps): MonitorMo
 
       if (typeof __MOKU_GAME_AGENT__ !== "undefined" && __MOKU_GAME_AGENT__ && pc !== undefined) {
         pc.perf.drawn = drawn;
+        // Pixi submitted the frame: the GPU queue tells when the pipelines it made were ready (F258).
+        askQueueWait(pc, drawn);
       }
 
       // A capture waits for a drawn frame; a waiting capture makes the frame drawn.
       if (drawn) serveCaptures(mctx, agentSpan);
+    },
+
+    probed: (drew: boolean): void => {
+      sinks.probed = drew;
     },
 
     waiting: (): boolean => state.captures.length > 0,

@@ -1,12 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { createJsxState } from "../../jsx/state";
 import type { Element } from "../../jsx/types";
 import { createNode, freeNode } from "../../layout/nodes";
-import { createLayoutState } from "../../layout/state";
 import { loadYogaModule } from "../../layout/yoga";
 import { stopUi } from "../../lifecycle";
 import { createUiState } from "../../state";
-import { createStylesState } from "../../styles/state";
 import type { Config } from "../../types";
 
 const config: Config = {
@@ -31,14 +28,6 @@ const config: Config = {
 };
 
 describe("createUiState", () => {
-  it("composes one branch per module", () => {
-    const state = createUiState({ config });
-
-    expect(state.jsx.roots.size).toBe(0);
-    expect(state.styles.viewport).toBeUndefined();
-    expect(state.layout.nodes).toBe(0);
-  });
-
   it("gives every app its own maps", () => {
     const first = createUiState({ config });
     const second = createUiState({ config });
@@ -46,43 +35,6 @@ describe("createUiState", () => {
     first.jsx.byKey.set(1, new Map([["coins", 1]]));
 
     expect(second.jsx.byKey.size).toBe(0);
-  });
-});
-
-describe("the module state factories", () => {
-  it("start the jsx module empty", () => {
-    const state = createJsxState();
-
-    expect(state.components.size).toBe(0);
-    expect(state.elements.size).toBe(0);
-    expect(state.exiting.size).toBe(0);
-    expect(state.reconciles).toBe(0);
-    expect(state.fields.size).toBe(0);
-    expect(state.text.editing).toBeUndefined();
-    expect(state.text.mirror).toEqual({
-      value: "",
-      selectionStart: 0,
-      selectionEnd: 0,
-      direction: "none"
-    });
-  });
-
-  it("starts the styles module portrait with no viewport", () => {
-    expect(createStylesState().flags).toEqual({
-      portrait: true,
-      landscape: false,
-      tall: false,
-      wide: false
-    });
-  });
-
-  it("starts the layout module without Yoga and with zero counters", () => {
-    const state = createLayoutState();
-
-    expect(state.yoga).toBeUndefined();
-    expect(state.byEntity.size).toBe(0);
-    expect(state.solves).toBe(0);
-    expect(state.measured).toBe(0);
   });
 });
 

@@ -6,8 +6,12 @@ export const WARM = 5000;
 /** Measured windows; the smallest wins, so a one-off runtime event in one window is dropped. */
 const ROUNDS = 3;
 
-/** Windows tried for the 3 sound ones: a window a GC landed in is measured again, up to 12 in all. */
-const ATTEMPTS = 12;
+/**
+ * Windows tried for the 3 sound ones: a window a GC landed in is measured again, up to 24 in all. A window that is not
+ * sound only costs time, never a false pass (the result is the smallest sound one); 12 ran out on a 2-core CI runner
+ * (world-walk.perf, the build aside: 100 calls a window, so one stray 100 B event spoils it).
+ */
+const ATTEMPTS = 24;
 
 /** Bytes per call two sound windows may differ by, absolute. */
 const AGREE_BYTES = 1;
@@ -93,7 +97,7 @@ for (const dummy of dummies) heapGrowth(() => {}, dummy, 2000);
  * 5 000 times to warm it up, then reads `used_heap_size` around `calls` calls after a full GC
  * and subtracts the same window of an empty function. A GC inside the window is caught by a
  * second window of `calls / 2`: the two must agree within 1 B or 2 % per call, else the window is
- * dropped and measured again, up to 12 windows in all, then it throws. 3 sound windows are
+ * dropped and measured again, up to 24 windows in all, then it throws. 3 sound windows are
  * measured and the smallest result is returned: an allocation made on every call shows in all three, while a one-off runtime event
  * (a tier-up, a lazily allocated feedback vector, a deopt) lands in one window only and is
  * dropped by the minimum. Needs Node started with `--expose-gc` (the `perf` project of
@@ -103,7 +107,7 @@ for (const dummy of dummies) heapGrowth(() => {}, dummy, 2000);
  * @param calls - Calls in the full window.
  * @returns Bytes per call (smallest of 3 windows), the control subtracted; `0` or near it for a function that keeps nothing.
  * @throws {Error} "alloc needs Node with --expose-gc" under Bun or without an exposed `gc`.
- * @throws {Error} "alloc: a GC inside the window" when 12 windows give fewer than 3 sound ones.
+ * @throws {Error} "alloc: a GC inside the window" when 24 windows give fewer than 3 sound ones.
  * @example
  * ```ts
  * const items = Array.from({ length: 30 }, (_, index) => index);
@@ -151,7 +155,7 @@ export const WARM_COLD = 100;
  * @returns Bytes per call (smallest of 3 windows), the control subtracted.
  * @throws {Error} "allocCold needs Node with --max-opt=0 or 1" when the Node may optimize.
  * @throws {Error} "allocCold needs Node with --expose-gc" under Bun or without an exposed `gc`.
- * @throws {Error} "allocCold: a GC inside the window" when 12 windows give fewer than 3 sound ones.
+ * @throws {Error} "allocCold: a GC inside the window" when 24 windows give fewer than 3 sound ones.
  * @example
  * ```ts
  * const names = ["board.items", "board.rings", "board.fx"];

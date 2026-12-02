@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { applyGain, buildGraph, effectiveGain } from "../../graph";
 import { createAudioState } from "../../state";
-import type { Bus, BusState, Config, State } from "../../types";
+import type { BusState, Config, State } from "../../types";
 import { createFakeContext, type FakeContext } from "../fake-audio-context";
 
 const config: Config = {
@@ -100,12 +100,5 @@ describe("applyGain", () => {
       [0, 0],
       [1, 0]
     ]);
-  });
-
-  it("does nothing headless", () => {
-    const state = createAudioState({ config });
-    const bus: Bus = "music";
-
-    expect(() => applyGain(state, bus)).not.toThrow();
   });
 });

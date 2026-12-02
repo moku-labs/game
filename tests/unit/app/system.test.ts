@@ -317,14 +317,6 @@ describe("createSystemApp — the system app of the named plugins", () => {
     expect(modules.store).not.toHaveBeenCalled();
   });
 
-  it("createSystemApp works with only the loaders of the named plugins", async () => {
-    const { system, haptics } = fakeModules();
-    const app = await createSystemApp(["haptics"], "moku-game", { system, haptics });
-
-    expect(composed()).toEqual(["haptics"]);
-    expect(app.haptics).toBeDefined();
-  });
-
   it("createSystemApp names the store after the identifier", async () => {
     await createSystemApp(["store"], "com.mokulabs.timber", fakeModules());
 
@@ -339,8 +331,10 @@ describe("createSystemApp — the system app of the named plugins", () => {
   });
 
   it("returns the app with a capability per named plugin", async () => {
-    const app = await createSystemApp(["haptics"], "moku-game", fakeModules());
+    const { system, haptics } = fakeModules();
+    const app = await createSystemApp(["haptics"], "moku-game", { system, haptics });
 
+    expect(composed()).toEqual(["haptics"]);
     expect(app.haptics).toBeDefined();
     expect(app.lifecycle).toBeUndefined();
     expect(app.store).toBeUndefined();

@@ -94,7 +94,7 @@ import {
   wrapForPicture,
   writeVisual
 } from "./views";
-import { startWarm, warmFilter, warmStep } from "./warm";
+import { canWarm, expectHandOver, startWarm, warmFilter, warmingNow, warmStep } from "./warm";
 
 /** Label of the container the viewport transform is written on. */
 const ROOT_LABEL = "renderer.root";
@@ -997,6 +997,8 @@ export function createSyncApi(ctx: RendererCtx, deps: SyncDeps): SyncModule {
       warm: (filter: PixiFilter, quad?: FilterSlotQuad): Promise<boolean> =>
         warmFilter(sctx, filter, quad),
 
+      expect: (): (() => void) => expectHandOver(sctx),
+
       onUnserved: (listener: (entity: Entity) => void): (() => void) =>
         deps.kept.onUnserved(listener)
     },
@@ -1021,6 +1023,10 @@ export function createSyncApi(ctx: RendererCtx, deps: SyncDeps): SyncModule {
     },
 
     renderPasses: (): number => renderPassesOf(state, ctx.state.kept),
+
+    warming: (): boolean => warmingNow(sctx),
+
+    canWarm: (): boolean => canWarm(sctx),
 
     canvasPasses: (): number => canvasPassesOf(state),
 

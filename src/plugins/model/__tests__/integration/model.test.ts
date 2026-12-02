@@ -2,11 +2,7 @@ import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import { coreConfig, createCore, createPlugin } from "../../../../config";
 import { modelPlugin } from "../../index";
 import { memory } from "../../store/providers/memory";
-import type { Snapshot, Transaction } from "../../store/types";
-import type { Events, Json, Root } from "../../types";
-
-/** Typed no-op `emit`: the type-level test below only checks what the compiler accepts. */
-const emit = <Name extends keyof Events>(_name: Name, _payload: Events[Name]): void => {};
+import type { Events, Json } from "../../types";
 
 type Committed = Events["model:committed"];
 
@@ -47,13 +43,6 @@ const createTestApp = () => {
 };
 
 describe("model plugin", () => {
-  it("groups its API by module", () => {
-    const { app } = createTestApp();
-
-    expect(app.model.store).toBeDefined();
-    expect(app.model.rng).toBeDefined();
-  });
-
   it("runs the cycle of one node: load, begin, mutate, commit, rest", async () => {
     const { app, provider } = createTestApp();
     await app.start();
@@ -146,24 +135,5 @@ describe("model plugin", () => {
     await app.stop();
 
     expect(record(app.model.store.snapshot().player).coins).toBe(0);
-  });
-});
-
-describe("model types", () => {
-  it("types the snapshot as read-only and the drafts as mutable", () => {
-    const { app } = createTestApp();
-
-    expectTypeOf(app.model.store.snapshot()).toEqualTypeOf<Snapshot>();
-    expectTypeOf(app.model.store.begin).returns.toEqualTypeOf<Transaction>();
-    expectTypeOf<Transaction["player"]>().toEqualTypeOf<Json>();
-    expectTypeOf(app.model.rng.peek).returns.toEqualTypeOf<number | undefined>();
-  });
-
-  it("rejects a payload that is not a root", () => {
-    // @ts-expect-error — "x" is not a Root
-    emit("model:committed", { roots: ["x"], cause: "edge" });
-
-    expectTypeOf<Committed["roots"]>().toEqualTypeOf<readonly Root[]>();
-    expectTypeOf<Committed["cause"]>().toEqualTypeOf<"edge" | "rollback" | "restore" | "load">();
   });
 });

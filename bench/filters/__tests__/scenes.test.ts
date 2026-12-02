@@ -151,6 +151,20 @@ function complaints(app: App): string[] {
     .filter(event => !EXPECTED.has(event));
 }
 
+/** The scenes whose loop turns after 4 s (`scale-up`, `rows-enter`) or whose first step comes at 2 s (`scale`). */
+const LONG_LOOPS: ReadonlySet<string> = new Set(["scale", "scale-up", "rows-enter"]);
+
+/**
+ * Frames of 16 ms that take a scene once past the turn of its loop: 4.2 s for a long loop, 2.1 s for every other (the
+ * longest of them turns at 2 s). The file ran 3–6 minutes when every scene got 4.2 s.
+ *
+ * @param name - The scene.
+ * @returns The frames to step.
+ */
+function loopFrames(name: string): number {
+  return LONG_LOOPS.has(name) ? 260 : 130;
+}
+
 describe("every scene", () => {
   // Bug: a scene of the spec is missing from the table, a filter is not registered in the feature,
   // or a tick throws on a stale entity once its loop turns.
@@ -163,7 +177,7 @@ describe("every scene", () => {
     // Two sprites of the ballast, and the views of the scene on top.
     expect(app.world.ecs.count()).toBeGreaterThan(name === "ballast" ? 1 : 2);
 
-    await driver.frames(260);
+    await driver.frames(loopFrames(name));
     expect(complaints(app)).toEqual([]);
   });
 

@@ -198,8 +198,10 @@ function bundle(composition: Composition, profile: Profile, shape: EngineShape =
     const entry = join(dir, "game.ts");
     const define = ${JSON.stringify(PROFILES[profile])};
     if (${JSON.stringify(shape)} === "package") {
-      await Bun.write(join(dir, "root.ts"), ${JSON.stringify(`export * from ${JSON.stringify(rootModule)};`)});
-      const engine = await Bun.build({ entrypoints: [join(dir, "root.ts")], define, target: "browser", packages: "external" });
+      // The engine's entry sits in a folder of its own: a build that read the game's folder before engine.mjs was
+      // written kept its listing, and the game's build then could not resolve ./engine.mjs (flaky under load).
+      await Bun.write(join(dir, "engine-src", "root.ts"), ${JSON.stringify(`export * from ${JSON.stringify(rootModule)};`)});
+      const engine = await Bun.build({ entrypoints: [join(dir, "engine-src", "root.ts")], define, target: "browser", packages: "external" });
       if (!engine.success) {
         console.error(engine.logs.map(String).join(" "));
         process.exit(1);

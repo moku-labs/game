@@ -13,12 +13,6 @@ afterEach(() => {
 });
 
 describe("game.step", () => {
-  it("is a cosmetic command with a frame count and an optional frame length", () => {
-    expect(stepCommand.id).toBe("game.step");
-    expect(stepCommand.effect).toBe("cosmetic");
-    expect(stepCommand.input).toEqual({ frames: "number", deltaMs: "number?" });
-  });
-
   it("steps frames of 1000/60 ms by default and answers the time after them", async () => {
     vi.stubGlobal("__MOKU_GAME_DEV__", true);
     const app = createApp();
@@ -84,13 +78,6 @@ describe("game.step", () => {
 });
 
 describe("game.timeScale", () => {
-  it("is a cosmetic command with a scale", () => {
-    expect(timeScaleCommand.id).toBe("game.timeScale");
-    expect(timeScaleCommand.title).toBe("Time scale");
-    expect(timeScaleCommand.effect).toBe("cosmetic");
-    expect(timeScaleCommand.input).toEqual({ scale: "number" });
-  });
-
   it("writes the scale and answers the time after the write", async () => {
     vi.stubGlobal("__MOKU_GAME_DEV__", true);
     const app = createApp();

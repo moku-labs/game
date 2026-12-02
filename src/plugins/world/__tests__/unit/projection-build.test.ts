@@ -397,6 +397,34 @@ describe("projection.commit", () => {
   });
 });
 
+describe("projection.building", () => {
+  // Bug (F258): the renderer reads a flag that is true from the build's start until its end; one that stays true after
+  // the commit or the discard keeps its warm-up held for good, one that lags the start lets it run in the build's frame.
+  it("is true from the start of a scene build to its commit, and to its discard", () => {
+    const world = wardWorld();
+
+    expect(world.api.projection.building()).toBe(false);
+
+    buildBoard(world);
+
+    expect(world.api.projection.building()).toBe(true);
+
+    commitBoard(world);
+
+    expect(world.api.projection.building()).toBe(false);
+
+    world.api.projection.setLayers(WARD_LAYERS);
+    world.api.projection.mount(["ward"], MOUNT_OWNER);
+    world.api.projection.build(["ward", "hud"], MOUNT_OWNER, WARD_LAYERS, 4);
+
+    expect(world.api.projection.building()).toBe(true);
+
+    world.api.projection.discard();
+
+    expect(world.api.projection.building()).toBe(false);
+  });
+});
+
 describe("projection.discard", () => {
   // Bug: an abort leaves the coming scene's entities behind, plays their exits, or touches the ward.
   it("despawns every entity of the build with no motion, the adopted ones too, and leaves the ward as it was", () => {

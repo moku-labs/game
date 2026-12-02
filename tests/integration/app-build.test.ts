@@ -204,9 +204,12 @@ describe("moku-game build", () => {
     const boot = /<img id="moku-boot" src="([^"]+)"/.exec(html)?.[1] ?? "";
 
     expect(boot).toMatch(/^\.\/.+\.png$/);
-    expect(readFileSync(path.join(built.out, boot))).toEqual(
-      readFileSync(path.join(built.root, "features", "ui", "assets", "font-body.png"))
-    );
+    // Buffer.equals, not toEqual: the deep compare of a picture's bytes took 4 s and timed out under load.
+    expect(
+      readFileSync(path.join(built.out, boot)).equals(
+        readFileSync(path.join(built.root, "features", "ui", "assets", "font-body.png"))
+      )
+    ).toBe(true);
   });
 
   it("build writes nothing under .moku", () => {

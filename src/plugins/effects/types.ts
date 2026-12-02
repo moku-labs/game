@@ -98,10 +98,17 @@ export type State = {
    */
   diagnostics: { kinds: readonly string[]; off: Set<string>; offList: readonly string[] };
   /**
-   * The warm-up hand-over (spec 27 F4): started at the first frame with a ready host, the Pixi-core kinds noted then,
-   * and the probes handed to `renderer.sync.filters.warm`, kept until the app stops.
+   * The warm-up hand-over (spec 27 F4): started in `onStart` with a ready host (else at the first frame with one), the
+   * Pixi-core kinds noted then, and the probes handed to `renderer.sync.filters.warm`, kept until the app stops.
+   * `expectRelease` closes the renderer's hand-over token (F258) taken at the start; `undefined` once the hand-over
+   * ended or the app stopped.
    */
-  warm: { started: boolean; core: string[]; probes: WarmProbe[] };
+  warm: {
+    started: boolean;
+    core: string[];
+    probes: WarmProbe[];
+    expectRelease: (() => void) | undefined;
+  };
 };
 
 /**

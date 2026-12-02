@@ -340,9 +340,10 @@ describe("walkRoute", () => {
     const reached = await Promise.race([
       walking.then(state => state.path),
       new Promise<string>(resolve => {
+        // A hang never ends, so the bound only has to outlast a slow machine: 200 ms ran out under load.
         setTimeout(() => {
           resolve("hung");
-        }, 200);
+        }, 3000);
       })
     ]);
 

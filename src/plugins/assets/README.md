@@ -97,9 +97,9 @@ game would), answers in this order:
 |---|---|
 | Headless (no io) | `true`, before any name check, as the `load` effect does. |
 | A name the manifest lacks | Throws `[game] assets: no bundle "bord" in the manifest.\n  Run "bun run assets:keys".` |
-| Every bundle there, no warm view in work | `true` at once; nothing is posted. A bundle is there when it is loaded **and** warmed (`warm` resolved for it), or when its last warm for `ready` failed. |
-| Every bundle there, a warm view in work (live mode) | `false`; `{ type: "ready" }` is posted once the build ended (see below). |
-| Otherwise | `false`. It starts `warm` for each bundle that is not there (loading it first), and posts `{ type: "ready" }` into `flow.inbox` once every one of them settled and, in live mode, no warm view is in work. |
+| Every bundle there, no warm view in work, no pipeline warm-up | `true` at once; nothing is posted. A bundle is there when it is loaded **and** warmed (`warm` resolved for it), or when its last warm for `ready` failed. |
+| Every bundle there, a warm view in work, a waiting warm record or a pipeline warm-up running (live mode) | `false`; `{ type: "ready" }` is posted once they ended (see below). `ready([])` waits for these alone. |
+| Otherwise | `false`. It starts `warm` for each bundle that is not there (loading it first), and posts `{ type: "ready" }` into `flow.inbox` once every one of them settled and, in live mode, no warm view is in work and no warm-up runs. |
 
 **A `ready` waits for the warm view in work (F202).** The open view of a gated window is built aside
 under its dim (world README, "A gated window"), so its open motion starts with a built view: while
@@ -113,6 +113,18 @@ frame. `left()` is finite also during a scene build and while an unrelated warm 
 settings sheet after a commit); a `ready` asked then waits for that too, at most the cap. A fast walk
 and a headless app wait for no build. With nothing in work the post comes from the promise, as before,
 with no extra frame.
+
+**A `ready` also waits for a waiting warm record and for the pipeline warm-up (F268, F258).** A warm record whose
+spawn waits under an owned motion (the dim's fade-in of a gated window) is not "in work" for `left()`, which is
+infinite meanwhile; `world.projection.waiting()` is true for it, and `ready` waits for it exactly as for a build,
+under the same cap. Once the view rests (`left()` infinite and no record waiting) `ready` waits for
+`renderer.sync.warming()` too (pipeline probes left, or effects' filters not handed over): there is **no cap** for
+this part, because the warm-up always ends at rest (drawn, failed, or stopped). While a build or a waiting record is
+in work the 400 ms cap decides as above, whatever `warming()` says, because the probes are paused during a build; a
+re-ask after that post, while the view still does not rest, answers `true`. `ready([])` waits for the warm view and the
+warm-up alone. A restore in the middle of the wait can turn `warming()` false for a moment and let the post go early;
+this is accepted, the new run's probes are drawn behind the next `ready`. The system `assets.ready` stays at 0 B in
+all of these frames (`__tests__/perf/ready.perf.ts`).
 
 A bundle the preload or a node entry brought but nobody warmed is not there: it answers `false` once
 and posts `ready` after its upload. A warm that rejects (not an abort) puts the bundle in
@@ -597,7 +609,7 @@ preload, no event and no budget work.
 | `handlers.ts` | The `flow:rest` hook and the dev `ui:hot-swap` hook. |
 | `lifecycle.ts` | `connectAssets` (onInit), `startAssets` (onStart), `releaseAll` (onStop), the enter callback, the `load` effect and the registration of the `ready` effect. |
 | `bundles.ts` | `defineBundles`, the `load` and `ready` descriptors and `bundlesFor`. |
-| `ready.ts` | `warmBundle` (the body of `warm`: load, then `renderer.sync.textures.upload`, one warm per bundle in `state.warmed`) and `answerReady` (the handler of the `ready` effect, `state.readyFailed`, the inbox event `ready`), `stepReady` (the body of the system `assets.ready`: the wait for a warm view in work, `READY_WARM_CAP_MS`). |
+| `ready.ts` | `warmBundle` (the body of `warm`: load, then `renderer.sync.textures.upload`, one warm per bundle in `state.warmed`) and `answerReady` (the handler of the `ready` effect, `state.readyFailed`, the inbox event `ready`), `stepReady` (the body of the system `assets.ready`: the wait for a warm view in work or a waiting record, `READY_WARM_CAP_MS`, and for the pipeline warm-up at rest). |
 | `manifest.ts` | `parseManifest` (versions 1 and 2), `indexKeys`, `keysOfBundles`, `indexLargeKeys` (the `<key>#large` of every picture with two sizes), `kindOf`, `resolveBaseUrl`, `fileUrl`, the options a texture is made with (`sliceOptionsOf` for a frame of a page, `sourceOptionsOf` for a source the dev server serves, `textureOptionsOf` for a loose file of a pack), and the megabyte arithmetic `textureMb` and `sumMb`. |
 | `tiers.ts` | `loadBundle`, `bootTiers`, `isPermanent`, and the loaders of one file: `loadImage`, `loadFont`, `loadSound`. |
 | `stamp.ts` | The stamp of the keys watch: the type guard `isAssetStamps`, `stampsOf` (the stamp out of a `ui:hot-swap`) and `changedPaths`. |

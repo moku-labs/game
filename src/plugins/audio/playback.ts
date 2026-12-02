@@ -1,5 +1,5 @@
 /**
- * @file audio plugin — the three effect handlers. A sound is a new source every time, and a sound
+ * @file audio plugin — the four effect handlers. A sound is a new source every time, and a sound
  * with an id also gets a gain of its own (`named.ts`), which is what the next sound with that id
  * and `stopSfx` fade; a loop is a sound with an id that fades in, loops, and is remembered for the
  * unlock (`loops.ts`). Every buffer comes from the decode cache (`decode.ts`). Music is one looping
@@ -258,7 +258,9 @@ function fadeOut(state: State, seconds: number): void {
 /**
  * Forgets the decoded buffer of a music key that no longer plays, so only the playing track stays
  * decoded: a 60 s stereo track is about 22 MB. A source that still fades out keeps its own buffer;
- * a later switch back decodes the key again while the current track keeps playing.
+ * a later switch back decodes the key again while the current track keeps playing. A track that
+ * `cueMusic` decoded ahead is held too, about 22 MB per 60 s of stereo at 48 kHz, until its bundle
+ * unloads or a switch replaces it.
  *
  * @param state - The plugin state.
  * @param key - The key of the track that left, or `undefined` when none played.
@@ -489,6 +491,27 @@ export async function playMusic(ctx: AudioCtx, request: MusicRequest): Promise<v
 
   state.musicPending = start.pending;
   await playDecoded(ctx, context, start);
+}
+
+/**
+ * Decodes a music track ahead: the handler of the kind `"cue"`. It plays nothing and writes no
+ * journal entry, and it does not wait for the unlock: a locked context decodes as well, so the
+ * first `music` after the gesture finds the buffer in the cache. Headless, and a track that will
+ * stream (`music: "stream"` with a media element), resolve at once and decode nothing: with no
+ * context `bufferOf` has nothing to decode, so the handler needs no headless check of its own. The
+ * promise resolves when the decode did.
+ *
+ * @param ctx - Domain context of the plugin.
+ * @param descriptor - The `cue` descriptor a node built.
+ */
+export async function cueMusic(ctx: AudioCtx, descriptor: Descriptor | Hint): Promise<void> {
+  const key = fieldOf(descriptor.payload, "key");
+
+  if (typeof key !== "string") return;
+
+  if (ctx.config.music === "stream" && canStream()) return;
+
+  await bufferOf(ctx, key);
 }
 
 /**

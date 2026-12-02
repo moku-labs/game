@@ -1008,6 +1008,27 @@ export type FiltersApi = {
   warm(filter: PixiFilter, quad?: FilterSlotQuad): Promise<boolean>;
 
   /**
+   * Opens a hand-over token: `sync.warming()` stays true while it is open, so `assets`' `ready` waits for filters that
+   * are not handed over yet (F258). `effects` takes one before its shader checks and releases it once its filters are
+   * handed to `warm`, or on any other way out. The release closes its own token once: a second call does nothing, and
+   * so does a release after the renderer stopped. Counts nothing while the renderer cannot warm (`warm: 0`, no device,
+   * a probe that threw).
+   *
+   * @returns The release.
+   * @example
+   * ```ts
+   * // `effects` at start, before the checks of its filter kinds.
+   * const renderer = ctx.require(rendererPlugin);
+   * const handed = renderer.sync.filters.expect();
+   * renderer.sync.warming(); // true: the content probes wait and the filters are not handed over
+   * // …the checks settle, the filters are handed to `filters.warm`:
+   * handed();
+   * renderer.sync.warming(); // false once their probes are drawn
+   * ```
+   */
+  expect(): () => void;
+
+  /**
    * Hears of each window whose slot names a `back` and stays on the backdrop path because no `Source` is drawn before
    * it (F126 stage 5): called once per window, in the flush of a drawn frame, after the frame's structure settled. Dev
    * builds on WebGPU only; never in a production build.
@@ -1852,6 +1873,21 @@ export type SyncApi = {
    * ```
    */
   displayOf(entity: Entity): unknown | undefined;
+
+  /**
+   * Tells whether the pipeline warm-up still has work (F258): probes queued and not drawn yet, or a hand-over token of
+   * `filters.expect` open, on a renderer that can warm. False with `warm: 0`, on a headless or lost device, and after a
+   * probe threw. Two field reads; allocates nothing.
+   *
+   * @returns True while the warm-up runs.
+   * @example
+   * ```ts
+   * // `assets`, before it posts `ready` on the splash of a first launch.
+   * ctx.require(rendererPlugin).sync.warming(); // true: 46 of 158 probes drawn
+   * ctx.require(rendererPlugin).sync.warming(); // false: the last probe was drawn, effects handed its filters over
+   * ```
+   */
+  warming(): boolean;
 };
 
 /**
@@ -1960,8 +1996,9 @@ export type SyncInternal = {
 
   /**
    * Draws up to `renderer.warm` probes of the pipeline warm-up (F4), in a drawn frame, before the kept pictures and the
-   * stage pass, which clears the canvas. Asks for the next frame while probes wait. Allocates nothing while the queue
-   * is empty.
+   * stage pass, which clears the canvas. None while world builds a scene or a warm window, nor in the scene's first
+   * frame (F258). Asks for the next frame while probes wait, and sends `renderer:warm-progress` when the run's numbers
+   * moved. Allocates nothing while the queue is empty or paused and the numbers stand.
    *
    * @returns True when it drew a probe in this frame: the frame is then no sample of the adaptive rate.
    */
@@ -2015,6 +2052,14 @@ export type SyncInternal = {
    * @param fn - Called with the probe draws made since the queue last started.
    */
   onWarm(fn: WarmListener): void;
+
+  /**
+   * Tells whether the renderer can warm now: `warm` above 0, a device that draws, a tree, no probe that threw. Read by
+   * the monitor of an agent build for `renderer:late-pipeline`. A few field reads.
+   *
+   * @returns True when probes may be queued.
+   */
+  canWarm(): boolean;
 
   /**
    * Whether the overdraw heat map draws: the frame then asks to be drawn, and the stage pass goes through
@@ -2183,6 +2228,22 @@ export type WarmState = {
   /** The warnings logged once: `"probes"` (a tree Pixi could not build) and `"canvas-off"`. */
   reported: Set<unknown>;
   listeners: WarmListener[];
+  /** Probe draws made in this device run (F258): one per entry taken off the queue; `total` when a run fails. */
+  done: number;
+  /** Probe draws queued in this device run: it grows with the queue and never shrinks within a run. */
+  total: number;
+  /** `done` of the last `renderer:warm-progress` sent; -1 before the first. */
+  sentDone: number;
+  /** `total` of the last `renderer:warm-progress` sent; -1 before the first. */
+  sentTotal: number;
+  /** Hand-over tokens of `filters.expect` still open: `warming()` stays true while one is. */
+  expected: number;
+  /** Moves at every stop: a token opened before it releases nothing after it. */
+  generation: number;
+  /** A scene build ran at the last warm-up step: the first frame after it draws no probe. */
+  building: boolean;
+  /** The keys `label|filter` warned as `renderer:late-pipeline`, each once. */
+  late: Set<string>;
 };
 
 /**

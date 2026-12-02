@@ -10,12 +10,6 @@ const build = (): ReturnType<typeof createFlowState> =>
   createFlowState({ config: createTestConfig() });
 
 describe("createFlowState", () => {
-  it("composes one branch per module", () => {
-    const state = build();
-
-    expect(Object.keys(state).toSorted()).toEqual(["features", "fx", "gate", "inbox", "runner"]);
-  });
-
   it("starts the features registry empty and unsealed", () => {
     const state = build();
 

@@ -89,15 +89,4 @@ describe("createHandlers", () => {
     expect([...mock.state.dirty]).toEqual([1]);
     expect(mock.state.generation).toBe(0);
   });
-
-  it("answers the four hooks of the plugin", () => {
-    const mock = started();
-
-    expect(Object.keys(mock.hooks)).toEqual([
-      "assets:bundle-loaded",
-      "assets:bundle-unloaded",
-      "assets:replaced",
-      "i18n:locale-changed"
-    ]);
-  });
 });

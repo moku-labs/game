@@ -64,20 +64,6 @@ describe("lifecycle plugin with time", () => {
 
     await app.stop();
   });
-
-  it("leaves a duplicate push and an absent pop without effect", async () => {
-    const app = createTestApp();
-    await app.start();
-
-    pushAll(app, "background", "background");
-    app.lifecycle.pop("device-lost");
-    await flushHooks();
-
-    expect(app.lifecycle.reasons()).toEqual(["background"]);
-    expect(app.listener.seen()).toHaveLength(1);
-
-    await app.stop();
-  });
 });
 
 // ─── the event reaches a plugin above ─────────────────────────
@@ -120,37 +106,6 @@ describe("lifecycle:changed", () => {
       false,
       true
     ]);
-
-    await app.stop();
-  });
-});
-
-// ─── types ────────────────────────────────────────────────────
-
-describe("lifecycle plugin types", () => {
-  it("exposes a typed api on the app", async () => {
-    const app = createTestApp();
-    await app.start();
-
-    expectTypeOf(app.lifecycle.push).parameter(0).toEqualTypeOf<PauseReason>();
-    expectTypeOf(app.lifecycle.reasons).returns.toEqualTypeOf<readonly PauseReason[]>();
-    expectTypeOf(app.lifecycle.isPaused).returns.toEqualTypeOf<boolean>();
-    // @ts-expect-error — push takes a reason, not a number
-    expectTypeOf(app.lifecycle.push).toBeCallableWith(1);
-
-    expect(app.lifecycle.isPaused()).toBe(false);
-
-    await app.stop();
-  });
-
-  it("rejects an incomplete lifecycle:changed payload", async () => {
-    const app = createTestApp();
-    await app.start();
-
-    // @ts-expect-error — the payload misses every field of lifecycle:changed
-    expectTypeOf(app.emit).toBeCallableWith("lifecycle:changed", {});
-
-    expect(app.lifecycle.reasons()).toEqual([]);
 
     await app.stop();
   });

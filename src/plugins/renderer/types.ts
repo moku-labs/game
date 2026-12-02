@@ -252,6 +252,23 @@ export type RendererKind = "webgpu" | "webgl" | "none";
 export type Events = {
   /** The GPU device or the WebGL context was lost; the game is paused until the restore lands. */
   "renderer:device-lost": { kind: "webgpu" | "webgl"; reason: string };
+  /**
+   * The pipeline warm-up moved (F258): `done` probe draws made of `total` queued in this device run. At most once a
+   * drawn frame, when a number changed; never with `renderer.warm: 0`. `total` grows when filters, a font or effects'
+   * hand-over add probes and never shrinks within a run; a restore starts a new run, so `done` may go down. A run that
+   * fails or is abandoned sends `done === total`.
+   *
+   * @example
+   * ```ts
+   * // A splash bar, from a game plugin's `hooks`:
+   * hooks: ctx => ({
+   *   "renderer:warm-progress": ({ done, total }) => {
+   *     ctx.state.share = total === 0 ? 1 : done / total; // { done: 12, total: 158 }: 0.076
+   *   }
+   * })
+   * ```
+   */
+  "renderer:warm-progress": { done: number; total: number };
 };
 
 /**

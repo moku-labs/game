@@ -368,5 +368,15 @@ export const BUDGET = {
   // the count. Measured 0 B.
   uploadRecordOn: 0,
   // F260: new. The same upload with the `passes` section off: one bit test, Pixi's upload. Measured 0 B.
-  uploadRecordOff: 0
+  uploadRecordOff: 0,
+  // F258: new. The warm-up step of a drawn frame with `warm: 0`: world's `building()` read, the queue's two numbers and
+  // the config compared.
+  warmStepEmpty: 0,
+  // F258: new. The step while a scene build holds the content probes back: `building()` and `left()` read, a frame asked
+  // for, the pair already sent compared.
+  warmStepPaused: 0,
+  // F258: new. The step after the run ended and its last pair was sent: no payload made again.
+  warmStepEnded: 0,
+  // F258: new. `sync.warming()`, which `ready` reads every frame it waits: the config, the host, the tree, two counts.
+  warming: 0
 } as const;

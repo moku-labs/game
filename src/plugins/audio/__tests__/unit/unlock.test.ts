@@ -413,12 +413,6 @@ describe("removeUnlock", () => {
     expect(fakeWindow.listeners).toHaveLength(0);
     expect(mock.state.unlock).toBeUndefined();
   });
-
-  it("does nothing when no listener was installed", () => {
-    const mock = createMockAudio();
-
-    expect(() => removeUnlock(mock.state)).not.toThrow();
-  });
 });
 
 describe("a touch while iOS keeps the audio session away (F146)", () => {

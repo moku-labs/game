@@ -68,7 +68,8 @@ function checkDrawnSizes(ctx: RendererCtx, modules: Modules): void {
  * takes the same path: the backing store changes, the frame and the scale do not), then the
  * overlay step (spec 22), then `kept` reads the marks before `demand` decides whether the frame is
  * drawn and clears them; a drawn frame draws the probes of the warm-up onto the canvas first (F4: the
- * stage pass clears them, in the same task, so they never show), then uploads the queued texture sources (F60), then
+ * stage pass clears them, in the same task, so they never show; none while world builds, F258) and tells the monitor
+ * whether it drew any, then uploads the queued texture sources (F60), then
  * the kept pictures (`kept.flush`, so the canvas stays one pass, E7), then the stage, then a shot of the frame just drawn
  * while the canvas texture holds it (`shots.after`, never of the heat map), then the copy of a transition's picture
  * (`sync.leaveAfter`, spec 36), then, when Pixi drew it, the decoded images
@@ -128,6 +129,9 @@ function renderFrame(ctx: RendererCtx, modules: Modules, time: Readonly<Time>): 
   if (drawn) {
     // F4: probes drawn onto the canvas, then wiped by the stage pass below; never a pixel on screen.
     const probed = modules.sync.warmStep();
+
+    // F258: a pipeline made in a frame without probes, once the warm-up is over, is one it missed.
+    modules.monitor.probed(probed);
 
     // F60: the queued texture sources go to the GPU, `renderer.uploads` of them, before the frame that shows them.
     const uploaded = modules.sync.uploadStep();
