@@ -4,9 +4,9 @@
  * so the shader and the uniform layout cannot drift. For each input the engine declares the texture,
  * its sampler (WGSL only), its scale and clamp uniforms and `sample<Name>(uv)`; for a backdrop, the
  * texture Pixi copies the canvas under the view into (`uBackTexture`, group 0 binding 3), its scale, clamp and offset
- * uniforms and `sampleBack(uv)`. For a kept view whose numbers change, the quad program: the same fragment body on a
- * mesh, in the pass that draws the canvas (F126 stage 2), its inputs bound at group 3 (stage 4); a backdrop's quad
- * reads a Source the renderer took instead of the canvas copy (stage 5). Pure strings.
+ * uniforms and `sampleBack(uv)`. A body that can also run on a mesh (a kept view whose numbers change, F126 stage 2)
+ * has one fragment text for both, so the GPU compiles it once (F258): only the two vertex stages differ, and the mesh's
+ * colour reaches the fragment as flat varyings, white for a filter pass. Pure strings.
  */
 import type { FilterInputDefinition, UniformSpec } from "./types";
 
@@ -50,21 +50,20 @@ fn mainVertex(@location(0) aPosition: vec2<f32>) -> VSOutput {
  * resource key of the instance is `fu` too. Nothing without uniforms.
  *
  * @param uniforms - The uniforms in declaration order.
- * @param group - The bind group of `fu`: 1 in a filter's source, 3 in a quad program's.
  * @returns The WGSL lines, or `""`.
  * @example
  * ```ts
  * uniformStruct([{ name: "amount", type: "f32", form: "number", size: 1 }]); // "struct FilterUniforms {\n  amount: f32,\n};\n\n@group(1) @binding(0) var<uniform> fu: FilterUniforms;\n"
  * ```
  */
-export function uniformStruct(uniforms: readonly UniformSpec[], group = 1): string {
+export function uniformStruct(uniforms: readonly UniformSpec[]): string {
   if (uniforms.length === 0) return "";
 
   const fields = uniforms.map(uniform => `  ${uniform.name}: ${uniform.type},\n`).join("");
 
   return (
     `struct FilterUniforms {\n${fields}};\n\n` +
-    `@group(${group}) @binding(0) var<uniform> fu: FilterUniforms;\n`
+    "@group(1) @binding(0) var<uniform> fu: FilterUniforms;\n"
   );
 }
 
@@ -131,22 +130,21 @@ export function structMembers(
  * back) and its clamp applied. Nothing without inputs.
  *
  * @param inputs - The inputs in declaration order.
- * @param group - The bind group of `fu` and the inputs: 1 in a filter's source, 3 in a quad program's.
  * @returns The WGSL lines, or `""`.
  * @example
  * ```ts
  * const soft = { name: "soft", from: "input", texture: "softTexture", sampler: "softSampler", sample: "sampleSoft", scale: { name: "softScale", type: "vec2<f32>", form: "vector", size: 2 }, clamp: { name: "softClamp", type: "vec4<f32>", form: "vector", size: 4 }, stages: [], chain: () => [] } as const;
  *
  * inputBindings([soft]).includes("fn sampleSoft(uv: vec2<f32>) -> vec4<f32>"); // true
- * inputBindings([soft], 3).startsWith("@group(3) @binding(1) var softTexture: texture_2d<f32>;"); // true
+ * inputBindings([soft]).startsWith("@group(1) @binding(1) var softTexture: texture_2d<f32>;"); // true
  * ```
  */
-export function inputBindings(inputs: readonly FilterInputDefinition[], group = 1): string {
+export function inputBindings(inputs: readonly FilterInputDefinition[]): string {
   return inputs
     .map(
       (input, index) =>
-        `@group(${group}) @binding(${1 + 2 * index}) var ${input.texture}: texture_2d<f32>;\n` +
-        `@group(${group}) @binding(${2 + 2 * index}) var ${input.sampler}: sampler;\n\n` +
+        `@group(1) @binding(${1 + 2 * index}) var ${input.texture}: texture_2d<f32>;\n` +
+        `@group(1) @binding(${2 + 2 * index}) var ${input.sampler}: sampler;\n\n` +
         `fn ${input.sample}(uv: vec2<f32>) -> vec4<f32> {\n` +
         `  return textureSampleLevel(${input.texture}, ${input.sampler}, clamp(${placeOf(input, "fu.", "gfu.uInputSize.xy")}, fu.${input.clamp.name}.xy, fu.${input.clamp.name}.zw), 0.0);\n` +
         "}\n\n"
@@ -209,20 +207,21 @@ fn sampleBack(uv: vec2<f32>) -> vec4<f32> {
 `;
 
 /**
- * The back texture of a backdrop's quad program: a plain binding of group 3 after the inputs' (input `k` at `1 + 2k`
- * and `2 + 2k`), its own sampler, where the renderer binds the Source the window reads, and `sampleBack` over it.
+ * The back texture of a backdrop's shared fragment: group 0 binding 3, where Pixi's filter system puts the copy of the
+ * canvas and a quad the Source the window reads; its own sampler after the inputs' (input `k` at `1 + 2k` and `2 + 2k`),
+ * and `sampleBack` over it.
  *
  * @param count - The number of the filter's inputs.
  * @returns The WGSL lines.
  * @example
  * ```ts
- * quadBack(1).startsWith("@group(3) @binding(3) var uBackTexture: texture_2d<f32>;"); // true
+ * sharedBack(1).includes("@group(1) @binding(3) var uBackSampler: sampler;"); // true
  * ```
  */
-export function quadBack(count: number): string {
+export function sharedBack(count: number): string {
   return (
-    `@group(3) @binding(${1 + 2 * count}) var uBackTexture: texture_2d<f32>;\n` +
-    `@group(3) @binding(${2 + 2 * count}) var uBackSampler: sampler;\n\n` +
+    "@group(0) @binding(3) var uBackTexture: texture_2d<f32>;\n" +
+    `@group(1) @binding(${1 + 2 * count}) var uBackSampler: sampler;\n\n` +
     "fn sampleBack(uv: vec2<f32>) -> vec4<f32> {\n" +
     "  return textureSampleLevel(uBackTexture, uBackSampler, clamp(uv * gfu.uInputSize.xy * fu.backScale + fu.backOffset, fu.backClamp.xy, fu.backClamp.zw), 0.0);\n" +
     "}\n\n"
@@ -233,7 +232,8 @@ export function quadBack(count: number): string {
  * The whole source of a filter: the header, the uniform struct (`structMembers`: the uniforms, then the scale, the
  * clamp and the offset of each input, then a backdrop's back scale, clamp and offset, then the engine's `keptOrigin`),
  * the input bindings, a backdrop's `sampleBack`, the `canvasPixel` helper, the body. A body without either helper
- * assembles byte-identically to one without the cache and without the backdrop.
+ * assembles byte-identically to one without the cache and without the backdrop. What a body draws through that has no
+ * shared fragment (`assembleShared`).
  *
  * @param uniforms - The uniforms in declaration order.
  * @param inputs - The inputs in declaration order.
@@ -261,11 +261,22 @@ export function assemble(
 }
 
 /**
- * The head of a quad program. Pixi fills groups 0 and 1 by the names `globalUniforms` and `localUniforms`
- * (`GpuProgram.mjs:34-35`, `GpuMeshAdapter.mjs:44-50`), so the filter's bindings of `HEADER` move to group 2 and the
- * vertex stage becomes the mesh's. A literal, like `HEADER`: a game without `effectsPlugin` carries neither.
+ * What a shared fragment's two vertex stages hand it: the `uv`, then the mesh's colour and the world's alpha, one number
+ * for the whole quad each. Two, not their product: the fragment multiplies in the order Pixi's own mesh shader does.
  */
-const QUAD_HEADER = /* wgsl */ `struct GlobalFilterUniforms {
+const SHARED_OUTPUT = /* wgsl */ `struct VSOutput {
+  @builtin(position) position: vec4<f32>,
+  @location(0) uv: vec2<f32>,
+  @location(1) @interpolate(flat) tint: vec4<f32>,
+  @location(2) @interpolate(flat) world: vec4<f32>,
+};
+
+`;
+
+/**
+ * The vertex stage of a filter with a shared fragment: `HEADER`'s, and white for the two colours, which changes no pixel.
+ */
+export const FILTER_VERTEX = /* wgsl */ `struct GlobalFilterUniforms {
   uInputSize: vec4<f32>,
   uInputPixel: vec4<f32>,
   uInputClamp: vec4<f32>,
@@ -274,44 +285,84 @@ const QUAD_HEADER = /* wgsl */ `struct GlobalFilterUniforms {
   uOutputTexture: vec4<f32>,
 };
 
-@group(2) @binding(0) var<uniform> gfu: GlobalFilterUniforms;
-@group(2) @binding(1) var uTexture: texture_2d<f32>;
-@group(2) @binding(2) var uSampler: sampler;
+@group(0) @binding(0) var<uniform> gfu: GlobalFilterUniforms;
 
-struct VSOutput {
-  @builtin(position) position: vec4<f32>,
-  @location(0) uv: vec2<f32>,
-};
+${SHARED_OUTPUT}@vertex
+fn mainVertex(@location(0) aPosition: vec2<f32>) -> VSOutput {
+  var clip = aPosition * gfu.uOutputFrame.zw + gfu.uOutputFrame.xy;
 
-struct GlobalUniforms {
+  clip.x = clip.x * (2.0 / gfu.uOutputTexture.x) - 1.0;
+  clip.y = clip.y * (2.0 * gfu.uOutputTexture.z / gfu.uOutputTexture.y) - gfu.uOutputTexture.z;
+
+  return VSOutput(vec4<f32>(clip, 0.0, 1.0), aPosition * (gfu.uOutputFrame.zw * gfu.uInputSize.zw), vec4<f32>(1.0), vec4<f32>(1.0));
+}
+`;
+
+/**
+ * The vertex stage of a filter's body on a mesh. Groups 0 and 1 are the filter's, as in a filter pass, so the mesh's own
+ * two come after them: the renderer's quad pipe binds Pixi's global uniforms and the mesh's numbers as the last two
+ * groups of the layout. A body with no group 1 gets them at 1 and 2: a layout with an empty group between is refused.
+ *
+ * @param bindsUniforms - Whether the fragment declares group 1.
+ * @returns The WGSL text.
+ * @example
+ * ```ts
+ * quadVertex(true).includes("@group(2) @binding(0) var<uniform> globalUniforms: GlobalUniforms;"); // true
+ * quadVertex(false).includes("@group(1) @binding(0) var<uniform> globalUniforms: GlobalUniforms;"); // true
+ * ```
+ */
+export function quadVertex(bindsUniforms: boolean): string {
+  const group = bindsUniforms ? 2 : 1;
+
+  return /* wgsl */ `struct GlobalUniforms {
   uProjectionMatrix: mat3x3<f32>,
   uWorldTransformMatrix: mat3x3<f32>,
   uWorldColorAlpha: vec4<f32>,
   uResolution: vec2<f32>,
 };
 struct LocalUniforms { uTransformMatrix: mat3x3<f32>, uColor: vec4<f32>, uRound: f32 };
-@group(0) @binding(0) var<uniform> globalUniforms: GlobalUniforms;
-@group(1) @binding(0) var<uniform> localUniforms: LocalUniforms;
+@group(${group}) @binding(0) var<uniform> globalUniforms: GlobalUniforms;
+@group(${group + 1}) @binding(0) var<uniform> localUniforms: LocalUniforms;
 
-@vertex
+${SHARED_OUTPUT}@vertex
 fn mainVertex(@location(0) aPosition: vec2<f32>, @location(1) aUV: vec2<f32>) -> VSOutput {
   let mvp = globalUniforms.uProjectionMatrix * globalUniforms.uWorldTransformMatrix * localUniforms.uTransformMatrix;
   let clip = mvp * vec3<f32>(aPosition, 1.0);
 
-  return VSOutput(vec4<f32>(clip.xy, 0.0, 1.0), aUV);
+  return VSOutput(vec4<f32>(clip.xy, 0.0, 1.0), aUV, localUniforms.uColor, globalUniforms.uWorldColorAlpha);
 }
+`;
+}
+
+/** The head of a shared fragment: the bindings of `HEADER`, no vertex stage. */
+const SHARED_HEADER = /* wgsl */ `struct GlobalFilterUniforms {
+  uInputSize: vec4<f32>,
+  uInputPixel: vec4<f32>,
+  uInputClamp: vec4<f32>,
+  uOutputFrame: vec4<f32>,
+  uGlobalFrame: vec4<f32>,
+  uOutputTexture: vec4<f32>,
+};
+
+@group(0) @binding(0) var<uniform> gfu: GlobalFilterUniforms;
+@group(0) @binding(1) var uTexture: texture_2d<f32>;
+@group(0) @binding(2) var uSampler: sampler;
 
 `;
 
 /**
- * The entry point of a quad program: the body times what Pixi's own mesh shader multiplies by
+ * The entry point of a shared fragment: the body times what Pixi's own mesh shader multiplies by
  * (`defaultProgramTemplate.mjs:42`), `uColor` premultiplied, so the view's alpha and tint reach the mesh.
  */
-const QUAD_TAIL = /* wgsl */ `
+const SHARED_TAIL = /* wgsl */ `
 
 @fragment
-fn mainFragment(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
-  return filterBody(uv) * localUniforms.uColor * globalUniforms.uWorldColorAlpha;
+fn mainFragment(
+  @location(0) uv: vec2<f32>,
+  @location(1) @interpolate(flat) tint: vec4<f32>,
+  @location(2) @interpolate(flat) world: vec4<f32>
+) -> @location(0) vec4<f32> {
+  return filterBody(uv) * tint * world;
 }
 `;
 
@@ -328,8 +379,9 @@ const PLAIN_HEAD =
 /** Whitespace, which a head may hold anywhere the plain one has a space, a newline or nothing. */
 const SPACE = /\s/g;
 
-/** What a body cannot carry onto the mesh: a builtin the wrapper does not pass, a name the quad program declares. */
-const QUAD_REFUSED = /@builtin\s*\(|\b(?:filterBody|[Gg]lobalUniforms|[Ll]ocalUniforms)\b/;
+/** What a body cannot carry onto the mesh: a builtin the wrapper does not pass, a name the engine's stages declare. */
+const QUAD_REFUSED =
+  /@builtin\s*\(|\b(?:filterBody|VSOutput|mainVertex|[Gg]lobalUniforms|[Ll]ocalUniforms)\b/;
 
 /**
  * A fragment body as a function the wrapper calls: the plain signature found once outside a comment, rewritten to
@@ -360,13 +412,12 @@ function quadBody(wgsl: string): string | undefined {
 }
 
 /**
- * The quad program of a filter: the head of the mesh, the uniform struct at group 3 (`structMembers`, as `assemble`
- * lists them, so the struct matches the instance's group member for member: a shader that asks for more than the group
- * holds fails only as an asynchronous GPU validation error, a blank view with nothing in the logs), each input's
- * texture and sampler at group 3 after `fu` with its `sample<Name>` helper (the renderer binds the held chain results
- * there), a backdrop's back texture and sampler after them with `sampleBack` (the renderer binds the Source there), the
- * `canvasPixel` helper, the body as `filterBody`, the entry point. Without inputs the text is the one of a filter that
- * reads none.
+ * The fragment a filter pass and a quad share: the bindings Pixi's filter system fills (group 0), the uniform struct at
+ * group 1 (`structMembers`, so it matches the instance's group member for member: a shader that asks for more than the
+ * group holds fails only as an asynchronous GPU validation error, a blank view with nothing in the logs), each input's
+ * texture and sampler after `fu` with its `sample<Name>` helper (a pass binds the chain's result there, the renderer the
+ * held one), a backdrop's back texture and sampler with `sampleBack`, the `canvasPixel` helper, the body as
+ * `filterBody`, the entry point. One text, so one compile (F258).
  *
  * @param uniforms - The uniforms in declaration order.
  * @param body - The fragment body the game wrote.
@@ -374,15 +425,15 @@ function quadBody(wgsl: string): string | undefined {
  * @param inputs - The inputs in declaration order: each from the view's own input, or each from back for a backdrop;
  *   none by default.
  * @param backdrop - True for a backdrop, whose quad reads a Source in place of the canvas under the view.
- * @returns The WGSL source of both stages, or `undefined` for a body the rewrite does not fit.
+ * @returns The WGSL source of the fragment stage, or `undefined` for a body the rewrite does not fit.
  * @example
  * ```ts
- * assembleQuad([], "@fragment fn mainFragment(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> { return vec4<f32>(uv, 0.0, 1.0); }")?.includes("fn filterBody(uv: vec2<f32>) -> vec4<f32>"); // true
- * assembleQuad([], "@fragment fn mainFragment(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> { return at; }"); // undefined
- * assembleQuad(Bloom.filter.uniforms, BLOOM_WGSL, undefined, Bloom.filter.inputs)?.includes("@group(3) @binding(2) var brightSampler: sampler;"); // true
+ * assembleShared([], "@fragment fn mainFragment(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> { return vec4<f32>(uv, 0.0, 1.0); }")?.includes("fn filterBody(uv: vec2<f32>) -> vec4<f32>"); // true
+ * assembleShared([], "@fragment fn mainFragment(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> { return at; }"); // undefined
+ * assembleShared(Bloom.filter.uniforms, BLOOM_WGSL, undefined, Bloom.filter.inputs)?.includes("@group(1) @binding(2) var brightSampler: sampler;"); // true
  * ```
  */
-export function assembleQuad(
+export function assembleShared(
   uniforms: readonly UniformSpec[],
   body: string,
   origin?: UniformSpec,
@@ -393,9 +444,9 @@ export function assembleQuad(
 
   if (rewritten === undefined) return undefined;
 
-  const struct = uniformStruct(structMembers(uniforms, inputs, origin, backdrop), 3);
-  const back = backdrop ? quadBack(inputs.length) : "";
+  const struct = uniformStruct(structMembers(uniforms, inputs, origin, backdrop));
+  const back = backdrop ? sharedBack(inputs.length) : "";
   const helper = origin === undefined ? "" : CANVAS_PIXEL;
 
-  return `${QUAD_HEADER}${struct}${inputBindings(inputs, 3)}${back}${helper}${rewritten}${QUAD_TAIL}`;
+  return `${SHARED_HEADER}${struct}${inputBindings(inputs)}${back}${helper}${rewritten}${SHARED_TAIL}`;
 }

@@ -46,7 +46,14 @@ import type {
   UniformValues,
   WarmProbe
 } from "./types";
-import { BACK_CLAMP, BACK_OFFSET, BACK_SCALE, structMembers } from "./wgsl";
+import {
+  BACK_CLAMP,
+  BACK_OFFSET,
+  BACK_SCALE,
+  FILTER_VERTEX,
+  quadVertex,
+  structMembers
+} from "./wgsl";
 
 /**
  * The resolution of every filter but `Blur`: the render target's, so a filter draws at the
@@ -242,6 +249,21 @@ function paddingOf(definition: FilterDefinition, value: Readonly<FilterFields>):
 }
 
 /**
+ * Whether a filter binds a uniform of its own, so has a group 1: a declared one, an input's, a backdrop's or the origin.
+ *
+ * @param definition - The filter definition.
+ * @returns True when it does.
+ */
+function bindsUniforms(definition: FilterDefinition): boolean {
+  return (
+    definition.uniforms.length > 0 ||
+    definition.inputs.length > 0 ||
+    definition.backdrop ||
+    definition.origin !== undefined
+  );
+}
+
+/**
  * Builds an instance of ours with both programs; Pixi draws the one of the running backend. The
  * one uniform group binds as `fu` on WebGPU and by bare uniform name on WebGL, where the GLSL
  * header declares each name. `GpuProgram.from` and `GlProgram.from` cache by source, so every
@@ -257,10 +279,10 @@ function createOurs(
   definition: FilterDefinition,
   value: Readonly<FilterFields>
 ): OursBody {
-  const { source } = definition;
+  const { source, quadSource } = definition;
   const gpuProgram = pixi.GpuProgram.from({
     name: definition.id,
-    vertex: { source, entryPoint: "mainVertex" },
+    vertex: { source: quadSource === undefined ? source : FILTER_VERTEX, entryPoint: "mainVertex" },
     fragment: { source, entryPoint: "mainFragment" }
   });
   const glProgram = pixi.GlProgram.from({
@@ -284,13 +306,7 @@ function createOurs(
     structures[member.name] = { value: new Float32Array(member.size), type: member.type };
   }
 
-  // A group only for a filter that binds a uniform of its own: a declared one, an input's, a backdrop's or the origin.
-  const bindsUniforms =
-    definition.uniforms.length > 0 ||
-    definition.inputs.length > 0 ||
-    definition.backdrop ||
-    definition.origin !== undefined;
-  const group = bindsUniforms ? new pixi.UniformGroup(structures) : undefined;
+  const group = bindsUniforms(definition) ? new pixi.UniformGroup(structures) : undefined;
 
   // The two objects the sync reads by a uniform's name in every frame of a tween: neither may hand back a new box.
   // `value` is the world's stored component value, read-only by contract: it is written here in place, each number
@@ -306,6 +322,9 @@ function createOurs(
     resources[input.texture] = empty;
     resources[input.sampler] = empty.style;
   }
+
+  // The shared fragment of a backdrop reads the back through its own sampler: the one style of every pooled texture.
+  if (definition.backdrop && quadSource !== undefined) resources.uBackSampler = empty.style;
 
   // A backdrop asks Pixi for the canvas under the view: Pixi copies it and binds it at group 0 binding 3.
   const filter = new pixi.Filter({
@@ -332,7 +351,8 @@ function createOurs(
 }
 
 /**
- * The program a definition's body runs on a kept view's quad, once its quad text compiled clean on this run's device.
+ * The program a definition's body runs on a kept view's quad, once its text compiled clean on this run's device: the
+ * filter's own fragment text behind the mesh's vertex stage.
  * Built at the first ask and looked up after that: `GpuProgram.from` builds a key of the whole source on every call,
  * and this is asked for every instance and at every sync of a changed view.
  *
@@ -357,7 +377,7 @@ export function quadProgramOf(
 
   const program = pixi.GpuProgram.from({
     name: `${definition.id}.quad`,
-    vertex: { source, entryPoint: "mainVertex" },
+    vertex: { source: quadVertex(bindsUniforms(definition)), entryPoint: "mainVertex" },
     fragment: { source, entryPoint: "mainFragment" }
   });
 

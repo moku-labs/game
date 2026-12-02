@@ -165,6 +165,8 @@ function meshOf(mock: MockRenderer): FakeMesh & { shader: FakeShader } {
 
   if (mesh === undefined) throw new Error("no picture mesh");
 
+  expect(mesh.renderPipeId).toBe("mokuQuad");
+
   return mesh as unknown as FakeMesh & { shader: FakeShader };
 }
 

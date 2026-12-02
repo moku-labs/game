@@ -199,6 +199,7 @@ describe("entering the mode", () => {
     expect(rendersBy(drawn, record.standIn, start)).toBe(2);
     expect(rendersBy(drawn, copyOf(drawn), start)).toBe(1);
     expect(record.quad).toBe(shadeOf(record).mesh);
+    expect(shadeOf(record).mesh.renderPipeId).toBe("mokuQuad");
     expect(quadBesideTop(record)).toBe(true);
 
     const entered = drawn.stage.targets().length;
@@ -1046,7 +1047,7 @@ describe("what a shaded view frees", () => {
     const card = keptCard(drawn, [shadedSlot({ quad: { program: quad.program, fu: undefined } })]);
     const record = shaded(drawn, card);
 
-    expect(shadeOf(record).shader.groups[3]).toBeUndefined();
+    expect(shadeOf(record).shader.groups[1]).toBeUndefined();
   });
 });
 

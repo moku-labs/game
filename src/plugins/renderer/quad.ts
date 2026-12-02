@@ -5,12 +5,16 @@
  */
 import type {
   FilterSlotQuad,
+  PixiMesh,
   PixiMeshGeometry,
   PixiModule,
   PixiShader,
   PixiTextureSource,
   PixiUniformGroup
 } from "./types";
+
+/** The name of the quad pipe in Pixi's registry, the `renderPipeId` of a quad's mesh (`host/quad-pipe.ts`). */
+export const QUAD_PIPE = "mokuQuad";
 
 /** Numbers of a vector of the global filter uniforms. */
 export const VECTOR = 4;
@@ -91,6 +95,28 @@ export function unitQuad(pixi: PixiModule): PixiMeshGeometry {
     uvs: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]),
     indices: new Uint32Array([0, 1, 2, 0, 2, 3])
   });
+}
+
+/**
+ * A mesh a filter's body runs on, drawn through the engine's quad pipe: Pixi's own mesh pipe writes groups 0 and 1,
+ * which are the filter's here (F258).
+ *
+ * @param pixi - The module that draws.
+ * @param geometry - The unit quad.
+ * @param shader - The shader; left out for a mesh that gets one later.
+ * @returns The mesh.
+ */
+export function quadMesh(
+  pixi: PixiModule,
+  geometry: PixiMeshGeometry,
+  shader?: PixiShader
+): PixiMesh {
+  const mesh = new pixi.Mesh(shader === undefined ? { geometry } : { geometry, shader });
+
+  // Pixi types the name read-only and looks the pipe up by it at each build of the instructions.
+  (mesh as { renderPipeId: string }).renderPipeId = QUAD_PIPE;
+
+  return mesh;
 }
 
 /** The names a quad gives each input in `inputNames`: its texture, then its sampler. */

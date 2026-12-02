@@ -190,12 +190,16 @@ export type UniformSpec = {
  */
 export type FilterDefinition = {
   readonly id: string;
-  /** The assembled WGSL: the engine's header, the uniform struct, the input bindings, the body. */
+  /**
+   * The assembled WGSL: the engine's header, the uniform struct, the input bindings, the body. The fragment stage alone
+   * for a body that also runs on a quad, both stages for any other.
+   */
   readonly source: string;
   /** The assembled GLSL ES 3.0: the engine's header, one `uniform` per uniform, the inputs, the body. */
   readonly glsl: string;
   /**
-   * The quad program: the same body on a mesh, in the pass that draws the canvas (renderer README, "Kept pictures").
+   * The fragment of the quad: the same body on a mesh, in the pass that draws the canvas (renderer README, "Kept
+   * pictures"). It is `source` itself, so the GPU compiles it once for both.
    * A definition with inputs has one too: each input starts from the view's own input, and the mesh binds its held
    * chain result (`Bloom` rides it while its `strength` moves). `undefined` for a backdrop, an input from `"back"`, or
    * a body the rewrite does not fit.

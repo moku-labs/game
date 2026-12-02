@@ -3,7 +3,7 @@ import { Glow, Outline } from "../../filters/builtins";
 import { defineFilter, readsScreen } from "../../filters/define";
 import { assembleGlsl } from "../../filters/glsl";
 import type { FilterStep } from "../../filters/types";
-import { assemble } from "../../filters/wgsl";
+import { assembleShared, FILTER_VERTEX, HEADER } from "../../filters/wgsl";
 
 // ---------------------------------------------------------------------------
 // The kept category of a filter (spec 23 P8, LEAD-FIXES-4 item 3): the option
@@ -72,7 +72,8 @@ describe("the kept category of a filter", () => {
   it("the engine's header never makes a filter screen", () => {
     const filter = defineFilter("fx.plain", { wgsl: PLAIN, glsl: PLAIN_GLSL });
 
-    expect(filter.filter.source).toContain("@builtin(position)");
+    expect(HEADER).toContain("@builtin(position)");
+    expect(FILTER_VERTEX).toContain("@builtin(position)");
     expect(filter.filter.cache).toBe("local");
   });
 
@@ -105,10 +106,10 @@ describe("the kept category of a filter", () => {
     );
     // The helper precedes the body, which calls it.
     expect(placed.filter.source.indexOf("fn canvasPixel")).toBeLessThan(
-      placed.filter.source.indexOf(wgsl)
+      placed.filter.source.indexOf("fn filterBody")
     );
     expect(plain.filter.origin).toBeUndefined();
-    expect(plain.filter.source).toBe(assemble(plain.filter.uniforms, [], PLAIN));
+    expect(plain.filter.source).toBe(assembleShared(plain.filter.uniforms, PLAIN));
     expect(plain.filter.glsl).toBe(assembleGlsl(plain.filter.uniforms, [], PLAIN_GLSL));
     expect(plain.filter.source).not.toContain("keptOrigin");
   });
