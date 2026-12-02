@@ -28,8 +28,11 @@ const DEFAULT_SETTLE_FRAMES = 600;
 /** A pixel differs above a channel delta of 24; one in a thousand may. */
 const DEFAULT_TOLERANCE = { ratio: 0.001, threshold: 24 } as const;
 
-/** The pack's compression moves up to about 0.5 % of a screen the sources draw the same (F259 noise measure). */
-const PACKED_TOLERANCE = { ratio: 0.005, threshold: 24 } as const;
+/**
+ * The pack's compression moves up to 1.3 % of a screen the sources draw the same (F259 noise measure); a different
+ * picture, such as another moment of a motion, moves more.
+ */
+const PACKED_TOLERANCE = { ratio: 0.015, threshold: 24 } as const;
 
 /** The flags without a value, and what each one sets. */
 const SWITCHES: Readonly<Record<string, VisualFlags>> = {

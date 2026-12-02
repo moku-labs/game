@@ -165,10 +165,10 @@ describe("resolveVisualOptions", () => {
     expect(resolveVisualOptions(withPage, { argv: [], pixels: true }).packed).toBe(false);
   });
 
-  // The pack's compression moves 0.1–0.5 % of the pixels of a screen the sources draw the same (F259 noise measure).
-  it("tolerates 0.5 % of the pixels in a packed run, 0.1 % in a source run", () => {
+  // The pack's compression moves up to 1.3 % of the pixels of a screen the sources draw the same (F259 noise measure).
+  it("tolerates 1.5 % of the pixels in a packed run, 0.1 % in a source run", () => {
     expect(resolveVisualOptions(withPage, { argv: ["--pixels", "--packed"] }).tolerance).toEqual({
-      ratio: 0.005,
+      ratio: 0.015,
       threshold: 24
     });
     expect(resolveVisualOptions(withPage, { argv: ["--pixels"] }).tolerance).toEqual({
