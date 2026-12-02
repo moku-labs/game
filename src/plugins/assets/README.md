@@ -936,8 +936,10 @@ such a page has the same layout; a plain page and a bundle without the option ke
 the composed page, not from its WebP; the manifest page gets `astc: { path, mb, width, height }` (`mb` the block MB). A
 device with ASTC loads the KTX2 and cuts every frame from it; any other device, or a KTX2 that does not load (one
 warning), uses the WebP. The unload frees the page, and `usage()` and the budget count its block MB. `--no-astc` packs
-the bundle as if the option were absent. The pack compares every frame with what the WebP of the plain layout shows of it
-and warns, never stops:
+the bundle as if the option were absent. The pack compares every frame with the WebP of the plain layout, which is what players saw before
+the bundle had the option, and warns, never stops. That is not the WebP that ships beside the KTX2: that one has the
+layout in cells too, so it is encoded again and a frame of it may be a little better or worse at its edge than before. A
+player without ASTC (WebGL) sees that one; the pack does not compare it.
 
 ```
 "album/main-0" as ASTC: 4 frames are worse than its WebP by more than 0.97.
