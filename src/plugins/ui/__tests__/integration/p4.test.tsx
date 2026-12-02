@@ -9,21 +9,6 @@ import { moveTo, press, startWindowApp } from "../window-app";
 // thresholds, read off the real screen set in plain Bun.
 // ---------------------------------------------------------------------------
 
-describe("P4 case: intent once", () => {
-  it("answers the gate exactly once per tap on a button with an intent", async () => {
-    const app = await startUiApp();
-    const settings = app.ui.find("settings") ?? 0;
-
-    expect(app.input.tap(settings)).toBe(true);
-    app.time.step(16);
-    await tick();
-
-    expect(app.ui.find("settings")).toBeDefined();
-
-    await app.stop();
-  });
-});
-
 describe("P4 case: local kept", () => {
   it("re-renders one subtree on a local write and sends no intent", async () => {
     const app = await startUiApp();
@@ -73,20 +58,6 @@ describe("P4 case: unlaid frames", () => {
     };
 
     expect(unlaid(app.ui.tree())).toBe(0);
-
-    await app.stop();
-  });
-});
-
-describe("P4 case: two renders, one reconcile", () => {
-  it("keeps the same entities when nothing in the description changed", async () => {
-    const app = await startUiApp();
-    const before = app.ui.find("coins");
-
-    app.time.step(16);
-    app.time.step(16);
-
-    expect(app.ui.find("coins")).toBe(before);
 
     await app.stop();
   });

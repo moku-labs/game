@@ -436,16 +436,16 @@ export function createPassStage(classes: StageClasses): PassStage {
     device,
     gpuBundle: {}
   } as unknown as pixi.RenderBundle;
-  /** Draws with a state. */
-  const drawWith = (state: pixi.State): void => {
-    encoder.draw({
-      geometry: GEOMETRY as unknown as pixi.Geometry,
-      shader: SHADER as unknown as pixi.Shader,
-      state
-    });
+  // The draw options are built once: a literal per call is 48 B whenever V8 leaves `encoder.draw` out of line, and an
+  // alloc window then counts the stand-in's bytes as the engine's (pipeline-key.perf failed so on CI).
+  const draw2d = {
+    geometry: GEOMETRY as unknown as pixi.Geometry,
+    shader: SHADER as unknown as pixi.Shader,
+    state: STATE_2D
   };
+  const drawDepth = { ...draw2d, state: STATE_DEPTH };
   /** One draw with the 2D state. */
-  const draw = (): void => drawWith(STATE_2D);
+  const draw = (): void => encoder.draw(draw2d);
   /** One mask instruction. */
   const mask = (instruction: object): void => {
     masks.execute(instruction as Parameters<pixi.StencilMaskPipe["execute"]>[0]);
@@ -473,7 +473,7 @@ export function createPassStage(classes: StageClasses): PassStage {
       runners.postrender?.emit();
     },
     draw,
-    drawDepth: () => drawWith(STATE_DEPTH),
+    drawDepth: () => encoder.draw(drawDepth),
     drawBatch: () => {
       const geometry = BATCH_GEOMETRY as unknown as pixi.Geometry;
       const program = BATCH_PROGRAM as unknown as pixi.GpuProgram;

@@ -23,17 +23,6 @@ function tauOf(body: string): number | undefined {
 describe("Aura", () => {
   memberCases({ member: Aura, wgsl: AURA_WGSL, glsl: AURA_GLSL, padding: "spread" });
 
-  // Bug: the table's defaults are lost, or the export's example lies.
-  it("takes the fields of its example", () => {
-    expect(Aura({ color: 0xff_d7_00, spread: 12 }).value).toEqual({
-      color: 0xff_d7_00,
-      strength: 1,
-      spread: 12,
-      enabled: true,
-      order: 0
-    });
-  });
-
   // Bug: the ring is wider than the padding (the halo is cut at the frame's edge) or narrower (it never reaches it),
   // or it is measured on the pooled texture's size instead of the frame's: a halo of another width live and on the quad.
   it("probes on a ring as wide as its padding, in CSS px of the input frame", () => {

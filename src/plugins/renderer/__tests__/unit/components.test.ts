@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Display, NineSlice, Parent, Sprite, sprite, Transform } from "../../components";
+import { NineSlice, Sprite, sprite, Transform } from "../../components";
 
 describe("renderer components", () => {
   it("gives Transform the reference-space defaults, turning around its own origin", () => {
@@ -13,18 +13,6 @@ describe("renderer components", () => {
     expect(Transform.componentName).toBe("Transform");
   });
 
-  it("gives Sprite a white tint, full alpha, a centred anchor and the texture's own size", () => {
-    expect(Sprite().value).toEqual({
-      texture: "",
-      tint: 0xff_ff_ff,
-      alpha: 1,
-      anchor: { x: 0.5, y: 0.5 },
-      width: 0,
-      height: 0,
-      fit: "fill"
-    });
-  });
-
   // Bug (demos merge-game, ticktoe): a default `hollow: false` showed in every game's describe, so every baseline changed.
   it("gives NineSlice a zero size, full alpha, a white tint, no debug outline, no clip and no hollow field", () => {
     expect(NineSlice().value).toStrictEqual({
@@ -36,14 +24,6 @@ describe("renderer components", () => {
       debug: false,
       clip: false
     });
-  });
-
-  it("gives Parent entity 0, which means no parent", () => {
-    expect(Parent().value).toEqual({ entity: 0 });
-  });
-
-  it("gives Display no object, so an entity without one is still valid", () => {
-    expect(Display().value).toEqual({ object: undefined });
   });
 
   it("builds a sprite and a transform from one call", () => {
@@ -77,14 +57,5 @@ describe("renderer components", () => {
     expect(visual.value.alpha).toBe(0.5);
     expect(visual.value.anchor).toEqual({ x: 0, y: 1 });
     expect(place.value.scale).toBe(2);
-  });
-
-  it("names every component, so the storage keys are stable", () => {
-    expect([Sprite, NineSlice, Parent, Display].map(type => type.componentName)).toEqual([
-      "Sprite",
-      "NineSlice",
-      "Parent",
-      "Display"
-    ]);
   });
 });

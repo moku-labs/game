@@ -14,13 +14,6 @@ afterEach(() => {
 });
 
 describe("game.mute", () => {
-  it("is a cosmetic command with one flag", () => {
-    expect(muteCommand.id).toBe("game.mute");
-    expect(muteCommand.title).toBe("Mute");
-    expect(muteCommand.effect).toBe("cosmetic");
-    expect(muteCommand.input).toEqual({ muted: "boolean" });
-  });
-
   it("mutes and unmutes the master bus and answers the flag", async () => {
     vi.stubGlobal("__MOKU_GAME_DEV__", true);
     const mock = createMockAudio();

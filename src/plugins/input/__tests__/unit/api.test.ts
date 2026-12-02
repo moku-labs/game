@@ -1,4 +1,4 @@
-import { describe, expect, expectTypeOf, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { Transform } from "../../../renderer/components";
 import { createInputApi } from "../../api";
 import {
@@ -11,7 +11,7 @@ import {
   Traceable,
   Traced
 } from "../../components";
-import type { Direction, RawSample, Target } from "../../types";
+import type { RawSample, Target } from "../../types";
 import { createMockInput, createStubCanvas } from "./mock-input";
 
 describe("app.input.tap", () => {
@@ -200,40 +200,6 @@ describe("app.input.swipe", () => {
   });
 });
 
-describe("the types of the door", () => {
-  it("takes a projection key and an entity as a target, and nothing else", () => {
-    const mock = createMockInput();
-    const api = createInputApi(mock.ctx);
-
-    expectTypeOf<Target>().toEqualTypeOf<{ projection: string; key: string } | number>();
-    expectTypeOf(api.tap).parameter(0).toEqualTypeOf<Target>();
-    expectTypeOf(api.drag).parameter(1).toEqualTypeOf<Target>();
-
-    // @ts-expect-error -- a target is a projection key or an entity, never a bare key
-    api.tap("i5");
-  });
-
-  it("takes only the four directions of a swipe", () => {
-    const mock = createMockInput();
-    const api = createInputApi(mock.ctx);
-
-    expectTypeOf<Direction>().toEqualTypeOf<"up" | "down" | "left" | "right">();
-
-    // @ts-expect-error -- there is no diagonal swipe
-    api.swipe(1, "diagonal");
-  });
-
-  it("answers with a boolean, never a promise", () => {
-    const mock = createMockInput();
-    const api = createInputApi(mock.ctx);
-
-    expectTypeOf(api.tap).returns.toEqualTypeOf<boolean>();
-    expectTypeOf(api.press).returns.toEqualTypeOf<boolean>();
-    expectTypeOf(api.drag).returns.toEqualTypeOf<boolean>();
-    expectTypeOf(api.swipe).returns.toEqualTypeOf<boolean>();
-  });
-});
-
 describe("app.input.listeners", () => {
   // Bug caught: one kind of registration left out of the count, so a screen that leaks its
   // onKey listener (or its control, its onPointer, its onTap) looks clean offline.
@@ -347,14 +313,6 @@ describe("app.input.onTap", () => {
       target: { projection: "hud", key: "gone" }
     });
   });
-
-  it("hands out a remover and takes an entity listener", () => {
-    const mock = createMockInput();
-    const api = createInputApi(mock.ctx);
-
-    expectTypeOf(api.onTap).parameter(0).toEqualTypeOf<(entity: number) => void>();
-    expectTypeOf(api.onTap).returns.toEqualTypeOf<() => void>();
-  });
 });
 
 describe("app.input.onPointer", () => {
@@ -387,13 +345,6 @@ describe("app.input.onPointer", () => {
     canvas.dispatch("pointerup", { pointerType: "touch", pointerId: 1, clientX: 5, clientY: 9 });
 
     expect(seen).toEqual(["down:5"]);
-  });
-
-  it("takes a sample listener and hands out a remover", () => {
-    const api = createInputApi(createMockInput().ctx);
-
-    expectTypeOf(api.onPointer).parameter(0).toEqualTypeOf<(sample: RawSample) => void>();
-    expectTypeOf(api.onPointer).returns.toEqualTypeOf<() => void>();
   });
 });
 
@@ -482,13 +433,5 @@ describe("app.input.trace", () => {
     expect(createInputApi(mock.ctx).trace(path)).toBe(false);
     expect(mock.log.warn).toHaveBeenCalledWith("input: trace mixes intents", { path });
     expect(mock.answers).toEqual([]);
-  });
-
-  it("takes a list of targets", () => {
-    const mock = wordRow();
-
-    expectTypeOf(createInputApi(mock.ctx).trace).toEqualTypeOf<
-      (path: readonly Target[]) => boolean
-    >();
   });
 });

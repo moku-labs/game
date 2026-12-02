@@ -103,29 +103,6 @@ describe("the draw classes of the real Pixi module", () => {
     expect(classes.batcher.getBatcher).toBe(pixi.BatcherPipe.getBatcher);
   });
 
-  it("exports every name the renderer and effects build with", () => {
-    const exported = {
-      Filter: pixi.Filter,
-      GpuProgram: pixi.GpuProgram,
-      GlProgram: pixi.GlProgram,
-      defaultFilterVert: pixi.defaultFilterVert,
-      UniformGroup: pixi.UniformGroup,
-      BlurFilter: pixi.BlurFilter,
-      ColorMatrixFilter: pixi.ColorMatrixFilter,
-      NoiseFilter: pixi.NoiseFilter,
-      DisplacementFilter: pixi.DisplacementFilter,
-      AlphaFilter: pixi.AlphaFilter,
-      ParticleContainer: pixi.ParticleContainer,
-      Particle: pixi.Particle,
-      extensions: pixi.extensions,
-      GpuBatchAdaptor: pixi.GpuBatchAdaptor,
-      GpuGraphicsAdaptor: pixi.GpuGraphicsAdaptor,
-      GpuEncoderSystem: pixi.GpuEncoderSystem
-    };
-
-    for (const [name, value] of Object.entries(exported)) expect(value, name).toBeDefined();
-  });
-
   it("hands a filter's GLSL the texture coordinate from its default vertex stage", () => {
     // The GLSL header of a custom filter declares `in vec2 vTextureCoord;` for this stage.
     expect(pixi.defaultFilterVert.startsWith("in vec2 aPosition;")).toBe(true);

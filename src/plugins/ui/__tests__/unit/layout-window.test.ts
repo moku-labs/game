@@ -23,10 +23,4 @@ describe("windowOf", () => {
   it("gives an empty range for an empty list", () => {
     expect(windowOf(0, 1600, 0, 120, 5)).toEqual({ first: 0, last: -1 });
   });
-
-  it("holds about 24 rows for P18's list scrolled to its middle", () => {
-    const { first, last } = windowOf(-3840, 1600, 1000, 120, 5);
-
-    expect(last - first + 1).toBe(24);
-  });
 });

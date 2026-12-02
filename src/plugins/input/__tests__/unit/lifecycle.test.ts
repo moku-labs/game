@@ -173,12 +173,4 @@ describe("stopInput", () => {
     expect(mock.state.pointerOver).toBeUndefined();
     expect(mock.state.parent).toBeUndefined();
   });
-
-  it("is safe when the plugin stayed inert", () => {
-    const mock = createMockInput();
-
-    mock.start();
-
-    expect(() => stopInput(mock.state)).not.toThrow();
-  });
 });

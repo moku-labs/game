@@ -31,6 +31,7 @@ import {
   type
 } from "../../../index";
 import type { Manifest } from "../../assets/types";
+import { fakeClock } from "../../clock/fake";
 import type { CompiledMessages } from "../../i18n/types";
 import { type FakeDom, type FakeElement, installFakeDom } from "../../renderer/__tests__/fake-dom";
 import { createFakePixi, type FakePixi, FakeTexture } from "../../renderer/__tests__/fake-pixi";
@@ -666,6 +667,9 @@ export async function startDrawnApp(options: DrawnOptions = {}) {
     plugins: [...screen, drawnFeature],
     pluginConfigs: {
       assets: { manifest },
+      // A clock that stands still between frames: the budget of a build in parts is spent by the work alone, not by a
+      // slow machine, so a commit is built in the same frames on every run (order.test failed under load on the real one).
+      clock: { source: fakeClock(60_000) },
       flow: { mainFlow: main },
       i18n: { locale: "en", fallback: "en" },
       model: {

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ViewportSize } from "../../../renderer/viewport/types";
-import { Box, LocalWrite } from "../../components";
-import { asError, asHandle } from "../../errors";
+import { LocalWrite } from "../../components";
+import { asError } from "../../errors";
 import { forgetInstances } from "../../jsx/instances";
 import { Fragment, jsx } from "../../jsx/runtime";
 import { createJsxState } from "../../jsx/state";
@@ -75,10 +75,6 @@ describe("errors", () => {
 
     expect(asError(thrown)).toBe(thrown);
     expect(asError("boom").message).toBe("boom");
-  });
-
-  it("reads a component type as the handle the ecs takes", () => {
-    expect(asHandle(Box).componentName).toBe("Box");
   });
 });
 

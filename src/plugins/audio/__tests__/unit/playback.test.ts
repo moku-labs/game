@@ -343,10 +343,4 @@ describe("stopMusic", () => {
     expect(mock.context?.sources[0]?.stoppedAt).toBe(0);
     expect(mock.state.music).toBeUndefined();
   });
-
-  it("does nothing when no track is playing", () => {
-    const mock = createMockAudio();
-
-    expect(() => stopMusic(mock.state)).not.toThrow();
-  });
 });

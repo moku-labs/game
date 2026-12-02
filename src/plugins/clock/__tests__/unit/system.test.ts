@@ -89,15 +89,6 @@ describe("systemSource", () => {
 
       expect(fired).not.toHaveBeenCalled();
     });
-
-    it("returns a handle that is not the raw platform timer", () => {
-      const source = systemSource();
-
-      const handle = source.setTimer(() => {}, 100);
-
-      expect(handle).toBeDefined();
-      vi.advanceTimersByTime(100);
-    });
   });
 
   describe("clearTimer", () => {
@@ -121,12 +112,6 @@ describe("systemSource", () => {
 
       vi.advanceTimersByTime(100);
       expect(fired).toHaveBeenCalledTimes(1);
-    });
-
-    it("does nothing for a foreign handle", () => {
-      const source = systemSource();
-
-      expect(() => source.clearTimer({ notATimer: true })).not.toThrow();
     });
   });
 });

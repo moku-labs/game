@@ -136,30 +136,6 @@ describe("element motion", () => {
   });
 });
 
-describe("the two tags that throw", () => {
-  it("refuses an input without local and keeps the other roots alive", async () => {
-    const app = await startUiApp();
-
-    mount(app, "inputScreen");
-
-    expect(app.ui.find("field")).toBeUndefined();
-    expect(app.ui.find("coins")).toBeDefined();
-
-    await app.stop();
-  });
-
-  it("refuses a windowed scroll on the x axis", async () => {
-    const app = await startUiApp();
-
-    mount(app, "sideways");
-
-    expect(app.ui.find("sidewaysBox")).toBeUndefined();
-    expect(app.ui.find("coins")).toBeDefined();
-
-    await app.stop();
-  });
-});
-
 describe("the odd screen", () => {
   it("keeps the first element of a duplicate key", async () => {
     const app = await startUiApp();

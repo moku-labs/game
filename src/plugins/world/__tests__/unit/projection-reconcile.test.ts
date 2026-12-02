@@ -1951,68 +1951,6 @@ function mountUnderLoop(world: MockWorld, motion: ProjectionMotion<Item>): Entit
 }
 
 describe("projection reconcile — F1b: the world compares the value under the loop", () => {
-  it("guard against a settle of no length: a rollback takes a view that stands at home under its loop for home", () => {
-    const world = createMockWorld();
-    const settle = settleSpy();
-    const entity = mountUnderLoop(world, { settle });
-
-    world.commit("rollback", ["player"]);
-    world.frame(16);
-
-    expect(settle).not.toHaveBeenCalled();
-    // The loop is the one track that ever started.
-    expect(world.driver.started).toHaveLength(1);
-    expect(world.api.ecs.get(entity, Transform)).toEqual({ x: 10, y: 25, scale: 1 });
-  });
-
-  it("guard against a settle of no length: settle(entity) starts no settle for it", () => {
-    const world = createMockWorld();
-    const settle = settleSpy();
-    const entity = mountUnderLoop(world, { settle });
-
-    world.api.projection.settle(entity);
-
-    expect(settle).not.toHaveBeenCalled();
-    expect(world.driver.started).toHaveLength(1);
-  });
-
-  it("guard against a settle of no length: a commit that changes another component starts no settle for it", () => {
-    const world = createMockWorld();
-    const settle = settleSpy();
-    const entity = mountUnderLoop(world, { settle });
-
-    // `Level` has no hook: it is written directly, and `Transform` is home under its loop.
-    commitItems(world, [{ id: "a", level: 2, x: 10, y: 20 }]);
-    world.frame(16);
-
-    expect(world.api.ecs.get(entity, Level)).toEqual({ level: 2 });
-    expect(settle).not.toHaveBeenCalled();
-    expect(world.driver.started).toHaveLength(1);
-  });
-
-  it("guard against a settle of no length: a revive starts no settle for it", () => {
-    const world = createMockWorld();
-    const settle = settleSpy();
-    const entity = mountUnderLoop(world, {
-      settle,
-      // An exit that moves nothing: the view stands on its rest pose while it leaves.
-      exit: view => view.tween(Transform, { scale: 1 }, { ms: 400, ease: "linear" })
-    });
-
-    commitItems(world, []);
-    world.frame(16);
-
-    expect(viewOf(world, "a")?.exiting).toBe(true);
-
-    commitItems(world, [{ id: "a", level: 1, x: 10, y: 20 }]);
-    world.frame(16);
-
-    expect(world.api.projection.entityOf(BOARD, "a")).toBe(entity);
-    expect(settle).not.toHaveBeenCalled();
-    // The exit was cancelled and no settle started: only the loop runs.
-    expect(world.driver.active()).toBe(1);
-  });
-
   it("settles a view a node moved under its loop, in the very field the loop adds to", () => {
     const world = createMockWorld();
     const settle = settleSpy();

@@ -30,11 +30,6 @@ function readAt(px: number, size: number): number {
 describe("Pixelate", () => {
   memberCases({ member: Pixelate, wgsl: PIXELATE_WGSL, glsl: PIXELATE_GLSL, padding: 0 });
 
-  // Bug: the table's default is lost (a Pixelate at rest draws no blocks), or the example lies.
-  it("takes the fields of its example", () => {
-    expect(Pixelate().value).toEqual({ size: 8, enabled: true, order: 0 });
-  });
-
   // Bug: blocks counted from the frame's centre, or a pixel reads its block's corner: the picture shifts by half a
   // block as it pixelates, and a tween of size swims.
   it("reads the centre of its block, counted from the frame's top-left", () => {

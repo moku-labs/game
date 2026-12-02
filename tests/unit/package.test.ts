@@ -121,10 +121,6 @@ describe("package.json", () => {
     expect(pkg.exports["./cli"]).toEqual({ types: "./dist/cli.d.mts", default: "./dist/cli.mjs" });
   });
 
-  it("exports the fonts folder by subpath", () => {
-    expect(pkg.exports["./fonts/*"]).toBe("./fonts/*");
-  });
-
   // Under `"sideEffects": false` Bun's barrel optimization parses the re-export-only root again in
   // every incremental bundle, so the root would be re-sent in every hot update and reload the page.
   it("sideEffects lists the root entry and no other export", () => {

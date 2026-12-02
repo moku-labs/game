@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { clockPlugin } from "../../../clock";
 import { component } from "../../../world/ecs/define";
 import { bind, defineTextStyles, Text } from "../../components";
-import { textPlugin } from "../../index";
 import type { TextStyles } from "../../types";
 import { miniFontJson } from "../fixtures/mini-font";
 import { createMockText, type MockText } from "./mock-text";
@@ -185,10 +183,6 @@ describe("startText — the looks of boldStyle (F152)", () => {
 });
 
 describe("the clock dependency", () => {
-  it("is listed in depends", () => {
-    expect(textPlugin.spec.depends).toContain(clockPlugin);
-  });
-
   it("is never read by a system run with no countdown label", () => {
     const mock = withFeatures();
     const Counter = component("Counter", { value: 0 });

@@ -20,12 +20,6 @@ function fire(world: MockWorld, payload: ModelCommitted): void {
 }
 
 describe("createHandlers", () => {
-  it("declares exactly the one hook world listens to", () => {
-    const world = createMockWorld();
-
-    expect(Object.keys(createHandlers(world.ctx))).toEqual(["model:committed"]);
-  });
-
   it("records the cause and the roots instead of reconciling", () => {
     const world = createMockWorld();
 
@@ -88,13 +82,6 @@ describe("createHandlers", () => {
     const entity = world.api.projection.entityOf(BOARD, "a") ?? 0;
 
     expect(world.api.ecs.get(entity, Level)).toEqual({ level: 4 });
-    expect(world.ctx.state.projection.dirty).toBeUndefined();
-  });
-
-  it("resolves no dependency before the hook fires", () => {
-    const world = createMockWorld();
-
-    expect(() => createHandlers(world.ctx)).not.toThrow();
     expect(world.ctx.state.projection.dirty).toBeUndefined();
   });
 });

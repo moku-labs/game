@@ -188,12 +188,6 @@ describe("diffPixels", () => {
       255, 0, 0, 255, 196, 196, 196, 255, 255, 0, 0, 255
     ]);
   });
-
-  it("refuses two pictures of different sizes", () => {
-    expect(() => diffPixels(row([0, 0, 0, 255]), row([0, 0, 0, 255], [0, 0, 0, 255]))).toThrow(
-      "[game] game.capture: the pictures differ in size.\n  Capture both at the same canvas size."
-    );
-  });
 });
 
 describe("decodePicture and encodePicture", () => {

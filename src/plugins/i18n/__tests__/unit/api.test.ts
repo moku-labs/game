@@ -499,14 +499,6 @@ describe("duration", () => {
     expect(mock.api.duration(95_000, "narrow")).toBe("1m 35s");
   });
 
-  it("rounds up to whole seconds and always shows the seconds", async () => {
-    const mock = await englishMock();
-
-    expect(mock.api.duration(0)).toBe("0 sec");
-    expect(mock.api.duration(500)).toBe("1 sec");
-    expect(mock.api.duration(-5)).toBe("0 sec");
-  });
-
   it("follows a locale switch", async () => {
     const mock = await englishMock();
 

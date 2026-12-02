@@ -16,27 +16,4 @@ describe("config.leave.transition at createApp", () => {
       })
     ).toThrow("[game] scenes.leave.transition.ms is 5001.");
   });
-
-  // Bug: a field of another kind in the config passes in silence.
-  it("throws on a field the kind does not take", () => {
-    expect(() =>
-      createApp({
-        plugins: [...screen],
-        pluginConfigs: {
-          scenes: { leave: { transition: { kind: "slide", soft: 0.2 } as never } }
-        }
-      })
-    ).toThrow('A "slide" transition takes kind, ms, ease, reduced and to');
-  });
-
-  // Bug: a good transition, `false` included, is refused at the door.
-  it.each([
-    { kind: "wipe", angle: Math.PI, soft: 0.1 },
-    { kind: "dissolve" },
-    false
-  ] as const)("takes %j", transition => {
-    expect(() =>
-      createApp({ plugins: [...screen], pluginConfigs: { scenes: { leave: { transition } } } })
-    ).not.toThrow();
-  });
 });

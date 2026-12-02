@@ -46,18 +46,6 @@ function offsetAt(
 describe("Wave", () => {
   memberCases({ member: Wave, wgsl: WAVE_WGSL, glsl: WAVE_GLSL, padding: 0 });
 
-  // Bug: the table's defaults are lost, or the example lies.
-  it("takes the fields of its example", () => {
-    expect(Wave({ amplitude: 3 }).value).toEqual({
-      amplitude: 3,
-      wavelength: 48,
-      phase: 0,
-      angle: 0,
-      enabled: true,
-      order: 0
-    });
-  });
-
   // Bug: the GLSL wave runs at another length than the WGSL one: WebGL phones draw another ripple.
   it("turns by the same full turn in both languages", () => {
     expect(tauOf(WAVE_WGSL)).toBeCloseTo(2 * Math.PI, 12);

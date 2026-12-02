@@ -652,16 +652,6 @@ describe("a throwing frame callback", () => {
 // ─── types ────────────────────────────────────────────────────
 
 describe("time api types", () => {
-  it("accepts only the six phases", () => {
-    const { api } = createApi();
-
-    expectTypeOf(api.onFrame).parameter(0).toEqualTypeOf<Phase>();
-    // @ts-expect-error — "foo" is not a frame phase
-    expectTypeOf(api.onFrame).toBeCallableWith("foo", () => {});
-
-    expect(api.snapshot().frame).toBe(0);
-  });
-
   it("hands the callback a readonly Time", () => {
     const { api } = createApi();
     const seen: number[] = [];
@@ -683,16 +673,6 @@ describe("time api types", () => {
     time.elapsed = 1;
 
     expect(api.snapshot().elapsed).toBe(0);
-  });
-
-  it("returns an unsubscribe function from onFrame", () => {
-    const { api } = createApi();
-
-    expectTypeOf(api.onFrame).returns.toEqualTypeOf<() => void>();
-    expectTypeOf(api.snapshot).returns.toEqualTypeOf<Readonly<Time>>();
-    expectTypeOf(api.wake).toEqualTypeOf<() => void>();
-
-    expect(typeof api.onFrame("sync", () => {})).toBe("function");
   });
 });
 

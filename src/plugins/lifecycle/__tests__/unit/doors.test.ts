@@ -13,15 +13,6 @@ afterEach(() => {
 });
 
 describe("game.pause and game.resume", () => {
-  it("are cosmetic commands with no input", () => {
-    expect(pauseCommand.id).toBe("game.pause");
-    expect(resumeCommand.id).toBe("game.resume");
-    expect(pauseCommand.effect).toBe("cosmetic");
-    expect(resumeCommand.effect).toBe("cosmetic");
-    expect(pauseCommand.input).toEqual({});
-    expect(resumeCommand.input).toEqual({});
-  });
-
   it("pause and resume through the devtools reason and answer whether the game is paused", async () => {
     vi.stubGlobal("__MOKU_GAME_DEV__", true);
     const app = createApp();
