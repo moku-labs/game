@@ -124,19 +124,23 @@ export function rendererUrl(url: string, renderer: VisualRenderer): string {
 
 /**
  * Names the pictures of a checkpoint for a backend: `screen.webp` and its actual and diff for
- * WebGPU, the same names with `.webgl` before the end for WebGL.
+ * WebGPU, the same names with `.webgl` before the end for WebGL. A packed run reads the same
+ * baseline and marks its actual and diff with `.packed`, so a packed difference is not taken for a
+ * difference of the sources.
  *
  * @param renderer - The backend of the leg.
+ * @param packed - True for a run on the packed build.
  * @returns The file names of the baseline, the actual and the diff.
  * @example
  * ```ts
- * screenFiles("webgl"); // { baseline: "screen.webgl.webp", actual: "screen.webgl.actual.webp", diff: "screen.webgl.diff.webp" }
+ * screenFiles("webgl", true); // { baseline: "screen.webgl.webp", actual: "screen.webgl.packed.actual.webp", diff: "screen.webgl.packed.diff.webp" }
  * ```
  */
-export function screenFiles(renderer: VisualRenderer): ScreenFiles {
+export function screenFiles(renderer: VisualRenderer, packed: boolean): ScreenFiles {
   const stem = renderer === "webgpu" ? "screen" : `screen.${renderer}`;
+  const kept = packed ? `${stem}.packed` : stem;
 
-  return { baseline: `${stem}.webp`, actual: `${stem}.actual.webp`, diff: `${stem}.diff.webp` };
+  return { baseline: `${stem}.webp`, actual: `${kept}.actual.webp`, diff: `${kept}.diff.webp` };
 }
 
 /**
@@ -442,13 +446,15 @@ async function openPage(
 /**
  * Checks the picture of a checkpoint against `screen.webp` (`screen.webgl.webp` in the WebGL
  * leg): a missing baseline, or `--update`, writes it; a difference writes `screen.actual.webp`,
- * and `screen.diff.webp` when the sizes match, named the same way.
+ * and `screen.diff.webp` when the sizes match, named the same way. A packed run writes none of
+ * them but the differences, named `screen.packed.actual.webp`: it never writes a baseline.
  *
  * @param play - The test being played.
  * @param file - Names a file of the checkpoint.
  * @param where - The step, for the message.
  * @param screen - The picture the page took.
  * @returns The pixel outcome.
+ * @throws {Error} When the run is packed and the baseline is missing.
  */
 async function checkScreen(
   play: Play,
@@ -457,8 +463,14 @@ async function checkScreen(
   screen: string
 ): Promise<PixelCheck> {
   const { run } = play;
-  const names = screenFiles(run.renderer);
+  const names = screenFiles(run.renderer, run.packed);
   const baseline = run.update ? undefined : await readScreen(file(names.baseline));
+
+  if (baseline === undefined && run.packed) {
+    throw new Error(
+      `[game] visual: no baseline ${names.baseline} for --packed.\n  Run without --packed first to write it.`
+    );
+  }
 
   if (baseline === undefined) {
     await writeScreen(file(names.baseline), screen);

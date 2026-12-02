@@ -123,15 +123,30 @@ describe("rendererUrl and screenFiles: one page and one baseline per backend", (
   });
 
   it("names the screens of each backend", () => {
-    expect(screenFiles("webgpu")).toEqual({
+    expect(screenFiles("webgpu", false)).toEqual({
       baseline: "screen.webp",
       actual: "screen.actual.webp",
       diff: "screen.diff.webp"
     });
-    expect(screenFiles("webgl")).toEqual({
+    expect(screenFiles("webgl", false)).toEqual({
       baseline: "screen.webgl.webp",
       actual: "screen.webgl.actual.webp",
       diff: "screen.webgl.diff.webp"
+    });
+  });
+});
+
+describe("screenFiles of a packed run", () => {
+  it("keeps the baseline name and marks the actual and the diff with .packed", () => {
+    expect(screenFiles("webgpu", true)).toEqual({
+      baseline: "screen.webp",
+      actual: "screen.packed.actual.webp",
+      diff: "screen.packed.diff.webp"
+    });
+    expect(screenFiles("webgl", true)).toEqual({
+      baseline: "screen.webgl.webp",
+      actual: "screen.webgl.packed.actual.webp",
+      diff: "screen.webgl.packed.diff.webp"
     });
   });
 });
@@ -444,6 +459,44 @@ describe("runBrowserLeg", () => {
 
     expect(diff.data.slice(20, 24)).toEqual([255, 0, 0, 255]);
     expect(diff.data.slice(0, 4)).toEqual([194, 196, 199, 255]);
+  });
+
+  it("under packed writes no baseline: a missing screen.webp fails the test with the message", async () => {
+    await pageGame({ screen: () => pngOf(4, 4) });
+
+    const { chromium } = fakeChromium();
+    const results = await bothLegs([openPopup(7)], chromium, { packed: true });
+
+    expect(results[0]?.error).toBe(
+      "[game] visual: no baseline screen.webp for --packed.\n  Run without --packed first to write it."
+    );
+    expect(results[0]?.checkpoints[0]).toMatchObject({ pixels: "skipped" });
+    await expect(readFile(file("screen.webp"))).rejects.toThrow("ENOENT");
+    await expect(readFile(file("screen.packed.actual.webp"))).rejects.toThrow("ENOENT");
+    // The headless leg still writes its files.
+    await expect(readFile(file("state.json"))).resolves.toBeInstanceOf(Buffer);
+  });
+
+  it("under packed names a difference screen.packed.actual.webp and leaves the baseline alone", async () => {
+    const shot = { url: pngOf(4, 4) };
+
+    await pageGame({ screen: () => shot.url });
+
+    const { chromium } = fakeChromium();
+
+    await bothLegs([openPopup(7)], chromium);
+
+    const changed = pngOf(4, 4, index => (index === 5 ? [250, 20, 30, 255] : [10, 20, 30, 255]));
+
+    shot.url = changed;
+
+    const results = await bothLegs([openPopup(7)], chromium, { packed: true });
+
+    expect(results[0]?.checkpoints[0]).toMatchObject({ pixels: "different", verdict: "rendering" });
+    expect(await readFile(file("screen.packed.actual.webp"))).toEqual(bytesOf(changed));
+    await expect(readFile(file("screen.packed.diff.webp"))).resolves.toBeInstanceOf(Buffer);
+    expect(await readFile(file("screen.webp"))).toEqual(bytesOf(pngOf(4, 4)));
+    await expect(readFile(file("screen.actual.webp"))).rejects.toThrow("ENOENT");
   });
 
   it("answers a picture of another size as different at size, with no diff picture", async () => {

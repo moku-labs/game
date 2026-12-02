@@ -33,6 +33,8 @@ export type VisualCommand = {
   tests: string;
   /** The page of the pixel leg, when it is served already. */
   url?: string;
+  /** True for `--packed`: the page serves `dist/assets` and its manifest, and no baseline is written. */
+  packed: boolean;
   /** The flags of the runner, for `parseVisualArgv`: `--update`, `--only <name>`, ... */
   flags: readonly string[];
   /** Files Bun preloads, written into the page's bunfig. */
@@ -41,8 +43,11 @@ export type VisualCommand = {
   servePlugins: readonly string[];
 };
 
-/** What the visual page is written from: the game folder, the preloads and the serve plugins. */
-export type VisualPageRun = Pick<VisualCommand, "root" | "preload" | "servePlugins">;
+/**
+ * What the visual page is written from: the game folder, the preloads, the serve plugins and
+ * whether the pack is served.
+ */
+export type VisualPageRun = Pick<VisualCommand, "root" | "preload" | "servePlugins" | "packed">;
 
 /** What a tests module gives the runner: its setup and its tests. */
 type Suite = { setup: VisualSetup; tests: readonly VisualTest[] };
@@ -60,6 +65,16 @@ const BASELINES = path.join("tests", "visual", "baselines");
 
 /** The folder of the visual page under the game: its own, beside the page of `dev`. */
 const VISUAL_PAGE = ".moku/visual";
+
+/**
+ * Tells whether a path is a file.
+ *
+ * @param file - The path.
+ * @returns True for a file, false for a folder or nothing.
+ */
+function isFile(file: string): boolean {
+  return statSync(file, { throwIfNoEntry: false })?.isFile() === true;
+}
 
 /**
  * Tells whether a value is a setup of the runner: an object with an `app` function.
@@ -99,7 +114,7 @@ function suiteOf(value: unknown): Suite | undefined {
  * @throws {Error} When the module is missing or its default export is not `{ app, tests }`.
  */
 async function loadSuite(file: string, cwd: string): Promise<Suite> {
-  const exists = statSync(file, { throwIfNoEntry: false })?.isFile() === true;
+  const exists = isFile(file);
   const loaded = exists
     ? ((await import(pathToFileURL(file).href)) as { default?: unknown })
     : undefined;
@@ -119,11 +134,11 @@ async function loadSuite(file: string, cwd: string): Promise<Suite> {
  * Writes the visual page of the game into `.moku/visual/`: `index.html`, `dev.ts`, `main.ts` and
  * `bunfig.toml`, the hot plugin, the serve plugins and the preloads in it, as `dev` writes its page.
  *
- * @param page - The game folder, the preloads and the serve plugins.
+ * @param page - The game folder, the preloads, the serve plugins and whether the pack is served.
  * @param resolve - Bun's resolver, to find the hot plugin.
  * @returns The paths of the HTML and the bunfig.
  * @throws {Error} The errors of `moku-game dev` before its server starts, and a game without
- *   `generated/manifest.json`.
+ *   `generated/manifest.json` (a packed run needs none).
  */
 export async function writeVisualPage(
   page: VisualPageRun,
@@ -132,8 +147,9 @@ export async function writeVisualPage(
   const settings = await loadGame(page.root);
   const manifest = path.join(page.root, DEV_MANIFEST);
 
-  // The page loads its assets through the dev manifest: without it the pictures are empty.
-  if (statSync(manifest, { throwIfNoEntry: false })?.isFile() !== true) {
+  // The page loads its assets through the dev manifest: without it the pictures are empty. A
+  // packed run loads them through the manifest of the pack, which `runVisual` checked.
+  if (!page.packed && !isFile(manifest)) {
     throw new Error(
       `[game] visual: no ${DEV_MANIFEST} in "${page.root}".\n  Run "moku-game keys" first.`
     );
@@ -153,7 +169,7 @@ export async function writeVisualPage(
  * its page. It runs in the child that runs under the page's bunfig, so the hot plugin, the serve
  * plugins and the preloads apply.
  *
- * @param page - The game folder, the preloads and the serve plugins.
+ * @param page - The game folder, the preloads, the serve plugins and whether the pack is served.
  * @param deps - Bun's resolver and the page loader.
  * @returns The running server.
  * @throws {Error} The errors of `writeVisualPage`.
@@ -169,7 +185,7 @@ export async function serveVisualPage(
     {
       root: page.root,
       port: 0,
-      packed: false,
+      packed: page.packed,
       preload: page.preload,
       servePlugins: page.servePlugins
     },
@@ -235,17 +251,52 @@ async function play(command: VisualCommand, run: Played, deps: CliDeps): Promise
 }
 
 /**
+ * Refuses a `--packed` run that cannot run, before a page is written or a child started.
+ *
+ * @param command - The run.
+ * @param flags - The flags of the runner, read.
+ * @param pixels - Whether the pixel leg runs.
+ * @throws {Error} When the run has `--url` or `--update`, no pixel leg, or no pack.
+ */
+function checkPacked(command: VisualCommand, flags: Played["flags"], pixels: boolean): void {
+  if (command.url !== undefined) {
+    throw new Error("[game] visual: --packed serves the pack itself.\n  Drop --url.");
+  }
+
+  if (flags.update === true) {
+    throw new Error(
+      "[game] visual: --packed only reads baselines.\n  Write them from the sources: run with --update and without --packed."
+    );
+  }
+
+  if (!pixels) {
+    throw new Error(
+      "[game] visual: --packed needs the pixel leg.\n  Run it on a Mac or pass --pixels, or drop --packed."
+    );
+  }
+
+  const assets = path.join(command.root, "dist", "assets");
+
+  if (!isFile(path.join(assets, "manifest.json"))) {
+    throw new Error(
+      `[game] visual: no packed build in "${assets}".\n  Run "moku-game pack" first.`
+    );
+  }
+}
+
+/**
  * Runs `moku-game visual`: the headless leg, then the pixel leg on a Mac (or with `--pixels`)
  * against `--url` or the page served for the run. A run that serves the page runs the bin again
  * under `.moku/visual/bunfig.toml`, as `dev` does, and a run with `--preload` with the preloads;
  * the marked child plays the tests. The baselines live in `<game>/tests/visual/baselines/` unless
- * `--dir` names another folder.
+ * `--dir` names another folder. `--packed` serves `dist/assets` from `moku-game pack` and only reads
+ * the baselines.
  *
  * @param command - The run.
  * @param deps - The process seams.
  * @returns `0` when the report is ok, `1` otherwise, or the exit code of the child.
- * @throws {Error} When the tests module is refused, a flag misses its value, the page cannot be
- *   served, or the runner throws.
+ * @throws {Error} When the tests module is refused, a flag misses its value, a packed run has
+ *   `--url`, `--update`, no pixel leg or no pack, the page cannot be served, or the runner throws.
  */
 export async function runVisual(command: VisualCommand, deps: CliDeps): Promise<number> {
   const visual = await deps.visual();
@@ -253,6 +304,8 @@ export async function runVisual(command: VisualCommand, deps: CliDeps): Promise<
   const pixels = flags.pixels ?? process.platform === "darwin";
   const serves = pixels && command.url === undefined;
   const isChild = deps.env.MOKU_GAME_CHILD === "1";
+
+  if (command.packed) checkPacked(command, flags, pixels);
 
   if (!isChild && (serves || command.preload.length > 0)) return rerun(command, serves, deps);
 

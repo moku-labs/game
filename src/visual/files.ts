@@ -139,7 +139,8 @@ export async function readScreen(file: string): Promise<string | undefined> {
  * Writes a picture of a checkpoint: the bytes of the lossless WebP data URL the page encoded, its
  * folders included.
  *
- * @param file - The path: `screen.webp`, `screen.actual.webp` or `screen.diff.webp`.
+ * @param file - The path: `screen.webp`, `screen.actual.webp` or `screen.diff.webp`, or the
+ *   `.packed` actual and diff (`screen.packed.actual.webp`) of a packed run.
  * @param url - The WebP data URL.
  * @throws {Error} When the URL is not a WebP data URL, or the disk refused.
  */

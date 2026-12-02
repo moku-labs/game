@@ -1129,7 +1129,7 @@ describe("the command line", () => {
       "  pack [--no-cache] [--no-astc]          pack the assets into dist/assets; --no-astc writes WebP only, no astcenc",
       "  sizes [--json]                        print drawn sizes from the visual baselines",
       "  visual [--update] [--only <name>]     run tests/visual/index.ts: headless, pixels on a Mac",
-      "    [--no-pixels | --pixels] [--webgl] [--no-verify-frames] [--dir tests/visual/baselines]",
+      "    [--no-pixels | --pixels] [--webgl] [--packed] [--no-verify-frames] [--dir tests/visual/baselines]",
       "    [--tests tests/visual/index.ts] [--url <url>]",
       "  help                                  print this text",
       "",

@@ -191,7 +191,7 @@ const ALL_OPTIONS = {
 } as const;
 
 /** The flags of `visual` that `parseVisualArgv` reads, in the runner's words. */
-const VISUAL_FLAGS = /^(?:update|only|no-pixels|pixels|dir|webgl|no-verify-frames)$/;
+const VISUAL_FLAGS = /^(?:update|only|no-pixels|pixels|dir|webgl|packed|no-verify-frames)$/;
 
 /** The flags of one command besides the global ones. */
 const COMMAND_OPTIONS: Readonly<Record<Command, readonly (keyof typeof ALL_OPTIONS)[]>> = {
@@ -210,6 +210,7 @@ const COMMAND_OPTIONS: Readonly<Record<Command, readonly (keyof typeof ALL_OPTIO
     "pixels",
     "dir",
     "webgl",
+    "packed",
     "no-verify-frames"
   ]
 };
@@ -263,7 +264,7 @@ const USAGE = [
   "  pack [--no-cache] [--no-astc]          pack the assets into dist/assets; --no-astc writes WebP only, no astcenc",
   "  sizes [--json]                        print drawn sizes from the visual baselines",
   "  visual [--update] [--only <name>]     run tests/visual/index.ts: headless, pixels on a Mac",
-  "    [--no-pixels | --pixels] [--webgl] [--no-verify-frames] [--dir tests/visual/baselines]",
+  "    [--no-pixels | --pixels] [--webgl] [--packed] [--no-verify-frames] [--dir tests/visual/baselines]",
   "    [--tests tests/visual/index.ts] [--url <url>]",
   "  help                                  print this text",
   "",
@@ -1066,6 +1067,7 @@ function runVisualCommand(argv: readonly string[], parsed: Parsed, deps: CliDeps
       root: parsed.root,
       tests: path.resolve(deps.cwd, tests),
       ...(url === undefined ? {} : { url }),
+      packed: parsed.values.packed === true,
       flags: visualFlags(argv),
       preload: parsed.preload,
       servePlugins: parsed.servePlugins

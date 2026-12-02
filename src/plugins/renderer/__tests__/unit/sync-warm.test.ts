@@ -256,6 +256,17 @@ function inFour(subject: string): string[] {
 }
 
 /**
+ * The draws of one subject in every WebGPU target and, last, the one into the plain texture of a kept picture. It
+ * rides in the frame of the draw before it.
+ *
+ * @param subject - The subject.
+ * @returns `"subject variant"` per target, then `"subject plain"`.
+ */
+function withPlain(subject: string): string[] {
+  return [...inFour(subject), `${subject} plain`];
+}
+
+/**
  * Installs a font on the renderer.
  *
  * @param warmed - The running renderer.
@@ -394,10 +405,47 @@ describe("the warm-up of a filter", () => {
     await settle();
 
     expect(answer.answer).toBe(true);
-    expect(warmed.probes().slice(24)).toEqual(inFour("probe"));
+    expect(warmed.probes().slice(24)).toEqual(withPlain("probe"));
     // Handed over again on the same device: done already.
     expect(await warmed.mock.api.sync.filters.warm(filter)).toBe(true);
-    expect(warmed.probes()).toHaveLength(28);
+    expect(warmed.probes()).toHaveLength(29);
+  });
+
+  // Bug (promo pipeline key, 2026-12-02): a kept picture runs a filter's body into a texture with no stencil, a pipeline
+  // no probe made: PromoSweep and PromoMirror compiled in the promo on the A26 after the warm-up ended. Text drawn into a
+  // kept picture likewise.
+  it("WebGPU draws a filter's body and the text into the plain texture too, each in the frame of its last variant", async () => {
+    const warmed = await startWarm();
+    const filter = new pixi.AlphaFilter();
+
+    warmed.name(filter, "probe");
+    warmed.mock.api.sync.filters.warm(filter);
+    installFont(warmed);
+
+    const frames = warmed.frames(40);
+
+    expect(warmed.probes()).toEqual([
+      ...CONTENT.flatMap(subject => inFour(subject)),
+      ...inFour("text"),
+      "text plain",
+      ...inFour("probe"),
+      "probe plain"
+    ]);
+    // No frame of their own: the plain draws ride with the draw before them.
+    expect(frames).toBe((CONTENT.length + 2) * VARIANTS.length);
+  });
+
+  // Bug: a GPU target variant on WebGL, where one program serves every target: a probe that only costs a frame.
+  it("WebGL draws no plain body and no plain text", async () => {
+    const warmed = await startWarm({ kind: "webgl" });
+    const filter = new pixi.AlphaFilter();
+
+    warmed.name(filter, "probe");
+    warmed.mock.api.sync.filters.warm(filter);
+    installFont(warmed);
+    warmed.frames(20);
+
+    expect(warmed.probes().filter(probe => probe.endsWith(" plain"))).toEqual([]);
   });
 
   it("the text probe is queued when the first font is installed, ahead of waiting filters", async () => {
@@ -411,8 +459,8 @@ describe("the warm-up of a filter", () => {
 
     expect(warmed.probes()).toEqual([
       ...CONTENT.flatMap(subject => inFour(subject)),
-      ...inFour("text"),
-      ...inFour("probe")
+      ...withPlain("text"),
+      ...withPlain("probe")
     ]);
   });
 
@@ -437,7 +485,7 @@ describe("the warm-up of a filter", () => {
     warmed.frames(32);
     await settle();
 
-    expect(warmed.probes().slice(32)).toEqual(first);
+    expect(warmed.probes().slice(first.length)).toEqual(first);
     expect(again.answer).toBe(true);
   });
 
@@ -469,6 +517,8 @@ describe("the warm-up of a filter", () => {
       { onto: "canvas", depth: 1 },
       { onto: "canvas", depth: 1 },
       { onto: "texture", depth: 1 },
+      { onto: "texture", depth: 1 },
+      // The plain draw: a texture of its own, and as much the only filter of its render.
       { onto: "texture", depth: 1 }
     ]);
   });
@@ -535,7 +585,7 @@ describe("the warm-up of a filter", () => {
 
     expect(warmed.probes().slice(25)).toEqual([
       ...CONTENT.flatMap(subject => inFour(subject)),
-      ...inFour("text")
+      ...withPlain("text")
     ]);
   });
 
@@ -631,7 +681,7 @@ describe("the warm-up of a filter's quad", () => {
 
     expect(answer.answer).toBe(true);
     expect(warmed.probes().slice(content)).toEqual([
-      ...inFour("probe"),
+      ...withPlain("probe"),
       "quad canvas",
       "quad plain"
     ]);
@@ -849,26 +899,26 @@ describe("the counts of a warm-up run (F258)", () => {
     expect(countsOf(warmed)).toEqual([0, 24, 0]);
 
     installFont(warmed);
-    expect(countsOf(warmed)).toEqual([0, 28, 0]);
+    expect(countsOf(warmed)).toEqual([0, 29, 0]);
 
     warmed.mock.api.sync.filters.warm(new pixi.AlphaFilter());
-    expect(countsOf(warmed)).toEqual([0, 32, 0]);
+    expect(countsOf(warmed)).toEqual([0, 34, 0]);
 
     warmed.mock.api.sync.filters.warm(new pixi.AlphaFilter(), quadOfFilter("kind.quad"));
-    expect(countsOf(warmed)).toEqual([0, 38, 0]);
+    expect(countsOf(warmed)).toEqual([0, 41, 0]);
   });
 
   // Bug: the plain draw that rides along with its quad is not counted, and `done` never reaches `total`.
   it("steps done per draw taken off the queue, the plain draw of a quad in the same frame", async () => {
     const { warmed, content } = await handed();
 
-    expect(countsOf(warmed)).toEqual([content, content + 6, 0]);
+    expect(countsOf(warmed)).toEqual([content, content + 7, 0]);
 
     warmed.frames(4);
-    expect(countsOf(warmed)).toEqual([content + 4, content + 6, 0]);
+    expect(countsOf(warmed)).toEqual([content + 5, content + 7, 0]);
 
     warmed.frame();
-    expect(countsOf(warmed)).toEqual([content + 6, content + 6, 0]);
+    expect(countsOf(warmed)).toEqual([content + 7, content + 7, 0]);
     expect(warmed.mock.api.sync.warming()).toBe(false);
   });
 
@@ -922,7 +972,7 @@ describe("the counts of a warm-up run (F258)", () => {
     warmed.mock.api.sync.filters.warm(new pixi.AlphaFilter()).catch(() => undefined);
     warmed.frames(4);
 
-    expect(countsOf(warmed)).toEqual([32, 32, 0]);
+    expect(countsOf(warmed)).toEqual([34, 34, 0]);
     expect(warmed.mock.api.sync.warming()).toBe(false);
   });
 
@@ -932,12 +982,12 @@ describe("the counts of a warm-up run (F258)", () => {
 
     warmed.mock.api.sync.filters.warm(new pixi.AlphaFilter());
     warmed.frames(4);
-    expect(countsOf(warmed)).toEqual([28, 28, 0]);
+    expect(countsOf(warmed)).toEqual([29, 29, 0]);
 
     warmed.mock.modules.sync.forget();
     warmed.mock.modules.sync.rebuildAll();
 
-    expect(countsOf(warmed)).toEqual([0, 28, 0]);
+    expect(countsOf(warmed)).toEqual([0, 29, 0]);
     expect(warmed.mock.api.sync.warming()).toBe(true);
   });
 
@@ -981,11 +1031,11 @@ describe("the counts of a warm-up run (F258)", () => {
     expect(warmed.mock.api.sync.warming()).toBe(false);
 
     installFont(warmed);
-    expect(countsOf(warmed)).toEqual([24, 28, 0]);
+    expect(countsOf(warmed)).toEqual([24, 29, 0]);
     expect(warmed.mock.api.sync.warming()).toBe(true);
 
     warmed.frame();
-    expect(countsOf(warmed)).toEqual([28, 28, 0]);
+    expect(countsOf(warmed)).toEqual([29, 29, 0]);
     expect(warmed.mock.api.sync.warming()).toBe(false);
   });
 });
