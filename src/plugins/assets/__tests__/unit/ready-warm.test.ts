@@ -359,64 +359,22 @@ describe("the ready effect waits for the pipeline warm-up (F258)", () => {
   });
 });
 
-describe("the ready effect waits for a waiting warm record (F268)", () => {
-  // Bug (ladder): a gated window committed under the dim's fade-in leaves its record waiting: `left()` is infinite
-  // meanwhile, so `ready` answered true and the window opened before its view was built.
-  it("answers false while a record waits and posts once it was built", async () => {
+describe("a warm record waiting under a motion does not hold the ready effect (F272)", () => {
+  // Bug (F272, 0.15.204–0.15.207): `ready` read `waiting()`, which is true for any warm record held under any owned
+  // motion (a sheet's or the loader's, behind a ring's pulse). Every `ready` asked while something moved waited the
+  // 400 ms cap: the memory showed at ~690 ms instead of 320 ms after the board's way back.
+  it("answers true at once with its bundles there while an unrelated record waits", async () => {
     const mock = await started();
 
     await mock.api.warm("board");
     mock.world.waiting = true;
 
-    expect(askReady(mock)).toBe(false);
-
-    mock.world.sync(0);
-    mock.world.sync(16);
-
-    expect(mock.flow.posted).toEqual([]);
-
-    // The record builds: `left()` is finite for a frame, then infinite with nothing waiting.
-    mock.world.waiting = false;
-    mock.world.left = BUILDING;
-    mock.world.sync(32);
-
-    expect(mock.flow.posted).toEqual([]);
-
-    mock.world.left = Number.POSITIVE_INFINITY;
-    mock.world.sync(48);
-
-    expect(mock.flow.posted).toEqual([{ type: "ready" }]);
-  });
-
-  // Bug: a record that waits for good (an owned motion that never ends) holds the window shut.
-  it("posts at the cap while the record still waits, and the re-ask goes on", async () => {
-    const mock = await started();
-
-    await mock.api.warm("board");
-    mock.world.waiting = true;
-
-    expect(askReady(mock)).toBe(false);
-
-    mock.world.sync(1000);
-    mock.world.sync(1000 + READY_WARM_CAP_MS - 1);
-
-    expect(mock.flow.posted).toEqual([]);
-
-    mock.world.sync(1000 + READY_WARM_CAP_MS);
-
-    expect(mock.flow.posted).toEqual([{ type: "ready" }]);
     expect(askReady(mock)).toBe(true);
-
-    // The record builds: the waiver ends at rest, and the next ask waits again.
-    mock.world.waiting = false;
-    mock.world.sync(1000 + 2 * READY_WARM_CAP_MS);
-    mock.world.waiting = true;
-
-    expect(askReady(mock)).toBe(false);
+    expect(mock.flow.posted).toEqual([]);
   });
 
-  // Bug: the missing-bundle path posts when the bundles settle, without looking at the waiting record.
-  it("posts after the bundles loaded and the record was built", async () => {
+  // Bug: the missing-bundle path held its post until the waiting record was built, or the cap.
+  it("posts as soon as the bundles loaded while an unrelated record waits", async () => {
     const mock = await started();
 
     mock.io.control.gated = true;
@@ -428,11 +386,24 @@ describe("the ready effect waits for a waiting warm record (F268)", () => {
     mock.io.release(() => true);
     await tick();
 
+    expect(mock.flow.posted).toEqual([{ type: "ready" }]);
+  });
+
+  // Bug: a ready that waits for a build in work (`left()` finite) stops waiting for it once a record waits too.
+  it("still waits for a build in work and posts when it ends", async () => {
+    const mock = await started();
+
+    await mock.api.warm("board");
+    mock.world.waiting = true;
+    mock.world.left = BUILDING;
+
+    expect(askReady(mock)).toBe(false);
+
     mock.world.sync(0);
 
     expect(mock.flow.posted).toEqual([]);
 
-    mock.world.waiting = false;
+    mock.world.left = Number.POSITIVE_INFINITY;
     mock.world.sync(16);
 
     expect(mock.flow.posted).toEqual([{ type: "ready" }]);
