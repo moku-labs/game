@@ -170,11 +170,12 @@ export type VisualRenderer = "webgpu" | "webgl";
 
 /**
  * The options of a run. Each one left out comes from the command line (`argv`), then from its
- * default: `dir` `"tests/visual"`, `update` false, `pixels` true with a `page` on a Mac,
+ * default: `dir` `"tests/visual"`, `update` false, `pixels` true with a `page` on a Mac, `packed` false,
  * `renderer` `"webgpu"`, `settleFrames` 600, `tolerance` `{ ratio: 0.001, threshold: 24 }`,
  * `argv` `process.argv.slice(2)`. An option given here wins over a flag. `renderer: "webgl"`
  * runs only the tests with `webgl: true`, on the page with `?renderer=webgl`, and compares their
- * pictures with `screen.webgl.webp`.
+ * pictures with `screen.webgl.webp`. `packed: true` is a run on the packed build: it only reads
+ * baselines, never writes one, and names its differences `screen.packed.actual.webp`.
  *
  * @example
  * ```ts
@@ -190,6 +191,21 @@ export type VisualOptions = {
   dir?: string;
   update?: boolean;
   pixels?: boolean;
+  /**
+   * The pixel leg runs on the packed build: it compares each picture with the baseline the sources
+   * wrote (`screen.webp`, `screen.webgl.webp`), writes none (a missing one fails the test), and
+   * names a difference `screen.packed.actual.webp` and `screen.packed.diff.webp`. It changes the
+   * rules and the file names only: the script serves the packed page itself (for example
+   * `moku-game dev --packed`), else the pictures are the sources'. Not with `update`, and not
+   * without the pixel leg: both throw. `false` by default, `true` with `--packed`.
+   *
+   * @example
+   * ```ts
+   * // The same as `bun tests/visual/run.ts --packed`: baselines are only read.
+   * const packed: VisualOptions = { packed: true };
+   * ```
+   */
+  packed?: boolean;
   /**
    * The browser leg turns on `debug.verifyFrames` and fails a test on the first
    * `renderer:missed-frame`, `renderer:missed-mark` or `renderer:stale-picture` of the page, and on
@@ -272,6 +288,7 @@ export type VisualRun = {
   dir: string;
   update: boolean;
   pixels: boolean;
+  packed: boolean;
   verifyFrames: boolean;
   renderer: VisualRenderer;
   only?: readonly string[];
@@ -284,6 +301,7 @@ export type VisualFlags = {
   dir?: string;
   update?: boolean;
   pixels?: boolean;
+  packed?: boolean;
   verifyFrames?: boolean;
   renderer?: VisualRenderer;
   only?: readonly string[];
@@ -332,7 +350,7 @@ export type PixelCheck = Checked & { pixelRatio?: number };
 /**
  * What the browser leg found at one checkpoint: the page's state against `state.json` (none when
  * the file is missing) and the pixels against `screen.webp`, or `screen.webgl.webp` in the WebGL
- * leg.
+ * leg; a packed run reads the same baseline.
  */
 export type PixelFound = { state: Checked | undefined; pixels: PixelCheck };
 

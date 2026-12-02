@@ -50,6 +50,15 @@ describe("parseVisualArgv", () => {
     expect(parseVisualArgv(["--no-pixels", "--pixels"])).toEqual({ pixels: true });
   });
 
+  it("reads --packed as the packed run", () => {
+    expect(parseVisualArgv(["--packed"])).toEqual({ packed: true });
+    expect(parseVisualArgv(["--pixels", "--packed", "--webgl"])).toEqual({
+      pixels: true,
+      packed: true,
+      renderer: "webgl"
+    });
+  });
+
   it("leaves arguments it does not know to the script that got them", () => {
     expect(parseVisualArgv(["run", "--project", "unit", "--update"])).toEqual({ update: true });
   });
@@ -70,6 +79,7 @@ describe("resolveVisualOptions", () => {
       dir: "tests/visual",
       update: false,
       pixels: false,
+      packed: false,
       verifyFrames: true,
       renderer: "webgpu",
       settleFrames: 600,
@@ -119,6 +129,7 @@ describe("resolveVisualOptions", () => {
     expect(run).toEqual({
       update: false,
       pixels: true,
+      packed: false,
       verifyFrames: true,
       only: ["reward-popup"],
       dir: "baselines",
@@ -144,6 +155,41 @@ describe("resolveVisualOptions", () => {
   it("takes the WebGL leg from --webgl or from the renderer option", () => {
     expect(resolveVisualOptions(withPage, { argv: ["--webgl"] }).renderer).toBe("webgl");
     expect(resolveVisualOptions(withPage, { argv: [], renderer: "webgl" }).renderer).toBe("webgl");
+  });
+
+  it("takes the packed run from --packed or from the packed option", () => {
+    expect(resolveVisualOptions(withPage, { argv: ["--pixels", "--packed"] }).packed).toBe(true);
+    expect(resolveVisualOptions(withPage, { argv: [], pixels: true, packed: true }).packed).toBe(
+      true
+    );
+    expect(resolveVisualOptions(withPage, { argv: [], pixels: true }).packed).toBe(false);
+  });
+
+  // A pack that rewrote a baseline would make the next source run fail on the pack's bytes.
+  it("refuses --packed with --update, from the flags and from the options", () => {
+    const message =
+      "[game] visual: --packed only reads baselines.\n  Write them from the sources: run with --update and without --packed.";
+
+    expect(() =>
+      resolveVisualOptions(withPage, { argv: ["--pixels", "--packed", "--update"] })
+    ).toThrow(message);
+    expect(() =>
+      resolveVisualOptions(withPage, { argv: [], pixels: true, packed: true, update: true })
+    ).toThrow(message);
+  });
+
+  // A packed run with no pixel leg would compare nothing and still answer ok.
+  it("refuses --packed without the pixel leg", () => {
+    const message =
+      "[game] visual: --packed needs the pixel leg.\n  Run it on a Mac or pass --pixels, or drop --packed.";
+
+    expect(() => resolveVisualOptions(withPage, { argv: ["--packed", "--no-pixels"] })).toThrow(
+      message
+    );
+    expect(() => resolveVisualOptions(headless, { argv: ["--packed"] })).toThrow(message);
+    expect(() => resolveVisualOptions(withPage, { argv: [], packed: true, pixels: false })).toThrow(
+      message
+    );
   });
 
   it("reads process.argv when no argv is given", () => {

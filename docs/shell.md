@@ -378,7 +378,7 @@ moku-game <command> [options]
   keys [--check]                        write generated/assets.ts and generated/manifest.json
   pack [--no-cache]                     pack the assets into dist/assets
   visual [--update] [--only <name>]     run tests/visual/index.ts: headless, pixels on a Mac
-    [--no-pixels | --pixels] [--webgl] [--dir tests/visual/baselines]
+    [--no-pixels | --pixels] [--webgl] [--packed] [--no-verify-frames] [--dir tests/visual/baselines]
     [--tests tests/visual/index.ts] [--url <url>]
   help                                  print this text
 
@@ -391,7 +391,7 @@ Every command: --root <dir> (default .), --preload <path>, --serve-plugin <path>
 | `--preload <path>` | every | none | A file Bun preloads. Repeats |
 | `--serve-plugin <path>` | `dev`, `build`, `native`, `visual` | none | A Bun plugin the page bundles with, after the hot plugin. Repeats |
 | `--port <n>` | `dev` | `3000` | An integer 0-65535. `0` takes a free port |
-| `--packed` | `dev` | off | Serves `<game>/dist/assets` instead of the raw files, and does not watch the keys |
+| `--packed` | `dev`, `visual` | off | Serves `<game>/dist/assets` instead of the raw files. `dev` does not watch the keys; `visual` runs the pixel leg on the pack and compares it with the baselines of the sources, never writing one |
 | `--out <dir>` | `build` | `<game>/dist/web` | The output folder, replaced by the run |
 | `--simulator` | `native build` | off | iOS: the simulator build |
 | `--store` | `native build` | off | A store build for `ios` or `android`. See [Store builds](#store-builds) |
@@ -437,7 +437,7 @@ http://127.0.0.1:3000/
 - **The page** follows the output, see [Hot swap](./hot-swap.md#what-swaps-and-what-reloads). A changed or new string swaps: `generated/strings.<locale>.ts` and a sub-feature's `generated/strings.<feature>.<locale>.ts` are view modules. An asset file saved with new bytes swaps, and a new or removed one reloads the page: the watch rewrites `.moku/assets-stamp.ts`, which `main.ts` imports. Its shape is under [watchKeys](#watchkeys).
 - **A failed scan** is one warning, `[game] keys: <the scanner's message>`, the first scan too. The server runs on, and the next save scans again.
 - **A changed layer in `config.ts` needs a restart.** The config is read once, at start.
-- `--packed` serves the pack and watches nothing. `visual` does not watch either: it still stops without `generated/manifest.json`.
+- `--packed` serves the pack and watches nothing. `visual` does not watch either: it stops without `generated/manifest.json`, or, with `--packed`, without `dist/assets/manifest.json`.
 
 ### build
 
@@ -611,10 +611,11 @@ import { rewardPopup } from "./reward-popup.visual";
 export default { app: { app: fixtureApp }, tests: [rewardPopup] };
 ```
 
-- The flags of the runner are read by `parseVisualArgv`: `--update`, `--only`, `--no-pixels`, `--pixels`, `--webgl`, `--dir`.
+- The flags of the runner are read by `parseVisualArgv`: `--update`, `--only`, `--no-pixels`, `--pixels`, `--webgl`, `--packed`, `--no-verify-frames`, `--dir`.
 - The baselines live in `tests/visual/baselines/<test>/<checkpoint>/`.
 - The pixel leg runs on a Mac only, unless `--pixels` or `--no-pixels` says otherwise. When it runs without `--url`, the command writes its own page into `.moku/visual/`: `index.html`, `dev.ts`, `main.ts` and `bunfig.toml`, which reach the game from two folders up. The page of `dev` and of the editor in `.moku/` stays as it is, so `visual` runs while either serves the game. Then, as `dev` does, the command runs Bun again under `.moku/visual/bunfig.toml`, in the same working directory, with the same arguments. So the page is bundled like the dev page: the hot plugin first, every `--serve-plugin`, every `--preload`, `__MOKU_GAME_DEV__` defined `true`. The hot plugin changes nothing in a run: no file changes while it plays. The child plays the tests and serves the page with the server of `dev`, on a free port of `127.0.0.1`. It stops the server at the end, or when the parent is gone. Ctrl+C and the stop signals go to the child, and the exit code is the child's. A run that serves no page plays in the bin's own process, or in a child with the preloads when `--preload` is given.
 - Without `generated/manifest.json` a run that serves the page stops: `[game] visual: no generated/manifest.json in "<game>".` with `Run "moku-game keys" first.`
+- `--packed` runs the pixel leg on `dist/assets` from `moku-game pack` and compares it with the baselines of the sources; it never writes one. The page is served from `dist/assets` and its `manifest.json`, as `dev --packed` serves it, so a run needs no `generated/manifest.json` but needs the pack: `[game] visual: no packed build in "<game>/dist/assets".` with `Run "moku-game pack" first.` A missing baseline fails the test (`[game] visual: no baseline screen.webp for --packed.`) and nothing is written to `screen*.webp`; a difference writes `screen.packed.actual.webp` and `screen.packed.diff.webp` (`screen.webgl.packed.*` with `--webgl`), and leaves `screen.webp` and `screen.actual.webp` alone. `state.json` and `describe.json` are written and compared by the headless leg as always. `--packed` is refused, before any page is written, with `--update`, `--url` or without the pixel leg.
 - The exit code is `0` when every checkpoint is the same or written, `1` when one differs or a test fails.
 - A missing module or another default export, a bare app factory too: `[game] visual: tests/visual/index.ts must export default { app, tests }.` with `app is a VisualSetup { app, page? }: export default { app: { app: () => game.screen().app }, tests }.`
 

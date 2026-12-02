@@ -501,6 +501,94 @@ describe("moku-game visual, the page of the pixel leg", () => {
   });
 });
 
+/** A game with a pack and no dev manifest: a packed run needs the pack's manifest only. */
+const packedGame = (): string =>
+  makeGame({ "dist/assets/manifest.json": "{}\n" }, ["generated/manifest.json"]);
+
+describe("moku-game visual --packed", () => {
+  // The page is served with Bun.serve: under node only the refusals below can run.
+  it.skipIf(typeof Bun === "undefined")(
+    "passes --packed to the runner as a flag and serves the pack, not the dev manifest",
+    async () => {
+      const root = packedGame();
+      const { code, seen } = await run(["visual", "--pixels", "--packed"], root, undefined, CHILD);
+
+      expect(code).toBe(0);
+      expect(seen.errors).toEqual([]);
+      expect(seen.calls[0]?.options).toMatchObject({ pixels: true, packed: true });
+      expect(seen.pages).toEqual([path.join(root, ".moku", "visual", "index.html")]);
+    }
+  );
+
+  it("runs the bin again with --packed in its arguments", async () => {
+    const root = packedGame();
+    const argv = ["visual", "--pixels", "--packed"];
+    const { seen } = await run(argv, root);
+
+    expect(seen.spawns[0]?.command.slice(-argv.length)).toEqual(argv);
+  });
+
+  it("refuses --packed without a pack, before it writes a page or runs the bin again", async () => {
+    const root = makeGame();
+    const { code, seen } = await run(["visual", "--pixels", "--packed"], root);
+
+    expect(code).toBe(1);
+    expect(seen.errors).toEqual([
+      `[game] visual: no packed build in "${path.join(root, "dist", "assets")}".\n  Run "moku-game pack" first.`
+    ]);
+    expect(seen.spawns).toEqual([]);
+    expect(seen.calls).toEqual([]);
+    expect(existsSync(path.join(root, ".moku"))).toBe(false);
+  });
+
+  // The two texts below are the same literals as in tests/unit/visual/argv.test.ts: the copies cannot drift.
+  it.each([
+    [
+      "--url",
+      ["--url", "http://127.0.0.1:9/"],
+      "[game] visual: --packed serves the pack itself.\n  Drop --url."
+    ],
+    [
+      "--update",
+      ["--update"],
+      "[game] visual: --packed only reads baselines.\n  Write them from the sources: run with --update and without --packed."
+    ],
+    [
+      "--no-pixels",
+      ["--no-pixels"],
+      "[game] visual: --packed needs the pixel leg.\n  Run it on a Mac or pass --pixels, or drop --packed."
+    ]
+  ])("refuses --packed with %s, and writes and spawns nothing", async (_flag, extra, message) => {
+    const root = packedGame();
+    const argv = [
+      "visual",
+      "--packed",
+      ...(extra.includes("--no-pixels") ? [] : ["--pixels"]),
+      ...extra
+    ];
+
+    for (const env of [undefined, CHILD]) {
+      const { code, seen } = await run(argv, root, undefined, env);
+
+      expect(code).toBe(1);
+      expect(seen.errors).toEqual([message]);
+      expect(seen.spawns).toEqual([]);
+      expect(seen.calls).toEqual([]);
+      expect(existsSync(path.join(root, ".moku"))).toBe(false);
+    }
+  });
+
+  it("leaves a run without --packed as it was: the dev manifest is still needed", async () => {
+    const root = makeGame({ "dist/assets/manifest.json": "{}\n" }, ["generated/manifest.json"]);
+    const { code, seen } = await run(["visual", "--pixels"], root);
+
+    expect(code).toBe(1);
+    expect(seen.errors).toEqual([
+      `[game] visual: no generated/manifest.json in "${root}".\n  Run "moku-game keys" first.`
+    ]);
+  });
+});
+
 describe("moku-game visual, its own page", () => {
   it("imports the game from two folders up, the hot plugin first in its bunfig", async () => {
     const root = makeGame({ "tests/scenarios/ready.ts": "export default () => ({});\n" });
