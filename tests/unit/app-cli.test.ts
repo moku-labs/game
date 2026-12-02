@@ -1098,7 +1098,7 @@ describe("the command line", () => {
     expect(code).toBe(1);
     expect(seen.out[0]).toBe("moku-game <command> [options]");
     expect(seen.errors).toEqual([
-      "[game] moku-game: name a command: dev, build, native, keys, pack, sizes, visual, help."
+      "[game] moku-game: name a command: dev, build, native, keys, pack, astc, sizes, visual, help."
     ]);
   });
 
@@ -1108,7 +1108,7 @@ describe("the command line", () => {
 
     expect(code).toBe(1);
     expect(seen.errors).toEqual([
-      '[game] moku-game: no command "serve". Name one of dev, build, native, keys, pack, sizes, visual, help.'
+      '[game] moku-game: no command "serve". Name one of dev, build, native, keys, pack, astc, sizes, visual, help.'
     ]);
   });
 
@@ -1127,6 +1127,7 @@ describe("the command line", () => {
       "  native doctor | native clean          check or remove the native project",
       "  keys [--check]                        write generated/assets.ts and generated/manifest.json",
       "  pack [--no-cache] [--no-astc] [--astc-try <page ids>|passing [--astc-edge n]]  pack the assets into dist/assets; --no-astc writes WebP only, no astcenc; --astc-try writes atlas pages as ASTC too, for a trial",
+      "  astc [--astc-edge n]                  print what every atlas page would cost and look like as ASTC; writes no pack",
       "  sizes [--json]                        print drawn sizes from the visual baselines",
       "  visual [--update] [--only <name>]     run tests/visual/index.ts: headless, pixels on a Mac",
       "    [--no-pixels | --pixels] [--webgl] [--packed] [--no-verify-frames] [--dir tests/visual/baselines]",
@@ -1327,6 +1328,23 @@ describe("pack, build and --no-astc (T15)", () => {
 
     expect(code).toBe(2);
     expect(scans[0]?.at(-1)).toBe("--no-astc");
+  });
+});
+
+describe("moku-game astc (F275)", () => {
+  it("hands --astc-report and the limit to the scanner", async () => {
+    const root = makeGame();
+    const { code, seen } = await run(["astc", "--astc-edge", "1.5"], root);
+
+    expect(code).toBe(0);
+    expect(seen.scans[0]?.slice(-3)).toEqual(["--astc-report", "--astc-edge", "1.5"]);
+    expect(seen.scans[0]).toContain("--pack");
+  });
+
+  it("refuses a wrong limit", async () => {
+    expect(await errorsOf(["astc", "--astc-edge", "x"], makeGame())).toEqual([
+      '[game] astc: --astc-edge needs a number of 0 or more, got "x".'
+    ]);
   });
 });
 

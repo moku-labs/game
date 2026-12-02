@@ -16,6 +16,8 @@ export const BUDGET = {
   leftStillDrawn: 0,
   // A view asks for a key of a loaded bundle (F184, change 2026-11-15-f184-budget-drawn): a touch and two map reads.
   lookupHit: 0,
+  // The same for a frame cut out of a page that loaded as KTX2 (`astcAtlas`, F275). New.
+  lookupAstcFrame: 0,
   // A board view asks for `<key>#large` while `<bundle>@large` is not loaded (change 2026-11-30-two-sizes, R5): a
   // suffix test, two map reads and, in a dev build, one set read after the first warning. New.
   lookupLargeMiss: 0,

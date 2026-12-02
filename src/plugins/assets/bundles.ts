@@ -72,6 +72,7 @@ function copySpec(spec: BundleSpec): BundleSpec {
   const mipmaps = spec.mipmaps;
   const drawn = spec.drawn;
   const astc = spec.astc;
+  const atlas = spec.astcAtlas;
 
   return {
     tier: spec.tier,
@@ -79,7 +80,10 @@ function copySpec(spec: BundleSpec): BundleSpec {
     ...(spec.release === undefined ? {} : { release: spec.release }),
     ...(mipmaps === undefined ? {} : { mipmaps: Array.isArray(mipmaps) ? [...mipmaps] : mipmaps }),
     ...(drawn === undefined ? {} : { drawn: copyDrawn(drawn) }),
-    ...(astc === undefined ? {} : { astc: Array.isArray(astc) ? [...astc] : astc })
+    ...(astc === undefined ? {} : { astc: Array.isArray(astc) ? [...astc] : astc }),
+    ...(atlas === undefined
+      ? {}
+      : { astcAtlas: atlas === true ? true : { except: [...atlas.except] } })
   };
 }
 

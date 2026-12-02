@@ -5,6 +5,7 @@
  */
 import { blockBytes } from "../../ktx2";
 import type { AtlasPage } from "../../types";
+import { textureMb } from "../image-size";
 import { type AstcEntry, astcPageKey, readAstcCache, writeAstcCache } from "./cache";
 import { edgeError } from "./edge";
 import type { Pixels } from "./encode";
@@ -28,10 +29,13 @@ export type TriedPage = {
   id: string;
   /** Whether the pack wrote its KTX2. */
   taken: boolean;
-  /** The block MB of its KTX2. */
+  /** The MB of the page as RGBA, and the block MB of its KTX2. */
+  rgbaMb: number;
   mb: number;
   /** How many frames lie on it. */
   frames: number;
+  /** How much worse than its WebP the worst of them is at the edge, in 0–255; 0 without a frame that has one. */
+  excess: number;
   /** How many of them are worse than their WebP by more than the limit. */
   worse: number;
   /** Those frames, the worst first. */
@@ -86,16 +90,13 @@ function compare(
  * @param context - The pack run.
  * @param page - The page.
  * @returns The cache entry with the comparison, and the KTX2.
- * @throws {Error} When the encoder cannot decode, or wrote a wrong number of blocks.
+ * @throws {Error} When the encoder wrote a wrong number of blocks.
  */
 async function encodeTried(
   context: MarkedContext,
   page: PageSource
 ): Promise<{ entry: AstcEntry; ktx2: Uint8Array }> {
   const { encoder } = context.astc;
-
-  if (encoder.decode === undefined) throw new Error("the encoder cannot decode");
-
   const original = premultiply(await page.pixels());
   const padded = padToBlocks(original);
   const blocks = await encoder.encode(padded);
@@ -104,8 +105,12 @@ async function encodeTried(
   if (blocks.length !== expected)
     throw new Error(`${blocks.length} bytes of blocks, not ${expected}`);
 
-  const astc = await encoder.decode(blocks, padded.width, padded.height);
-  const webp = premultiply(await context.encoder.decode(page.webp));
+  // An encoder of a test or a tool may not decode: its pages are packed without a comparison.
+  const astc = await encoder.decode?.(blocks, padded.width, padded.height);
+  const frames =
+    astc === undefined
+      ? []
+      : compare(page.frames, original, premultiply(await context.encoder.decode(page.webp)), astc);
 
   return {
     entry: {
@@ -114,7 +119,7 @@ async function encodeTried(
       contentWidth: page.width,
       contentHeight: page.height,
       levels: [blocks.length],
-      frames: compare(page.frames, original, webp, astc)
+      frames
     },
     ktx2: writeKtx2({ width: padded.width, height: padded.height, levels: [blocks] })
   };
@@ -140,6 +145,12 @@ export async function tryPage(
   asked: AstcTry,
   page: PageSource
 ): Promise<Tried | undefined> {
+  if (asked.pages === "passing" && context.astc.encoder.decode === undefined) {
+    context.problems.push('"--astc-try passing" needs an ASTC encoder that decodes.');
+
+    return undefined;
+  }
+
   const key = astcPageKey({
     group: page.group,
     index: page.index,
@@ -167,7 +178,18 @@ export async function tryPage(
     .toSorted((left, right) => right.astc - right.webp - (left.astc - left.webp));
   const taken = asked.pages !== "passing" || worst.length === 0;
   const mb = bytesToMb(made.entry.levels.reduce((sum, length) => sum + length, 0));
-  const report = { id: page.id, taken, mb, frames: page.frames.length, worse: worst.length, worst };
+  const rgbaMb = textureMb(page.width, page.height);
+  const excess = Math.max(0, ...(made.entry.frames ?? []).map(frame => frame.astc - frame.webp));
+  const report = {
+    id: page.id,
+    taken,
+    rgbaMb,
+    mb,
+    frames: page.frames.length,
+    excess,
+    worse: worst.length,
+    worst
+  };
 
   if (!taken) return { report };
 
@@ -178,7 +200,7 @@ export async function tryPage(
 }
 
 /**
- * Tells whether `--astc-try` wants a page of a group looked at.
+ * Tells whether `--astc-try` wants a page of a group looked at: a named main or plain page, or every main one.
  *
  * @param asked - What it asks, or `undefined` without the option.
  * @param group - The group of the page.
@@ -186,9 +208,9 @@ export async function tryPage(
  * @returns True for a named page, and for every main page under `passing`.
  */
 export function isAsked(asked: AstcTry | undefined, group: string, id: string): boolean {
-  if (asked === undefined || group !== "main") return false;
+  if (asked === undefined || group === "fx") return false;
 
-  return asked.pages === "passing" || asked.pages.includes(id);
+  return asked.pages === "passing" ? group === "main" : asked.pages.includes(id);
 }
 
 /**
@@ -220,8 +242,8 @@ export function askedProblems(asked: AstcTry | undefined, written: readonly stri
       ];
     }
 
-    return id.slice(bundle.length + 1).startsWith("main-")
-      ? []
-      : [`"--astc-try" cannot take "${id}": "${id}" is an fx page: fx textures stay WebP.`];
+    return id.slice(bundle.length + 1).startsWith("fx-")
+      ? [`"--astc-try" cannot take "${id}": "${id}" is an fx page: fx textures stay WebP.`]
+      : [];
   });
 }

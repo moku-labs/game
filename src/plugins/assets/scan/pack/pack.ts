@@ -37,7 +37,7 @@ import { contentHash, looseName, pageId, pageName } from "./names";
 import { recordTwin, type Twins, twinNotes } from "./notes";
 import { splitRepeats, withRepeats } from "./repeats";
 import { SCALE_PARTS, scaleOf, targetOf } from "./shrink";
-import { type AstcTry, askedProblems, isAsked, type TriedPage, tryPage } from "./tried";
+import { ASTC_EDGE, type AstcTry, askedProblems, isAsked, type TriedPage, tryPage } from "./tried";
 import { cropPixels, TRIM_MARGIN, trimBox } from "./trim";
 
 /**
@@ -90,6 +90,17 @@ export type PackOptions = {
    * ```
    */
   astcTry?: AstcTry | undefined;
+  /**
+   * True packs without writing: the pack folder and the manifest file stay as they are (`moku-game astc`). The cache is
+   * read and written.
+   *
+   * @example
+   * ```ts
+   * // How every main page would look as ASTC, for a report.
+   * await packAssets({ root, manifest, out, manifestFile, cache, dry: true, astcTry: { pages: "passing", edge: 0.97 } });
+   * ```
+   */
+  dry?: boolean | undefined;
 };
 
 /**
@@ -127,6 +138,8 @@ export type PackResult = {
   astc: { pictures: number; ktx2Mb: number };
   /** The pages `astcTry` looked at, in pack order; empty without it. */
   astcTry?: TriedPage[];
+  /** The main pages of the bundles with `astcAtlas`, in pack order. */
+  astcAtlas?: TriedPage[];
   /**
    * How many large copies of pictures with two drawn sizes the pack wrote into the `<bundle>@large` bundles; 0 for a
    * game without a pair and for a pack without a density.
@@ -162,6 +175,8 @@ type Source = {
   mips?: true;
   /** Marked for ASTC by the scan: the texture stays loose and, with ASTC on, gets a KTX2. */
   astc?: true;
+  /** Excepted from its bundle's `astcAtlas`. */
+  plain?: true;
   file: ManifestFile;
   bytes: Uint8Array;
   sha: string;
@@ -191,6 +206,8 @@ type PackRun = {
   /** What `--astc-try` asks, and the pages it looked at so far. */
   astcTry: AstcTry | undefined;
   tried: TriedPage[];
+  /** The compressed main pages of the bundles with `astcAtlas`, so far. */
+  atlas: TriedPage[];
   /** The name of a `<bundle>@large` to the large copies its bundle's pictures with two sizes get, in key order. */
   largeCopies: Map<string, Source[]>;
   /** The large copies written so far. */
@@ -309,6 +326,7 @@ async function readTextures(run: PackRun, bundle: ManifestBundle): Promise<Sourc
         height: target.height,
         ...(file.mips === true ? { mips: true } : {}),
         ...(file.astc === true ? { astc: true } : {}),
+        ...(file.astcPlain === true ? { plain: true } : {}),
         // A small copy at its source size needs no large one (two sizes, delta-spec R3): its entry stops announcing it.
         file: scale === 1 ? withoutLarge(file) : file,
         bytes,
@@ -524,9 +542,12 @@ async function composeAgain(
 }
 
 /**
- * Writes the KTX2 of a page `--astc-try` asks for, and names it in the page's entry.
+ * Writes the KTX2 of a page, and names it in the page's entry.
  *
- * @param run - The pack run, which collects the files to write and the report.
+ * @param run - The pack run, which collects the files to write.
+ * @param asked - What asks for it, and where its report goes.
+ * @param asked.what - The pages and the limit.
+ * @param asked.reports - The reports so far.
  * @param page - The page entry of the manifest.
  * @param members - The textures of its group.
  * @param image - The page with its frames.
@@ -535,14 +556,15 @@ async function composeAgain(
  */
 async function withTried(
   run: PackRun,
+  asked: { what: AstcTry; reports: TriedPage[] },
   page: AtlasPage,
   members: readonly Source[],
   image: CachedImage,
   index: number
 ): Promise<AtlasPage> {
-  if (run.astc === undefined || run.astcTry === undefined) return page;
+  if (run.astc === undefined) return page;
 
-  const tried = await tryPage({ ...run, astc: run.astc }, run.astcTry, {
+  const tried = await tryPage({ ...run, astc: run.astc }, asked.what, {
     id: page.id,
     group: groupKey(run, members),
     index,
@@ -555,7 +577,7 @@ async function withTried(
 
   if (tried === undefined) return page;
 
-  run.tried.push(tried.report);
+  asked.reports.push(tried.report);
 
   if (tried.ktx2 === undefined) return page;
 
@@ -732,11 +754,12 @@ async function looseTexture(run: PackRun, bundle: string, source: Source): Promi
  * @returns The entry, the same object when it carries no mark.
  */
 function withoutAstc(file: ManifestFile): ManifestFile {
-  if (file.astc === undefined) return file;
+  if (file.astc === undefined && file.astcPlain === undefined) return file;
 
   const copy: ManifestFile = { ...file };
 
   delete copy.astc;
+  delete copy.astcPlain;
 
   return copy;
 }
@@ -862,17 +885,44 @@ function framedFiles(
 }
 
 /**
+ * Tells what asks for the KTX2 of a page: its bundle's `astcAtlas` (every main page, whatever its frames are), else
+ * `--astc-try`.
+ *
+ * @param run - The pack run.
+ * @param group - The group of the page.
+ * @param id - The id of the page.
+ * @param compressed - Whether the bundle has `astcAtlas`.
+ * @returns What to try and where its report goes, or `undefined` for a plain page.
+ */
+function askedOf(
+  run: PackRun,
+  group: Group,
+  id: string,
+  compressed: boolean
+): { what: AstcTry; reports: TriedPage[] } | undefined {
+  if (compressed && group === "main") {
+    return { what: { pages: [id], edge: ASTC_EDGE }, reports: run.atlas };
+  }
+
+  return run.astcTry !== undefined && isAsked(run.astcTry, group, id)
+    ? { what: run.astcTry, reports: run.tried }
+    : undefined;
+}
+
+/**
  * Packs the atlas groups of one bundle into pages, and writes the entry of every texture on them.
  *
  * @param run - The pack run, which collects the files to write.
  * @param bundle - Name of the bundle.
  * @param groups - The atlas groups of the bundle with their textures.
+ * @param compressed - Whether its main pages are compressed (`astcAtlas`).
  * @returns The pages and the packed textures.
  */
 async function packGroups(
   run: PackRun,
   bundle: string,
-  groups: ReadonlyMap<Group, readonly Source[]>
+  groups: ReadonlyMap<Group, readonly Source[]>,
+  compressed: boolean
 ): Promise<PackedGroups> {
   const packed: PackedGroups = { pages: [], files: [] };
 
@@ -884,9 +934,9 @@ async function packGroups(
     for (const [index, image] of images.entries()) {
       const name = pageName(bundle, group, index, contentHash(image.bytes));
       const written = writePage(run, pageId(bundle, group, index), name, image);
-      const page = isAsked(run.astcTry, group, written.id)
-        ? await withTried(run, written, members, image, index)
-        : written;
+      const asked = askedOf(run, group, written.id, compressed);
+      const page =
+        asked === undefined ? written : await withTried(run, asked, written, members, image, index);
 
       packed.pages.push(page);
       packed.files.push(...framedFiles(image, page.id, byKey));
@@ -989,7 +1039,7 @@ async function packBundle(
   const plan = planGroups(sources);
 
   // The atlas groups first, then what stays a file of its own: what the plan kept out of a group.
-  const packed = await packGroups(run, name, plan.groups);
+  const packed = await packGroups(run, name, plan.groups, bundle.astcAtlas === true);
   const files = [...packed.files, ...(await packLoose(run, name, plan.loose, bundle.files))];
 
   // A texture on a page costs nothing of its own: the bundle pays for its pages instead.
@@ -1147,6 +1197,34 @@ function checkAstc(file: ManifestFile, source: ManifestFile | undefined, astc: b
 }
 
 /**
+ * Checks the compressed pages of a pack: with ASTC on every main page of a bundle with `astcAtlas` has its KTX2, with
+ * `--no-astc` no page has one.
+ *
+ * @param source - The manifest of the scan.
+ * @param packed - The packed manifest.
+ * @param astc - Whether the pack ran with ASTC on.
+ * @returns One sentence per wrong page.
+ */
+function checkAtlasPages(source: Manifest, packed: Manifest, astc: boolean): string[] {
+  return Object.entries(packed.bundles).flatMap(([name, bundle]) =>
+    (bundle.pages ?? []).flatMap(page => {
+      if (!astc) {
+        return page.astc === undefined
+          ? []
+          : [`the page "${page.id}" carries astc, but the pack runs with --no-astc.`];
+      }
+
+      const wanted =
+        source.bundles[name]?.astcAtlas === true && page.id.startsWith(`${name}/main-`);
+
+      return wanted && page.astc === undefined
+        ? [`the page "${page.id}" is of a bundle with astcAtlas, but the pack has no KTX2 for it.`]
+        : [];
+    })
+  );
+}
+
+/**
  * Checks that every KTX2 a packed manifest names is one of the files the pack writes.
  *
  * @param packed - The packed manifest.
@@ -1242,7 +1320,12 @@ export function checkPacked(source: Manifest, packed: Manifest, astc = true): st
     }
   }
 
-  return [...problems, ...checkLargeBundles(source, packed), ...landingProblems(index, landed)];
+  return [
+    ...problems,
+    ...checkAtlasPages(source, packed, astc),
+    ...checkLargeBundles(source, packed),
+    ...landingProblems(index, landed)
+  ];
 }
 
 /**
@@ -1499,6 +1582,7 @@ export async function packAssets(options: PackOptions): Promise<PackResult> {
         : undefined,
       astcTry: options.astcTry,
       tried: [],
+      atlas: [],
       largeCopies: emptyMap(),
       large: 0,
       largeMb: 0
@@ -1527,7 +1611,23 @@ function markedBundle(manifest: Manifest): string | undefined {
 }
 
 /**
- * Looks ARM astcenc up on `PATH` for a pack with a marked picture (P5) or `--astc-try`. Any other pack never looks.
+ * Names the first bundle, in name order, with `astcAtlas`.
+ *
+ * @param manifest - The scanned manifest.
+ * @returns The bundle name, or `undefined` when there is none.
+ * @example
+ * ```ts
+ * atlasBundle({ version: 1, bundles: {} }); // undefined
+ * ```
+ */
+function atlasBundle(manifest: Manifest): string | undefined {
+  return Object.keys(manifest.bundles)
+    .toSorted((left, right) => left.localeCompare(right))
+    .find(name => manifest.bundles[name]?.astcAtlas === true);
+}
+
+/**
+ * Looks ARM astcenc up on `PATH` for a pack with a marked picture (P5), `astcAtlas` or `--astc-try`. Any other pack never looks.
  *
  * @param manifest - The scanned manifest.
  * @param asked - What `--astc-try` asks.
@@ -1535,15 +1635,19 @@ function markedBundle(manifest: Manifest): string | undefined {
  * @throws {Error} When something needs it and astcenc is not on `PATH`.
  */
 function lookUpAstcenc(manifest: Manifest, asked: AstcTry | undefined): string | undefined {
-  const bundle = markedBundle(manifest);
+  const marked = markedBundle(manifest);
+  const atlas = atlasBundle(manifest);
 
-  if (bundle === undefined && asked === undefined) return undefined;
+  if (marked === undefined && atlas === undefined && asked === undefined) return undefined;
 
   const binary = findAstcenc(process.env.PATH, isExecutableFile);
 
   if (binary !== undefined) return binary;
 
-  const what = bundle === undefined ? '"--astc-try"' : `"astc" in bundle "${bundle}"`;
+  let what = '"--astc-try"';
+
+  if (atlas !== undefined) what = `"astcAtlas" in bundle "${atlas}"`;
+  if (marked !== undefined) what = `"astc" in bundle "${marked}"`;
 
   throw new Error(
     `[game] assets: ${what} needs ARM astcenc.\n` +
@@ -1607,7 +1711,8 @@ async function packRun(run: PackRun, options: PackOptions, astcOn: boolean): Pro
   if (run.problems.length > 0) throw collected(run.problems);
 
   // Write the pack folder, then report what was written.
-  const bytes = await writePack(options, run.outputs, emitManifest(manifest));
+  const bytes =
+    options.dry === true ? 0 : await writePack(options, run.outputs, emitManifest(manifest));
   const all = Object.values(bundles);
 
   return {
@@ -1624,6 +1729,7 @@ async function packRun(run: PackRun, options: PackOptions, astcOn: boolean): Pro
       ktx2Mb: bytesToMb(run.astc?.ktx2Bytes ?? 0)
     },
     astcTry: run.tried,
+    astcAtlas: run.atlas,
     large: run.large,
     largeMb: roundMb(run.largeMb)
   };

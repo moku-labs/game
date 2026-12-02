@@ -155,7 +155,7 @@ type NativeStoreFlags =
   | { store?: never };
 
 /** The commands of the line that run something; `help` only prints. */
-type Command = "dev" | "build" | "native" | "keys" | "pack" | "sizes" | "visual";
+type Command = "dev" | "build" | "native" | "keys" | "pack" | "astc" | "sizes" | "visual";
 
 /** The flags every command takes. */
 const GLOBAL_OPTIONS = ["root", "preload", "serve-plugin", "help"] as const;
@@ -213,6 +213,7 @@ const COMMAND_OPTIONS: Readonly<Record<Command, readonly (keyof typeof ALL_OPTIO
   ],
   keys: ["check"],
   pack: ["no-cache", "no-astc", "astc-try", "astc-edge"],
+  astc: ["astc-edge"],
   sizes: ["json"],
   visual: [
     "tests",
@@ -232,7 +233,7 @@ const COMMAND_OPTIONS: Readonly<Record<Command, readonly (keyof typeof ALL_OPTIO
 const NATIVE_VERBS: readonly NativeVerb[] = ["build", "dev", "doctor", "clean"];
 
 /** The command words, in the order the messages name them. */
-const COMMAND_NAMES = "dev, build, native, keys, pack, sizes, visual, help";
+const COMMAND_NAMES = "dev, build, native, keys, pack, astc, sizes, visual, help";
 
 /** The tests module of a game, under the game folder. */
 const VISUAL_TESTS = path.join("tests", "visual", "index.ts");
@@ -275,6 +276,7 @@ const USAGE = [
   "  native doctor | native clean          check or remove the native project",
   "  keys [--check]                        write generated/assets.ts and generated/manifest.json",
   "  pack [--no-cache] [--no-astc] [--astc-try <page ids>|passing [--astc-edge n]]  pack the assets into dist/assets; --no-astc writes WebP only, no astcenc; --astc-try writes atlas pages as ASTC too, for a trial",
+  "  astc [--astc-edge n]                  print what every atlas page would cost and look like as ASTC; writes no pack",
   "  sizes [--json]                        print drawn sizes from the visual baselines",
   "  visual [--update] [--only <name>]     run tests/visual/index.ts: headless, pixels on a Mac",
   "    [--no-pixels | --pixels] [--webgl] [--packed] [--no-verify-frames] [--dir tests/visual/baselines]",
@@ -304,7 +306,7 @@ type Parsed = {
  * Tells whether a word is a command of the line that runs something.
  *
  * @param word - The first positional argument.
- * @returns True for `dev`, `build`, `native`, `keys`, `pack`, `sizes` and `visual`.
+ * @returns True for `dev`, `build`, `native`, `keys`, `pack`, `astc`, `sizes` and `visual`.
  */
 function isCommand(word: string): word is Command {
   return Object.hasOwn(COMMAND_OPTIONS, word);
@@ -1047,6 +1049,28 @@ async function runScan(parsed: Parsed, deps: CliDeps): Promise<number> {
 }
 
 /**
+ * Runs `moku-game astc`: the report of every main atlas page as ASTC (F275). It writes no pack.
+ *
+ * @param parsed - The command line.
+ * @param deps - The process seams.
+ * @returns The exit code of the report.
+ * @throws {Error} When an argument or the config is refused.
+ */
+async function runAstcCommand(parsed: Parsed, deps: CliDeps): Promise<number> {
+  refuseExtra(parsed, 0);
+
+  // The limit is checked as `--astc-try` checks it.
+  const flags = astcTryOf("astc", "passing", parsed.values["astc-edge"]);
+  const settings = await loadSettings(parsed.root);
+
+  return deps.assets([
+    ...packArguments(parsed.root, settings, false),
+    "--astc-report",
+    ...(flags?.edge === undefined ? [] : ["--astc-edge", flags.edge])
+  ]);
+}
+
+/**
  * Runs `moku-game sizes`: the drawn sizes of the textures from the visual baselines, printed as
  * the blocks of `defineBundles` or as JSON with `--json`.
  *
@@ -1180,7 +1204,10 @@ function runBuildCommand(parsed: Parsed, deps: CliDeps): Promise<number> {
  */
 async function runParsed(argv: readonly string[], parsed: Parsed, deps: CliDeps): Promise<number> {
   const usesPlugins =
-    parsed.command !== "keys" && parsed.command !== "pack" && parsed.command !== "sizes";
+    parsed.command !== "keys" &&
+    parsed.command !== "pack" &&
+    parsed.command !== "astc" &&
+    parsed.command !== "sizes";
 
   checkFiles("--preload", parsed.preload);
   if (usesPlugins) checkFiles("--serve-plugin", parsed.servePlugins);
@@ -1207,6 +1234,9 @@ async function runParsed(argv: readonly string[], parsed: Parsed, deps: CliDeps)
     case "keys":
     case "pack": {
       return runScan(parsed, deps);
+    }
+    case "astc": {
+      return runAstcCommand(parsed, deps);
     }
     case "sizes": {
       return runSizesCommand(parsed, deps);
