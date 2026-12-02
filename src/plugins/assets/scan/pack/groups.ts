@@ -13,13 +13,21 @@
  * const group: Group = "fx";
  * ```
  */
-export type Group = "fx" | "main";
+export type Group = "fx" | "main" | "plain";
 
 /**
  * What the group rules read of a texture: its key, its size in pixels, whether it carries
  * mipmaps and whether it is marked for ASTC.
  */
-export type Sized = { key: string; width: number; height: number; mips?: true; astc?: true };
+export type Sized = {
+  key: string;
+  width: number;
+  height: number;
+  mips?: true;
+  astc?: true;
+  /** Excepted from its bundle's `astcAtlas`. */
+  plain?: true;
+};
 
 /** The textures of one bundle, sorted: the atlas groups by name, and what stays loose. */
 export type GroupPlan<Texture extends Sized> = {
@@ -45,7 +53,7 @@ const FX_PREFIX = "fx-";
 const FX_FOLDER = "fx";
 
 /** The groups in the order a bundle packs them. */
-const GROUP_ORDER: readonly Group[] = ["fx", "main"];
+const GROUP_ORDER: readonly Group[] = ["fx", "main", "plain"];
 
 /**
  * Picks the atlas group of one texture. A mipmapped texture stays loose whatever its key: Pixi
@@ -53,8 +61,9 @@ const GROUP_ORDER: readonly Group[] = ["fx", "main"];
  * it. A key whose last segment starts with `fx-`, or with a folder segment `fx` between the bundle
  * name and the stem, goes to `fx` whatever its size: the frames of an animation in `fx/` too. A
  * texture marked for ASTC stays loose whatever its size: its KTX2 is a file of its own. Any
- * other texture goes to `main` when no header side is above `LOOSE_SIDE` (1018 px). The header
- * size decides: nothing is decoded before the groups are made, so a cache hit decodes nothing.
+ * other texture goes to `main`, or to `plain` when its bundle's `astcAtlas` excepts it, when no
+ * header side is above `LOOSE_SIDE` (1018 px). The header size decides: nothing is decoded before
+ * the groups are made, so a cache hit decodes nothing.
  *
  * @param texture - The key, the size and the mipmaps of the texture.
  * @returns The group, or `undefined` when the texture stays loose.
@@ -66,6 +75,7 @@ const GROUP_ORDER: readonly Group[] = ["fx", "main"];
  * groupOf({ key: "ui.panel", width: 600, height: 600 }); // "main"
  * groupOf({ key: "ep01.items.cup", width: 336, height: 288, mips: true }); // undefined: loose
  * groupOf({ key: "album.card-01", width: 300, height: 300, astc: true }); // undefined: loose
+ * groupOf({ key: "album.star", width: 64, height: 64, plain: true }); // "plain"
  * ```
  */
 export function groupOf(texture: Sized): Group | undefined {
@@ -75,7 +85,9 @@ export function groupOf(texture: Sized): Group | undefined {
 
   const fitsLooseSide = texture.width <= LOOSE_SIDE && texture.height <= LOOSE_SIDE;
 
-  return fitsLooseSide ? "main" : undefined;
+  if (!fitsLooseSide) return undefined;
+
+  return texture.plain === true ? "plain" : "main";
 }
 
 /**

@@ -898,6 +898,19 @@ describe("runNative", () => {
     expect(recorder.configs[0]?.web.build).toContain("build --debug --editor 192.168.1.20:47600");
   });
 
+  // Bug caught: the app of the phone trial is built without the pages it is to try (F275).
+  it("a debug build hands --astc-try to the web build", async () => {
+    await runNative("build", settingsOf(), where, {
+      target: "android",
+      debug: "full",
+      astcTry: { pages: "ui/main-0,ui/main-1", edge: "1.5" }
+    });
+
+    expect(recorder.configs[0]?.web.build).toMatch(
+      /build --debug --astc-try ui\/main-0,ui\/main-1 --astc-edge 1\.5$/
+    );
+  });
+
   // Bug: a store build makes an .apk Play refuses, or an iOS or plain build gets the Android flag.
   it("aab goes to native's build with --store on Android only", async () => {
     const settings = settingsOf({ native: shippable });

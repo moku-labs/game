@@ -12,7 +12,9 @@ import { makeTree, pngBytes, removeTree, stringsTools } from "./scan-fixtures";
 /** Every option set the fake packer was called with, and the ASTC part it answers. */
 const fake = vi.hoisted(() => ({
   calls: [] as PackOptions[],
-  astc: { pictures: 0, ktx2Mb: 0 }
+  astc: { pictures: 0, ktx2Mb: 0 },
+  tried: [] as PackResult["astcTry"],
+  atlas: [] as PackResult["astcAtlas"]
 }));
 
 vi.mock("../../scan/pack/pack", async importOriginal => {
@@ -33,6 +35,8 @@ vi.mock("../../scan/pack/pack", async importOriginal => {
         shrunk: 0,
         savedMb: 0,
         astc: fake.astc,
+        astcTry: fake.tried ?? [],
+        astcAtlas: fake.atlas ?? [],
         large: 0,
         largeMb: 0
       });
@@ -45,6 +49,8 @@ const roots: string[] = [];
 afterEach(async () => {
   fake.calls.length = 0;
   fake.astc = { pictures: 0, ktx2Mb: 0 };
+  fake.tried = [];
+  fake.atlas = [];
   await Promise.all(roots.splice(0).map(root => removeTree(root)));
 });
 
@@ -102,5 +108,181 @@ describe("runCli and astc", () => {
     expect(fake.calls.map(call => call.astc)).toEqual([false]);
     expect(lines).toContain("info astc: off (--no-astc), 2 marked pictures packed as WebP only");
     expect(lines.some(line => line.includes("MB of KTX2"))).toBe(false);
+  });
+});
+
+// Change 2026-12-02-f275-astc-atlas, part A.
+describe("runCli and --astc-try", () => {
+  it("hands the pages and the default limit to the pack, and nothing without the flag", async () => {
+    await packRun(["--astc-try", "ui/main-0, ui/main-1"]);
+    await packRun(["--astc-try", "passing", "--astc-edge", "1.5"]);
+    await packRun([]);
+
+    expect(fake.calls.map(call => call.astcTry)).toEqual([
+      { pages: ["ui/main-0", "ui/main-1"], edge: 0.97 },
+      { pages: "passing", edge: 1.5 },
+      undefined
+    ]);
+  });
+
+  // Bug caught: a page that went out with bad frames prints nothing, and a person has to find them in the game.
+  it("prints each page with its worse frames, and a page it left as WebP", async () => {
+    fake.tried = [
+      {
+        id: "ui/main-0",
+        taken: true,
+        rgbaMb: 15.805,
+        pages: 2,
+        mb: 3.953,
+        excess: 1.042,
+        frames: 92,
+        worse: 1,
+        worst: [{ key: "ui.gift", webp: 1.97, astc: 3.012 }]
+      },
+      {
+        id: "ui/main-1",
+        taken: true,
+        rgbaMb: 15.844,
+        pages: 1,
+        mb: 3.961,
+        excess: 0.56,
+        frames: 50,
+        worse: 0,
+        worst: []
+      },
+      {
+        id: "vitrine/main-0",
+        taken: false,
+        rgbaMb: 5.7,
+        pages: 1,
+        mb: 1.4,
+        excess: 2,
+        frames: 41,
+        worse: 2,
+        worst: []
+      }
+    ];
+
+    const { lines } = await packRun(["--astc-try", "passing"]);
+
+    expect(lines).toEqual(
+      expect.arrayContaining([
+        'warn astc try: "ui/main-0" as ASTC, 3.953 MB, 1 of 92 frames worse than its WebP by more than 0.97',
+        "warn   ui.gift  edge 1.97 → 3.01",
+        'info astc try: "ui/main-1" as ASTC, 3.961 MB, 0 of 50 frames worse than its WebP by more than 0.97',
+        'info astc try: "vitrine/main-0" stays WebP, 2 of 41 frames worse than its WebP by more than 0.97'
+      ])
+    );
+  });
+
+  it.each([
+    [["--astc-try", "ui/main-0", "--no-astc"], '"--astc-try" needs ASTC; drop "--no-astc".'],
+    [["--astc-edge", "1"], '"--astc-edge" goes with "--astc-try".'],
+    [["--astc-try", "passing", "--astc-edge", "-1"], '"--astc-edge" needs a number of 0 or more.'],
+    [["--astc-try", " , "], '"--astc-try" needs page ids or "passing".']
+  ])("refuses %j", async (flags, message) => {
+    const { code, lines } = await packRun(flags);
+
+    expect(code).toBe(1);
+    expect(lines.join("\n")).toContain(message);
+    expect(fake.calls).toEqual([]);
+  });
+});
+
+/** A compressed page with worse frames. */
+const page = (worse: number): NonNullable<PackResult["astcAtlas"]>[number] => ({
+  id: "ui/main-0",
+  taken: true,
+  rgbaMb: 8,
+  pages: 1,
+  mb: 2,
+  frames: 40,
+  excess: worse === 0 ? 0.4 : 2.02,
+  worse,
+  worst: Array.from({ length: worse }, (_, index) => ({
+    key: `ui.art.star-${index}`,
+    webp: 1.18,
+    astc: 3.2
+  }))
+});
+
+// Change 2026-12-02-f275-astc-atlas, part B.
+describe("runCli and astcAtlas", () => {
+  it("warns about the worse frames of a compressed page and says how to keep one plain", async () => {
+    fake.atlas = [page(2)];
+
+    const { code, lines } = await packRun([]);
+
+    expect(code).toBe(0);
+    expect(lines).toEqual(
+      expect.arrayContaining([
+        'warn "ui/main-0" as ASTC: 2 frames are worse than its WebP by more than 0.97.',
+        "warn   ui.art.star-0  edge 1.18 → 3.20",
+        "warn   ui.art.star-1  edge 1.18 → 3.20",
+        'warn   To keep one plain, add it to astcAtlas.except of "ui".'
+      ])
+    );
+  });
+
+  // Bug caught: a page of a hundred bad frames fills the console of every build.
+  it("lists ten frames and counts the rest, and says nothing of a page without one", async () => {
+    fake.atlas = [page(13), { ...page(0), id: "ui/main-1" }];
+
+    const { lines } = await packRun([]);
+
+    expect(lines.filter(line => line.includes("edge 1.18"))).toHaveLength(10);
+    expect(lines).toContain("warn   and 3 more: moku-game astc");
+    expect(lines.join("\n")).not.toContain("ui/main-1");
+  });
+});
+
+describe("runCli and --astc-report", () => {
+  // Bug caught: the report writes the pack, or the dev keys, of the game it only looks at.
+  it("packs dry, every main page at the limit, and prints the pages and an except", async () => {
+    fake.tried = [
+      {
+        ...page(0),
+        id: "ui/main-1",
+        taken: true,
+        rgbaMb: 15.844,
+        mb: 3.961,
+        frames: 50,
+        excess: 0.56
+      },
+      {
+        ...page(1),
+        taken: false,
+        worst: [{ key: "ui.art.card", webp: 2.46, astc: 3.5 }],
+        excess: 1.04
+      }
+    ];
+    fake.atlas = [
+      { ...page(0), id: "visitors/main-0", rgbaMb: 6.341, mb: 1.588, frames: 42, excess: 0 }
+    ];
+
+    const { code, lines } = await packRun(["--astc-report"]);
+
+    expect(code).toBe(0);
+    expect(fake.calls.map(call => [call.dry, call.astcTry])).toEqual([
+      [true, { pages: "passing", edge: 0.97 }]
+    ]);
+    expect(lines).toEqual([
+      "info page                 MB  as ASTC  pages  frames  worse  worst edge  passes  astcAtlas",
+      "info ui/main-1        15.844    3.961      1      50      0       +0.56     yes          -",
+      "info ui/main-0             8        2      1      40      1       +1.04      no          -",
+      'info   except: ["art/card.png"]',
+      "info visitors/main-0   6.341    1.588      1      42      0       +0.00     yes         on"
+    ]);
+  });
+
+  it("takes --astc-edge, and refuses --astc-try beside it", async () => {
+    await packRun(["--astc-report", "--astc-edge", "1.5"]);
+
+    expect(fake.calls.map(call => call.astcTry?.edge)).toEqual([1.5]);
+
+    const { code, lines } = await packRun(["--astc-report", "--astc-try", "passing"]);
+
+    expect(code).toBe(1);
+    expect(lines.join("\n")).toContain('"--astc-report" looks at every page; drop "--astc-try".');
   });
 });

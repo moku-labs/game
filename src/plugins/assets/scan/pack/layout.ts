@@ -66,10 +66,17 @@ export type Boxed = Sized & { trim?: Trim; shrunk?: SourceSize };
 /** The pages of one group and one sentence per texture or rule the packing broke. */
 export type Layout = { pages: readonly LayoutPage[]; problems: readonly string[] };
 
-/** A rectangle of the packer that carries the key of its texture, its trim and its source size. */
-type KeyedRect = Rectangle & {
+/** A frame the packer placed: where it lies, and the key of its texture, its trim and its source size. */
+export type Placed = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
   data: { key: string; trim: Trim | undefined; shrunk: SourceSize | undefined };
 };
+
+/** A rectangle of the packer that carries them. */
+type KeyedRect = Rectangle & Placed;
 
 /**
  * The size `maxrects-packer` is given (F188). It lets a bin grow to its size plus the padding, so a
@@ -103,7 +110,7 @@ function fitsPage(member: Sized): boolean {
  * @param right - Another member.
  * @returns The sort order.
  */
-function packingOrder(left: Sized, right: Sized): number {
+export function packingOrder(left: Sized, right: Sized): number {
   return (
     Math.max(right.width, right.height) - Math.max(left.width, left.height) ||
     right.width * right.height - left.width * left.height ||
@@ -128,7 +135,7 @@ function byKey(left: Sized, right: Sized): number {
  * @param rects - The rectangles the packer placed on the bin.
  * @returns The frames.
  */
-function framesOf(rects: readonly KeyedRect[]): LayoutFrame[] {
+export function framesOf(rects: readonly Placed[]): LayoutFrame[] {
   return rects
     .map(rect => ({
       key: rect.data.key,
