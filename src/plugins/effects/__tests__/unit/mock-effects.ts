@@ -86,6 +86,16 @@ export type FakeRendererState = {
   warms: PixiFilter[];
   /** The quad handed with each of `warms`, at the same index; `undefined` for a filter handed alone. */
   warmQuads: Array<FilterSlotQuad | undefined>;
+  /**
+   * Every `sync.filters.expect` call, in order (F258): whether the shader checks had started when the token was taken,
+   * how many filters had been handed to `warm` when it was released (`undefined` while open), and how often the
+   * release ran.
+   */
+  expects: Array<{
+    checksStarted: boolean;
+    releasedAfterWarms: number | undefined;
+    releases: number;
+  }>;
   /** Who listens through `sync.filters.onUnserved`: a test calls them as the renderer would (F126 stage 5). */
   unserved: Array<(entity: Entity) => void>;
   /**
@@ -128,8 +138,13 @@ export type MockEffects = {
   /** What `anim.reducedMotion()` answers. */
   anim: { reducedMotion: boolean };
   time: Time;
-  /** Runs `connectWorld`, then `startEffects`, as the kernel would. */
-  start(): void;
+  /**
+   * Runs `connectWorld`, then `startEffects`, as the kernel would. The host reads not ready while `onStart` runs (the
+   * filter system's first run with a ready host starts the checks and the warm-up: the fallback of F258), and is as
+   * `ready` says afterwards. Pass `true` to start with the host as it is, as `app.start` does with the renderer up:
+   * the checks and the warm-up begin inside `startEffects`.
+   */
+  start(hostReady?: boolean): void;
   /** Runs `stopEffects` with the state, as `onStop` would. */
   stop(): void;
   /** Runs one frame: every recorded callback, in phase order and registration order. */
@@ -200,6 +215,7 @@ export function createMockEffects(
     areas: [],
     warms: [],
     warmQuads: [],
+    expects: [],
     unserved: [],
     warmAnswer: false,
     answerWarm: (warmed: boolean): void => {
@@ -304,6 +320,20 @@ export function createMockEffects(
             warmWaiting.push(resolve);
           });
         },
+        expect: (): (() => void) => {
+          const token = {
+            checksStarted: state.checks.started,
+            releasedAfterWarms: undefined as number | undefined,
+            releases: 0
+          };
+
+          renderer.expects.push(token);
+
+          return (): void => {
+            token.releases += 1;
+            token.releasedAfterWarms ??= renderer.warms.length;
+          };
+        },
         onUnserved: (listener: (entity: Entity) => void): (() => void) => {
           renderer.unserved.push(listener);
 
@@ -376,9 +406,13 @@ export function createMockEffects(
     enters,
     anim: animState,
     time,
-    start: (): void => {
+    start: (hostReady = false): void => {
+      const ready = renderer.ready;
+
       connectWorld(worldCtx);
+      if (!hostReady) renderer.ready = false;
       startEffects(ctx);
+      renderer.ready = ready;
     },
     stop: (): void => {
       stopEffects(state);

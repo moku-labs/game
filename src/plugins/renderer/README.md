@@ -277,6 +277,8 @@ internal markup: select them by nothing, set the properties instead.
 | `leave.body(kind, quad, member)` | `effects` at start: the body of a listed `RevealLine` (`"wipe"`), `RevealRound` (`"iris"`) or `Dissolve` (`"dissolve"`) to draw that kind on. Answers the take-back, which `effects` calls at stop. |
 | `leave.setReducedMotion(on)` | `anim` at start and on every `setReducedMotion`: a look shown while it is on drops a transition with `reduced: "cut"`. |
 | `renderPasses()` | The render passes of the frame, the number `stats().renderPasses` reports, read from the filter slots at call time with no allocation. `effects` reads it once per frame for its pass budget. See "Render passes". Inert: 0. |
+| `filters.expect()` | `effects` at start, before its shader checks: opens a hand-over token and answers its release. `warming()` stays true while a token is open. The release closes its own token once (a second call, or one after the renderer stopped, does nothing). Counts nothing while the renderer cannot warm. See "Pipeline warm-up". |
+| `warming()` | `assets`' `ready`: true while probes are queued and not drawn, or a token of `filters.expect` is open, on a renderer that can warm; false with `warm: 0`, headless, on a lost device and after a probe threw. A few field reads, 0 B. See "Pipeline warm-up". |
 
 There is no `sync.layers`: layers are declared by the scene, through `world.projection.setLayers`.
 An adapter object is parented, sorted and freed like a sprite; its hit box is `getLocalBounds()`
@@ -391,6 +393,40 @@ game's own `Display` objects with custom shaders (hand their filters to `filters
 meshes are not covered), blend modes other than normal, add and screen (a particle container: normal and add),
 MSAA. `renderer.warm: 0` turns it
 off: every pipeline is created in the first frame that draws with it, as before.
+
+**The build pause (F258).** No probe is drawn while world builds a scene or a warm window
+(`world.projection.left()` is finite), nor in the first drawn frame after a scene build
+(`world.projection.building()` turned false): that frame is the scene's first, the one the player sees the new
+screen in. A warm window that turns ready skips nothing: its held view hangs nowhere yet, so back-to-back warm
+windows lose no probe frame. Paused frames keep asking for the next frame while probes wait, so under `onDemand` a
+long build draws every frame until it ends or its probes are drawn, and a build that ends with no visible change
+still resumes the probes. Whether a scene build runs is read at every step, an empty queue too, so a filter handed
+over in the frame the build ends waits for the frame after. The probe frames of `app.start`, before the first
+node's scene build, keep drawing.
+
+**Progress and the wait of `ready` (F258).** A device run counts `done`, the probe draws made (one per entry taken
+off the queue, the plain draw of a quad with it), and `total`, the draws queued (the content subjects, the text
+when a font is installed, every filter handed over). `total` grows when a font or `filters.warm` adds entries and
+never shrinks within a run; a restore starts a new run at 0. A run that fails (a probe threw, a probe tree Pixi
+could not build) counts `done = total`. `sync.warming()` is true while `done < total` or a token of
+`filters.expect` is open, on a renderer that can warm: `effects` opens one before its shader checks and releases it
+after the hand-over, so `assets`' `ready` waits for filters not handed over yet. A token released after a stop
+releases nothing (the stop moves a generation).
+
+The step sends `renderer:warm-progress { done, total }` at most once a drawn frame, when a number differs from the
+last pair sent: none while both stand, none with `warm: 0`, and a failed or abandoned run still sends its final
+`done === total`. The payload is a fresh object (core awaits the handlers in order); a frame with nothing new sends
+nothing and allocates nothing (`__tests__/perf/warm-step.perf.ts`: an empty queue, a paused queue, a run that
+ended, and `warming()`, 0 B a call).
+
+```ts
+// A splash bar, from a game plugin:
+hooks: ctx => ({
+  "renderer:warm-progress": ({ done, total }) => {
+    ctx.state.share = total === 0 ? 1 : done / total; // { done: 12, total: 158 }: 0.076
+  }
+})
+```
 
 ### Uploading textures before they show
 
@@ -756,6 +792,20 @@ one `shader` event, `ShaderEventDetail`: `{ what: "compile" | "module", label, m
 during: { pass, filter, owner, view } }`, `boot: true` up to the first drawn frame (a listener that
 comes after the boot still gets the records the ring holds). `SHADER_WHATS` lists the values of `what`;
 `variant` and `relink` come later. The `compile { frame, count }` event stays as it was.
+
+On WebGPU a pipeline costs its frame on the GPU queue, not in its call (F258: a cold pipeline waited ~370 ms on the
+queue of an iPhone while its JS call took 0–1 ms). A pipeline made inside a frame, on a device whose queue has
+`onSubmittedWorkDone`, waits: at the end of that drawn frame the monitor asks the queue once, and the answer sets
+`ms` to the time from the pipeline's call to the moment the frame's work was done. A rejection, a frame that was not
+drawn, a pipeline made outside a frame or a device without the call give `ms` the call's time. The `shader` events
+stop at the first record still waiting, until its answer lands; one that waited 2 s, and every waiting record at a
+detach, a restore and the stop, takes the call's time. A spike line written while its record waits carries the
+call's time. **The records of one frame share one wait: never sum the `ms` of one frame's records.**
+
+`renderer:late-pipeline` (a warning, `{ label, filter }`): a WebGPU pipeline made inside a frame whose warm-up step
+drew no probe, while the warm-up is not `warming()`: one the warm-up missed, compiled in play. `filter` is the kind
+of the filter applying then, or `null`. Once per `label|filter`, forgotten at the stop; never with `warm: 0` or on a
+renderer that cannot warm. Agent builds only.
 
 #### Upload events
 
@@ -2277,6 +2327,7 @@ At the next start a record that is not `"closed"` is a run cut short: `"visible"
 | Event | Payload | When |
 |---|---|---|
 | `renderer:device-lost` | `{ kind, reason }` | The GPU device or the WebGL context went away. Rare; the restore is visible as `lifecycle:changed` with `reason: "device-lost"`, `action: "pop"`. |
+| `renderer:warm-progress` | `{ done, total }` | The pipeline warm-up moved: at most once a drawn frame, when a number changed; never with `warm: 0`. A failed or abandoned run sends `done === total`; a restore sends the new run's numbers. See "Pipeline warm-up". |
 
 ## Lifecycle
 

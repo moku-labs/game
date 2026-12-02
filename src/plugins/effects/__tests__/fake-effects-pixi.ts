@@ -10,6 +10,7 @@
 
 import {
   createFakePixi,
+  FakeApplication,
   FakeFilter,
   FakeGlProgram,
   FakeGpuProgram,
@@ -496,21 +497,40 @@ export type FakeEffectsPixi = FakePixi;
  * Creates the renderer's fake Pixi module with the effects classes swapped in. The records of the
  * effects fakes start over.
  *
- * @param options - Passed to the renderer's `createFakePixi`.
+ * @param options - Passed to the renderer's `createFakePixi`, and `onInit`: called with each application the moment its
+ * `init` is done, before the renderer's `onStart` returns, so a test can give the device or the GL context its
+ * behaviour before `effects` starts its shader checks in `app.start` (F258).
  * @returns The module and the recorded applications.
  */
 export function createFakeEffectsPixi(
-  options: Parameters<typeof createFakePixi>[0] = {}
+  options: Parameters<typeof createFakePixi>[0] & {
+    onInit?: (application: FakeApplication) => void;
+  } = {}
 ): FakeEffectsPixi {
   const base = createFakePixi(options);
+  const { onInit } = options;
 
   FakeFxParticleContainer.made = [];
   FakeFxFilter.made = [];
   FakeFxGpuProgram.made = [];
   FakeFxGlProgram.made = [];
 
+  /** The fake application, told to a test once it is up. */
+  class InitHookApplication extends FakeApplication {
+    /**
+     * Initialises as the fake does, then tells the test.
+     *
+     * @param initOptions - What the renderer asked Pixi for.
+     */
+    public override async init(initOptions: Record<string, unknown>): Promise<void> {
+      await super.init(initOptions);
+      onInit?.(this);
+    }
+  }
+
   const module = {
     ...(base.module as unknown as Record<string, unknown>),
+    ...(onInit === undefined ? {} : { Application: InitHookApplication }),
     ParticleContainer: FakeFxParticleContainer,
     Particle: FakeFxParticle,
     Filter: FakeFxFilter,

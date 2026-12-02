@@ -5,9 +5,10 @@ import { READY_WARM_CAP_MS } from "../../ready";
 import { createMockAssets, graphOf, type MockAssets, manifestOf } from "./mock-assets";
 
 // ---------------------------------------------------------------------------
-// Unit (spec 33, slice F, F202, W5): the `ready` effect waits for the warm view the world builds aside. While
-// `world.projection.left()` is finite a `ready` answers `false`, and its post waits until the build ended, at most
-// `READY_WARM_CAP_MS` of game clock after the bundles settled; the system `assets.ready` (phase `sync`) posts it.
+// Unit (spec 33, slice F, F202, W5; F258, F268): the `ready` effect waits for the warm view the world builds aside. While
+// `world.projection.left()` is finite or a warm record waits (`waiting()`) a `ready` answers `false`, and its post waits
+// until the build ended, at most `READY_WARM_CAP_MS` of game clock after the bundles settled; the system `assets.ready`
+// (phase `sync`) posts it. Once the view rests, `renderer.sync.warming()` is waited for too, with no cap.
 // ---------------------------------------------------------------------------
 
 const manifest = manifestOf({
@@ -49,7 +50,11 @@ const WAIT: NodeInfo = {
  * @param mode - The node's mode.
  * @returns What the handler answered.
  */
-function askReady(mock: MockAssets, mode: "live" | "fast" = "live"): unknown {
+function askReady(
+  mock: MockAssets,
+  mode: "live" | "fast" = "live",
+  bundles: string | readonly string[] = "board"
+): unknown {
   const graph = graphOf({ main: { wait: { rest: true } } });
 
   graph.flows.main?.nodes.wait?.outcomes.push("ready");
@@ -58,7 +63,7 @@ function askReady(mock: MockAssets, mode: "live" | "fast" = "live"): unknown {
 
   return mock.flow.handlers
     .get("ready")
-    ?.run(ready("board"), { signal: new AbortController().signal, mode });
+    ?.run(ready(bundles), { signal: new AbortController().signal, mode });
 }
 
 /**
@@ -158,5 +163,278 @@ describe("the ready effect waits for a warm view in work (F202)", () => {
     mock.world.left = BUILDING;
 
     expect(askReady(mock, "fast")).toBe(true);
+  });
+});
+
+describe("the ready effect waits for the pipeline warm-up (F258)", () => {
+  // Bug: the open of a gated window shows while the pipeline probes still draw: its first frames take the compile hits.
+  it("answers false while warming() is true and posts once it ends, however long that takes", async () => {
+    const mock = await started();
+
+    await mock.api.warm("board");
+    mock.renderer.warming = true;
+
+    expect(askReady(mock)).toBe(false);
+
+    // Far past the cap: at rest the warm-up has no cap.
+    mock.world.sync(0);
+    mock.world.sync(10 * READY_WARM_CAP_MS);
+    mock.world.sync(100 * READY_WARM_CAP_MS);
+
+    expect(mock.flow.posted).toEqual([]);
+
+    mock.renderer.warming = false;
+    mock.world.sync(100 * READY_WARM_CAP_MS + 16);
+    mock.world.sync(100 * READY_WARM_CAP_MS + 32);
+
+    expect(mock.flow.posted).toEqual([{ type: "ready" }]);
+    expect(askReady(mock)).toBe(true);
+  });
+
+  // Bug: `ready([])` answers true at once: a node that only waits for the warm-up opens on the probes.
+  it("waits for the warm-up alone with no bundles", async () => {
+    const mock = await started();
+
+    mock.renderer.warming = true;
+
+    expect(askReady(mock, "live", [])).toBe(false);
+
+    mock.world.sync(0);
+
+    expect(mock.flow.posted).toEqual([]);
+
+    mock.renderer.warming = false;
+    mock.world.sync(16);
+
+    expect(mock.flow.posted).toEqual([{ type: "ready" }]);
+  });
+
+  // Bug: the warm-up check holds a node that has nothing to wait for (every call of a game would rest).
+  it("answers true at once when nothing warms, with no bundles too", async () => {
+    const mock = await started();
+
+    await mock.api.warm("board");
+
+    expect(askReady(mock)).toBe(true);
+    expect(askReady(mock, "live", [])).toBe(true);
+  });
+
+  // Bug: a fast walk (a restore's replay) rests on a warm-up that the walk's own frames never run.
+  it("waits for no warm-up in fast mode", async () => {
+    const mock = await started();
+
+    await mock.api.warm("board");
+    mock.renderer.warming = true;
+
+    expect(askReady(mock, "fast")).toBe(true);
+    expect(askReady(mock, "fast", [])).toBe(true);
+  });
+
+  // Bug: the bundles settle and post at once while the probes still draw (the missing-bundle path skips the check).
+  it("posts only after the bundles loaded and the warm-up ended", async () => {
+    const mock = await started();
+
+    mock.io.control.gated = true;
+    mock.renderer.warming = true;
+
+    expect(askReady(mock)).toBe(false);
+
+    await tick();
+    mock.io.release(() => true);
+    await tick();
+
+    expect(mock.api.isLoaded("board")).toBe(true);
+
+    mock.world.sync(0);
+    mock.world.sync(16);
+
+    expect(mock.flow.posted).toEqual([]);
+
+    mock.renderer.warming = false;
+    mock.world.sync(32);
+
+    expect(mock.flow.posted).toEqual([{ type: "ready" }]);
+  });
+
+  // Bug: a warm-up that fails or stops mid-wait (stop, device lost) leaves the node resting for good.
+  it("posts when the warm-up fails mid-wait: warming() turns false for good", async () => {
+    const mock = await started();
+
+    await mock.api.warm("board");
+    mock.renderer.warming = true;
+    askReady(mock);
+
+    mock.world.sync(0);
+    mock.world.sync(5000);
+    mock.renderer.warming = false;
+    mock.world.sync(5016);
+
+    expect(mock.flow.posted).toEqual([{ type: "ready" }]);
+  });
+
+  // Bug: a build in work holds the wait for the probes too: probes are paused during a build, so a `ready` that waits
+  // for them without the cap never posts.
+  it("posts at the cap with warming() true and a build that never ends, then answers the re-ask true", async () => {
+    const mock = await started();
+
+    await mock.api.warm("board");
+    mock.world.left = BUILDING;
+    mock.renderer.warming = true;
+
+    expect(askReady(mock)).toBe(false);
+
+    mock.world.sync(1000);
+    mock.world.sync(1000 + READY_WARM_CAP_MS - 1);
+
+    expect(mock.flow.posted).toEqual([]);
+
+    mock.world.sync(1000 + READY_WARM_CAP_MS);
+
+    expect(mock.flow.posted).toEqual([{ type: "ready" }]);
+
+    // Still not at rest, still warming: the node's re-ask goes on.
+    expect(askReady(mock)).toBe(true);
+
+    mock.world.sync(1000 + 5 * READY_WARM_CAP_MS);
+
+    expect(mock.flow.posted).toHaveLength(1);
+  });
+
+  // Bug: the waived state of the cap also blocks the warm-up wait once the view rests: the next ask opens on the probes.
+  it("waits for the warm-up alone once the capped build ended with probes left", async () => {
+    const mock = await started();
+
+    await mock.api.warm("board");
+    mock.world.left = BUILDING;
+    mock.renderer.warming = true;
+    askReady(mock);
+    mock.world.sync(0);
+    mock.world.sync(READY_WARM_CAP_MS);
+
+    expect(mock.flow.posted).toEqual([{ type: "ready" }]);
+
+    // The build ends; the probes go on.
+    mock.world.left = Number.POSITIVE_INFINITY;
+    mock.world.sync(READY_WARM_CAP_MS + 16);
+
+    expect(askReady(mock)).toBe(false);
+
+    mock.world.sync(READY_WARM_CAP_MS + 32);
+    mock.world.sync(100 * READY_WARM_CAP_MS);
+
+    expect(mock.flow.posted).toHaveLength(1);
+
+    mock.renderer.warming = false;
+    mock.world.sync(100 * READY_WARM_CAP_MS + 16);
+
+    expect(mock.flow.posted).toHaveLength(2);
+  });
+
+  // Bug: the cap's start stays at the first build frame when the view rested in between: a second build, long after,
+  // posts at its first frame, before it had its 400 ms.
+  it("starts the cap again for a build that follows a rest spent on the warm-up", async () => {
+    const mock = await started();
+
+    await mock.api.warm("board");
+    mock.world.left = BUILDING;
+    mock.renderer.warming = true;
+    askReady(mock);
+    mock.world.sync(0);
+
+    // The build ends at 300 ms while probes are left: the wait goes on with no cap.
+    mock.world.left = Number.POSITIVE_INFINITY;
+    mock.world.sync(300);
+    mock.world.sync(1000);
+
+    // A new build starts; the cap counts from its first frame.
+    mock.world.left = BUILDING;
+    mock.world.sync(1016);
+    mock.world.sync(1016 + READY_WARM_CAP_MS - 1);
+
+    expect(mock.flow.posted).toEqual([]);
+
+    mock.world.sync(1016 + READY_WARM_CAP_MS);
+
+    expect(mock.flow.posted).toEqual([{ type: "ready" }]);
+  });
+});
+
+describe("the ready effect waits for a waiting warm record (F268)", () => {
+  // Bug (ladder): a gated window committed under the dim's fade-in leaves its record waiting: `left()` is infinite
+  // meanwhile, so `ready` answered true and the window opened before its view was built.
+  it("answers false while a record waits and posts once it was built", async () => {
+    const mock = await started();
+
+    await mock.api.warm("board");
+    mock.world.waiting = true;
+
+    expect(askReady(mock)).toBe(false);
+
+    mock.world.sync(0);
+    mock.world.sync(16);
+
+    expect(mock.flow.posted).toEqual([]);
+
+    // The record builds: `left()` is finite for a frame, then infinite with nothing waiting.
+    mock.world.waiting = false;
+    mock.world.left = BUILDING;
+    mock.world.sync(32);
+
+    expect(mock.flow.posted).toEqual([]);
+
+    mock.world.left = Number.POSITIVE_INFINITY;
+    mock.world.sync(48);
+
+    expect(mock.flow.posted).toEqual([{ type: "ready" }]);
+  });
+
+  // Bug: a record that waits for good (an owned motion that never ends) holds the window shut.
+  it("posts at the cap while the record still waits, and the re-ask goes on", async () => {
+    const mock = await started();
+
+    await mock.api.warm("board");
+    mock.world.waiting = true;
+
+    expect(askReady(mock)).toBe(false);
+
+    mock.world.sync(1000);
+    mock.world.sync(1000 + READY_WARM_CAP_MS - 1);
+
+    expect(mock.flow.posted).toEqual([]);
+
+    mock.world.sync(1000 + READY_WARM_CAP_MS);
+
+    expect(mock.flow.posted).toEqual([{ type: "ready" }]);
+    expect(askReady(mock)).toBe(true);
+
+    // The record builds: the waiver ends at rest, and the next ask waits again.
+    mock.world.waiting = false;
+    mock.world.sync(1000 + 2 * READY_WARM_CAP_MS);
+    mock.world.waiting = true;
+
+    expect(askReady(mock)).toBe(false);
+  });
+
+  // Bug: the missing-bundle path posts when the bundles settle, without looking at the waiting record.
+  it("posts after the bundles loaded and the record was built", async () => {
+    const mock = await started();
+
+    mock.io.control.gated = true;
+    mock.world.waiting = true;
+
+    expect(askReady(mock)).toBe(false);
+
+    await tick();
+    mock.io.release(() => true);
+    await tick();
+
+    mock.world.sync(0);
+
+    expect(mock.flow.posted).toEqual([]);
+
+    mock.world.waiting = false;
+    mock.world.sync(16);
+
+    expect(mock.flow.posted).toEqual([{ type: "ready" }]);
   });
 });

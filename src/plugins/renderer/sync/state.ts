@@ -120,7 +120,15 @@ function createWarmState(): WarmState {
     draws: 0,
     failed: false,
     reported: emptySet(),
-    listeners: []
+    listeners: [],
+    done: 0,
+    total: 0,
+    sentDone: -1,
+    sentTotal: -1,
+    expected: 0,
+    generation: 0,
+    building: false,
+    late: emptySet()
   };
 }
 

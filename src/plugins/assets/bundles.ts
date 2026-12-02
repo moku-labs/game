@@ -144,7 +144,9 @@ export function load(bundle: string | readonly string[]): Descriptor<LoadResult 
  * bundle is loaded and its textures went to the GPU (`assets.warm`), or its last load failed, so a
  * node never hangs on it. Otherwise it starts what is missing, answers `false`, and posts the world
  * event `ready` into `flow.inbox` once all of it settled: the node rests on `inbox: ["ready"]`
- * meanwhile, and Back still answers. A headless `assets` answers `true`; an app without `assets`,
+ * meanwhile, and Back still answers. In a live game `ready` waits too for the warm view the world builds
+ * (a build in work, or a warm record that waits under an owned motion) and for the renderer's pipeline
+ * warm-up, so a window opens on a built view and warm pipelines; `ready([])` waits for these alone. A headless `assets` answers `true`; an app without `assets`,
  * such as the headless app of `game.headless()`, resolves `undefined`, hence `=== false`. A name
  * the manifest lacks throws, as for `load`.
  *
@@ -153,6 +155,7 @@ export function load(bundle: string | readonly string[]): Descriptor<LoadResult 
  * @example
  * ```ts
  * ready("ep01.memory"); // { kind: "ready", payload: { bundles: ["ep01.memory"] } }
+ * ready([]); // { kind: "ready", payload: { bundles: [] } } — waits for the warm-up alone
  * // The transit node in front of the rest node `wait` (inbox: ["elapsed", "ready"]):
  * if ((await fx(ready(["ep01.memory", "ui"]))) === false) return out.wait(); // false: still loading
  * return out.open(); // true: loaded and on the GPU

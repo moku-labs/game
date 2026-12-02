@@ -7,7 +7,8 @@ import {
   warmCallsFixture,
   warmNextFixture,
   warmPruneFixture,
-  warmWaitingFixture
+  warmWaitingFixture,
+  warmWaitingFlagFixture
 } from "./fixtures";
 
 // F61 slice B+D: a warm window held hidden costs its memory and nothing a frame. World's `input` callback takes one
@@ -83,6 +84,17 @@ describe("the open view built under the dim: heap per frame", () => {
 
     await annotate(`stepWarm, a sheet waiting under a motion: ${bytes} B a frame`);
     expect(bytes).toBeLessThanOrEqual(BUDGET.warmWaitingWalk + NOISE_BYTES);
+  });
+
+  // Bug caught (F258): the renderer asks `waiting()` in every frame of its warm-up; the walk over the records that
+  // allocates (an iterator, a closure) is a GC pause in the frames of every animation.
+  it("waiting() over a record that waits under an owned motion keeps nothing", async ({
+    annotate
+  }) => {
+    const bytes = alloc(settled(warmWaitingFlagFixture()));
+
+    await annotate(`waiting(): ${bytes} B a call`);
+    expect(bytes).toBeLessThanOrEqual(BUDGET.warmWaitingFlag + NOISE_BYTES);
   });
 
   // Bug caught: every live key of every commit pays for the swap check, with nothing warm (a board of 300 items).

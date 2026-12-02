@@ -404,7 +404,8 @@ function checkGlsl(ectx: EffectsCtx, run: number, definition: FilterDefinition):
 /**
  * Starts the shader check of every definition the registered kinds can draw, on the backend that draws: the WGSL on
  * WebGPU, the GLSL on WebGL; on any other backend every definition is ok at once. Called once per run, by the filter
- * system's first run with a ready host or by the first node entry, whichever comes first.
+ * `onStart` of the plugin when the host is ready (F258), otherwise by the filter system's first run with a ready host or
+ * by the first node entry, whichever comes first.
  *
  * @param ectx - Domain context of the effects plugin.
  */

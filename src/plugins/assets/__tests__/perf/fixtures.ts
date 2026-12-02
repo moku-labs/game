@@ -63,6 +63,29 @@ export function readyStep(waiting: boolean): () => void {
 }
 
 /**
+ * One frame of the system `assets.ready` (F258) while a `ready` waits at rest for the renderer's pipeline warm-up: the
+ * view rests, `warming()` stays true, the wait has no cap.
+ *
+ * @returns The run the world makes in phase `sync`.
+ */
+export function readyStepWarming(): () => void {
+  const mock = createMockAssets();
+  const frame: Frame = { time: { elapsed: 0 } };
+
+  mock.renderer.warming = true;
+  mock.ctx.state.readyWait = "warm";
+
+  // The fixture must measure the path it names.
+  stepReady(mock.assetsCtx, frame);
+
+  if (mock.ctx.state.readyWait !== "warm" || mock.flow.posted.length > 0) {
+    throw new Error("readyStepWarming: the wait is not as asked");
+  }
+
+  return () => stepReady(mock.assetsCtx, frame);
+}
+
+/**
  * The end of an exit while no scene leaves.
  *
  * @returns The call the world makes.

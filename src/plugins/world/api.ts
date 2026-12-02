@@ -132,6 +132,8 @@ function exposeProjection(projection: ProjectionModule): ProjectionApi {
     commit: projection.commit,
     discard: projection.discard,
     left: projection.left,
+    waiting: projection.waiting,
+    building: projection.building,
     isBuilding: projection.isBuilding,
     onBuild: projection.onBuild,
     adopt: projection.adopt
