@@ -153,7 +153,7 @@ export type VisualSetup = {
  *
  * @example
  * ```ts
- * const tolerance: VisualTolerance = { ratio: 0.001, threshold: 24 }; // the defaults
+ * const tolerance: VisualTolerance = { ratio: 0.001, threshold: 24 }; // the defaults; a packed run: ratio 0.005
  * ```
  */
 export type VisualTolerance = { ratio: number; threshold: number };
@@ -171,7 +171,7 @@ export type VisualRenderer = "webgpu" | "webgl";
 /**
  * The options of a run. Each one left out comes from the command line (`argv`), then from its
  * default: `dir` `"tests/visual"`, `update` false, `pixels` true with a `page` on a Mac, `packed` false,
- * `renderer` `"webgpu"`, `settleFrames` 600, `tolerance` `{ ratio: 0.001, threshold: 24 }`,
+ * `renderer` `"webgpu"`, `settleFrames` 600, `tolerance` `{ ratio: 0.001, threshold: 24 }` (`ratio` 0.005 in a packed run),
  * `argv` `process.argv.slice(2)`. An option given here wins over a flag. `renderer: "webgl"`
  * runs only the tests with `webgl: true`, on the page with `?renderer=webgl`, and compares their
  * pictures with `screen.webgl.webp`. `packed: true` is a run on the packed build: it only reads

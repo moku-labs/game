@@ -165,6 +165,26 @@ describe("resolveVisualOptions", () => {
     expect(resolveVisualOptions(withPage, { argv: [], pixels: true }).packed).toBe(false);
   });
 
+  // The pack's compression moves 0.1–0.5 % of the pixels of a screen the sources draw the same (F259 noise measure).
+  it("tolerates 0.5 % of the pixels in a packed run, 0.1 % in a source run", () => {
+    expect(resolveVisualOptions(withPage, { argv: ["--pixels", "--packed"] }).tolerance).toEqual({
+      ratio: 0.005,
+      threshold: 24
+    });
+    expect(resolveVisualOptions(withPage, { argv: ["--pixels"] }).tolerance).toEqual({
+      ratio: 0.001,
+      threshold: 24
+    });
+  });
+
+  it("keeps the tolerance a script gives to a packed run", () => {
+    const tolerance = { ratio: 0.002, threshold: 24 };
+
+    expect(
+      resolveVisualOptions(withPage, { argv: ["--pixels", "--packed"], tolerance }).tolerance
+    ).toEqual({ ratio: 0.002, threshold: 24 });
+  });
+
   // A pack that rewrote a baseline would make the next source run fail on the pack's bytes.
   it("refuses --packed with --update, from the flags and from the options", () => {
     const message =

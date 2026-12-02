@@ -28,6 +28,9 @@ const DEFAULT_SETTLE_FRAMES = 600;
 /** A pixel differs above a channel delta of 24; one in a thousand may. */
 const DEFAULT_TOLERANCE = { ratio: 0.001, threshold: 24 } as const;
 
+/** The pack's compression moves up to about 0.5 % of a screen the sources draw the same (F259 noise measure). */
+const PACKED_TOLERANCE = { ratio: 0.005, threshold: 24 } as const;
+
 /** The flags without a value, and what each one sets. */
 const SWITCHES: Readonly<Record<string, VisualFlags>> = {
   "--update": { update: true },
@@ -133,6 +136,9 @@ export function resolveVisualOptions(setup: VisualSetup, options: VisualOptions 
     settleFrames: options.settleFrames ?? DEFAULT_SETTLE_FRAMES,
     tolerance: options.tolerance ?? { ...DEFAULT_TOLERANCE }
   };
+
+  // A packed run compares the pack with the sources' baselines: its default allows the compression.
+  if (options.tolerance === undefined && run.packed) run.tolerance = { ...PACKED_TOLERANCE };
 
   if (run.packed && run.update) throw new Error(PACKED_UPDATE);
   if (run.packed && !run.pixels) throw new Error(PACKED_PIXELS);
