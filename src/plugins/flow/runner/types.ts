@@ -121,7 +121,8 @@ export type Out<Tags extends OutcomeTags> = {
 
 /**
  * The one object a node body receives. `player` and `session` are drafts of the open
- * transaction, `rng` is its view, `now` is `clock.now()` read once at node entry.
+ * transaction, `rng` is its view, `now` is `clock.now()` read once after the node's `onEnter`
+ * stages, the moment its scene stands; the edge the node takes carries the same moment.
  *
  * @example
  * ```ts

@@ -26,15 +26,38 @@ createApp({
 });
 ```
 
-## The three effect kinds
+## The four effect kinds
 
 | Kind | Built by | Behaviour |
 |---|---|---|
 | `sfx` | `anim`'s `sfx(key, { bus?, id?, fadeMs?, loop? })` | A new `AudioBufferSourceNode` per play into its bus. Two plays in one frame are heard twice. The promise resolves when `start()` was called; the handler's `signal` is ignored, because a sound that began plays to its end. With `id` the sound is named (see Named sounds): it plays through a gain of its own, and it fades out the sound that had its `id`, over `fadeMs`, else `sfxFadeMs`. With `id` and `loop: true` it loops until it is stopped or its scene leaves (see Loops). Without `id` nothing of that happens |
 | `stopSfx` | `anim`'s `stopSfx(id, { fadeMs? })` | Fades out and ends the sound named `id`, over `fadeMs`, else `sfxFadeMs`. A sound with that `id` still decoding never starts, one waiting for the unlock is dropped. An `id` nothing plays under changes nothing |
 | `music` | `music(key \| null, { fadeMs? })` of this plugin | One looping track on its own gain into the `music` bus: a buffer source at `music: "decode"`, an `<audio>` element at `music: "stream"`. The same key does nothing, a new key cross-fades, `null` fades out. A key still on its way counts as the same key; any other request replaces it, and the replaced switch starts nothing |
+| `cue` | `cue(key)` of this plugin | Decodes the track ahead and plays nothing, so a later `music(key)` starts with no decode wait. Resolves when the decode did. Works on a locked context; headless, in a fast walk and for a track that will stream it resolves at once and decodes nothing. Writes no journal entry. See Cue a track |
 
-All three handlers are registered with `{ runInFast: false }`: a fast walk never waits for a sound. A game without `audio` has no handler for any of the kinds, and `flow` resolves the effect with `undefined` at once — so the same node code runs in a game that carries no audio at all. A handler serves an awaited effect, `fx.start`, an animation step (`AnimPlayer` hands its steps to `fx.dispatch`) and a released hint (`fx.emit(hint("stopSfx", { id }))`) alike.
+All four handlers are registered with `{ runInFast: false }`: a fast walk never waits for a sound. A game without `audio` has no handler for any of the kinds, and `flow` resolves the effect with `undefined` at once — so the same node code runs in a game that carries no audio at all. A handler serves an awaited effect, `fx.start`, an animation step (`AnimPlayer` hands its steps to `fx.dispatch`) and a released hint (`fx.emit(hint("stopSfx", { id }))`) alike.
+
+## Cue a track
+
+A track decodes on its first `music`, and a long one takes a moment. `cue(key)` moves that wait
+earlier: a node that knows the track is coming starts the decode while something else shows.
+
+```ts
+// features/splash/show.ts — the logo shows while the theme decodes
+fx.start(cue("splash.theme")); // decodes ahead, plays nothing
+
+// features/splash/enter-menu.ts — the next node: no decode wait
+fx.start(music("splash.theme"));
+```
+
+- **Same cache as `music`.** `cue` fills the decode cache that `music` reads, so the track decodes
+  once. A `music` that finds the buffer there starts at once.
+- **Locked context.** The decode needs no unlock: a cue before the first gesture decodes, and the
+  first `music` after it starts with no wait. A cue is not a sound, so it is not remembered, queued
+  or written to the journal.
+- **Nothing to decode.** Headless, in a fast walk (`runInFast: false`), and at `music: "stream"`
+  with a media element (the track will stream, not decode) the effect resolves at once.
+- **Missing file.** One warning per key, like every sound; the effect resolves.
 
 ## Named sounds
 
@@ -192,7 +215,7 @@ Why it is set at all: WebKit moves a page to the playback category the moment an
 
 `assets.audio(key)` gives the undecoded bytes and their MIME type; this plugin decodes once per key with `decodeAudioData` and caches the promise, so two plays in flight decode a single time. `assets:bundle-unloaded` names its keys, and exactly those are evicted. `assets:replaced` (dev hot swap) evicts its keys the same way, so the next play of a swapped sound decodes the new bytes; a sound or a track that is playing is not stopped and keeps the old ones. A missing or undecodable key is one `ctx.log.warn` per key and the effect resolves: a broken sound never stops the graph. Sounds always decode; `music` picks how a music track plays.
 
-At `music: "decode"` only the track that plays stays decoded. A switch to another track, `null`, or a switch that a later request replaced while it decoded, drops the left key's buffer from the cache. The source that fades out keeps its own buffer until it stops. A switch back decodes the track again while the current one plays on, so the switch waits for that decode before the cross-fade starts. On an A26 a 60 s stereo track is about 22 MB decoded, and a game that switches between three such tracks keeps about 22 MB instead of about 57 (F198).
+At `music: "decode"` only the track that plays stays decoded. A switch to another track, `null`, or a switch that a later request replaced while it decoded, drops the left key's buffer from the cache. The source that fades out keeps its own buffer until it stops. A switch back decodes the track again while the current one plays on, so the switch waits for that decode before the cross-fade starts. A track `cue` decoded ahead is held too, until its bundle unloads or a switch replaces it, whether it ever plays or not: cue only what will play soon (a 60 s stereo track at 48 kHz is about 22 MB, a calculation, not a measurement). On an A26 a 60 s stereo track is about 22 MB decoded, and a game that switches between three such tracks keeps about 22 MB instead of about 57 (F198).
 
 | | `music: "decode"` (default) | `music: "stream"` |
 |---|---|---|
@@ -209,7 +232,7 @@ At `"stream"` every level goes through the track gain, never `element.volume`, w
 
 ## Headless
 
-Without a context (plain Bun, no `AudioContext`) no element and no URL is ever made, and the three handlers are still registered, so every `await fx(sfx(…))` and `await fx(stopSfx(…))` resolves at once. Every member keeps its state and does nothing: `setVolume` stores, `volume` reads it back, `mute` stores the flag, `muted` reads it back, `stop` does nothing, `unlocked()` is `false`. The hooks write state only — `model:committed` still updates the stored volumes, and the scene's music key is still remembered.
+Without a context (plain Bun, no `AudioContext`) no element and no URL is ever made, and the four handlers are still registered, so every `await fx(sfx(…))`, `await fx(stopSfx(…))` and `await fx(cue(…))` resolves at once. Every member keeps its state and does nothing: `setVolume` stores, `volume` reads it back, `mute` stores the flag, `muted` reads it back, `stop` does nothing, `unlocked()` is `false`. The hooks write state only — `model:committed` still updates the stored volumes, and the scene's music key is still remembered.
 
 ## Doors
 

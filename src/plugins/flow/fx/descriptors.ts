@@ -27,19 +27,19 @@ export function hint(kind: string, payload?: Json): Hint {
 
 /**
  * Creates the awaited effect that asks the clock for one `elapsed` at this moment. `undefined`
- * means nothing is due and leaves the `moment` key out, so the descriptor stays plain JSON. Its
- * handler runs in fast mode too.
+ * means nothing is due, and so does no argument: both leave the `moment` key out, so the
+ * descriptor stays plain JSON. Its handler runs in fast mode too.
  *
- * @param moment - Epoch milliseconds of the next due timer, or `undefined`.
+ * @param moment - Epoch milliseconds of the next due timer; optional, left out when nothing is due.
  * @returns The descriptor a node awaits.
  * @example
  * ```ts
  * // Inside a node body, after the rules changed a timer: ask for the next `elapsed`.
  * await fx(schedule(1_790_000_060_000)); // payload: { moment: 1790000060000 }
- * await fx(schedule(undefined)); // payload: {}, the pending timer is cancelled
+ * await fx(schedule()); // payload: {}, the pending timer is cancelled
  * ```
  */
-export function schedule(moment: number | undefined): Descriptor<void> {
+export function schedule(moment?: number): Descriptor<void> {
   if (moment === undefined) return { kind: "schedule", payload: {} };
 
   return { kind: "schedule", payload: { moment } };
