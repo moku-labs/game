@@ -519,4 +519,29 @@ describe("the assets:bundle-loaded hook — a font that arrives after its label 
     expect(object.children[0]?.kind).toBe("BitmapText");
     expect(object.children[0]?.text).toBe("12");
   });
+
+  it("builds the label again in the font a bundle brought back, after it left under the label", () => {
+    const mock = drawing();
+    // BODY is installed: the label is built in it, then its bundle goes and comes back (an overlay
+    // opened over the screen and closed). The old page is destroyed with the bundle.
+    const { object, shown } = mounted(mock, 1, { content: "12" });
+    const before = object.children[0];
+
+    mock.assets.fonts.delete(BODY);
+    mock.hooks["assets:bundle-unloaded"]({
+      bundle: "ui",
+      tier: "lazy",
+      mb: 1,
+      reason: "leave",
+      keys: [BODY]
+    });
+    mock.assets.fonts.set(BODY, { fnt: miniFontJson, texture: newPage });
+    mock.hooks["assets:bundle-loaded"]({ bundle: "ui", tier: "lazy", mb: 1, reason: "enter" });
+    frame(mock, 1, object, shown);
+
+    expect(mock.renderer.pages.get(BODY)).toBe(newPage);
+    expect(before?.destroyed).toBe(true);
+    expect(object.children[0]).not.toBe(before);
+    expect(object.children[0]?.text).toBe("12");
+  });
 });
