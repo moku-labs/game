@@ -2,7 +2,7 @@
  * @file assets plugin — API factory. `app.assets`: the members over the state, all of them
  * answering at once while headless.
  */
-import { nameComingBundles, nameSceneBundles, unloadBundle, usedMb } from "./budget";
+import { bundleKeys, nameComingBundles, nameSceneBundles, unloadBundle, usedMb } from "./budget";
 import { addCompanion } from "./companions";
 import { withDeps } from "./lifecycle";
 import { LARGE_KEY } from "./manifest";
@@ -176,7 +176,30 @@ function unload(ctx: AssetsCtx, bundle: string): void {
   }
 
   state.records.get(bundle)?.inflight?.controller.abort();
+
+  const wasLoaded = state.records.get(bundle)?.status === "loaded";
+
   unloadBundle(ctx, bundle, "request");
+
+  if (wasLoaded) warnStillDrawn(ctx, bundle);
+}
+
+/**
+ * Says once that a view still draws a bundle a caller just unloaded: those views ask for it in the next frame and it
+ * loads again. Its keys are latched as warned, so the asks add no "not loaded yet" line per key (F250).
+ *
+ * @param ctx - Domain context of the plugin.
+ * @param bundle - Name of the unloaded bundle.
+ */
+function warnStillDrawn(ctx: AssetsCtx, bundle: string): void {
+  const state = ctx.state;
+  const keys = bundleKeys(state, bundle);
+
+  if (!ctx.deps.renderer.sync.textures.used(keys)) return;
+
+  ctx.log.warn("assets: a view still draws the unloaded bundle; it loads again", { bundle });
+
+  for (const key of keys) state.warned.add(key);
 }
 
 /**

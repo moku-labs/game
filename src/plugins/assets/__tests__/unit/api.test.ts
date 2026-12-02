@@ -126,6 +126,36 @@ describe("unload", () => {
     expect(mock.ctx.state.records.get("board")?.status).toBe("idle");
   });
 
+  it("says once that a view still draws the bundle it unloads, and the views asking again add no warning per key (F250)", async () => {
+    const mock = createMockAssets({ manifest });
+
+    await mock.start();
+    await mock.api.load("board");
+    mock.renderer.drawn.add("board.cell");
+    mock.renderer.drawn.add("board.item");
+    mock.api.unload("board");
+    // The views that drew it ask again in the next frame: the bundle loads back.
+    lookupTexture(mock.assetsCtx, "board.cell");
+    lookupTexture(mock.assetsCtx, "board.item");
+
+    // Bug: the unload said nothing, and each drawn key logged "not loaded yet" on its own (12 lines on the ward).
+    expect(mock.log.warn).toHaveBeenCalledTimes(1);
+    expect(mock.log.warn).toHaveBeenCalledWith(
+      "assets: a view still draws the unloaded bundle; it loads again",
+      { bundle: "board" }
+    );
+  });
+
+  it("unloads a bundle no view draws without a word", async () => {
+    const mock = createMockAssets({ manifest });
+
+    await mock.start();
+    await mock.api.load("board");
+    mock.api.unload("board");
+
+    expect(mock.log.warn).not.toHaveBeenCalled();
+  });
+
   it("does nothing while headless", async () => {
     const mock = createMockAssets({ manifest, io: undefined });
 
