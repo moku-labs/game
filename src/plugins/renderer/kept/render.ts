@@ -204,6 +204,9 @@ export function poolTexture(kctx: KeptCtx, texture: PixiRenderTexture): void {
 
   const bytes = textureBytes(source.width, source.height, source.resolution);
 
+  // F274: Pixi's `Sprite.destroy` leaves its `update` listener on a dynamic texture. Only views listen there, and every
+  // view that showed this one is gone, so the pooled texture lets them all go instead of keeping them alive.
+  texture.removeAllListeners("update");
   kctx.state.pool.push(texture);
   kctx.state.bytes += bytes;
   kctx.state.poolBytes += bytes;

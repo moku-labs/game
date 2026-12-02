@@ -111,8 +111,46 @@ function contentOf(container: Element, lookup: ElementLookup): Element | undefin
 }
 
 /**
- * The largest offset of a scroll on its axis: its content's rect past its own, or
- * `rows × rowHeight` past its height for a windowed scroll.
+ * The padding of a scroll at the far end of its axis: bottom for y, right for x.
+ *
+ * @param container - The scroll element.
+ * @param axis - The axis it moves on.
+ * @returns The padding there, 0 when the style gives none.
+ */
+function trailingPadding(container: Element, axis: ScrollMotion["axis"]): number {
+  const padding = container.style.padding;
+
+  if (padding === undefined) return 0;
+  if (typeof padding === "number") return padding;
+
+  return (axis === "x" ? padding.right : padding.bottom) ?? 0;
+}
+
+/**
+ * What a scroll runs over on its axis, as CSS overflow counts it (F271): from its own start edge to
+ * the content's far edge, then its own padding there. The lead is read off the solved rects, so it
+ * holds the padding at the start and the content's margin there.
+ *
+ * @param container - The scroll element, with a solved rect.
+ * @param content - Its content element, with a solved rect.
+ * @param axis - The axis it moves on.
+ * @param length - The content's length on the axis.
+ * @returns The scrolled length.
+ */
+function scrolledLength(
+  container: Element,
+  content: Element,
+  axis: ScrollMotion["axis"],
+  length: number
+): number {
+  const lead = axis === "x" ? content.rect.x - container.rect.x : content.rect.y - container.rect.y;
+
+  return lead + length + trailingPadding(container, axis);
+}
+
+/**
+ * The largest offset of a scroll on its axis: its padded content past its own rect, the content
+ * being `rows × rowHeight` for a windowed scroll.
  *
  * @param container - The scroll element, with a solved rect.
  * @param content - Its content element.
@@ -120,12 +158,14 @@ function contentOf(container: Element, lookup: ElementLookup): Element | undefin
  * @returns The largest offset, in whole reference units.
  */
 function maxOf(container: Element, content: Element, axis: ScrollMotion["axis"]): number {
-  if (axis === "x") return extent(content.rect.w, container.rect.w);
+  if (axis === "x") {
+    return extent(scrolledLength(container, content, axis, content.rect.w), container.rect.w);
+  }
 
   const window = container.window;
   const length = window === undefined ? content.rect.h : window.rows * window.rowHeight;
 
-  return extent(length, container.rect.h);
+  return extent(scrolledLength(container, content, axis, length), container.rect.h);
 }
 
 /**
@@ -940,7 +980,7 @@ export function clampScroll(
 
   // The glideMs of this render, which settle reads only after this: a glide re-aimed here takes it.
   motion.glideMs = glideMsOf(container);
-  resize(motion, extent(contentHeight, container.rect.h));
+  resize(motion, extent(scrolledLength(container, content, "y", contentHeight), container.rect.h));
   show(ctx, state, container, content, motion);
 
   return 0 - Math.round(motion.offset);

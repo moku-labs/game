@@ -116,6 +116,22 @@ describe("a kept picture's render targets that Pixi drew", () => {
     expect(bindGroupWarnings(spy)).toBe(0);
   });
 
+  // Bug (F274): Pixi's `Sprite.destroy` leaves its `update` listener on a dynamic texture, so every sprite that showed
+  // a pooled target (the quad, the stand-ins) lives on, with its filter effect, as long as the pool keeps the target.
+  it("wait in the pool with no listener left of the sprites that showed them", async () => {
+    const drawn = await open();
+    const entity = keep(drawn);
+    const targets = drawnTargets(drawn, entity);
+
+    expect(targets.some(target => target.listenerCount("update") > 0)).toBe(true);
+
+    drawn.mock.world.ecs.despawn(entity);
+    drawn.frame();
+
+    expect(targets.every(target => drawn.mock.ctx.state.kept.pool.includes(target))).toBe(true);
+    expect(targets.map(target => target.listenerCount("update"))).toEqual(targets.map(() => 0));
+  });
+
   // Bug: the renderer's stop destroys every target the same way: a warning per picture at teardown.
   it("go without a bind group warning when the renderer stops", async () => {
     const drawn = await open();

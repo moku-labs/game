@@ -517,6 +517,25 @@ describe("S6: the range", () => {
 
     expect(stateOf(app, "strip")).toEqual({ offset: 306, max: 306, moving: false });
   });
+
+  it("counts its own padding in its range, and a column lays its rows inside its padding (F271)", async () => {
+    // Bug caught: the scroll ends 18 + 22 short, so its last row stays under the clip edge;
+    // a column's padding is dropped and its row sits on the column's own top.
+    const app = await start("padded");
+    const body = app.world.ecs.get(find(app, "paddedBody"), Box);
+    const row = app.world.ecs.get(find(app, "paddedRow"), Box);
+
+    // 606 + 18 + 22 − 547.
+    expect(stateOf(app, "padded")?.max).toBe(99);
+    expect(body?.h).toBe(606);
+    expect((row?.y ?? 0) - (body?.y ?? 0)).toBe(10);
+    expect((row?.x ?? 0) - (body?.x ?? 0)).toBe(12);
+
+    app.ui.scroll("padded", 500);
+    frames(app, 1);
+
+    expect(stateOf(app, "padded")?.offset).toBe(99);
+  });
 });
 
 describe("S7: hard edges", () => {
