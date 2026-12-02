@@ -4,7 +4,7 @@
  * files, and the bundle counts as loaded only after them. The loaders of one image, one font and
  * one sound are exported: the dev hot swap of `swap.ts` reads a changed file through them.
  */
-import { bundleKeys, enforceBudget, releaseAssets } from "./budget";
+import { bundleKeys, enforceBudget, invalidateStandIns, releaseAssets } from "./budget";
 import { loadCompanions, unloadCompanions } from "./companions";
 import { readKtx2 } from "./ktx2";
 import {
@@ -786,6 +786,7 @@ function finish(
   for (const key of keys) ctx.state.warned.delete(key);
 
   ctx.deps.renderer.sync.textures.invalidate(keys);
+  invalidateStandIns(ctx.state, ctx.deps.renderer.sync.textures, bundle);
 
   ctx.emit("assets:bundle-loaded", { bundle, tier: entry.tier, mb: entry.mb, reason });
 
@@ -1219,7 +1220,10 @@ async function readManifest(ctx: AssetsCtx): Promise<void> {
     ctx.state.manifest = parseManifest(raw);
     ctx.state.bundleOfKey = indexKeys(ctx.state.manifest);
     ctx.state.keysOf = keysOfBundles(ctx.state.manifest);
-    indexLargeKeys(ctx.state.manifest, ctx.state.bundleOfKey, ctx.state.keysOf);
+    const large = indexLargeKeys(ctx.state.manifest, ctx.state.bundleOfKey, ctx.state.keysOf);
+
+    ctx.state.largeOf = large.largeOf;
+    ctx.state.standIns = large.standIns;
   } catch (error) {
     if (ctx.state.io !== undefined) throw error;
 

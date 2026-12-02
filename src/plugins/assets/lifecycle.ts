@@ -345,6 +345,8 @@ export function releaseAll(state: State): void {
   state.records.clear();
   state.bundleOfKey.clear();
   state.keysOf.clear();
+  state.largeOf.clear();
+  state.standIns.clear();
   state.budgetUnloaded.clear();
   state.reloadHeld.clear();
   state.leftDrawn.length = 0;

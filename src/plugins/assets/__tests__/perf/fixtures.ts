@@ -203,6 +203,52 @@ export async function lookupLargeMiss(): Promise<() => void> {
 }
 
 /**
+ * A window's ask for a key whose base bundle `board` is not loaded while `board@large` is, as a pack writes it (F262):
+ * the key answers its large copy and loads nothing.
+ *
+ * @returns The call the renderer makes.
+ */
+export async function lookupLargeAlone(): Promise<() => void> {
+  const bow = {
+    key: "board.items.bow",
+    path: "features/board/assets/items/bow.png",
+    width: 192,
+    height: 192,
+    mb: 0.141,
+    drawn: 42,
+    drawnLarge: 128
+  };
+  const mock = createMockAssets({
+    manifest: {
+      version: 1,
+      bundles: {
+        board: { feature: "board", tier: "scene", mb: 0.141, files: [bow] },
+        "board@large": {
+          feature: "board",
+          tier: "lazy",
+          release: "leave",
+          mb: 0.141,
+          files: [{ ...bow, key: "board.items.bow#large", drawn: 128 }]
+        }
+      }
+    }
+  });
+
+  await mock.start();
+  await loadBundle(mock.assetsCtx, "board@large", undefined, "request");
+
+  // The fixture must measure the path it names: the large copy answers, the base bundle is never asked for.
+  if (
+    lookupTexture(mock.assetsCtx, "board.items.bow") === undefined ||
+    mock.ctx.state.records.has("board")
+  ) {
+    throw new Error("lookupLargeAlone: the key did not answer its large copy");
+  }
+
+  return () => void lookupTexture(mock.assetsCtx, "board.items.bow");
+}
+
+/**
  * The victim pick of a budget pass over 20 loaded bundles of 3 keys each, every other one drawn by a view by its last
  * key, the oldest among them: the pick walks every record and asks `used` of each bundle older than its best so far.
  *
