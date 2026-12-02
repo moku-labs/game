@@ -878,6 +878,7 @@ const REPORT_HEAD = [
   "page",
   "MB",
   "as ASTC",
+  "pages",
   "frames",
   "worse",
   "worst edge",
@@ -905,7 +906,7 @@ function exceptOf(page: TriedPage, paths: ReadonlyMap<string, string>): string[]
 
 /**
  * Prints the report of `--astc-report`: one row per main page, and under a page that does not pass an `except` of its
- * worse frames. Excepting them lays the page out again, so other frames may then be the worse ones.
+ * worse frames, which makes it pass: a frame's numbers do not depend on the others (`layoutCells`).
  *
  * @param result - What the dry pack found.
  * @param manifest - The manifest of the scan, for the paths of the pictures.
@@ -925,6 +926,7 @@ function printReport(result: PackResult, manifest: Manifest, ui: ScanUi): void {
     page.id,
     String(page.rgbaMb),
     String(page.mb),
+    String(page.pages),
     String(page.frames),
     String(page.worse),
     `+${Math.max(0, page.excess).toFixed(2)}`,

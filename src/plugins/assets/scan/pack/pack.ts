@@ -19,7 +19,16 @@ import {
   isExecutableFile,
   runProcess
 } from "./astc";
-import { type CachedImage, cacheKey, readCache, sha256, writeCache } from "./cache";
+import {
+  type CachedImage,
+  cacheKey,
+  readCache,
+  readEdges,
+  sha256,
+  writeCache,
+  writeEdges
+} from "./cache";
+import { composeCells, layoutCells } from "./cells";
 import { type Copied, copyAudio, copyFont, copyLoose, extensionOf, readSource } from "./copy";
 import { composePage, type Encoder, loadEncoder, type PagePart, type Pixels } from "./encode";
 import { type Group, planGroups } from "./groups";
@@ -32,12 +41,22 @@ import {
   withoutLarge
 } from "./large";
 import { type Boxed, type LayoutFrame, layoutGroup, type SourceSize, type Trim } from "./layout";
-import { type AstcRun, bytesToMb, packMarked, roundMb } from "./marked";
+import { type AstcRun, bytesToMb, packMarked, premultiply, roundMb } from "./marked";
 import { contentHash, looseName, pageId, pageName } from "./names";
 import { recordTwin, type Twins, twinNotes } from "./notes";
 import { splitRepeats, withRepeats } from "./repeats";
 import { SCALE_PARTS, scaleOf, targetOf } from "./shrink";
-import { ASTC_EDGE, type AstcTry, askedProblems, isAsked, type TriedPage, tryPage } from "./tried";
+import {
+  ASTC_EDGE,
+  type AstcTry,
+  askedProblems,
+  type Compressed,
+  compressPage,
+  edgesOf,
+  isAsked,
+  judge,
+  type TriedPage
+} from "./tried";
 import { cropPixels, TRIM_MARGIN, trimBox } from "./trim";
 
 /**
@@ -80,8 +99,8 @@ export type PackOptions = {
    */
   astc?: boolean | undefined;
   /**
-   * The atlas pages of a trial build that also get a KTX2 (`--astc-try`, F275), absent for none. Their WebP and their
-   * layout do not change.
+   * The atlas pages of a trial build to compress (`--astc-try`, F275), absent for none: their frames are laid out in cells
+   * and get a KTX2 beside their WebP.
    *
    * @example
    * ```ts
@@ -208,6 +227,8 @@ type PackRun = {
   tried: TriedPage[];
   /** The compressed main pages of the bundles with `astcAtlas`, so far. */
   atlas: TriedPage[];
+  /** The ids of the pages of the plain layout, so far: what `--astc-try` may name. */
+  plainIds: string[];
   /** The name of a `<bundle>@large` to the large copies its bundle's pictures with two sizes get, in key order. */
   largeCopies: Map<string, Source[]>;
   /** The large copies written so far. */
@@ -498,11 +519,16 @@ function boxedOf(cuts: readonly Cut[]): Boxed[] {
  *
  * @param run - The pack run.
  * @param members - Its textures.
+ * @param kind - The plain layout, or the compressed one.
  * @returns The key.
  */
-function groupKey(run: PackRun, members: readonly Source[]): string {
+function groupKey(
+  run: PackRun,
+  members: readonly Source[],
+  kind: "atlas" | "cells" = "atlas"
+): string {
   return cacheKey({
-    kind: "atlas",
+    kind,
     sharp: run.encoder.version,
     members: members.map(member => ({
       key: member.key,
@@ -513,18 +539,23 @@ function groupKey(run: PackRun, members: readonly Source[]): string {
   });
 }
 
+/** Composes the pixels of a page from its parts: `composePage` for a plain page, `composeCells` for a compressed one. */
+type Compose = (width: number, height: number, parts: readonly PagePart[]) => Uint8Array;
+
 /**
- * Composes the straight pixels of a packed page again, for its KTX2: the page may have come from the cache.
+ * Composes the straight pixels of a packed page again: the page may have come from the cache.
  *
  * @param run - The pack run.
  * @param members - The textures of its group.
  * @param image - The page with its frames.
+ * @param compose - How the page is composed.
  * @returns The pixels of the page.
  */
 async function composeAgain(
   run: PackRun,
   members: readonly Source[],
-  image: CachedImage
+  image: CachedImage,
+  compose: Compose
 ): Promise<Pixels> {
   const { first } = splitRepeats(await decodeGroup(run, members));
   const byKey = new Map(first.map(cut => [cut.source.key, cut]));
@@ -533,59 +564,254 @@ async function composeAgain(
 
     return cut === undefined ? [] : [{ pixels: cut.pixels, x: frame.x, y: frame.y }];
   });
+  const { width, height } = image;
 
-  return {
-    width: image.width,
-    height: image.height,
-    data: composePage(image.width, image.height, parts)
-  };
+  return { width, height, data: compose(width, height, parts) };
 }
 
 /**
- * Writes the KTX2 of a page, and names it in the page's entry.
+ * The edge errors of the WebP pages of a group in the plain layout: what a compressed frame is compared with. The
+ * plain layout never depends on what is compressed, so neither does the comparison.
+ *
+ * @param run - The pack run.
+ * @param members - The textures of the group.
+ * @param images - Its pages.
+ * @returns Asset key to the error of its WebP.
+ */
+async function webpEdges(
+  run: PackRun,
+  members: readonly Source[],
+  images: readonly CachedImage[]
+): Promise<ReadonlyMap<string, number>> {
+  const key = groupKey(run, members);
+  const kept = await readEdges(run.cache, key);
+
+  if (kept !== undefined) return kept;
+
+  const edges = emptyMap<string, number>();
+
+  for (const image of images) {
+    const original = premultiply(await composeAgain(run, members, image, composePage));
+    const copy = premultiply(await run.encoder.decode(image.bytes));
+
+    for (const frame of edgesOf(image.frames, original, copy)) edges.set(frame.key, frame.edge);
+  }
+
+  await writeEdges(run.cache, key, edges);
+
+  return edges;
+}
+
+/**
+ * Lays textures out in cells (`layoutCells`) and encodes the WebP of each page, from the cache when they are
+ * unchanged.
+ *
+ * @param run - The pack run.
+ * @param members - The textures.
+ * @returns The pages with their frames.
+ */
+async function packCells(run: PackRun, members: readonly Source[]): Promise<CachedImage[]> {
+  const key = groupKey(run, members, "cells");
+  const cached = await readCache(run.cache, key);
+
+  if (cached !== undefined) {
+    run.cacheHits += cached.length;
+
+    return cached;
+  }
+
+  const open = run.problems.length;
+  const { first, repeats } = splitRepeats(await decodeGroup(run, members));
+  const byKey = new Map(first.map(cut => [cut.source.key, cut]));
+  const images: CachedImage[] = [];
+
+  for (const laid of layoutCells(boxedOf(first))) {
+    const parts = laid.frames.flatMap(frame => {
+      const cut = byKey.get(frame.key);
+
+      return cut === undefined ? [] : [{ pixels: cut.pixels, x: frame.x, y: frame.y }];
+    });
+    const { width, height } = laid;
+    const data = composeCells(width, height, parts);
+    const bytes = await run.encoder.webpOf({ width, height, data });
+
+    images.push({ width, height, frames: withRepeats(laid, repeats).frames, bytes });
+  }
+
+  if (run.problems.length === open) await writeCache(run.cache, key, images);
+
+  return images;
+}
+
+/** Compressed pages with their KTX2. */
+type Cells = { images: readonly CachedImage[]; pages: readonly Compressed[] };
+
+/**
+ * Compresses textures: their pages in cells, each with its KTX2.
+ *
+ * @param run - The pack run.
+ * @param astc - Its ASTC part.
+ * @param name - The name of the pages, for a problem.
+ * @param members - The textures.
+ * @returns The pages, or `undefined` after a problem.
+ */
+async function compressCells(
+  run: PackRun,
+  astc: AstcRun,
+  name: string,
+  members: readonly Source[]
+): Promise<Cells | undefined> {
+  const images = await packCells(run, members);
+  const group = groupKey(run, members, "cells");
+  const pages: Compressed[] = [];
+
+  for (const [index, image] of images.entries()) {
+    const page = await compressPage(
+      { ...run, astc },
+      {
+        id: name,
+        group,
+        index,
+        frames: image.frames,
+        width: image.width,
+        height: image.height,
+        pixels: () => composeAgain(run, members, image, composeCells)
+      }
+    );
+
+    if (page === undefined) return undefined;
+
+    pages.push(page);
+  }
+
+  return { images, pages };
+}
+
+/**
+ * Hands the WebP and the KTX2 of compressed pages to the pack folder, and writes the entries of what lies on them.
  *
  * @param run - The pack run, which collects the files to write.
- * @param asked - What asks for it, and where its report goes.
- * @param asked.what - The pages and the limit.
- * @param asked.reports - The reports so far.
- * @param page - The page entry of the manifest.
- * @param members - The textures of its group.
- * @param image - The page with its frames.
- * @param index - Its place in the group.
- * @returns The entry, with `astc` when the page is taken.
+ * @param cells - The pages.
+ * @param idOf - The id of a page by its place.
+ * @param members - The textures on them.
+ * @param packed - Where the pages and the entries go.
  */
-async function withTried(
+function writeCells(
   run: PackRun,
-  asked: { what: AstcTry; reports: TriedPage[] },
-  page: AtlasPage,
+  cells: Cells,
+  idOf: (index: number) => string,
   members: readonly Source[],
+  packed: PackedGroups
+): void {
+  const byKey = new Map(members.map(member => [member.key, member.file]));
+
+  for (const [index, image] of cells.images.entries()) {
+    const compressed = cells.pages[index];
+
+    if (compressed === undefined) continue;
+
+    const id = idOf(index);
+    const path = `${id}-${contentHash(compressed.bytes)}.ktx2`;
+    const page = writePage(run, id, `${id}-${contentHash(image.bytes)}.webp`, image);
+
+    run.outputs.set(path, compressed.bytes);
+    packed.pages.push({ ...page, astc: { path, ...compressed.astc } });
+    packed.files.push(...framedFiles(image, id, byKey));
+  }
+}
+
+/**
+ * Packs the main textures of a bundle with `astcAtlas`: compressed pages, and one report per page. What they are
+ * compared with is the WebP of the plain layout of the whole bundle, the excepted textures included.
+ *
+ * @param run - The pack run.
+ * @param astc - Its ASTC part.
+ * @param bundle - Name of the bundle.
+ * @param members - The textures to compress.
+ * @param plain - The excepted textures.
+ * @param packed - Where the pages and the entries go.
+ */
+async function packAtlas(
+  run: PackRun,
+  astc: AstcRun,
+  bundle: string,
+  members: readonly Source[],
+  plain: readonly Source[],
+  packed: PackedGroups
+): Promise<void> {
+  const idOf = (index: number): string => pageId(bundle, "main", index);
+  const cells = await compressCells(run, astc, idOf(0), members);
+
+  if (cells === undefined) return;
+
+  const all = [...members, ...plain].toSorted((left, right) => left.key.localeCompare(right.key));
+  const hits = run.cacheHits;
+  const webp = await webpEdges(run, all, await packGroup(run, bundle, "main", all));
+
+  // The plain pages are made for the comparison alone: they are no pages of this pack.
+  run.cacheHits = hits;
+
+  writeCells(run, cells, idOf, members, packed);
+
+  for (const [index, image] of cells.images.entries()) {
+    const page = cells.pages[index];
+
+    if (page === undefined) continue;
+
+    const rgbaMb = textureMb(image.width, image.height);
+    const what = { id: idOf(index), rgbaMb, frames: image.frames.length };
+
+    run.atlas.push(judge(what, [page], webp, ASTC_EDGE));
+  }
+}
+
+/**
+ * Compresses one page of the plain layout for `--astc-try`: its frames in cells. The first page keeps the id, the next
+ * ones are `<id>.1` and so on.
+ *
+ * @param run - The pack run.
+ * @param asked - What `--astc-try` asks.
+ * @param id - The id of the page.
+ * @param image - The page in the plain layout.
+ * @param members - The textures of its group.
+ * @param webp - Asset key to the edge error of its WebP.
+ * @param packed - Where the pages and the entries go.
+ * @returns True when the page was taken, so its plain one is not written.
+ */
+async function packTried(
+  run: PackRun,
+  asked: AstcTry,
+  id: string,
   image: CachedImage,
-  index: number
-): Promise<AtlasPage> {
-  if (run.astc === undefined) return page;
+  members: readonly Source[],
+  webp: ReadonlyMap<string, number>,
+  packed: PackedGroups
+): Promise<boolean> {
+  if (run.astc === undefined) return false;
 
-  const tried = await tryPage({ ...run, astc: run.astc }, asked.what, {
-    id: page.id,
-    group: groupKey(run, members),
-    index,
-    frames: image.frames,
-    width: image.width,
-    height: image.height,
-    webp: image.bytes,
-    pixels: () => composeAgain(run, members, image)
-  });
+  if (asked.pages === "passing" && run.astc.encoder.decode === undefined) {
+    run.problems.push('"--astc-try passing" needs an ASTC encoder that decodes.');
 
-  if (tried === undefined) return page;
+    return false;
+  }
 
-  asked.reports.push(tried.report);
+  const keys = new Set(image.frames.map(frame => frame.key));
+  const own = members.filter(member => keys.has(member.key));
+  const cells = await compressCells(run, run.astc, id, own);
 
-  if (tried.ktx2 === undefined) return page;
+  if (cells === undefined) return false;
 
-  const path = `${page.id}-${contentHash(tried.ktx2.bytes)}.ktx2`;
+  const what = { id, rgbaMb: textureMb(image.width, image.height), frames: image.frames.length };
+  const report = judge(what, cells.pages, webp, asked.edge);
+  const taken = asked.pages !== "passing" || report.worse === 0;
 
-  run.outputs.set(path, tried.ktx2.bytes);
+  run.tried.push({ ...report, taken });
 
-  return { ...page, astc: { path, ...tried.ktx2.astc } };
+  if (taken) {
+    writeCells(run, cells, index => (index === 0 ? id : `${id}.${index}`), own, packed);
+  }
+
+  return taken;
 }
 
 /**
@@ -885,28 +1111,44 @@ function framedFiles(
 }
 
 /**
- * Tells what asks for the KTX2 of a page: its bundle's `astcAtlas` (every main page, whatever its frames are), else
- * `--astc-try`.
+ * Packs one atlas group of the plain layout: its pages as they are, but for those `--astc-try` takes.
  *
- * @param run - The pack run.
- * @param group - The group of the page.
- * @param id - The id of the page.
- * @param compressed - Whether the bundle has `astcAtlas`.
- * @returns What to try and where its report goes, or `undefined` for a plain page.
+ * @param run - The pack run, which collects the files to write.
+ * @param bundle - Name of the bundle.
+ * @param group - The atlas group.
+ * @param members - Its textures.
+ * @param packed - Where the pages and the entries go.
  */
-function askedOf(
+async function packPlain(
   run: PackRun,
+  bundle: string,
   group: Group,
-  id: string,
-  compressed: boolean
-): { what: AstcTry; reports: TriedPage[] } | undefined {
-  if (compressed && group === "main") {
-    return { what: { pages: [id], edge: ASTC_EDGE }, reports: run.atlas };
-  }
+  members: readonly Source[],
+  packed: PackedGroups
+): Promise<void> {
+  const images = await packGroup(run, bundle, group, members);
+  const ids = images.map((_, index) => pageId(bundle, group, index));
+  const byKey = new Map(members.map(member => [member.key, member.file]));
+  const tries = run.astcTry !== undefined && ids.some(id => isAsked(run.astcTry, group, id));
+  const webp = tries ? await webpEdges(run, members, images) : emptyMap<string, number>();
 
-  return run.astcTry !== undefined && isAsked(run.astcTry, group, id)
-    ? { what: run.astcTry, reports: run.tried }
-    : undefined;
+  run.plainIds.push(...ids);
+
+  // Each page is named by its content; its textures point at its id.
+  for (const [index, image] of images.entries()) {
+    const id = ids[index] ?? pageId(bundle, group, index);
+    const taken =
+      run.astcTry !== undefined &&
+      isAsked(run.astcTry, group, id) &&
+      (await packTried(run, run.astcTry, id, image, members, webp, packed));
+
+    if (taken) continue;
+
+    const name = pageName(bundle, group, index, contentHash(image.bytes));
+
+    packed.pages.push(writePage(run, id, name, image));
+    packed.files.push(...framedFiles(image, id, byKey));
+  }
 }
 
 /**
@@ -927,20 +1169,9 @@ async function packGroups(
   const packed: PackedGroups = { pages: [], files: [] };
 
   for (const [group, members] of groups) {
-    const images = await packGroup(run, bundle, group, members);
-    const byKey = new Map(members.map(member => [member.key, member.file]));
-
-    // Each page is named by its content; its textures point at its id.
-    for (const [index, image] of images.entries()) {
-      const name = pageName(bundle, group, index, contentHash(image.bytes));
-      const written = writePage(run, pageId(bundle, group, index), name, image);
-      const asked = askedOf(run, group, written.id, compressed);
-      const page =
-        asked === undefined ? written : await withTried(run, asked, written, members, image, index);
-
-      packed.pages.push(page);
-      packed.files.push(...framedFiles(image, page.id, byKey));
-    }
+    await (compressed && group === "main" && run.astc !== undefined
+      ? packAtlas(run, run.astc, bundle, members, groups.get("plain") ?? [], packed)
+      : packPlain(run, bundle, group, members, packed));
   }
 
   return packed;
@@ -1022,6 +1253,22 @@ async function sourcesOf(run: PackRun, name: string, bundle: ManifestBundle): Pr
 }
 
 /**
+ * Copies a texture without its exception from `astcAtlas`.
+ *
+ * @param source - The texture.
+ * @returns The texture, the same object when it has none.
+ */
+function withoutPlain(source: Source): Source {
+  if (source.plain === undefined) return source;
+
+  const copy: Source = { ...source };
+
+  delete copy.plain;
+
+  return copy;
+}
+
+/**
  * Packs one bundle: its atlas groups become pages, the rest is written loose or copied. A `<bundle>@large` packs the
  * large copies of its bundle the same way, on pages of its own; with none it is written empty.
  *
@@ -1035,11 +1282,13 @@ async function packBundle(
   name: string,
   bundle: ManifestBundle
 ): Promise<ManifestBundle> {
-  const sources = await sourcesOf(run, name, bundle);
-  const plan = planGroups(sources);
+  const compressed = bundle.astcAtlas === true && run.astc !== undefined;
+  const read = await sourcesOf(run, name, bundle);
+  // With --no-astc the bundle packs as if it had no `astcAtlas`: nothing is excepted.
+  const plan = planGroups(compressed ? read : read.map(source => withoutPlain(source)));
 
   // The atlas groups first, then what stays a file of its own: what the plan kept out of a group.
-  const packed = await packGroups(run, name, plan.groups, bundle.astcAtlas === true);
+  const packed = await packGroups(run, name, plan.groups, compressed);
   const files = [...packed.files, ...(await packLoose(run, name, plan.loose, bundle.files))];
 
   // A texture on a page costs nothing of its own: the bundle pays for its pages instead.
@@ -1583,6 +1832,7 @@ export async function packAssets(options: PackOptions): Promise<PackResult> {
       astcTry: options.astcTry,
       tried: [],
       atlas: [],
+      plainIds: [],
       largeCopies: emptyMap(),
       large: 0,
       largeMb: 0
@@ -1693,12 +1943,7 @@ async function packRun(run: PackRun, options: PackOptions, astcOn: boolean): Pro
 
   const manifest: Manifest = { version: 2, bundles };
 
-  run.problems.push(
-    ...askedProblems(
-      options.astcTry,
-      [...packed.values()].flatMap(bundle => (bundle.pages ?? []).map(page => page.id))
-    )
-  );
+  run.problems.push(...askedProblems(options.astcTry, run.plainIds));
 
   // A key that fits no page already has its problem; the checks are for the pack that went through.
   if (run.problems.length === 0) {

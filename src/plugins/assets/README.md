@@ -83,7 +83,7 @@ await fx(ready("ep01.memory")); // { kind: "ready", payload: { bundles: ["ep01.m
 | `release` | `"budget"` (the default, written as nothing) or `"leave"`: also unloaded, by one of two paths (Preload and budget): a bundle a scene dropped goes once that scene's exit is over, also while its feature is on the stack (a `feature`-tier bundle waits for its feature); a bundle no scene named (warmed ahead) goes at a rest once its feature left the stack. `"leave"` on `boot` or `core` is a scanner error; any other value too. `defineBundles` copies it. |
 | `mipmaps` | `true` (every texture of the bundle) or globs relative to `assets/` (`["items/**"]`); a glob of one bundle marks its own files only, and a glob that matches no texture is a note. Any other value is a scanner error. A mipmapped texture is uploaded with its full chain, costs about a third more and stays loose in a pack. `defineBundles` copies the list. |
 | `astc` | `true` or globs relative to `assets/`, read like `mipmaps`: the pictures that also ship as ASTC 4×4 (a quarter of the GPU memory on a phone). Never an fx texture. A marked picture is always loose in a pack, gets a `.webp` and a `.ktx2`, and needs ARM astcenc to pack (or `--no-astc`); a device without ASTC loads its WebP. `defineBundles` copies the list. See "ASTC 4×4". |
-| `astcAtlas` | `true` or `{ except: globs relative to assets/ }` (F275): the bundle's `main` atlas pages also ship as ASTC 4×4, cut into the same frames. The excepted pictures go to pages of their own, `<bundle>/plain-<n>` (one alone stays loose), and are never compressed; nor are fx pages, fonts and loose pictures. `<bundle>@large` follows its bundle. Needs ARM astcenc, or `--no-astc` (the same frames, no KTX2). See "ASTC 4×4". |
+| `astcAtlas` | `true` or `{ except: globs relative to assets/ }` (F275): the bundle's `main` atlas pages also ship as ASTC 4×4, cut into the same frames. The excepted pictures go to pages of their own, `<bundle>/plain-<n>` (one alone stays loose), and are never compressed; nor are fx pages, fonts and loose pictures. `<bundle>@large` follows its bundle. Needs ARM astcenc, or `--no-astc` (packed as if the option were absent). See "ASTC 4×4". |
 | `files` | A bundle with `files` takes the matching files out of the feature's default bundle. A file matched by two bundles is a scanner error naming both bundles. |
 | Layers | A folder under the root scanned like one more feature, under a mapped name: `--layer shared=ui` (`layers: { shared: "ui" }` for `scanAssets`) reads `shared/assets.ts` and `shared/assets/` exactly as `features/ui/` would be read, so every key and bundle stays `ui.*`. The layer's `assets.ts` names its bundles after the mapped name. |
 
@@ -703,7 +703,7 @@ atlas pages with `--pack <dir>`:
 | `--density <n>` | A number above 0, else `[game] assets: "--density" needs a number above 0.`: the canvas px a unit the pack is made for. Without it nothing is shrunk. `moku-game` passes it from `assets.density` of the game config. A dev run ignores it. See "Drawn size". |
 | `--no-cache` | Skips the cache, reads and writes. |
 | `--no-astc` | Packs the pictures marked by `astc` as WebP only (still loose): no `.ktx2`, no `astc` in the packed manifest, no astcenc needed. `moku-game pack --no-astc` and `moku-game build --no-astc` pass it. See "ASTC 4×4". |
-| `--astc-try <page ids>\|passing` | A trial (F275, a debug build only): the named `main` atlas pages also ship as KTX2, with their WebP and their layout as they are; `passing` takes every `main` page with no frame worse than its WebP by more than the limit. An unknown id and an fx page are problems. `moku-game pack`, `build --debug` and `native build … --debug` pass it; a release or store build refuses it. Needs astcenc. |
+| `--astc-try <page ids>\|passing` | A trial (F275, a debug build only): the frames of the named `main` atlas pages are packed in cells, as KTX2 and WebP; `passing` takes every `main` page with no frame worse than its WebP by more than the limit. An unknown id and an fx page are problems. `moku-game pack`, `build --debug` and `native build … --debug` pass it; a release or store build refuses it. Needs astcenc. |
 | `--astc-edge <n>` | The limit of `--astc-try`, 0.97 by default: how much larger the edge error of a frame may be as ASTC than as WebP (the mean colour error, 0–255, over the pixels with alpha 1 to 246, on the worse of greys 244 and 24). Named pages are taken whatever they measure; their worse frames are printed. |
 | `--check` | Refused with `--pack`: `[game] assets: "--pack" writes files; drop "--check".` Exit 1. |
 | `--layer <folder>[=<name>]` | Repeatable, goes with every mode. Scans `<root>/<folder>/` like one more feature under `<name>` (`<folder>` alone maps to itself). Refused before anything runs, exit 1: no value, `[game] assets: "--layer" needs "<folder>[=<name>]".`; an empty side or two `=`, `[game] assets: "--layer shared=" needs a folder and a name: "<folder>[=<name>]".`; a folder twice, `[game] assets: "--layer" names the folder "shared" twice.` A folder that is missing is a warning, so a typo does not drop the keys in silence. A folder with `/`, `\` or `.`, the features folder, a name with `.`, a name that is also a feature folder and two layers on one name are scan problems. |
@@ -929,11 +929,15 @@ that matches no texture of its bundle is noted as for `mipmaps`. A value that is
 globs is a scan problem: `the bundle "<name>" has astc <json>: use true or a list of globs relative to assets/.` The
 scanned manifest marks the file with `astc: true`.
 
-**Atlas pages (F275).** `astcAtlas` of a bundle compresses its `main` pages whole. The KTX2 of a page is made from the
-composed page, not from its WebP, with the layout as it is; the manifest page gets `astc: { path, mb, width, height }`
-(`mb` the block MB, the size the page's own). A device with ASTC loads the KTX2 and cuts every frame from it; any other
-device, or a KTX2 that does not load (one warning), uses the WebP. The unload frees the page, and `usage()` and the
-budget count its block MB. The pack compares every frame with what the WebP shows and warns, never stops:
+**Atlas pages (F275).** `astcAtlas` of a bundle compresses its `main` textures. They are laid out in cells: a frame with
+its 1 px ring, rounded up to whole 4×4 blocks and filled with the frame's nearest pixel, side by side on pages of at most
+2048 px. The blocks of a frame then depend on the frame alone, so excepting a picture changes no other one. The WebP of
+such a page has the same layout; a plain page and a bundle without the option keep the plain one. The KTX2 is made from
+the composed page, not from its WebP; the manifest page gets `astc: { path, mb, width, height }` (`mb` the block MB). A
+device with ASTC loads the KTX2 and cuts every frame from it; any other device, or a KTX2 that does not load (one
+warning), uses the WebP. The unload frees the page, and `usage()` and the budget count its block MB. `--no-astc` packs
+the bundle as if the option were absent. The pack compares every frame with what the WebP of the plain layout shows of it
+and warns, never stops:
 
 ```
 "album/main-0" as ASTC: 4 frames are worse than its WebP by more than 0.97.
@@ -941,9 +945,11 @@ budget count its block MB. The pack compares every frame with what the WebP show
   To keep one plain, add it to astcAtlas.except of "album".
 ```
 
-`moku-game astc [--astc-edge n]` prints one row per main page of the game (MB, MB as ASTC, frames, worse frames, the
-worst edge, whether it passes, whether `astcAtlas` is on) and, for a page that does not pass, an `except` of its worse frames. Excepting a picture lays the
-page out again, so other frames may then be over the limit. It writes no pack. `--astc-try` compresses pages of a debug build without touching the game.
+`moku-game astc [--astc-edge n]` prints one row per main page of the game (MB, MB as ASTC, compressed pages, frames, worse
+frames, the worst edge, whether it passes, whether `astcAtlas` is on) and, for a page that does not pass, the `except` of
+its worse frames that makes it pass. It writes no pack. `--astc-try` compresses pages of a debug build without touching
+the game: the frames of each named page in cells of their own, the first page under the old id, the next ones `<id>.1` and
+so on. `astcAtlas` lays the whole bundle out at once, so it may need fewer pages.
 
 **The encoder.** The pack needs ARM astcenc
 ([releases](https://github.com/ARM-software/astc-encoder/releases), not an npm package) on `PATH`: the first of

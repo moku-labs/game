@@ -132,6 +132,7 @@ describe("runCli and --astc-try", () => {
         id: "ui/main-0",
         taken: true,
         rgbaMb: 15.805,
+        pages: 2,
         mb: 3.953,
         excess: 1.042,
         frames: 92,
@@ -142,6 +143,7 @@ describe("runCli and --astc-try", () => {
         id: "ui/main-1",
         taken: true,
         rgbaMb: 15.844,
+        pages: 1,
         mb: 3.961,
         excess: 0.56,
         frames: 50,
@@ -152,6 +154,7 @@ describe("runCli and --astc-try", () => {
         id: "vitrine/main-0",
         taken: false,
         rgbaMb: 5.7,
+        pages: 1,
         mb: 1.4,
         excess: 2,
         frames: 41,
@@ -191,6 +194,7 @@ const page = (worse: number): NonNullable<PackResult["astcAtlas"]>[number] => ({
   id: "ui/main-0",
   taken: true,
   rgbaMb: 8,
+  pages: 1,
   mb: 2,
   frames: 40,
   excess: worse === 0 ? 0.4 : 2.02,
@@ -263,11 +267,11 @@ describe("runCli and --astc-report", () => {
       [true, { pages: "passing", edge: 0.97 }]
     ]);
     expect(lines).toEqual([
-      "info page                 MB  as ASTC  frames  worse  worst edge  passes  astcAtlas",
-      "info ui/main-1        15.844    3.961      50      0       +0.56     yes          -",
-      "info ui/main-0             8        2      40      1       +1.04      no          -",
+      "info page                 MB  as ASTC  pages  frames  worse  worst edge  passes  astcAtlas",
+      "info ui/main-1        15.844    3.961      1      50      0       +0.56     yes          -",
+      "info ui/main-0             8        2      1      40      1       +1.04      no          -",
       'info   except: ["art/card.png"]',
-      "info visitors/main-0   6.341    1.588      42      0       +0.00     yes         on"
+      "info visitors/main-0   6.341    1.588      1      42      0       +0.00     yes         on"
     ]);
   });
 

@@ -177,9 +177,16 @@ function pageOf(result: PackResult, id: string): AtlasPage {
   return page;
 }
 
+const frames = (result: PackResult) =>
+  (result.manifest.bundles.ui?.files ?? []).map(({ atlas, ...file }) => ({
+    ...file,
+    page: atlas?.page,
+    size: [atlas?.width, atlas?.height]
+  }));
+
 describe("--astc-try with a named page", () => {
-  // Bug caught: the try moves frames, re-encodes the WebP or touches the fx page, and the trial compares two layouts.
-  it("writes a KTX2 beside the WebP and changes nothing else of the pack", async () => {
+  // Bug caught: the try changes a page it does not name, or leaves the plain page of the one it names behind.
+  it("writes the named page in cells with a KTX2, and changes no other file", async () => {
     const root = await game();
     const plain = await packOf(root);
     const tried = await packOf(root, {
@@ -189,17 +196,20 @@ describe("--astc-try with a named page", () => {
     const page = pageOf(tried, "ui/main-0");
     const before = await filesOf(plain.out);
     const after = await filesOf(tried.out);
-    const ktx2 = page.astc?.path ?? "";
+    const fx = pageOf(plain, "ui/fx-0").path;
 
-    expect(ktx2).toMatch(/^ui\/main-0-[0-9a-f]{10}\.ktx2$/);
-    expect([...after.keys()].filter(name => !before.has(name))).toEqual([ktx2]);
-    for (const [name, bytes] of before) expect(after.get(name)).toBe(bytes);
+    expect(page.astc?.path).toMatch(/^ui\/main-0-[0-9a-f]{10}\.ktx2$/);
+    expect([...after.keys()].toSorted()).toEqual([fx, page.path, page.astc?.path].toSorted());
+    expect(after.get(fx)).toBe(before.get(fx));
+    expect([page.width % 4, page.height % 4]).toEqual([0, 0]);
 
-    const stripped = structuredClone(tried.manifest);
-
-    for (const entry of stripped.bundles.ui?.pages ?? []) delete entry.astc;
-
-    expect(stripped).toEqual(plain.manifest);
+    // Every picture answers as before, from a page of the same id; only its place moved.
+    expect(frames(tried)).toEqual(frames(plain));
+    expect(
+      tried.manifest.bundles.ui?.files
+        .filter(file => file.atlas?.page === "ui/main-0")
+        .every(file => (file.atlas?.x ?? 0) % 4 === 1 && (file.atlas?.y ?? 0) % 4 === 1)
+    ).toBe(true);
   });
 
   it("without the option writes no KTX2 and no astc, and never asks an encoder", async () => {
@@ -213,7 +223,7 @@ describe("--astc-try with a named page", () => {
   });
 
   // Bug caught: the KTX2 is made from the lossy WebP, not padded, or with straight alpha.
-  it("encodes the composed page, padded to blocks and premultiplied, and names its block MB", async () => {
+  it("encodes the composed page, premultiplied, and names its block MB", async () => {
     const encoder = fakeEncoder();
     const tried = await packOf(await game(), {
       astcTry: { pages: ["ui/main-0"], edge: 0.97 },
@@ -225,8 +235,7 @@ describe("--astc-try with a named page", () => {
       new Uint8Array(await readFile(path.join(tried.out, page.astc?.path ?? "")))
     );
 
-    expect(level?.width).toBe(Math.ceil(page.width / 4) * 4);
-    expect(level?.height).toBe(Math.ceil(page.height / 4) * 4);
+    expect([level?.width, level?.height]).toEqual([page.width, page.height]);
     expect([file.width, file.height]).toEqual([level?.width, level?.height]);
     expect(page.astc).toMatchObject({ width: page.width, height: page.height });
     expect(page.astc?.mb).toBeCloseTo(((level?.width ?? 0) * (level?.height ?? 0)) / 1_048_576, 3);
@@ -251,6 +260,48 @@ describe("--astc-try with a named page", () => {
     }
 
     expect(above).toBe(0);
+  });
+
+  // Bug caught: the second page of a split shares the id of the first, and its frames are cut from the wrong one.
+  it("gives a page that takes two in cells the ids ui/main-0 and ui/main-0.1", async () => {
+    const tree: Record<string, Uint8Array> = {};
+
+    // 22 strips of 1010×183 fill one plain page (11 rows of 185); in cells a row is 188 high, and ten fit.
+    for (let at = 0; at < 22; at += 1) {
+      tree[`features/ui/assets/strip-${at}.png`] = new Uint8Array(
+        await sharp({
+          create: {
+            width: 1010,
+            height: 183,
+            channels: 4,
+            background: { r: at * 11, g: 80, b: 40, alpha: 1 }
+          }
+        })
+          .png()
+          .toBuffer()
+      );
+    }
+
+    const root = await makeTree(tree);
+
+    folders.push(root);
+
+    const plain = await packOf(root);
+    const tried = await packOf(root, {
+      astcTry: { pages: ["ui/main-0"], edge: 0.97 },
+      astcEncoder: fakeEncoder()
+    });
+    const pages = tried.manifest.bundles.ui?.pages ?? [];
+    const count = (id: string): number =>
+      (tried.manifest.bundles.ui?.files ?? []).filter(file => file.atlas?.page === id).length;
+
+    expect(plain.pages).toBe(1);
+    expect(pages.map(page => [page.id, page.astc !== undefined])).toEqual([
+      ["ui/main-0", true],
+      ["ui/main-0.1", true]
+    ]);
+    expect([count("ui/main-0"), count("ui/main-0.1")]).toEqual([20, 2]);
+    expect(tried.astcTry).toMatchObject([{ id: "ui/main-0", pages: 2, frames: 22 }]);
   });
 
   // Bug caught: the limit forbids a named page, which the plan says it never does.

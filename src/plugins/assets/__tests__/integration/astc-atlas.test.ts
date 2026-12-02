@@ -112,7 +112,9 @@ type Packed = PackResult & { out: string; scanned: Manifest };
 
 async function packOf(
   root: string,
-  options: Partial<Pick<PackOptions, "astc" | "astcEncoder" | "density" | "dry" | "astcTry">> = {}
+  options: Partial<
+    Pick<PackOptions, "astc" | "astcEncoder" | "density" | "dry" | "astcTry" | "cache">
+  > = {}
 ): Promise<Packed> {
   const { manifest } = await scanOf(root);
   const out = await temp();
@@ -173,6 +175,16 @@ describe("the scan of astcAtlas", () => {
     expect(bundles.map.b?.astcAtlas).toBe(true);
   });
 });
+
+const numbers = async (options: string): Promise<Map<string, string>> => {
+  const packed = await packOf(await game(options), { astcEncoder: fakeEncoder(40) });
+
+  return new Map(
+    (packed.astcAtlas ?? []).flatMap(page =>
+      page.worst.map(frame => [frame.key, `${frame.webp} ${frame.astc}`] as const)
+    )
+  );
+};
 
 describe("the pack of astcAtlas", () => {
   // Bug caught: fx, a font page, a sound or a loose picture is compressed with the pages.
@@ -240,13 +252,26 @@ describe("the pack of astcAtlas", () => {
     expect(pageOf(packed.manifest, "ui.kit.star-1#large", "ui@large")).toBe("ui@large/plain-0");
   });
 
-  it("with --no-astc writes no KTX2 and the same frames", async () => {
-    const root = await game(', astcAtlas: { except: ["kit/**"] }');
-    const on = await packOf(root, { astcEncoder: fakeEncoder() });
-    const off = await packOf(root, { astc: false });
+  // Bug caught: a web deploy without ASTC pays for the cells and the plain page.
+  it("with --no-astc packs as if the option were absent, byte for byte", async () => {
+    const off = await packOf(await game(', astcAtlas: { except: ["kit/**"] }'), { astc: false });
+    const without = await packOf(await game(""), { astc: false });
 
-    expect(pagesOf(off.manifest).map(([, astc]) => astc)).toEqual([false, false, false]);
-    expect(off.manifest.bundles.ui?.files).toEqual(on.manifest.bundles.ui?.files);
+    expect(off.manifest).toEqual(without.manifest);
+    expect(await readdir(off.out, { recursive: true })).toEqual(
+      await readdir(without.out, { recursive: true })
+    );
+  });
+
+  // Bug caught: excepting a picture moves the limit of those that stay: the WebP they are compared with is laid out
+  // again, or their blocks are.
+  it("gives every other frame the same numbers, whatever is excepted", async () => {
+    const all = await numbers(", astcAtlas: true");
+    const some = await numbers(', astcAtlas: { except: ["kit/**"] }');
+
+    expect([...all.keys()].toSorted()).toEqual(["ui.a", "ui.b", "ui.kit.star-1", "ui.kit.star-2"]);
+    expect([...some.keys()].toSorted()).toEqual(["ui.a", "ui.b"]);
+    for (const [key, value] of some) expect(value).toBe(all.get(key));
   });
 
   it("needs astcenc, and names the bundle", async () => {
@@ -281,6 +306,18 @@ describe("the pack of astcAtlas", () => {
     expect(checkPacked(packed.scanned, packed.manifest, false)).toEqual([
       'the page "ui/main-0" carries astc, but the pack runs with --no-astc.'
     ]);
+  });
+
+  // Bug caught: the plain pages made for the comparison are counted as pages replayed, or the compressed ones are not.
+  it("counts the pages replayed from the cache: every page of a second pack", async () => {
+    const root = await game(', astcAtlas: { except: ["kit/**"] }');
+    const options = { astcEncoder: fakeEncoder(), cache: await temp() };
+    const first = await packOf(root, options);
+    const second = await packOf(root, options);
+
+    expect([first.cacheHits, first.pages]).toEqual([0, 3]);
+    expect([second.cacheHits, second.pages]).toEqual([3, 3]);
+    expect(second.manifest).toEqual(first.manifest);
   });
 
   // Bug caught: the report of moku-game astc replaces the pack of the game.

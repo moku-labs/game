@@ -532,7 +532,8 @@ export type BundleSpec = {
    * Compresses the bundle's main atlas pages: each also ships as ASTC 4×4 (a quarter of the memory on a phone), cut
    * into the same frames; a device without ASTC loads its WebP. `except` lists globs relative to `assets/` whose
    * pictures stay on a plain page. fx pages, fonts and loose pictures are never compressed. The bundle's `@large`
-   * follows it. Packing needs ARM astcenc (or `--no-astc`); `moku-game astc` shows which pages are worth it.
+   * follows it. Packing needs ARM astcenc (with `--no-astc` the bundle packs
+   * as if the option were absent); `moku-game astc` shows which pages are worth it.
    *
    * @example
    * ```ts
