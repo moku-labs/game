@@ -126,6 +126,36 @@ describe("unload", () => {
     expect(mock.ctx.state.records.get("board")?.status).toBe("idle");
   });
 
+  it("says once that a view still draws the bundle it unloads, and the views asking again add no warning per key (F250)", async () => {
+    const mock = createMockAssets({ manifest });
+
+    await mock.start();
+    await mock.api.load("board");
+    mock.renderer.drawn.add("board.cell");
+    mock.renderer.drawn.add("board.item");
+    mock.api.unload("board");
+    // The views that drew it ask again in the next frame: the bundle loads back.
+    lookupTexture(mock.assetsCtx, "board.cell");
+    lookupTexture(mock.assetsCtx, "board.item");
+
+    // Bug: the unload said nothing, and each drawn key logged "not loaded yet" on its own (12 lines on the ward).
+    expect(mock.log.warn).toHaveBeenCalledTimes(1);
+    expect(mock.log.warn).toHaveBeenCalledWith(
+      "assets: a view still draws the unloaded bundle; it loads again",
+      { bundle: "board" }
+    );
+  });
+
+  it("unloads a bundle no view draws without a word", async () => {
+    const mock = createMockAssets({ manifest });
+
+    await mock.start();
+    await mock.api.load("board");
+    mock.api.unload("board");
+
+    expect(mock.log.warn).not.toHaveBeenCalled();
+  });
+
   it("does nothing while headless", async () => {
     const mock = createMockAssets({ manifest, io: undefined });
 
@@ -573,6 +603,32 @@ describe("a leave bundle drawn when its release comes (F246)", () => {
     );
 
     mock.renderer.drawn.clear();
+    mock.world.sync();
+
+    expect(mock.api.isLoaded("board.chains")).toBe(false);
+    expect(mock.ctx.state.leftDrawn).toEqual([]);
+  });
+
+  // Bug (F250): the shop closed, its open view went, and the retry unloaded its bundles while the shop's warm record
+  // waited for the close motion; the warm view built a moment later loaded them back, and every open uploaded them.
+  it("keeps a dropped bundle nothing draws while a warm record waits to be built, and lets it go after (F250)", async () => {
+    const mock = createMockAssets({ manifest: leaving(manifest, "board.chains") });
+
+    mock.connect();
+    await mock.start();
+    await mock.api.load("board.chains");
+    mock.api.sceneBundles(["board.chains"]);
+    mock.api.sceneBundles(["board"]);
+    mock.renderer.drawn.add("board.chain");
+    mock.world.sync();
+    mock.renderer.drawn.clear();
+    mock.world.waiting = true;
+    mock.world.sync();
+
+    expect(mock.api.isLoaded("board.chains")).toBe(true);
+    expect(mock.ctx.state.leftDrawn).toEqual(["board.chains"]);
+
+    mock.world.waiting = false;
     mock.world.sync();
 
     expect(mock.api.isLoaded("board.chains")).toBe(false);

@@ -456,11 +456,16 @@ function sceneLeftStack(ctx: AssetsCtx, name: string): ReadonlySet<string> {
 /**
  * Asks again for every dropped bundle a view drew at its release: one that went another way or is held again is
  * forgotten, one still drawn stays, and one nothing draws any more is unloaded with the reason `"leave"`. A bundle
- * leaves the list by a swap with the last, so nothing is built (F246).
+ * leaves the list by a swap with the last, so nothing is built (F246). While a warm record waits under a motion
+ * (`world.projection.waiting()`) nothing on the list goes: the view it builds next may draw it (F250).
  *
  * @param ctx - Domain context of the plugin.
  */
 function retryLeftDrawn(ctx: AssetsCtx): void {
+  // The warm view of a window that just closed is built once its close motion ends: no view draws its bundles in
+  // between, and a release here would make that view load them back.
+  if (ctx.deps.world.projection.waiting()) return;
+
   const list = ctx.state.leftDrawn;
   let index = 0;
 

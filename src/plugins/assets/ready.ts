@@ -322,8 +322,11 @@ export function answerReady(ctx: AssetsCtx, bundles: readonly string[], live = t
 
   const ask = beginAsk(ctx);
 
-  // Nothing missing, the warm still runs: rest until it ends.
+  // Nothing missing, the warm still runs: rest until it ends. The node rests on this ask: what it named stays held
+  // through that rest, as a missing one does, or the release of the rest takes a bundle the next node loads back (F250).
   if (missing.length === 0) {
+    for (const name of bundles) state.readyWaiting.set(name, 0);
+
     waitForWarm(state, ask);
 
     return false;
