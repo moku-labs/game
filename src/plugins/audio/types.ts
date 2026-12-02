@@ -73,6 +73,17 @@ export type MusicDescriptor<Asset extends string> = (
 ) => Descriptor<void>;
 
 /**
+ * `cue` bound to the audio asset keys of one game. `defineGame` returns it through `audioFor`;
+ * the loose export accepts any string. The descriptor decodes the track ahead and plays nothing.
+ *
+ * @example
+ * ```ts
+ * const gameCue: CueDescriptor<"board.theme"> = cue;
+ * ```
+ */
+export type CueDescriptor<Asset extends string> = (key: Asset) => Descriptor<void>;
+
+/**
  * Reads the player's volume choice out of the committed player state. Every bus it names is
  * applied; the ones it leaves out keep the value they had.
  *
@@ -346,7 +357,7 @@ export type State = {
   renewal: (() => void) | undefined;
   /** The token of the renewal that runs; a stop or a newer renewal replaces it, and the old one makes nothing. */
   renewing: object | undefined;
-  /** The removers of the three fx handlers. */
+  /** The removers of the four fx handlers. */
   removers: Array<() => void>;
   /** The `navigator.audioSession` that took `config.session`; `stop` writes `"auto"` back to it. */
   session: AudioSessionLike | undefined;

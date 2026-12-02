@@ -281,7 +281,8 @@ export async function finishNode(
  * @param safe - Whether the loop is already recovering.
  * @param edge - The barrier flag of the node that produced it and the moment the edge is taken.
  * @param edge.barrier - True when the node the result belongs to is a barrier node.
- * @param edge.now - The moment the node was entered, journalled with the edge.
+ * @param edge.now - The moment journalled with the edge: the node's own `now`, read after its
+ *   `onEnter` stages, or the clock's moment for an edge no node ran.
  * @returns Always `"continue"`.
  */
 export function applyResult(

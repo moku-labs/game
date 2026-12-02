@@ -1360,6 +1360,16 @@ describe("schedule", () => {
     expect(schedule(undefined).payload).toEqual({});
   });
 
+  // Bug (F263): a cancel had to be written `schedule(undefined)`; with no argument it is the same plain descriptor,
+  // with no `moment` key at all.
+  it("cancels with no argument and leaves the moment key out", () => {
+    const descriptor = schedule();
+
+    expect(descriptor.kind).toBe("schedule");
+    expect(descriptor.payload).toEqual({});
+    expect(Object.keys(descriptor.payload ?? {})).toEqual([]);
+  });
+
   it("never asks for an answer", () => {
     expect(schedule(1000).answers).toBeUndefined();
   });

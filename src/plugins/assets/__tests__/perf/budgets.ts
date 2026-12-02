@@ -30,5 +30,8 @@ export const BUDGET = {
   // F202: the system `assets.ready` with no `ready` waiting for a warm view: one field read. New.
   readyRest: 0,
   // F202: the same while a `ready` waits for a build under its cap: `left()`, a clock read and a subtraction. New.
-  readyWaiting: 0
+  readyWaiting: 0,
+  // F258: the same while a `ready` waits at rest for the pipeline warm-up: `left()`, `waiting()` and `warming()`, no
+  // clock read. New.
+  readyWarming: 0
 } as const;

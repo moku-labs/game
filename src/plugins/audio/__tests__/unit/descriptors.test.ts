@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { audioFor, music } from "../../descriptors";
+import { audioFor, cue, music } from "../../descriptors";
 
 describe("music", () => {
   it("builds a cosmetic descriptor of kind music with the key", () => {
@@ -49,6 +49,11 @@ describe("audioFor", () => {
 
     expect(kit.music).toBe(music);
     expect(kit.music("board.theme").kind).toBe("music");
+  });
+
+  it("hands back the cue too, so a game's defineGame kit carries it", () => {
+    // Bug caught: audioFor without `cue` leaves `defineGame().cue` undefined for a game.
+    expect(audioFor<"board.theme">().cue).toBe(cue);
   });
 
   it("hands the plugin config the game's own volumes reader, so its buses apply", () => {

@@ -43,7 +43,8 @@ describe("renderer api", () => {
       "leave",
       "loopsHeld",
       "renderPasses",
-      "textures"
+      "textures",
+      "warming"
     ]);
     expect(Object.keys(mock.api.sync.leave).toSorted()).toEqual([
       "body",
@@ -67,6 +68,7 @@ describe("renderer api", () => {
     expect(Object.keys(mock.api.sync.displays)).toEqual(["provide"]);
     expect(Object.keys(mock.api.sync.filters).toSorted()).toEqual([
       "area",
+      "expect",
       "onUnserved",
       "set",
       "warm"

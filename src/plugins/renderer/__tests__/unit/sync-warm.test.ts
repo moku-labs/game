@@ -1,5 +1,6 @@
 import * as pixi from "pixi.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { stopWarm } from "../../sync/warm";
 import type { Config, PixiContainer, PixiFilter } from "../../types";
 import { createMockRenderer, type MockRenderer } from "../mock-renderer";
 import { quadOfFilter } from "../quad-harness";
@@ -825,5 +826,166 @@ describe("the end of a warm-up run", () => {
     warmed.frames(3);
 
     expect(heard).toEqual([24]);
+  });
+});
+
+/**
+ * The counts of the warm-up run of a renderer: draws made, draws queued, hand-over tokens open.
+ *
+ * @param warmed - The running renderer.
+ * @returns `[done, total, expected]`.
+ */
+function countsOf(warmed: Warmed): [number, number, number] {
+  const { warm } = warmed.mock.ctx.state.sync;
+
+  return [warm.done, warm.total, warm.expected];
+}
+
+describe("the counts of a warm-up run (F258)", () => {
+  // Bug: a bar that never fills, or `ready` that waits for draws nobody queued: an entry kind left out of `total`.
+  it("counts every queued draw in total: the content, the text, a filter and the two draws of its quad", async () => {
+    const warmed = await startWarm();
+
+    expect(countsOf(warmed)).toEqual([0, 24, 0]);
+
+    installFont(warmed);
+    expect(countsOf(warmed)).toEqual([0, 28, 0]);
+
+    warmed.mock.api.sync.filters.warm(new pixi.AlphaFilter());
+    expect(countsOf(warmed)).toEqual([0, 32, 0]);
+
+    warmed.mock.api.sync.filters.warm(new pixi.AlphaFilter(), quadOfFilter("kind.quad"));
+    expect(countsOf(warmed)).toEqual([0, 38, 0]);
+  });
+
+  // Bug: the plain draw that rides along with its quad is not counted, and `done` never reaches `total`.
+  it("steps done per draw taken off the queue, the plain draw of a quad in the same frame", async () => {
+    const { warmed, content } = await handed();
+
+    expect(countsOf(warmed)).toEqual([content, content + 6, 0]);
+
+    warmed.frames(4);
+    expect(countsOf(warmed)).toEqual([content + 4, content + 6, 0]);
+
+    warmed.frame();
+    expect(countsOf(warmed)).toEqual([content + 6, content + 6, 0]);
+    expect(warmed.mock.api.sync.warming()).toBe(false);
+  });
+
+  // Bug: `ready` posts between the content probes and effects' hand-over; or a double release closes a second token.
+  it("warming() stays true while an expect() token is open after the last probe; a release closes one token once", async () => {
+    const warmed = await startWarm({ config: { warm: 8 } });
+
+    warmed.frames(3);
+    expect(countsOf(warmed)).toEqual([24, 24, 0]);
+    expect(warmed.mock.api.sync.warming()).toBe(false);
+
+    const first = warmed.mock.api.sync.filters.expect();
+    const second = warmed.mock.api.sync.filters.expect();
+
+    expect(warmed.mock.api.sync.warming()).toBe(true);
+
+    first();
+    first();
+    expect(countsOf(warmed)).toEqual([24, 24, 1]);
+    expect(warmed.mock.api.sync.warming()).toBe(true);
+
+    second();
+    second();
+    expect(countsOf(warmed)).toEqual([24, 24, 0]);
+    expect(warmed.mock.api.sync.warming()).toBe(false);
+  });
+
+  // Bug: `ready` waits for ever on a renderer that warms nothing.
+  it("with warm: 0, warming() is false and expect() counts nothing", async () => {
+    const warmed = await startWarm({ config: { warm: 0 } });
+    const handedOver = warmed.mock.api.sync.filters.expect();
+
+    expect(warmed.mock.api.sync.warming()).toBe(false);
+    expect(countsOf(warmed)).toEqual([0, 0, 0]);
+
+    handedOver();
+    expect(countsOf(warmed)).toEqual([0, 0, 0]);
+  });
+
+  // Bug: a run that ended on a throw leaves `done < total`, and `ready` waits for draws that will never be made.
+  it("a probe whose render throws sets done to total", async () => {
+    const warmed = await startWarm({ config: { warm: 8 } });
+    const broken = new pixi.AlphaFilter();
+
+    warmed.stage.last().renderer.watchers.push(call => {
+      const top = call.container.children[0];
+
+      if (top !== undefined && holdsFilter(top, broken)) throw new Error("no pipeline");
+    });
+    warmed.mock.api.sync.filters.warm(broken).catch(() => undefined);
+    warmed.mock.api.sync.filters.warm(new pixi.AlphaFilter()).catch(() => undefined);
+    warmed.frames(4);
+
+    expect(countsOf(warmed)).toEqual([32, 32, 0]);
+    expect(warmed.mock.api.sync.warming()).toBe(false);
+  });
+
+  // Bug: the new device of a restore reports the old run's numbers, so its probes are never waited for.
+  it("a restore starts new counters", async () => {
+    const warmed = await startWarm({ config: { warm: 8 } });
+
+    warmed.mock.api.sync.filters.warm(new pixi.AlphaFilter());
+    warmed.frames(4);
+    expect(countsOf(warmed)).toEqual([28, 28, 0]);
+
+    warmed.mock.modules.sync.forget();
+    warmed.mock.modules.sync.rebuildAll();
+
+    expect(countsOf(warmed)).toEqual([0, 28, 0]);
+    expect(warmed.mock.api.sync.warming()).toBe(true);
+  });
+
+  // Bug: effects releases its token after the renderer stopped and started again, and closes the new run's token.
+  it("stopWarm empties the counts, and a token released after it is a no-op", async () => {
+    const warmed = await startWarm({ config: { warm: 8 } });
+    const stale = warmed.mock.api.sync.filters.expect();
+    const { warm } = warmed.mock.ctx.state.sync;
+    const generation = warm.generation;
+
+    warmed.frame();
+    warm.late.add("sprite|null");
+    stopWarm(warmed.mock.ctx.state.sync);
+
+    expect(countsOf(warmed)).toEqual([0, 0, 0]);
+    expect([warm.sentDone, warm.sentTotal, warm.building, warm.late.size]).toEqual([
+      -1,
+      -1,
+      false,
+      0
+    ]);
+    expect(warm.generation).toBe(generation + 1);
+
+    warmed.mock.modules.sync.forget();
+    warmed.mock.modules.sync.rebuildAll();
+
+    const current = warmed.mock.api.sync.filters.expect();
+
+    stale();
+    expect(warm.expected).toBe(1);
+
+    current();
+    expect(warm.expected).toBe(0);
+  });
+
+  // Bug: a font installed after the run ended is drawn but never waited for.
+  it("a font installed after the run ended adds its probes: total grows and warming() is true again", async () => {
+    const warmed = await startWarm({ config: { warm: 8 } });
+
+    warmed.frames(3);
+    expect(warmed.mock.api.sync.warming()).toBe(false);
+
+    installFont(warmed);
+    expect(countsOf(warmed)).toEqual([24, 28, 0]);
+    expect(warmed.mock.api.sync.warming()).toBe(true);
+
+    warmed.frame();
+    expect(countsOf(warmed)).toEqual([28, 28, 0]);
+    expect(warmed.mock.api.sync.warming()).toBe(false);
   });
 });
