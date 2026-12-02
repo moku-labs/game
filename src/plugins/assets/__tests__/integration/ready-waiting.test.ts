@@ -130,31 +130,21 @@ async function startGame() {
   return { app, frames };
 }
 
-describe("assets integration: ready waits for a waiting warm record (F268)", () => {
-  // Bug: `ready` answers true while the window's record waits behind the dim's fade-in (`left()` is infinite): the
-  // flow moves on and the window opens before its view is built (the ladder's first frame had its timer at alpha 0).
-  it("rests on wait while the record waits under the motion, and opens only on a built view", async () => {
+describe("assets integration: a waiting warm record does not hold ready (F272)", () => {
+  // Bug (F272, 0.15.204–0.15.207): `ready` waited for any warm record held under any owned motion. A sheet's or the
+  // loader's record waits behind a ring's pulse that has nothing to do with the switch: every `ready` then waited the
+  // 400 ms cap, and the memory showed at ~690 ms after the board's way back instead of 320 ms.
+  it("goes on at once while an unrelated record waits under a motion", async () => {
     const { app, frames } = await startGame();
-    const pages = (): number => [...app.world.ecs.query(Page)].length;
 
     // The frame that finds the record held behind the motion.
     await frames(1);
 
     expect(app.world.projection.waiting()).toBe(true);
     expect(app.flow.gate.answer({ intent: "open" })).toBe(true);
-    await frames(2);
+    await frames(1);
 
     expect(app.world.projection.waiting()).toBe(true);
-    expect(app.flow.state().path).toBe("wait");
-    expect(pages()).toBe(0);
-
-    // The fade-in ends, the record builds, and only then does the node go on.
-    for (let frame = 0; frame < 40 && app.flow.state().path === "wait"; frame += 1) {
-      await frames(1);
-    }
-
     expect(app.flow.state().path).toBe("opened");
-    expect(app.world.projection.waiting()).toBe(false);
-    expect(pages()).toBe(1);
   });
 });

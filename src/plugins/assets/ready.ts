@@ -2,8 +2,8 @@
  * @file assets plugin — a bundle ready to show. `warm` loads a bundle and puts its textures on the
  * GPU before a scene shows them (F60): on a Galaxy A26 the frame that showed 6 cold textures took
  * 55 ms, 8 ms once they were uploaded before. The `ready` effect lets a node rest on that work and
- * stay answerable (F52). A `ready` also waits for the warm view the world builds aside (F202), for a warm
- * record that waits under an owned motion (F268) and for the renderer's pipeline warm-up (F258): the
+ * stay answerable (F52). A `ready` also waits for the warm view the world builds aside (F202) and for
+ * the renderer's pipeline warm-up (F258), not for a warm record that waits under an owned motion (F272): the
  * system `assets.ready` posts it once those ended, reading one field a frame at rest. Otherwise
  * nothing here is on the frame path: one promise per bundle, and the inbox event is posted from a
  * promise.
@@ -138,7 +138,7 @@ export function ageReadyWaiting(state: State): void {
 }
 
 /**
- * The longest a `ready` waits for a build in work (F202) or a waiting warm record (F268) once its bundles settled, in
+ * The longest a `ready` waits for a build in work (F202) once its bundles settled, in
  * game-clock ms: then it posts anyway, so a build that never ends never holds a window. The cap applies only while the
  * view does not rest, whatever `renderer.sync.warming()` says (the probes are paused during a build, so the warm-up
  * cannot end then). Once the view rests, the wait for the warm-up has no cap: it always ends (drawn, failed, stopped).
@@ -146,16 +146,15 @@ export function ageReadyWaiting(state: State): void {
 export const READY_WARM_CAP_MS = 400;
 
 /**
- * Tells whether the warm view is at rest: no build in work (`world.projection.left()` is infinite) and no warm record
- * waiting under an owned motion (`world.projection.waiting()`, F268).
+ * Tells whether the warm view is at rest: no build in work (`world.projection.left()` is infinite). A warm record
+ * waiting under an owned motion (`world.projection.waiting()`) is not waited for (F272): it can be any window's, held
+ * behind any motion (a sheet's behind a ring's pulse), and nothing tells the one the next step shows from the others.
  *
  * @param ctx - Domain context of the plugin.
- * @returns True when nothing is built or waits to be built.
+ * @returns True when nothing is built.
  */
 function viewRests(ctx: AssetsCtx): boolean {
-  const projection = ctx.deps.world.projection;
-
-  return projection.left() === Number.POSITIVE_INFINITY && !projection.waiting();
+  return ctx.deps.world.projection.left() === Number.POSITIVE_INFINITY;
 }
 
 /**
@@ -286,8 +285,8 @@ export function stepReady(
  * `load` effect does. Every bundle there, no warm view in work and no pipeline warm-up running: `true`, and
  * nothing is posted. Otherwise it starts the warm of each bundle that is not there, answers `false`, and posts
  * `{ type: "ready" }` into `flow.inbox` once all of them settled and, in live mode, the warm view in
- * work is built (F202: the open view of a gated window, built under its dim, or a record that waits under an owned
- * motion, F268; at most `READY_WARM_CAP_MS` later, see `stepReady`) and the renderer's pipeline warm-up ended (F258,
+ * work is built (F202: the open view of a gated window, built under its dim;
+ * at most `READY_WARM_CAP_MS` later, see `stepReady`) and the renderer's pipeline warm-up ended (F258,
  * with no cap once the view rests; `ready([])` waits for these alone), for the rest this ask leads to only (F204,
  * `settleAsk`): a `ready` nobody rests on would end the next wait at once. The posting does not
  * wait on the node's signal: the warm is shared work. A bundle it answers `false` for
@@ -323,8 +322,11 @@ export function answerReady(ctx: AssetsCtx, bundles: readonly string[], live = t
 
   const ask = beginAsk(ctx);
 
-  // Nothing missing, the warm still runs: rest until it ends.
+  // Nothing missing, the warm still runs: rest until it ends. The node rests on this ask: what it named stays held
+  // through that rest, as a missing one does, or the release of the rest takes a bundle the next node loads back (F250).
   if (missing.length === 0) {
+    for (const name of bundles) state.readyWaiting.set(name, 0);
+
     waitForWarm(state, ask);
 
     return false;

@@ -111,12 +111,32 @@ function dropFont(ctx: TextCtx, key: string): void {
  */
 export function installFonts(ctx: TextCtx): void {
   let arrived = false;
+  const installed: string[] = [];
 
   for (const key of ctx.state.fontKeys) {
+    const before = ctx.state.installed.has(key);
+
     if (installFont(ctx, key)) arrived = true;
+    if (!before && ctx.state.installed.has(key)) installed.push(key);
   }
 
+  if (installed.length > 0) rebuildLabelsOf(ctx, installed);
   if (arrived) refresh(ctx);
+}
+
+/**
+ * Builds again the labels drawn with fonts the renderer just got (F269). A label built before its
+ * font holds a `BitmapText` Pixi laid out in a fallback face, and writing the same string into it
+ * rebuilds no glyph, so its label is marked and the generation moves: the next frame fills its
+ * container again in the real font. No label drawn with them moves nothing.
+ *
+ * @param ctx - Domain context of the text plugin.
+ * @param keys - The font keys installed in the renderer just now.
+ */
+function rebuildLabelsOf(ctx: TextCtx, keys: readonly string[]): void {
+  if (markDirty(ctx, text => drawsWith(ctx, text, keys)) === 0) return;
+
+  ctx.state.generation += 1;
 }
 
 /**

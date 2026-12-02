@@ -1823,14 +1823,15 @@ export type ProjectionApi = {
   /**
    * Whether a warm record is held back under a motion that owns its fields: the warm step read its item and does not
    * build it until no such motion runs (the dim's fade-in of a gated window, the tapped button's press tween). True
-   * from the frame the step passes the record over until it builds it, or the record is dropped. `assets` reads it so
-   * that `ready` does not answer before such a record is built (F268); `left()` stays infinite while it waits. Index
+   * from the frame the step passes the record over until it builds it, or the record is dropped. Any window's record
+   * counts, behind any such motion (a sheet's behind a ring's pulse): it tells that warm work is deferred, not which
+   * window the next step shows, so `ready` does not wait for it (F272). `left()` stays infinite while it waits. Index
    * loop over the warm records; allocates nothing.
    *
    * @returns True while any warm record waits for a motion to end.
    * @example
    * ```ts
-   * // assets' `ready` answers false while the ladder's warm record waits for the dim to fade in.
+   * // A plugin that defers its own work while a warm record waits for the dim to fade in.
    * const projection = ctx.require(worldPlugin).projection;
    * projection.waiting(); // true while the dim's fade-in holds the ladder's warm record
    * projection.waiting(); // false once the fade-in ended and the record was built

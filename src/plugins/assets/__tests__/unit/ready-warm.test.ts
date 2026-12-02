@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { NodeInfo } from "../../../flow/types";
 import { ready } from "../../bundles";
+import { createHandlers } from "../../handlers";
 import { READY_WARM_CAP_MS } from "../../ready";
-import { createMockAssets, graphOf, type MockAssets, manifestOf } from "./mock-assets";
+import { createMockAssets, graphOf, leaving, type MockAssets, manifestOf } from "./mock-assets";
 
 // ---------------------------------------------------------------------------
 // Unit (spec 33, slice F, F202, W5; F258, F268): the `ready` effect waits for the warm view the world builds aside. While
@@ -359,64 +360,22 @@ describe("the ready effect waits for the pipeline warm-up (F258)", () => {
   });
 });
 
-describe("the ready effect waits for a waiting warm record (F268)", () => {
-  // Bug (ladder): a gated window committed under the dim's fade-in leaves its record waiting: `left()` is infinite
-  // meanwhile, so `ready` answered true and the window opened before its view was built.
-  it("answers false while a record waits and posts once it was built", async () => {
+describe("a warm record waiting under a motion does not hold the ready effect (F272)", () => {
+  // Bug (F272, 0.15.204–0.15.207): `ready` read `waiting()`, which is true for any warm record held under any owned
+  // motion (a sheet's or the loader's, behind a ring's pulse). Every `ready` asked while something moved waited the
+  // 400 ms cap: the memory showed at ~690 ms instead of 320 ms after the board's way back.
+  it("answers true at once with its bundles there while an unrelated record waits", async () => {
     const mock = await started();
 
     await mock.api.warm("board");
     mock.world.waiting = true;
 
-    expect(askReady(mock)).toBe(false);
-
-    mock.world.sync(0);
-    mock.world.sync(16);
-
-    expect(mock.flow.posted).toEqual([]);
-
-    // The record builds: `left()` is finite for a frame, then infinite with nothing waiting.
-    mock.world.waiting = false;
-    mock.world.left = BUILDING;
-    mock.world.sync(32);
-
-    expect(mock.flow.posted).toEqual([]);
-
-    mock.world.left = Number.POSITIVE_INFINITY;
-    mock.world.sync(48);
-
-    expect(mock.flow.posted).toEqual([{ type: "ready" }]);
-  });
-
-  // Bug: a record that waits for good (an owned motion that never ends) holds the window shut.
-  it("posts at the cap while the record still waits, and the re-ask goes on", async () => {
-    const mock = await started();
-
-    await mock.api.warm("board");
-    mock.world.waiting = true;
-
-    expect(askReady(mock)).toBe(false);
-
-    mock.world.sync(1000);
-    mock.world.sync(1000 + READY_WARM_CAP_MS - 1);
-
-    expect(mock.flow.posted).toEqual([]);
-
-    mock.world.sync(1000 + READY_WARM_CAP_MS);
-
-    expect(mock.flow.posted).toEqual([{ type: "ready" }]);
     expect(askReady(mock)).toBe(true);
-
-    // The record builds: the waiver ends at rest, and the next ask waits again.
-    mock.world.waiting = false;
-    mock.world.sync(1000 + 2 * READY_WARM_CAP_MS);
-    mock.world.waiting = true;
-
-    expect(askReady(mock)).toBe(false);
+    expect(mock.flow.posted).toEqual([]);
   });
 
-  // Bug: the missing-bundle path posts when the bundles settle, without looking at the waiting record.
-  it("posts after the bundles loaded and the record was built", async () => {
+  // Bug: the missing-bundle path held its post until the waiting record was built, or the cap.
+  it("posts as soon as the bundles loaded while an unrelated record waits", async () => {
     const mock = await started();
 
     mock.io.control.gated = true;
@@ -428,13 +387,95 @@ describe("the ready effect waits for a waiting warm record (F268)", () => {
     mock.io.release(() => true);
     await tick();
 
+    expect(mock.flow.posted).toEqual([{ type: "ready" }]);
+  });
+
+  // Bug: a ready that waits for a build in work (`left()` finite) stops waiting for it once a record waits too.
+  it("still waits for a build in work and posts when it ends", async () => {
+    const mock = await started();
+
+    await mock.api.warm("board");
+    mock.world.waiting = true;
+    mock.world.left = BUILDING;
+
+    expect(askReady(mock)).toBe(false);
+
     mock.world.sync(0);
 
     expect(mock.flow.posted).toEqual([]);
 
-    mock.world.waiting = false;
+    mock.world.left = Number.POSITIVE_INFINITY;
     mock.world.sync(16);
 
     expect(mock.flow.posted).toEqual([{ type: "ready" }]);
+  });
+});
+
+describe("a ready that rests holds what it named through that rest (F250)", () => {
+  // Bug: the shop's gate asks ready for its board pictures, which are loaded, while its open view is built aside, so
+  // it rests on `wait`. The release of that rest found nothing holding them: once the shop's held pane stopped drawing
+  // them they went with the reason "leave", and the open loaded them back (A26: 11.68 MB uploaded at every open).
+  it("keeps a loaded leave bundle at the release of the rest its ready waits on, with no view drawing it", async () => {
+    const mock = createMockAssets({ manifest: leaving(manifest, "board") });
+
+    mock.connect();
+    await mock.start();
+    await mock.api.warm("board");
+    mock.world.left = BUILDING;
+
+    expect(askReady(mock)).toBe(false);
+
+    // The gate rests on `wait`: flow:rest, then the load stage of `wait`, which runs the release.
+    createHandlers(mock.ctx)["flow:rest"]({ path: "wait", checkpoint: false });
+    mock.flow.stack = [{ flow: "main", node: "wait", input: 0 }];
+    await mock.flow.enter[0]?.callback(WAIT, {
+      mode: "live",
+      signal: new AbortController().signal
+    });
+
+    expect(mock.api.isLoaded("board")).toBe(true);
+    expect(mock.emitted.filter(entry => entry.name === "assets:bundle-unloaded")).toEqual([]);
+  });
+
+  it("keeps it the same way while the ready waits for the pipeline warm-up with the view at rest (F258)", async () => {
+    const mock = createMockAssets({ manifest: leaving(manifest, "board") });
+
+    mock.connect();
+    await mock.start();
+    await mock.api.warm("board");
+    mock.renderer.warming = true;
+
+    expect(askReady(mock)).toBe(false);
+
+    createHandlers(mock.ctx)["flow:rest"]({ path: "wait", checkpoint: false });
+    mock.flow.stack = [{ flow: "main", node: "wait", input: 0 }];
+    await mock.flow.enter[0]?.callback(WAIT, {
+      mode: "live",
+      signal: new AbortController().signal
+    });
+
+    expect(mock.api.isLoaded("board")).toBe(true);
+  });
+
+  it("lets it go at a later rest once no ready names it any more", async () => {
+    const mock = createMockAssets({ manifest: leaving(manifest, "board") });
+
+    mock.connect();
+    await mock.start();
+    await mock.api.warm("board");
+    mock.world.left = BUILDING;
+    askReady(mock);
+
+    // Two rests with no ready asking again: the hold ages out (F190) and the release takes the bundle.
+    for (let index = 0; index < 2; index += 1) {
+      createHandlers(mock.ctx)["flow:rest"]({ path: "wait", checkpoint: false });
+      mock.flow.stack = [{ flow: "main", node: "wait", input: 0 }];
+      await mock.flow.enter[0]?.callback(WAIT, {
+        mode: "live",
+        signal: new AbortController().signal
+      });
+    }
+
+    expect(mock.api.isLoaded("board")).toBe(false);
   });
 });
