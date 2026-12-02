@@ -335,11 +335,29 @@ export function isHeld(
   entry: ManifestBundle,
   onStack: ReadonlySet<string>
 ): boolean {
+  return ctx.state.sceneNamed.includes(name) || isHeldBesideScene(ctx, name, entry, onStack);
+}
+
+/**
+ * Tells whether a bundle must stay for a reason other than the mounted scene naming it: what `isHeld` checks, minus
+ * `sceneNamed` (F266).
+ *
+ * @param ctx - Domain context of the plugin.
+ * @param name - Name of the bundle.
+ * @param entry - Its manifest entry.
+ * @param onStack - The features on the stack, from `featuresOnStack`.
+ * @returns True when the bundle is held.
+ */
+function isHeldBesideScene(
+  ctx: AssetsCtx,
+  name: string,
+  entry: ManifestBundle,
+  onStack: ReadonlySet<string>
+): boolean {
   const state = ctx.state;
 
   return (
     state.pinned.has(name) ||
-    state.sceneNamed.includes(name) ||
     state.sceneLeaving.includes(name) ||
     state.sceneComing.includes(name) ||
     state.readyWaiting.has(name) ||
@@ -438,6 +456,40 @@ export function releaseSceneLeft(ctx: AssetsCtx): void {
 
     state.leftDrawn.push(name);
     warnDrawn(ctx, name);
+  }
+}
+
+/**
+ * Lets the mounted scene's bundles go when a node of another scene is entered, before that node loads anything
+ * (F266): each loaded `"leave"` bundle the mounted scene names that nothing else holds, that is not in the preload
+ * queue and that no view draws is unloaded with the reason `"leave"`. Only a bundle of textures alone goes here: `used`
+ * cannot tell whether a sound or a font still plays. A drawn one stays and goes after the exit, as
+ * before (`releaseSceneLeft`). While a warm record waits under a motion (`world.projection.waiting()`) nothing goes:
+ * the view it builds next may draw it (F250). Headless it does nothing.
+ *
+ * @param ctx - Domain context of the plugin.
+ */
+export function releaseSceneSwitched(ctx: AssetsCtx): void {
+  const state = ctx.state;
+
+  if (state.io === undefined || ctx.deps.world.projection.waiting()) return;
+
+  for (const name of state.sceneNamed) {
+    const entry = state.manifest.bundles[name];
+    const record = state.records.get(name);
+
+    if (record?.status !== "loaded" || entry?.release !== "leave") continue;
+    // `used` answers for textures only: a bundle with a sound or a font, or with no texture, goes after the exit.
+    if (record.textures.size === 0 || record.audio.size > 0 || record.fonts.size > 0) continue;
+    if (state.queue?.bundles.includes(name) === true) continue;
+
+    // A `<bundle>@large` never lives with its feature; a scene's bundle goes with the scene.
+    const holders = name.endsWith(LARGE_BUNDLE) ? NO_FEATURES : sceneLeftStack(ctx, name);
+
+    if (isHeldBesideScene(ctx, name, entry, holders)) continue;
+    if (ctx.deps.renderer.sync.textures.used(bundleKeys(state, name))) continue;
+
+    unloadBundle(ctx, name, "leave");
   }
 }
 

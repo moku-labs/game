@@ -465,6 +465,17 @@ memory leaves when the state moves on) still holds the bundle (F51b); a scene th
 exit lets it go in the frame after the switch. A fast walk marks nothing; a transit node marks
 nothing. A running load is never aborted by the release.
 
+**A switch frees first (F266).** A live entry into a node of another scene lets the mounted scene's
+loaded `"leave"` bundles go in its `load` stage, before it loads, warms or uploads anything, so the
+two scenes' pictures never live together (splash → promo). One goes only when nothing but the
+mounted scene holds it (the arriving node, the coming scene, a waiting `ready`, the preload queue, a
+`feature`-tier bundle's feature on the stack and a permanent tier all keep it), no view draws it
+(`used`, below), it holds textures only (no sound, no font: `used` cannot vouch for them; an empty
+bundle costs nothing) and no warm record waits under a motion (`world.projection.waiting()`, F250).
+Anything else goes after the exit, as above. A game whose leaving scene draws a picture of such a
+bundle through one of the four consumers outside the view table (particles, filter inputs, inline
+images in text, the leave loader) names that bundle in the arriving scene's `bundles` too.
+
 **A drawn `"leave"` bundle waits (F246).** Before either release unloads a bundle it asks
 `renderer.sync.textures.used(keys)`, as the budget does (F184): a bundle a sprite or nine-slice view
 draws now stays, so a picture still in flight after its scene stopped naming the bundle (a reward

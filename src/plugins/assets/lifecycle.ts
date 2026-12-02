@@ -12,7 +12,12 @@ import { worldPlugin } from "../world";
 import { Exiting, system } from "../world/ecs/define";
 import { lookupTexture } from "./api";
 import { createBrowserIo } from "./browser";
-import { releaseAssets, releaseLeftBundles, releaseSceneLeft } from "./budget";
+import {
+  releaseAssets,
+  releaseLeftBundles,
+  releaseSceneLeft,
+  releaseSceneSwitched
+} from "./budget";
 import { bundlesOfNode } from "./preload";
 import { answerReady, isWarm, passReadyNode, stepReady } from "./ready";
 import { bootTiers, loadBundle, touch } from "./tiers";
@@ -149,7 +154,8 @@ function releaseMarkedRest(ctx: AssetsCtx, run: RunContext): void {
  * a rest marked runs, and in live mode the node waits for its bundles. A bundle the preload did not
  * reach is a dev warning, except a `"leave"` bundle, which the preload skips on purpose, and the
  * bundles of a node entered before any live rest, which no preload could reach (F117). The latest
- * `ready` ask that answered `false` moves past the node (F204).
+ * `ready` ask that answered `false` moves past the node (F204). A node of another scene lets the mounted scene's
+ * `"leave"` bundles nobody else holds go before it loads anything (F266).
  *
  * @param ctx - Domain context of the plugin.
  * @param node - The node being entered.
@@ -159,6 +165,7 @@ function releaseMarkedRest(ctx: AssetsCtx, run: RunContext): void {
 async function enterNode(ctx: AssetsCtx, node: NodeInfo, run: RunContext): Promise<void> {
   const state = ctx.state;
   const bundles = bundlesOfNode(ctx, node);
+  const mounted = state.sceneId;
 
   state.current = node;
   state.pinned = new Set(bundles);
@@ -168,6 +175,9 @@ async function enterNode(ctx: AssetsCtx, node: NodeInfo, run: RunContext): Promi
   passReadyNode(ctx, node);
 
   if (state.io === undefined || run.mode === "fast") return;
+
+  // The mounted scene leaves: what only it held goes before this node uploads anything (F266).
+  if (state.sceneId !== mounted) releaseSceneSwitched(ctx);
 
   for (const name of bundles) {
     const isLeaving = state.manifest.bundles[name]?.release === "leave";

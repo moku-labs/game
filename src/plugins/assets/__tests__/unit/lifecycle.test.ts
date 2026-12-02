@@ -500,11 +500,13 @@ describe("the release at a rest", () => {
     ]);
   });
 
-  it("keeps a bundle the still mounted scene names, and releases it at the first sync after the scene stopped naming it", async () => {
+  it("keeps a bundle the still mounted scene draws, and releases it at the first sync after the scene stopped naming it", async () => {
     const mock = await episodeGame();
 
     await enter(mock, wardNode);
     mock.api.sceneBundles(["location", "ep01"]);
+    // The ward is on screen: its room is drawn.
+    mock.renderer.drawn.add("ep01.room");
 
     // The first rest on the way home: the ward is still mounted.
     rest(mock);
@@ -512,9 +514,10 @@ describe("the release at a rest", () => {
 
     expect(mock.api.isLoaded("ep01")).toBe(true);
 
-    // The lobby is mounted now: the ward's bundle is a leaving scene's, held at the rest (F51b), and the first sync
-    // that finds nothing leaving lets it go.
+    // The lobby is mounted now and the ward's views are gone: the ward's bundle is a leaving scene's, held at the rest
+    // (F51b), and the first sync that finds nothing leaving lets it go.
     mock.api.sceneBundles(["homebg"]);
+    mock.renderer.drawn.delete("ep01.room");
     rest(mock);
     await enter(mock, idle);
 
@@ -546,6 +549,95 @@ describe("the release at a rest", () => {
 
     expect(mock.api.isLoaded("ep02")).toBe(true);
     expect(mock.ctx.state.restPending).toBe(false);
+  });
+});
+
+/**
+ * Mounts the ward with ep01 loaded, as the scenes plugin names it after the swap.
+ *
+ * @returns The mock plugin.
+ */
+async function wardMounted(): Promise<MockAssets> {
+  const mock = await episodeGame();
+
+  await enter(mock, wardNode);
+  mock.api.sceneBundles(["location", "ep01"]);
+  mock.emitted.length = 0;
+
+  return mock;
+}
+
+/**
+ * The names of the bundle events, in order.
+ *
+ * @param mock - The mock plugin.
+ * @returns One `<event> <bundle>` line per load or unload.
+ */
+function bundleEvents(mock: MockAssets): string[] {
+  return mock.emitted
+    .filter(
+      entry => entry.name === "assets:bundle-loaded" || entry.name === "assets:bundle-unloaded"
+    )
+    .map(entry => `${entry.name} ${(entry.payload as { bundle: string }).bundle}`);
+}
+
+describe("the switch to another scene (F266)", () => {
+  it("lets the mounted scene's leave bundle nobody draws go before the arriving scene's first load", async () => {
+    const mock = await wardMounted();
+
+    await enter(mock, idle);
+
+    expect(mock.api.isLoaded("ep01")).toBe(false);
+    expect(bundleEvents(mock)).toEqual([
+      "assets:bundle-unloaded ep01",
+      "assets:bundle-loaded homebg"
+    ]);
+  });
+
+  it("keeps a bundle a view draws, a bundle a waiting ready holds and a bundle with a sound", async () => {
+    const drawn = await wardMounted();
+
+    drawn.renderer.drawn.add("ep01.room");
+    await enter(drawn, idle);
+
+    const ready = await wardMounted();
+
+    ready.ctx.state.readyWaiting.set("ep01", 0);
+    await enter(ready, idle);
+
+    // A sound plays on no view: `used` cannot vouch for it, so its bundle waits for the exit.
+    const sound = await wardMounted();
+
+    sound.ctx.state.records.get("ep01")?.audio.set("ep01.tune", {} as never);
+    await enter(sound, idle);
+
+    expect(drawn.api.isLoaded("ep01")).toBe(true);
+    expect(ready.api.isLoaded("ep01")).toBe(true);
+    expect(sound.api.isLoaded("ep01")).toBe(true);
+  });
+
+  it("lets nothing go while a warm record waits under a motion (F250)", async () => {
+    const mock = await wardMounted();
+
+    mock.world.waiting = true;
+    await enter(mock, idle);
+
+    expect(mock.api.isLoaded("ep01")).toBe(true);
+  });
+
+  it("lets nothing go on a fast entry or an entry that keeps the scene", async () => {
+    const fast = await wardMounted();
+
+    await enter(fast, idle, "fast");
+
+    // The ward again, for another episode: its old episode goes after the exit, as a scene's re-read list does.
+    const same = await wardMounted();
+
+    same.model.session = { episode: "ep02" };
+    await enter(same, wardNode);
+
+    expect(fast.api.isLoaded("ep01")).toBe(true);
+    expect(same.api.isLoaded("ep01")).toBe(true);
   });
 });
 
