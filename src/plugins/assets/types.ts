@@ -576,7 +576,8 @@ export type ReadyBundles<Key extends string> = (
 ) => Descriptor<boolean | undefined>;
 
 /**
- * What the `load` effect resolves with, so a loading node can write its own progress.
+ * What the `load` effect resolves with, so a loading node can write its own progress. `mb` is the manifest's RGBA size;
+ * `usage()` gives what was uploaded.
  *
  * @example
  * ```ts
@@ -979,7 +980,7 @@ export type Warming = {
  * ```
  */
 export type Events = {
-  /** Every file of a bundle is a texture now. */
+  /** Every file of a bundle is a texture now. `mb` is the manifest's RGBA size; `usage()` gives what was uploaded. */
   "assets:bundle-loaded": { bundle: string; tier: Tier; mb: number; reason: LoadReason };
   /**
    * One more file of a running load settled. `loaded` counts the settled files (a font once, with
@@ -993,7 +994,7 @@ export type Events = {
    * The textures of a bundle were destroyed. `keys` names every asset that went with it. `reason`
    * "leave": its feature left, or a scene that named it finished its exit (release "leave"). For a `<bundle>@large`,
    * `keys` are the internal `<key>#large` of its large copies; a listener that keeps something per key ignores keys it
-   * does not know.
+   * does not know. `mb` is the manifest's RGBA size; `usage()` gives what was uploaded.
    */
   "assets:bundle-unloaded": {
     bundle: string;

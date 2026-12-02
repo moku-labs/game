@@ -277,7 +277,7 @@ function publish(ctx: AssetsCtx, batch: Batch, record: BundleRecord): void {
   const keys = batch.owners.map(owner => owner.file.key);
 
   entry.mb = sumMb([...entry.files, ...(entry.pages ?? [])]);
-  // The hot swap loads WebP only: the bundle now costs its RGBA size (F273).
+  // Dev serves the sources and never loads a KTX2, so the whole bundle went up as WebP: its RGBA size (F273).
   record.mb = entry.mb;
   enforceBudget(ctx);
 
