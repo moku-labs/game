@@ -205,7 +205,11 @@ function filterName(filter: pixi.Filter | undefined): string {
  */
 function probeOf(root: pixi.Container, into: pixi.Texture | undefined): string {
   let node: pixi.Container | undefined = root.children[0];
-  const target = into === undefined ? "canvas" : "texture";
+  // The texture no clip ever draws into is named apart: its draws make the pipelines of a target with no stencil.
+  const plain = into?.source.label === "renderer.warm.plain";
+  let target = into === undefined ? "canvas" : "texture";
+
+  if (plain) target = "plain";
   let clip = "";
 
   if (node?.label === "renderer.warm.clip") {
@@ -369,16 +373,20 @@ describe("the warm-up of a game while its splash stands", () => {
         expect(seen, `${subject} ${variant}`).toContain(`${subject} ${variant}`);
     }
 
+    // A filter's body once more into a target with no stencil, as a kept picture runs it (PromoSweep, PromoMirror).
+    for (const filter of FILTERS) expect(seen, `${filter} plain`).toContain(`${filter} plain`);
+
     // A quad on the canvas's target and on one with no stencil, as a filter pass or a picture is: the two pipelines it has.
     for (const quad of QUADS) {
       expect(seen).toContain(`${quad} ${VARIANTS[0]}`);
-      expect(seen).toContain(`${quad} texture`);
+      expect(seen).toContain(`${quad} plain`);
     }
 
     // Each drawn exactly once: nothing warmed twice on one device.
     expect(game.probes.flat()).toHaveLength(
-      (CONTENT.length + FILTERS.length) * VARIANTS.length + 2 * QUADS.length
+      (CONTENT.length + FILTERS.length) * VARIANTS.length + FILTERS.length + 2 * QUADS.length
     );
+    expect(new Set(game.probes.flat()).size).toBe(game.probes.flat().length);
   });
 
   // Bug: the warm-up spills past the splash into the first screen, which then pays for it.
@@ -392,11 +400,19 @@ describe("the warm-up of a game while its splash stands", () => {
 
     expect(last).toBeGreaterThan(0);
     expect(last).toBeLessThan(SPLASH_FRAMES);
-    // One a frame; only a quad's two draws share one, so it adds no frame.
+    // One a frame; only a draw into the plain texture (a quad's second, a filter body's fifth) shares the frame of the
+    // draw of its own subject before it, so it adds no frame.
     for (const drawn of game.probes.filter(probes => probes.length > 0)) {
-      const holdsQuad = drawn.some(probe => QUADS.some(quad => probe.startsWith(quad)));
+      const [first, second] = drawn;
 
-      expect(drawn).toHaveLength(holdsQuad ? 2 : 1);
+      if (second === undefined) {
+        expect(drawn).toHaveLength(1);
+        continue;
+      }
+
+      expect(drawn).toHaveLength(2);
+      expect(second.endsWith(" plain")).toBe(true);
+      expect(first?.split(" ")[0]).toBe(second.split(" ")[0]);
     }
 
     // The queue is empty: the still splash draws nothing more.

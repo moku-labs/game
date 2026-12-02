@@ -47,7 +47,7 @@ describe("renderer:warm-progress", () => {
 
     run.mock.api.sync.filters.warm(new pixi.AlphaFilter());
     run.frame();
-    expect(run.progress().at(-1)).toEqual({ done: 25, total: 28 });
+    expect(run.progress().at(-1)).toEqual({ done: 25, total: 29 });
   });
 
   // Bug: a game that turned the warm-up off gets a bar stuck at 0 of 0.
@@ -73,10 +73,10 @@ describe("renderer:warm-progress", () => {
     run.frames(4);
 
     expect(run.progress()).toEqual([
-      { done: 8, total: 28 },
-      { done: 16, total: 28 },
-      { done: 24, total: 28 },
-      { done: 28, total: 28 }
+      { done: 8, total: 29 },
+      { done: 16, total: 29 },
+      { done: 24, total: 29 },
+      { done: 29, total: 29 }
     ]);
 
     run.frames(2);
