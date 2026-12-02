@@ -609,6 +609,32 @@ describe("a leave bundle drawn when its release comes (F246)", () => {
     expect(mock.ctx.state.leftDrawn).toEqual([]);
   });
 
+  // Bug (F250): the shop closed, its open view went, and the retry unloaded its bundles while the shop's warm record
+  // waited for the close motion; the warm view built a moment later loaded them back, and every open uploaded them.
+  it("keeps a dropped bundle nothing draws while a warm record waits to be built, and lets it go after (F250)", async () => {
+    const mock = createMockAssets({ manifest: leaving(manifest, "board.chains") });
+
+    mock.connect();
+    await mock.start();
+    await mock.api.load("board.chains");
+    mock.api.sceneBundles(["board.chains"]);
+    mock.api.sceneBundles(["board"]);
+    mock.renderer.drawn.add("board.chain");
+    mock.world.sync();
+    mock.renderer.drawn.clear();
+    mock.world.waiting = true;
+    mock.world.sync();
+
+    expect(mock.api.isLoaded("board.chains")).toBe(true);
+    expect(mock.ctx.state.leftDrawn).toEqual(["board.chains"]);
+
+    mock.world.waiting = false;
+    mock.world.sync();
+
+    expect(mock.api.isLoaded("board.chains")).toBe(false);
+    expect(mock.ctx.state.leftDrawn).toEqual([]);
+  });
+
   // Bug: a skipped bundle that the next scene names again was released by the retry under the scene that uses it.
   it("forgets a skipped bundle the mounted scene names again: the retry does not release it", async () => {
     const mock = createMockAssets({ manifest: leaving(manifest, "board.chains") });
