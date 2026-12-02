@@ -319,6 +319,22 @@ function enqueue(warm: WarmState, subject: WarmSubject, variants: readonly WarmV
 }
 
 /**
+ * The draws of the text probe: its variants, and on WebGPU one more into the texture with no stencil, as a kept
+ * picture draws text: another pipeline.
+ *
+ * @param sctx - Domain context of the sync module.
+ * @param variants - The variants of this device.
+ * @returns The draws, in queue order.
+ */
+function textDraws(sctx: SyncCtx, variants: readonly WarmVariant[]): WarmDraw[] {
+  const draws: WarmDraw[] = variants.map(variant => ({ subject: "text", variant }));
+
+  if (sctx.deps.host.kind() === "webgpu") draws.push({ subject: "text", variant: "plain" });
+
+  return draws;
+}
+
+/**
  * Queues the draws of a filter, on WebGPU its body once more into a target with no stencil (a kept picture's), then
  * the two of its quad: one for the canvas, one for a target with no stencil. A quad program is a WebGPU program, and
  * WebGL makes one program per shader whatever the target: WebGL draws the filter alone.
@@ -427,9 +443,10 @@ export function startWarm(sctx: SyncCtx): void {
   if (font !== undefined) {
     warm.textFont = font;
     warm.textQueued = true;
-    enqueue(warm, "text", variants);
-    // Text drawn into a kept picture: a target with no stencil, another pipeline on WebGPU (as `queueText`).
-    if (sctx.deps.host.kind() === "webgpu") enqueue(warm, "text", PLAIN_VARIANT);
+    const draws = textDraws(sctx, variants);
+
+    warm.queue.push(...draws);
+    warm.total += draws.length;
   }
 
   for (const filter of warm.filters) {
@@ -458,10 +475,7 @@ export function queueText(sctx: SyncCtx, key: string): void {
   warm.textFont = key;
   warm.textQueued = true;
 
-  const draws: WarmDraw[] = variantsOf(sctx).map(variant => ({ subject: "text", variant }));
-
-  // Text drawn into a kept picture: a target with no stencil, another pipeline on WebGPU.
-  if (sctx.deps.host.kind() === "webgpu") draws.push({ subject: "text", variant: "plain" });
+  const draws = textDraws(sctx, variantsOf(sctx));
 
   let at = warm.head;
 
