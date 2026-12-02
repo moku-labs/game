@@ -261,6 +261,9 @@ export function attachPerf(pc: PerfCtx): void {
   sinks.filterKinds = ctx.state.sync.filterKinds;
   sinks.filterOwners = ctx.state.sync.filterOwners;
   sinks.sourceKinds = ctx.state.host.marks;
+  // F258: `renderer:late-pipeline` reads the warm-up's counts and whether the renderer can warm.
+  sinks.warm = ctx.state.sync.warm;
+  sinks.canWarm = pc.deps.sync.canWarm;
 
   const counted = ctx.state.host.uninstallCounting !== undefined;
   const kind = pc.deps.host.kind();
@@ -315,6 +318,9 @@ export function stopPerf(perf: PerfState, sinks: MonitorSinks): void {
   sinks.filterKinds = undefined;
   sinks.filterOwners = undefined;
   sinks.sourceKinds = undefined;
+  sinks.warm = undefined;
+  sinks.canWarm = undefined;
+  sinks.probed = false;
   sinks.filterOwner = 0;
   sinks.inFrame = false;
   clearCounts(perf.counts);

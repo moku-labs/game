@@ -105,6 +105,9 @@ function createCompileRing(): CompileRing {
       frame: 0,
       label: null,
       ms: 0,
+      started: 0,
+      callMs: 0,
+      pending: false,
       module: false,
       pass: -1,
       kind: 0,
@@ -114,7 +117,9 @@ function createCompileRing(): CompileRing {
     size: 0,
     shaderModules: 0,
     written: 0,
-    sent: 0
+    sent: 0,
+    device: undefined,
+    waiting: false
   };
 }
 
@@ -234,7 +239,10 @@ export function createSinks(draws?: DrawCounter): MonitorSinks {
     measuring: false,
     rebuildsWindow: 0,
     sections: SECTIONS_ALL,
-    sectionsNext: SECTIONS_ALL
+    sectionsNext: SECTIONS_ALL,
+    probed: false,
+    warm: undefined,
+    canWarm: undefined
   };
 }
 

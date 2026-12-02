@@ -267,3 +267,175 @@ describe("the warm-up hand-over (spec 27 F4)", () => {
     expect(mock.state.warm).toEqual({ started: false, core: [], probes: [] });
   });
 });
+
+/**
+ * A mock started the way `app.start` does it, with the renderer up: the checks and the warm-up begin in `onStart`.
+ *
+ * @param filters - The filters of the one feature.
+ * @returns The mock.
+ */
+function startedWithHost(filters: readonly FeatureFilter[]): MockEffects {
+  const mock = createMockEffects();
+
+  mock.renderer.device = mock.gpu.device;
+  mock.renderer.warmAnswer = "later";
+  mock.features.push({ name: "fixture", description: { filters } });
+  mock.start(true);
+
+  return mock;
+}
+
+describe("the start in app.start (F258)", () => {
+  // Bug: the probes wait for the first world frame, which a splash that draws its first frames before the world's
+  // first run (or a long scene build) never gives in time: the warm-up ends after `ready`.
+  it("begins the checks and the hand-over with a ready host before any frame ran", async () => {
+    const mock = startedWithHost([Soft]);
+
+    expect(mock.state.checks.started).toBe(true);
+    expect(mock.state.warm.started).toBe(true);
+
+    await settle();
+
+    expect(handed(mock)).toEqual([
+      ...CORE,
+      ...warmDefinitions(mock.ectx).map(entry => entry.definition.id)
+    ]);
+    expect(handed(mock)).toContain(Soft.filter.id);
+  });
+
+  // Bug: the token is taken after the checks started, or never: `warming()` goes false in the gap and `ready` posts
+  // before the filters are even handed over.
+  it("takes the renderer's token before the checks start and releases it after the last probe was handed", async () => {
+    const held = Promise.withResolvers<void>();
+    const mock = createMockEffects();
+
+    mock.renderer.device = mock.gpu.device;
+    mock.renderer.warmAnswer = "later";
+    mock.gpu.waits.set(Along.filter.source, held.promise);
+    mock.features.push({ name: "fixture", description: { filters: [Soft] } });
+    mock.start(true);
+    await settle();
+
+    expect(mock.renderer.expects).toHaveLength(1);
+    expect(mock.renderer.expects[0]?.checksStarted).toBe(false);
+    // The checks wait on `Along`: the token is open and nothing was handed.
+    expect(mock.renderer.expects[0]?.releasedAfterWarms).toBeUndefined();
+    expect(mock.renderer.warms).toEqual([]);
+
+    held.resolve();
+    await settle();
+
+    expect(mock.renderer.warms.length).toBeGreaterThan(5);
+    expect(mock.renderer.expects[0]?.releasedAfterWarms).toBe(mock.renderer.warms.length);
+    expect(mock.state.warm.expectRelease).toBeUndefined();
+  });
+
+  // Bug: a renderer with nothing to warm answers false at once and the token stays open: `ready` waits for ever.
+  it("releases the token when the first answer is false, after that one probe", async () => {
+    const mock = createMockEffects();
+
+    mock.renderer.device = mock.gpu.device;
+    mock.features.push({ name: "fixture", description: { filters: [Soft] } });
+    mock.start(true);
+    await settle();
+
+    expect(mock.renderer.warms).toHaveLength(1);
+    expect(mock.renderer.expects[0]?.releasedAfterWarms).toBe(1);
+    expect(mock.state.warm.expectRelease).toBeUndefined();
+  });
+
+  // Bug: a rejected `checks.settled` leaves the hand-over without an end: the token stays open, `warming()` stays true
+  // and a live `ready` waits with no cap until stop.
+  it("checks that reject still release the hand-over token (warming() ends)", async () => {
+    const mock = createMockEffects();
+
+    mock.renderer.device = mock.gpu.device;
+    mock.renderer.warmAnswer = "later";
+    mock.features.push({ name: "fixture", description: { filters: [Soft] } });
+    (mock.state.checks as { settled: Promise<void> }).settled = Promise.reject(new Error("boom"));
+    mock.start(true);
+    await settle();
+
+    expect(mock.renderer.expects).toHaveLength(1);
+    expect(mock.renderer.expects[0]?.releases).toBe(1);
+    expect(mock.renderer.warms).toEqual([]);
+    expect(mock.state.warm.expectRelease).toBeUndefined();
+  });
+
+  // Bug: an app that stops while its checks wait keeps the renderer warming, and a later hand-over of the dead run
+  // pushes probes into the next one.
+  it("releases the token at stop, and a hand-over of the stopped run hands nothing over", async () => {
+    const mock = startedWithHost([Soft]);
+
+    mock.stop();
+
+    expect(mock.renderer.expects[0]?.releasedAfterWarms).toBe(0);
+    expect(mock.state.warm.expectRelease).toBeUndefined();
+
+    await settle();
+
+    expect(mock.renderer.warms).toEqual([]);
+  });
+
+  // Bug: the host is not ready in `onStart` (a renderer that mounts late): nothing ever starts the checks, or the token
+  // is taken after them and the gap lets `ready` through.
+  it("with the host not ready at start, the first frame with one begins them and takes the token first", async () => {
+    const mock = createMockEffects();
+
+    mock.renderer.device = mock.gpu.device;
+    mock.renderer.warmAnswer = "later";
+    mock.features.push({ name: "fixture", description: { filters: [Soft] } });
+    mock.start();
+
+    expect(mock.state.checks.started).toBe(false);
+    expect(mock.state.warm.started).toBe(false);
+    expect(mock.renderer.expects).toEqual([]);
+
+    mock.frame();
+    await settle();
+
+    expect(mock.state.checks.started).toBe(true);
+    expect(mock.renderer.expects).toHaveLength(1);
+    expect(mock.renderer.expects[0]?.checksStarted).toBe(false);
+    expect(handed(mock)).toContain(Soft.filter.id);
+  });
+
+  // Bug: the fallback of the system starts a second hand-over after `onStart` did: every probe handed twice, a second
+  // token never released.
+  it("a frame after a start with a ready host starts nothing again", async () => {
+    const mock = startedWithHost([Soft]);
+
+    mock.frame();
+    await settle();
+    mock.frame();
+    await settle();
+
+    expect(mock.renderer.expects).toHaveLength(1);
+    expect(new Set(handed(mock)).size).toBe(handed(mock).length);
+  });
+});
+
+describe("a restart of the app (F258)", () => {
+  // Bug: the hand-over of the stopped run ends after the next start and clears the token of the new run: the next stop
+  // finds nothing to release and `ready` waits for ever.
+  it("a hand-over of the old run that ends late leaves the new run's token in place", async () => {
+    const held = Promise.withResolvers<void>();
+    const mock = createMockEffects();
+
+    mock.features.push({ name: "fixture", description: { filters: [Soft] } });
+    // No device: the first run's checks answer ok at once, its hand-over waits one tick and ends after the new start.
+    mock.start(true);
+    mock.stop();
+    mock.renderer.device = mock.gpu.device;
+    mock.gpu.waits.set(Along.filter.source, held.promise);
+    mock.start(true);
+    await settle();
+
+    expect(mock.renderer.expects).toHaveLength(2);
+    expect(mock.state.warm.expectRelease).toBeDefined();
+
+    mock.stop();
+
+    expect(mock.renderer.expects[1]?.releasedAfterWarms).toBe(0);
+  });
+});

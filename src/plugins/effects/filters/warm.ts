@@ -15,8 +15,9 @@ type WarmEntry = {
 };
 
 /**
- * Resolves once every definition's shader check answered on the running backend: after the checks started (the first
- * drawn frame, or the first node entry) and the last one answered. While nothing draws it does not resolve.
+ * Resolves once every definition's shader check answered on the running backend: after the checks started (`onStart`
+ * with a ready host, else the first drawn frame or the first node entry) and the last one answered. While the checks
+ * have not started it does not resolve.
  *
  * @param ectx - Domain context of the effects plugin.
  * @returns The promise of this run's checks.

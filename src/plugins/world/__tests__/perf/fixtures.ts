@@ -929,6 +929,7 @@ export type BuildCalls = {
   left(): void;
   isBuilding(): void;
   built(): void;
+  building(): void;
   startFrame(): void;
 };
 
@@ -968,6 +969,9 @@ export function buildCallsFixture(building: boolean): BuildCalls {
     },
     built: (): void => {
       sink.flag = projection.built();
+    },
+    building: (): void => {
+      sink.flag = projection.building();
     },
     startFrame: (): void => {
       projection.startFrame(now);
@@ -1317,12 +1321,12 @@ export function warmNextFixture(): () => void {
 }
 
 /**
- * The warm step while a motion that owns its fields runs and the closed sheet waits to be built: every step walks the
- * records and passes the waiting one over.
+ * A started world with the closed sheet waiting under a motion that owns its fields: the sheet read, the walk owed.
  *
- * @returns One warm step.
+ * @param name - The fixture's name, for its error.
+ * @returns The projection module of the world.
  */
-export function warmWaitingFixture(): () => void {
+function waitingSheet(name: string): ProjectionModule {
   const world = createMockWorld();
 
   world.api.projection.setLayers(LAYERS);
@@ -1339,11 +1343,37 @@ export function warmWaitingFixture(): () => void {
 
   // The call must measure the path it names: the sheet read and waiting, the walk still owed.
   if (state.warm.get(SHEET)?.waiting !== true || !state.warmStale) {
-    throw new Error("warmWaitingFixture: the sheet does not wait under the motion");
+    throw new Error(`${name}: the sheet does not wait under the motion`);
   }
+
+  return projection;
+}
+
+/**
+ * The warm step while a motion that owns its fields runs and the closed sheet waits to be built: every step walks the
+ * records and passes the waiting one over.
+ *
+ * @returns One warm step.
+ */
+export function warmWaitingFixture(): () => void {
+  const projection = waitingSheet("warmWaitingFixture");
 
   return (): void => {
     projection.stepWarm();
+  };
+}
+
+/**
+ * `projection.waiting()` while the closed sheet waits under a motion that owns its fields (F258): the walk that
+ * finds the record.
+ *
+ * @returns One call.
+ */
+export function warmWaitingFlagFixture(): () => void {
+  const projection = waitingSheet("warmWaitingFlagFixture");
+
+  return (): void => {
+    sink.flag = projection.waiting();
   };
 }
 

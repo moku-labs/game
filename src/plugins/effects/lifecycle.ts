@@ -12,7 +12,13 @@ import type { ComponentHandle, Entity } from "../world/types";
 import { builtInKinds } from "./filters/builtins";
 import { dropChecks, gateChecks } from "./filters/check";
 import { filtersMade, readsScreen } from "./filters/define";
-import { createFilterSystem, forgetFilter, retireAllFilters, trackFilter } from "./filters/system";
+import {
+  createFilterSystem,
+  forgetFilter,
+  retireAllFilters,
+  startFilterWork,
+  trackFilter
+} from "./filters/system";
 import { openTransitionBodies } from "./filters/transition";
 import type { FilterDefinition, FilterFields, FilterKind, KindEntry } from "./filters/types";
 import { Emitter } from "./particles/component";
@@ -315,7 +321,9 @@ function warnUnlisted(ectx: EffectsCtx, id: string, entity: Entity): void {
  * a teardown context carries no `ctx`: it captures the world and the renderer here. Then the
  * phone, the kinds, the `load` gate that holds every node entry until the shader checks answered,
  * the emitters, the world side and, for a listed member that is a transition body, the hand-over to the
- * renderer once its checks answered. Nothing is compiled here: the host is not ready yet.
+ * renderer once its checks answered. With a ready host (the renderer starts before `effects`) the shader checks and the
+ * warm-up hand-over begin here, inside `app.start` (F258), so `renderer.sync.warming()` is true from the first frame;
+ * with none, the filter system begins them at its first run with one.
  *
  * @param ctx - Kernel context of the effects plugin.
  */
@@ -336,6 +344,11 @@ export function startEffects(ctx: KernelSlice): void {
   openWorld(ectx, state.kindList);
   openTransitionBodies(ectx);
   state.removers.push(warnUnserved(ectx));
+
+  // `pixi()` answers `undefined` until the host is ready.
+  const pixi = ectx.deps.renderer.host.pixi();
+
+  if (pixi !== undefined) startFilterWork(ectx, pixi);
 }
 
 /**
@@ -357,11 +370,17 @@ function warnUnserved(ectx: EffectsCtx): () => void {
 /**
  * Frees what `onStart` opened, from state alone: the teardown closure destroys every container,
  * orphan, filter and uniform buffer while `world` and `renderer` still run (they stop after
- * `effects`), then the systems and the hooks are removed and every table is emptied.
+ * `effects`), then the systems and the hooks are removed and every table is emptied. A hand-over token still open
+ * (the checks never settled) is closed, so the renderer's warm-up does not wait for filters that will not come.
  *
  * @param state - The plugin state, all a teardown context carries.
  */
 export function stopEffects(state: State): void {
+  const release = state.warm.expectRelease;
+
+  state.warm.expectRelease = undefined;
+  release?.();
+
   for (const remove of state.removers.splice(0)) remove();
 
   state.emitters.clear();

@@ -219,6 +219,8 @@ export function createFakeIo(manifest?: unknown): FakeIo {
 /** What the fake `renderer` recorded. */
 export type FakeRenderer = {
   ready: boolean;
+  /** What `sync.warming()` answers: the pipeline warm-up has probes left, or filters are not handed over. */
+  warming: boolean;
   invalidated: string[][];
   providers: TextureProvider[];
   /** `sync.textures.upload`: answers `true` at once unless a test scripts another answer. */
@@ -325,9 +327,11 @@ export type FakeWorld = {
   sync(elapsed?: number): void;
   /**
    * What `projection.left()` answers: `Infinity` while nothing is built, a finite number while a test holds a warm view
-   * in work.
+   * in work. `waiting` is what `projection.waiting()` answers.
    */
   left: number;
+  /** What `projection.waiting()` answers: a warm record waits with pending work under an owned motion. */
+  waiting: boolean;
   api: WorldApi;
 };
 
@@ -359,6 +363,7 @@ function createFakeWorld(): FakeWorld {
       for (const entry of systems) entry.run([], { time: { elapsed } });
     },
     left: Number.POSITIVE_INFINITY,
+    waiting: false,
     api: {
       ecs: {
         onAdded: (_tag: unknown, listener: (entity: Entity) => void) => keep(added, listener),
@@ -371,7 +376,7 @@ function createFakeWorld(): FakeWorld {
           };
         }
       },
-      projection: { left: () => fake.left }
+      projection: { left: () => fake.left, waiting: () => fake.waiting }
     } as unknown as WorldApi
   };
 
@@ -407,6 +412,7 @@ function createMockLog(): Log.LogApi {
 function createFakeRenderer(io: FakeIo): FakeRenderer {
   const fake: FakeRenderer = {
     ready: false,
+    warming: false,
     invalidated: [],
     providers: [],
     upload: vi.fn(async () => true),
@@ -419,6 +425,7 @@ function createFakeRenderer(io: FakeIo): FakeRenderer {
     sync: {
       hitTest: () => undefined,
       displayOf: () => undefined,
+      warming: () => fake.warming,
       textures: {
         provide: (fn: TextureProvider): (() => void) => {
           fake.providers.push(fn);

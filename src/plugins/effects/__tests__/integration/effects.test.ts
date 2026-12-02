@@ -223,9 +223,15 @@ async function tick(times = 60): Promise<void> {
  * @param items - The items of the player.
  * @param mounted - Whether the renderer gets a mount.
  * @param kind - The backend the fake Pixi draws with.
+ * @param warm - The renderer's `warm`: 0 keeps the views' own programs and filters the only ones.
  * @returns The started app.
  */
-async function startApp(items: Item[], mounted = true, kind: "webgpu" | "webgl" = "webgpu") {
+async function startApp(
+  items: Item[],
+  mounted = true,
+  kind: "webgpu" | "webgl" = "webgpu",
+  warm = 0
+) {
   if (mounted) installFakeDom({ width: 1080, height: 1920 });
 
   const pixi = createFakeEffectsPixi({ kind });
@@ -237,8 +243,8 @@ async function startApp(items: Item[], mounted = true, kind: "webgpu" | "webgl" 
       // The warm-up of spec 27 would hand the renderer a probe of every kind: the programs and filters counted here
       // are the views' own (`warm.test.ts` tests the hand-over).
       renderer: mounted
-        ? { mount: "#game", loadPixi: () => Promise.resolve(pixi.module), warm: 0 }
-        : { loadPixi: () => Promise.resolve(pixi.module), warm: 0 },
+        ? { mount: "#game", loadPixi: () => Promise.resolve(pixi.module), warm }
+        : { loadPixi: () => Promise.resolve(pixi.module), warm },
       assets: mounted ? { manifest, io: createIo() } : { manifest }
     }
   });
@@ -535,6 +541,35 @@ describe("effects plugin integration", () => {
         "fx.tint": { amount: 0, color: 0xff_d7_00, enabled: true, order: 0 }
       })
     );
+
+    await app.stop();
+  });
+});
+
+describe("the warm-up begins in app.start (F258)", () => {
+  // Bug: effects starts its checks and hand-over at the first world frame: `warming()` is false right after the start,
+  // and `ready` posts before the filters are warmed.
+  it("warming() is true right after start, and false once the probes are drawn", async () => {
+    const app = await startApp([{ id: "card", kind: "card" }], true, "webgpu", 1);
+
+    expect(app.renderer.sync.warming()).toBe(true);
+
+    for (let frame = 0; frame < 80 && app.renderer.sync.warming(); frame += 1) {
+      step(app, 1);
+      await tick(8);
+    }
+
+    expect(app.renderer.sync.warming()).toBe(false);
+
+    await app.stop();
+  });
+
+  // Bug: with `warm: 0` the token counts nothing in the renderer, but a start that took it anyway would make a game
+  // that never warms wait on `ready`.
+  it("with warm: 0 warming() is false right after start", async () => {
+    const app = await startApp([{ id: "card", kind: "card" }]);
+
+    expect(app.renderer.sync.warming()).toBe(false);
 
     await app.stop();
   });

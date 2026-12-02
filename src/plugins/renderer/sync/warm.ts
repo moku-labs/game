@@ -15,12 +15,15 @@
  * canvas, or inside an outer filter pass or picture, whose target holds no stencil: another pipeline. The texture of the
  * texture variants cannot make it (a clip gave it a stencil for good), so that draw goes into a second texture no clip
  * ever draws into, in the frame of the first. The end of a run reaches the monitor through `onWarm`; this file never
- * imports the monitor (LEAD-FIXES-3 O24).
+ * imports the monitor (LEAD-FIXES-3 O24). A run counts its draws queued and made (F258): `warming()` answers from them
+ * and from the hand-over tokens of `filters.expect`, and the step sends `renderer:warm-progress` when they move. No
+ * probe is drawn while world builds a scene or a warm window, nor in the scene's first frame.
  */
 
 import { filterGlobals, quadShader, unitQuad } from "../quad";
 import { destroyWhole } from "../sources";
 import type { FilterSlotQuad, PixiContainer, PixiFilter, PixiModule, PixiSprite } from "../types";
+import { buildRuns, sceneBuildRuns } from "./build";
 import { clearFilters } from "./filters";
 import type {
   SyncCtx,
@@ -304,7 +307,7 @@ function variantsOf(sctx: SyncCtx): readonly WarmVariant[] {
 }
 
 /**
- * Appends the draws of one subject to the queue.
+ * Appends the draws of one subject to the queue, and counts them in the run's `total`.
  *
  * @param warm - The warm branch of the sync state.
  * @param subject - The subject.
@@ -312,6 +315,7 @@ function variantsOf(sctx: SyncCtx): readonly WarmVariant[] {
  */
 function enqueue(warm: WarmState, subject: WarmSubject, variants: readonly WarmVariant[]): void {
   for (const variant of variants) warm.queue.push({ subject, variant });
+  warm.total += variants.length;
 }
 
 /**
@@ -352,7 +356,7 @@ function enqueueFilter(
  * @param sctx - Domain context of the sync module.
  * @returns True when probes may be queued.
  */
-function canWarm(sctx: SyncCtx): boolean {
+export function canWarm(sctx: SyncCtx): boolean {
   const state = sctx.ctx.state.sync;
 
   return (
@@ -364,9 +368,9 @@ function canWarm(sctx: SyncCtx): boolean {
 }
 
 /**
- * Ends the warm-up of this application early: every waiting promise answers false and the queue empties. A filter
- * answered false is forgotten, since its caller may destroy it; a filter warmed already stays known, so a new
- * application queues it again.
+ * Ends the warm-up of this application early: every waiting promise answers false, the queue empties and the run counts
+ * every queued draw done. A filter answered false is forgotten, since its caller may destroy it; a filter warmed
+ * already stays known, so a new application queues it again.
  *
  * @param warm - The warm branch of the sync state.
  */
@@ -381,13 +385,15 @@ function abandon(warm: WarmState): void {
   warm.queue.length = 0;
   warm.head = 0;
   warm.draws = 0;
+  warm.done = warm.total;
 }
 
 /**
  * Starts the warm-up of a device, at `sync.start()` and after every rebuild of a restore: the probe tree of an earlier
  * device goes, and the queue starts over with the content subjects, the text when a font is installed, and every filter
  * handed over before (the device is new; no promise is answered again). A probe that threw on the earlier application
- * stops nothing here: the new application has a filter stack of its own. Asks for a frame.
+ * stops nothing here: the new application has a filter stack of its own. A new run: its counts start at 0, and the next
+ * step sends its numbers. Asks for a frame.
  *
  * @param sctx - Domain context of the sync module.
  */
@@ -401,6 +407,8 @@ export function startWarm(sctx: SyncCtx): void {
   warm.draws = 0;
   warm.textQueued = false;
   warm.failed = false;
+  warm.done = 0;
+  warm.total = 0;
 
   if (!canWarm(sctx)) return;
 
@@ -448,6 +456,7 @@ export function queueText(sctx: SyncCtx, key: string): void {
   while (at < warm.queue.length && typeof warm.queue[at]?.subject === "string") at += 1;
 
   warm.queue.splice(at, 0, ...draws);
+  warm.total += draws.length;
   sctx.deps.demand.request();
 }
 
@@ -815,24 +824,43 @@ function wantsDraw(warm: WarmState, drawn: number, budget: number): boolean {
 }
 
 /**
- * Draws up to `renderer.warm` probes before the stage pass of a drawn frame, and the plain draw of a quad with the draw
- * before it; answers whether it drew any, so the frame is told to `time` as a probed one. A draw is counted only after
- * its own render call ran; a queue that still holds draws asks for the next frame; a probe that threw ends the warm-up
- * there. Allocates nothing while the queue is empty, and nothing but Pixi's own work on a warm frame: the probe tree is
- * made once per device.
+ * Sends `renderer:warm-progress` when the run's numbers moved since the last pair sent: at most once a step, never with
+ * `warm: 0`, also for a run that failed (`done` is `total` then). The payload is a fresh object: core awaits the
+ * handlers in order, so a reused one could change under a later handler. Two compares and no allocation while the
+ * numbers stand.
  *
  * @param sctx - Domain context of the sync module.
- * @returns True when a probe was drawn in this frame.
  */
-export function warmStep(sctx: SyncCtx): boolean {
+function sendProgress(sctx: SyncCtx): void {
   const { warm } = sctx.ctx.state.sync;
 
-  if (warm.head >= warm.queue.length) return false;
+  if (sctx.ctx.config.warm <= 0) return;
+  if (warm.done === warm.sentDone && warm.total === warm.sentTotal) return;
 
+  warm.sentDone = warm.done;
+  warm.sentTotal = warm.total;
+  sctx.ctx.emit("renderer:warm-progress", { done: warm.done, total: warm.total });
+}
+
+/**
+ * Draws the probes of a warm frame: up to `renderer.warm`, and the plain draw of a quad with the draw before it. Each
+ * entry taken off the queue counts in `done`, after its render call ran; a queue that still holds draws asks for the
+ * next frame; a probe that threw ends the warm-up there.
+ *
+ * @param sctx - Domain context of the sync module.
+ * @returns True when a probe was drawn.
+ */
+function drawProbes(sctx: SyncCtx): boolean {
+  const { warm } = sctx.ctx.state.sync;
   const pixi = sctx.deps.host.pixi();
   const objects = pixi === undefined ? undefined : objectsOf(sctx, pixi);
 
-  if (pixi === undefined || objects === undefined) return false;
+  if (pixi === undefined || objects === undefined) {
+    // An abandoned tree counted the run done: its last pair goes out now.
+    sendProgress(sctx);
+
+    return false;
+  }
 
   const budget = sctx.ctx.config.warm;
   let drawn = 0;
@@ -842,12 +870,22 @@ export function warmStep(sctx: SyncCtx): boolean {
 
     warm.head += 1;
 
-    if (draw === undefined) continue;
+    if (draw === undefined) {
+      warm.done += 1;
+      continue;
+    }
 
     drawn += 1;
 
-    // A throw ended the warm-up: the queue is empty and nothing more is drawn on this application.
-    if (!drawProbe(sctx, pixi, objects, draw)) return true;
+    // A throw ended the warm-up: the queue is empty, the run counted done, nothing more is drawn on this application.
+    if (!drawProbe(sctx, pixi, objects, draw)) {
+      sendProgress(sctx);
+
+      return true;
+    }
+
+    // After its render call: the monitor reads a pipeline made during the last probe as the warm-up's own.
+    warm.done += 1;
 
     if (typeof draw.subject !== "string") drawnOnce(warm, filterOf(draw.subject));
   }
@@ -857,12 +895,91 @@ export function warmStep(sctx: SyncCtx): boolean {
   if (warm.head < warm.queue.length) sctx.deps.demand.request();
   else finishRun(warm);
 
+  sendProgress(sctx);
+
   return drawn > 0;
 }
 
 /**
+ * The warm-up's step of a drawn frame, before the kept pictures and the stage pass: it draws up to `renderer.warm`
+ * probes and answers whether it drew any, so the frame is told to `time` as a probed one. No probe while world builds a
+ * scene or a warm window (`left()` is finite), nor in the first frame after a scene build, the scene's own; those frames
+ * ask for the next one while probes wait, so the warm-up goes on after the build under `onDemand` too. A warm window
+ * that turns ready skips nothing. Whether a scene build runs is read at every step, an empty queue too, so a filter
+ * queued in the frame the build ends waits for the frame after. Sends `renderer:warm-progress` when the run's numbers
+ * moved. Allocates nothing while the queue is empty or paused and the numbers stand, and nothing but Pixi's own work on
+ * a warm frame: the probe tree is made once per device.
+ *
+ * @param sctx - Domain context of the sync module.
+ * @returns True when a probe was drawn in this frame.
+ */
+export function warmStep(sctx: SyncCtx): boolean {
+  const { warm } = sctx.ctx.state.sync;
+  const building = sceneBuildRuns(sctx);
+  const sceneEnded = warm.building && !building;
+
+  warm.building = building;
+
+  if (warm.head < warm.queue.length && !sceneEnded && !buildRuns(sctx)) return drawProbes(sctx);
+
+  // The chain of frames survives the pause under `onDemand`: a build that ends with no visible change asks for none.
+  if (warm.head < warm.queue.length) sctx.deps.demand.request();
+
+  sendProgress(sctx);
+
+  return false;
+}
+
+/**
+ * The release of a token that counted nothing: the renderer could not warm when it was opened.
+ */
+function releaseNothing(): void {
+  // Nothing was counted.
+}
+
+/**
+ * Opens a hand-over token (the body of `FiltersApi.expect`): `warming()` stays true while it is open. The release
+ * closes it once, and only in the run of the warm-up state it was opened in: a stop moves the generation.
+ *
+ * @param sctx - Domain context of the sync module.
+ * @returns The release.
+ */
+export function expectHandOver(sctx: SyncCtx): () => void {
+  const { warm } = sctx.ctx.state.sync;
+
+  if (!canWarm(sctx)) return releaseNothing;
+
+  const generation = warm.generation;
+  let open = true;
+
+  warm.expected += 1;
+
+  return (): void => {
+    if (!open) return;
+
+    open = false;
+
+    if (warm.generation === generation && warm.expected > 0) warm.expected -= 1;
+  };
+}
+
+/**
+ * Tells whether the warm-up still has work (the body of `SyncApi.warming`): draws queued and not made, or a hand-over
+ * token open, on a renderer that can warm. A few field reads; allocates nothing.
+ *
+ * @param sctx - Domain context of the sync module.
+ * @returns True while the warm-up runs.
+ */
+export function warmingNow(sctx: SyncCtx): boolean {
+  const { warm } = sctx.ctx.state.sync;
+
+  return canWarm(sctx) && (warm.done < warm.total || warm.expected > 0);
+}
+
+/**
  * Stops the warm-up, from state alone (`onStop` has no context): every waiting promise answers false, the probe tree
- * is destroyed, never a filter it was handed, and the state empties.
+ * is destroyed, never a filter it was handed, and the state empties; the counts go to 0 and a token opened before the
+ * stop releases nothing after it.
  *
  * @param state - The sync branch of the plugin state.
  */
@@ -883,4 +1000,12 @@ export function stopWarm(state: SyncState): void {
   warm.failed = false;
   warm.reported.clear();
   warm.listeners.length = 0;
+  warm.done = 0;
+  warm.total = 0;
+  warm.sentDone = -1;
+  warm.sentTotal = -1;
+  warm.expected = 0;
+  warm.generation += 1;
+  warm.building = false;
+  warm.late.clear();
 }

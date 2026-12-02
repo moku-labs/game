@@ -1821,6 +1821,40 @@ export type ProjectionApi = {
   left(): number;
 
   /**
+   * Whether a warm record is held back under a motion that owns its fields: the warm step read its item and does not
+   * build it until no such motion runs (the dim's fade-in of a gated window, the tapped button's press tween). True
+   * from the frame the step passes the record over until it builds it, or the record is dropped. `assets` reads it so
+   * that `ready` does not answer before such a record is built (F268); `left()` stays infinite while it waits. Index
+   * loop over the warm records; allocates nothing.
+   *
+   * @returns True while any warm record waits for a motion to end.
+   * @example
+   * ```ts
+   * // assets' `ready` answers false while the ladder's warm record waits for the dim to fade in.
+   * const projection = ctx.require(worldPlugin).projection;
+   * projection.waiting(); // true while the dim's fade-in holds the ladder's warm record
+   * projection.waiting(); // false once the fade-in ended and the record was built
+   * ```
+   */
+  waiting(): boolean;
+
+  /**
+   * Whether a scene build aside runs: true from `build` to its `commit` or `discard`. A warm window in work is not a
+   * scene build, so it answers false while only one builds (`left()` is finite then all the same). Not the
+   * any-entity form of `isBuilding(entity)`, which answers true for warm-held views too. One field read; allocates
+   * nothing.
+   *
+   * @returns True while a scene builds aside.
+   * @example
+   * ```ts
+   * // The renderer holds its warm-up while the next scene builds aside.
+   * const projection = ctx.require(worldPlugin).projection;
+   * projection.building(); // true while the board scene builds aside, false once it is committed
+   * ```
+   */
+  building(): boolean;
+
+  /**
    * Whether an entity is built aside or held warm: a view the running build spawned, the view a warm window holds
    * hidden (`warm` of a projection), an entity `adopt` marked for either, or an element registered with `registerKey`
    * for the root a warm window holds. Such an entity is not drawn, not hit and not found until it is shown. A view is flagged before the `onAdded` hooks of its components, so a hook can ask.

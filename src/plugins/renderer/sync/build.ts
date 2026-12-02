@@ -35,6 +35,17 @@ export function buildRuns(sctx: SyncCtx): boolean {
 }
 
 /**
+ * Tells whether a scene build runs: unlike `buildRuns`, false while only a warm window is in work. The warm-up reads it
+ * to skip the scene's first frame (F258). One field read of world.
+ *
+ * @param sctx - Domain context of the sync module.
+ * @returns True from the start of a scene build to its commit or discard.
+ */
+export function sceneBuildRuns(sctx: SyncCtx): boolean {
+  return sctx.ctx.deps.world.projection.building();
+}
+
+/**
  * Queues one building entity for its view, once.
  *
  * @param aside - The aside queue.

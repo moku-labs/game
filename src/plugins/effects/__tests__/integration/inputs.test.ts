@@ -8,6 +8,7 @@ import type { FeatureFilter } from "../../../flow/types";
 import { rendererPlugin } from "../../../renderer";
 import { installFakeDom } from "../../../renderer/__tests__/fake-dom";
 import {
+  type FakeApplication,
   type FakeContainer,
   type FakeGlContext,
   FakeRectangle,
@@ -84,11 +85,12 @@ async function tick(times = 60): Promise<void> {
 }
 
 /**
- * Lets the device fail the compile of `Bad`'s WGSL, the way a driver rejects it.
+ * Lets the device fail the compile of `Bad`'s WGSL, the way a driver rejects it. It runs when the application is up,
+ * before `effects` starts its checks inside `app.start`.
  *
- * @param device - The fake device of the running renderer.
+ * @param device - The fake device of the renderer being started.
  */
-function rejectBad(device: GPUDevice | undefined): void {
+function rejectBad(device: object | undefined): void {
   if (device === undefined) throw new Error("no device");
 
   Object.assign(device, {
@@ -104,9 +106,9 @@ function rejectBad(device: GPUDevice | undefined): void {
  *
  * @param filters - The filter components the feature registers.
  * @param view - The components of the one view.
- * @param options - The renderer's demand mode and a hook run once the renderer is ready, before the graph runs.
+ * @param options - The renderer's demand mode and a hook run once Pixi's application is up, before `effects` starts.
  * @param options.onDemand - Whether the renderer draws only frames that change.
- * @param options.ready - Called with the started app, before the graph runs.
+ * @param options.init - Called with the application as soon as it is initialised, before the checks start.
  * @returns The app and the fake Pixi.
  */
 async function startFiltered(
@@ -114,12 +116,12 @@ async function startFiltered(
   view: readonly AnyComponentValue[],
   options: {
     onDemand?: boolean;
-    ready?: (app: { renderer: { host: { device(): GPUDevice | undefined } } }) => void;
+    init?: (application: FakeApplication) => void;
   } = {}
 ) {
   installFakeDom({ width: 1080, height: 1920 });
 
-  const pixi = createFakeEffectsPixi();
+  const pixi = createFakeEffectsPixi(options.init === undefined ? {} : { onInit: options.init });
   const lamp = kit.projection({
     name: "fixture.lamp",
     layer: "main",
@@ -152,7 +154,6 @@ async function startFiltered(
   });
 
   await app.start();
-  options.ready?.(app);
   app.flow.run().catch(() => undefined);
   await tick();
   app.world.projection.setLayers([{ name: "main", sort: "order" }]);
@@ -241,7 +242,7 @@ describe("filter inputs on a running app", () => {
     const { app } = await startFiltered(
       [Soft, Hazy],
       [Transform({ x: 0, y: 0 }), Shape({ kind: "rect", w: 40, h: 40, fill: 0x33_33_33 }), Hazy()],
-      { ready: started => rejectBad(started.renderer.host.device()) }
+      { init: application => rejectBad(application.renderer.gpu?.device) }
     );
     const drawn: unknown[][] = [];
 
@@ -343,7 +344,20 @@ describe("the boot waits for the shader checks", () => {
   it("mounts the first scene with its filtered views already filtered", async () => {
     installFakeDom({ width: 1080, height: 1920 });
 
-    const pixi = createFakeEffectsPixi({ kind: "webgl" });
+    const COMPLETION = 0x91_b1;
+    let elapsed = 0;
+    // The driver compiles in the background and answers after five frames; it is set when the context is made, because
+    // the checks start inside `app.start`.
+    const pixi = createFakeEffectsPixi({
+      kind: "webgl",
+      onInit: application => {
+        const gl = application.renderer.gl as unknown as FakeGlContext;
+
+        gl.extensions.KHR_parallel_shader_compile = { COMPLETION_STATUS_KHR: COMPLETION };
+        gl.getShaderParameter = (_shader: unknown, name: number) =>
+          name !== COMPLETION || elapsed >= 5;
+      }
+    });
     const { app } = defineGameApp({
       flow: sceneFlow,
       safeNode: "rest",
@@ -359,14 +373,6 @@ describe("the boot waits for the shader checks", () => {
     });
 
     await app.start();
-
-    // The driver compiles in the background and answers after five frames.
-    const gl = app.renderer.host.gl() as unknown as FakeGlContext;
-    const COMPLETION = 0x91_b1;
-    let elapsed = 0;
-
-    gl.extensions.KHR_parallel_shader_compile = { COMPLETION_STATUS_KHR: COMPLETION };
-    gl.getShaderParameter = (_shader: unknown, name: number) => name !== COMPLETION || elapsed >= 5;
 
     app.flow.run().catch(() => undefined);
 
