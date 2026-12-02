@@ -172,7 +172,7 @@ The engine bin `moku-game` serves, builds and packs a game folder. A game writes
 | `moku-game native doctor`, `native clean` | Checks or removes the native project; `clean` also the test and iOS debug projects |
 | `moku-game keys [--check]` | Writes `generated/assets.ts`, the strings and `generated/manifest.json` |
 | `moku-game pack [--no-cache]` | Packs the assets into `dist/assets` |
-| `moku-game visual [--update] [--only <name>] [--no-pixels]` | Runs the visual tests of `tests/visual/index.ts` against `tests/visual/baselines/`. The pixel leg runs on a Mac, on a page served for the run. Exit 1 when a checkpoint differs |
+| `moku-game visual [--update] [--only <name>] [--no-pixels] [--packed]` | Runs the visual tests of `tests/visual/index.ts` against `tests/visual/baselines/`. The pixel leg runs on a Mac, on a page served for the run. `--packed` runs the pixel leg on `dist/assets` from `moku-game pack` and compares it with the baselines of the sources; it never writes one. Exit 1 when a checkpoint differs |
 
 Every command takes `--root <dir>`, `--preload <path>` and `--serve-plugin <path>`.
 
