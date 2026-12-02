@@ -23,7 +23,7 @@ only uses the texture *type*.
 | `texture(key): Texture \| undefined` | The texture of a loaded key; touches the use counter of its bundle. A key of a bundle that is not loaded: `undefined`, one dev warning naming key and bundle, and a background `load` of that bundle. The warning is once per key until its bundle loads: a miss after an unload warns again, so the early ask of a window held warm hides no later miss. Headless: `undefined`. |
 | `font(key): { fnt, texture } \| undefined` | The `.fnt` file as text and the texture of its first page; touches the use counter. `text` installs it with `renderer.sync.fonts.install`. A bundle that is not loaded, another kind and headless: `undefined`, silently — no warning and no background load. |
 | `audio(key): { bytes, mime } \| undefined` | A loaded sound: its bytes, undecoded, and the MIME type of its container, `"audio/mpeg"` for an `.mp3` and `"audio/mp4"` for an `.m4a`. `audio` decodes the bytes once, or streams them from a `blob:` URL built with `mime`, and drops them when `assets:bundle-unloaded` names the key. Same silent miss as `font`. |
-| `usage(): { textureMb, budgetMb, bundles }` | Loaded bundles only, sorted by name. `lastUsed` is the use counter, never a clock. `textureMb` is the cost of the loaded bundles by the manifest, counted from the load on, drawn or not; the budget evicts by it. It is not GPU memory: `renderer.stats().textureMb` is, split by kind in `textureMbSplit`. |
+| `usage(): { textureMb, budgetMb, bundles }` | Loaded bundles only, sorted by name. `lastUsed` is the use counter, never a clock. `textureMb` is what the loaded bundles uploaded, counted from the load on, drawn or not: the manifest's RGBA `mb`, a picture loaded as its KTX2 at its `astc.mb` (F273); the budget evicts by it. It is not GPU memory: `renderer.stats().textureMb` is, split by kind in `textureMbSplit`. |
 | `has(bundle): boolean` | Whether the manifest carries the bundle, loaded or not; the same live and headless. A strings-only sub-feature has a file-less bundle, so `has` is true for it; a code-only sub-feature has none. |
 | `sceneBundles(named): void` | Called by `scenes` after every switch and every re-read whose list changed: the bundles the mounted scene names (its `bundle`, then its `bundles(state)`). Each call replaces the list. A listed bundle is held: never a budget victim, never released by `release: "leave"`. A bundle the list named before and names no more stays held until a phase `sync` finds nothing carrying `Exiting` (F51, F51b). It empties the coming list (`sceneComing`): the coming scene is the mounted one now. A game never calls it. |
 | `sceneComing(named): void` | Called by `scenes` at the build start of a live switch, while the scene before stays mounted (F61 S2): the bundles the scene being built names. Each call replaces the list. A listed bundle is held as a mounted scene's: never a budget victim, never released by `release: "leave"`. While the list is set, a bundle the scene on screen no longer names (a re-read before the switch) stays held too: the world keeps that scene as it stood until the swap, so its pictures still draw. The next `sceneBundles` empties it; a discarded build calls `sceneComing([])`. A game never calls it. |
@@ -959,9 +959,10 @@ by its identifier, not its content type (a native asset server may serve it as `
 its path is refused by the reader and falls back to the WebP. Dev (`moku-game dev`, the editor, the hot swap) serves
 the sources and never sees a KTX2.
 
-**The budget.** File and bundle `mb` stay RGBA sizes, and `textureBudgetMb` and `usage()` read them: on an ASTC device
-the budget counts a marked picture at four times its real cost, so it evicts earlier than it must. The renderer's
-`stats().textureMb` counts the real size.
+**The budget.** File and bundle `mb` in the manifest stay RGBA sizes, and so do the `mb` of the bundle events. The
+budget and `usage()` count what each load uploaded (F273): a marked picture that went up as its KTX2 counts its
+`astc.mb`, a picture loaded as WebP (a device without ASTC, a KTX2 that fell back, the dev hot swap) its RGBA `mb`. The
+renderer's `stats().textureMb` remains the measured GPU size.
 
 ## Strings from the command line
 

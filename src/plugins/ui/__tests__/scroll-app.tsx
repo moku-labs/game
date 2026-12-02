@@ -350,6 +350,15 @@ export const scrollScreens = [
       </scroll>
     </column>
   )),
+  screenOf("padded", () => (
+    <column key="paddedRoot" style={rootStyle}>
+      <scroll key="padded" style={{ width: 400, height: 547, padding: { top: 18, bottom: 22 } }}>
+        <column key="paddedBody" style={{ padding: { top: 10, bottom: 10, left: 12 } }}>
+          <row key="paddedRow" style={{ width: 400, height: 586 }} />
+        </column>
+      </scroll>
+    </column>
+  )),
   screenOf("rows", () => (
     <column key="rowsRoot" style={rootStyle}>
       <scroll

@@ -346,3 +346,25 @@ describe("T11: the load of a marked picture", () => {
     expect(fetchedFiles(io)).toEqual([url(CARD_WEBP)]);
   });
 });
+
+describe("F273: what an ASTC bundle costs in the texture budget", () => {
+  // Bug caught: the budget sums the manifest's nominal RGBA `mb` (4) for a bundle whose two pictures went up as KTX2
+  // (0.631 + 0.258), so on an ASTC phone it evicts 3–6× too early; or a device without ASTC, or a KTX2 that fell back
+  // to its WebP, is counted at the KTX2 size it never uploaded.
+  // 4 − (2.507 − 0.631) − (1.03 − 0.258) on ASTC; the RGBA 4 without it, and when the KTX2 fell back to its WebP.
+  it.each([
+    { name: "the KTX2 on an ASTC device", options: {}, mb: 1.352 },
+    { name: "the WebP on a device without ASTC", options: { device: false }, mb: 4 },
+    { name: "the WebP a broken KTX2 fell back to", options: { throws: true }, mb: 4 }
+  ])("counts each picture by the file the device uploaded: $name", async ({ options, mb }) => {
+    const { mock } = harness(options);
+
+    await mock.start();
+    await mock.api.load("ui");
+
+    const usage = mock.api.usage();
+
+    expect(usage.textureMb).toBeCloseTo(mb, 6);
+    expect(usage.bundles[0]?.mb).toBeCloseTo(mb, 6);
+  });
+});
