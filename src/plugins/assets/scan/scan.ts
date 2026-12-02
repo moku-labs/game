@@ -115,6 +115,8 @@ type BundleDraft = {
   folder: string;
   tier: Tier;
   release: "leave" | undefined;
+  /** Whether its main pages are compressed. */
+  astcAtlas: boolean;
   files: ManifestFile[];
 };
 
@@ -168,6 +170,9 @@ type FeaturePass = {
   astc: ReadonlyMap<string, MipRule>;
   /** `"<bundle>\n<glob>"` of every astc glob that matched a texture of its bundle, an fx texture included (A5). */
   astcMatched: Set<string>;
+  /** Bundle name to the except globs of its `astcAtlas`, and `"<bundle>\n<glob>"` of every one that matched. */
+  plain: ReadonlyMap<string, MipRule>;
+  plainMatched: Set<string>;
   /** Bundle name to its drawn globs, in written order. */
   drawn: ReadonlyMap<string, readonly DrawnRule[]>;
   /** `"<bundle>\n<glob>"` of every drawn glob that was the first match of a texture of its bundle. */
@@ -552,6 +557,30 @@ function isMipmapsValue(mipmaps: unknown): boolean {
 }
 
 /**
+ * Tells whether a value can be read as `astcAtlas`: absent, `false`, `true`, or an object of `except` alone, a list of
+ * globs.
+ *
+ * @param value - What the description carried as `astcAtlas`.
+ * @returns True when the value can be read.
+ * @example
+ * ```ts
+ * isAstcAtlasValue(["kit/**"]); // false: the globs go under except
+ * ```
+ */
+function isAstcAtlasValue(value: unknown): boolean {
+  if (value === undefined || typeof value === "boolean") return true;
+  if (typeof value !== "object" || value === null) return false;
+
+  const { except, ...others } = value as Record<string, unknown>;
+
+  return (
+    Array.isArray(except) &&
+    except.every(glob => typeof glob === "string") &&
+    Object.keys(others).length === 0
+  );
+}
+
+/**
  * Tells whether a value is a size a drawn limit takes: a finite number above 0.
  *
  * @param size - Anything the description carried.
@@ -671,6 +700,26 @@ function drawnSpecOf(drawn: unknown): Record<string, DrawnValue> | undefined {
 }
 
 /**
+ * Reads the checked `astcAtlas` of a bundle.
+ *
+ * @param value - What the description carried.
+ * @returns The member of the spec; none for an absent or `false` option.
+ * @example
+ * ```ts
+ * astcAtlasOf({ except: ["kit/*"] }); // { astcAtlas: { except: ["kit/*"] } }
+ * ```
+ */
+function astcAtlasOf(value: unknown): Pick<BundleSpec, "astcAtlas"> {
+  if (value === undefined || typeof value === "boolean") {
+    return value === true ? { astcAtlas: true } : {};
+  }
+
+  const { except } = value as { except: readonly unknown[] };
+
+  return { astcAtlas: except.length === 0 ? true : { except: except.map(String) } };
+}
+
+/**
  * Builds the stored spec of a declared bundle: `release` only when it is `"leave"`, `mipmaps`
  * and `astc` only when they are `true` or a non-empty list (copied), `drawn` only when it has a glob.
  *
@@ -694,7 +743,8 @@ function specOf(tier: Tier, raw: Record<string, unknown>): BundleSpec {
     ...(globs === undefined ? {} : { mipmaps: globs }),
     ...(drawn === undefined ? {} : { drawn }),
     ...(astc === true ? { astc: true } : {}),
-    ...(astcGlobs === undefined ? {} : { astc: astcGlobs })
+    ...(astcGlobs === undefined ? {} : { astc: astcGlobs }),
+    ...astcAtlasOf(raw.astcAtlas)
   };
 }
 
@@ -773,6 +823,16 @@ function readSpec(
     scan.problems.push(
       `the bundle "${name}" has astc ${JSON.stringify(raw.astc)}: ` +
         "use true or a list of globs relative to assets/."
+    );
+
+    return;
+  }
+
+  // Compressed atlas pages: absent, true or the pictures that stay plain.
+  if (!isAstcAtlasValue(raw.astcAtlas)) {
+    scan.problems.push(
+      `the bundle "${name}" has astcAtlas ${JSON.stringify(raw.astcAtlas)}: ` +
+        "use true or { except: [globs relative to assets/] }."
     );
 
     return;
@@ -1011,6 +1071,73 @@ function noteUnmatchedAstc(scan: ScanState, pass: FeaturePass): void {
 }
 
 /**
+ * Builds the except rules of the declared bundles' `astcAtlas`.
+ *
+ * @param specs - The declared bundles of one owner.
+ * @returns Bundle name to its except globs, for every bundle that has some.
+ */
+function plainRulesOf(specs: ReadonlyMap<string, BundleSpec>): Map<string, MipRule> {
+  const rules = new Map<string, MipRule>();
+
+  for (const [name, { astcAtlas }] of specs) {
+    if (astcAtlas === undefined || astcAtlas === true) continue;
+
+    rules.set(name, {
+      globs: astcAtlas.except.map(glob => ({ glob, pattern: globToRegExp(glob) }))
+    });
+  }
+
+  return rules;
+}
+
+/**
+ * Tells whether a texture is excepted from the `astcAtlas` of the bundle that claims it, and notes every except glob
+ * it matched.
+ *
+ * @param pass - What this owner is read with.
+ * @param bundle - The bundle that claims the texture.
+ * @param relative - POSIX path of the texture inside `assets/`.
+ * @returns True when it stays plain.
+ */
+function isExcepted(pass: FeaturePass, bundle: string, relative: string): boolean {
+  const rule = pass.plain.get(bundle);
+
+  if (rule === undefined || "all" in rule) return false;
+
+  let excepted = false;
+
+  for (const { glob, pattern } of rule.globs) {
+    if (!pattern.test(relative)) continue;
+
+    pass.plainMatched.add(`${bundle}\n${glob}`);
+    excepted = true;
+  }
+
+  return excepted;
+}
+
+/**
+ * Notes every except glob of an owner that matched no texture of its bundle: a typo would compress the picture in
+ * silence.
+ *
+ * @param scan - State of the scan.
+ * @param pass - What the owner was read with, after its files.
+ */
+function noteUnmatchedPlain(scan: ScanState, pass: FeaturePass): void {
+  for (const [bundle, rule] of pass.plain) {
+    if ("all" in rule) continue;
+
+    for (const { glob } of rule.globs) {
+      if (pass.plainMatched.has(`${bundle}\n${glob}`)) continue;
+
+      scan.notes.push(
+        `the astcAtlas except glob "${glob}" of the bundle "${bundle}" matches no texture of it.`
+      );
+    }
+  }
+}
+
+/**
  * Builds the drawn rules of the declared bundles, each in the order its globs were written.
  *
  * @param specs - The declared bundles of one owner.
@@ -1209,6 +1336,7 @@ function draftOf(
     folder: owner.folder,
     tier: spec?.tier ?? "feature",
     release: spec?.release === "leave" ? "leave" : undefined,
+    astcAtlas: spec?.astcAtlas !== undefined,
     files: []
   };
 
@@ -1448,6 +1576,7 @@ async function describeTexture(
     mb: textureMb(size.width, size.height, mips),
     ...(mips ? { mips: true } : {}),
     ...(astc ? { astc: true } : {}),
+    ...(isExcepted(pass, bundle, relative) ? { astcPlain: true } : {}),
     ...(nine === undefined ? {} : { nine }),
     ...sizes
   };
@@ -1513,6 +1642,8 @@ async function scanOwner(scan: ScanState, owner: Owner): Promise<void> {
     matched: new Set(),
     astc: mipRulesOf(specs, "astc"),
     astcMatched: new Set(),
+    plain: plainRulesOf(specs),
+    plainMatched: new Set(),
     drawn: drawnRulesOf(specs),
     drawnMatched: new Set()
   };
@@ -1527,6 +1658,7 @@ async function scanOwner(scan: ScanState, owner: Owner): Promise<void> {
 
   noteUnmatchedGlobs(scan, pass);
   noteUnmatchedAstc(scan, pass);
+  noteUnmatchedPlain(scan, pass);
   noteUnmatchedDrawn(scan, pass);
 }
 
@@ -1632,6 +1764,7 @@ function toManifest(scan: ScanState): Manifest {
       tier: draft.tier,
       ...(draft.release === undefined ? {} : { release: draft.release }),
       mb: sumMb(files),
+      ...(draft.astcAtlas ? { astcAtlas: true } : {}),
       files
     };
   }

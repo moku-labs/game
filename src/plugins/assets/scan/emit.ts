@@ -46,7 +46,14 @@ type PlainFile = {
 };
 
 /** One atlas page of `manifest.json`, as written: the fields of `AtlasPage` in a fixed order. */
-type PlainPage = { id: string; path: string; width: number; height: number; mb: number };
+type PlainPage = {
+  id: string;
+  path: string;
+  width: number;
+  height: number;
+  mb: number;
+  astc?: AtlasPage["astc"];
+};
 
 /** One bundle of `manifest.json`, as written: a `ManifestBundle` with plain pages and files. */
 type PlainBundle = {
@@ -120,7 +127,18 @@ function plainFile(file: ManifestFile): PlainFile {
  * @returns The page as JSON data.
  */
 function plainPage(page: AtlasPage): PlainPage {
-  return { id: page.id, path: page.path, width: page.width, height: page.height, mb: page.mb };
+  const { id, width, height, mb, astc } = page;
+
+  return {
+    id,
+    path: page.path,
+    width,
+    height,
+    mb,
+    ...(astc === undefined
+      ? {}
+      : { astc: { path: astc.path, mb: astc.mb, width: astc.width, height: astc.height } })
+  };
 }
 
 /**

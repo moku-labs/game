@@ -289,7 +289,18 @@ export type AtlasFrame = SliceFrame & {
  * };
  * ```
  */
-export type AtlasPage = { id: string; path: string; width: number; height: number; mb: number };
+export type AtlasPage = {
+  id: string;
+  path: string;
+  width: number;
+  height: number;
+  mb: number;
+  /**
+   * The KTX2 of the page, beside its WebP (`astcAtlas` of its bundle, or `--astc-try`, F275): a device with ASTC loads it and cuts the
+   * frames from it, any other loads `path`. `mb` is its block MB, `width` × `height` the page's own size.
+   */
+  astc?: { path: string; mb: number; width: number; height: number };
+};
 
 /**
  * One page image of a font. A page has no key of its own: it belongs to the `.fnt` file that
@@ -389,6 +400,8 @@ export type ManifestFile = {
    * `{ path: "album.art.romance-01/album.art.romance-01.card-01-3b1d55a0c9.ktx2", mb: 0.473, width: 704, height: 704 }`.
    */
   astc?: true | { path: string; mb: number; width: number; height: number };
+  /** Set by the scan only: the picture is excepted from its bundle's `astcAtlas`. Never written to a manifest file. */
+  astcPlain?: true;
 };
 
 /**
@@ -430,6 +443,8 @@ export type ManifestBundle = {
    */
   release?: "leave";
   mb: number;
+  /** Set by the scan only: the bundle's main pages are compressed (`astcAtlas`). Never written to a manifest file. */
+  astcAtlas?: true;
   pages?: readonly AtlasPage[];
   files: readonly ManifestFile[];
 };
@@ -513,6 +528,23 @@ export type BundleSpec = {
    * ```
    */
   astc?: true | readonly string[];
+  /**
+   * Compresses the bundle's main atlas pages: each also ships as ASTC 4×4 (a quarter of the memory on a phone), cut
+   * into the same frames; a device without ASTC loads its WebP. `except` lists globs relative to `assets/` whose
+   * pictures stay on a plain page. fx pages, fonts and loose pictures are never compressed. The bundle's `@large`
+   * follows it. Packing needs ARM astcenc (with `--no-astc` the bundle packs
+   * as if the option were absent); `moku-game astc` shows which pages are worth it.
+   *
+   * @example
+   * ```ts
+   * // features/visitors/assets.ts and features/album/assets.ts; the stars looked bad on the phone.
+   * export const bundles = defineBundles({
+   *   visitors: { tier: "lazy", astcAtlas: true },
+   *   album: { tier: "scene", astcAtlas: { except: ["kit/star-*.png"] } }
+   * });
+   * ```
+   */
+  astcAtlas?: true | { except: readonly string[] };
 };
 
 /**

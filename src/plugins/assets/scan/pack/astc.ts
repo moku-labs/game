@@ -34,6 +34,15 @@ export type AstcEncoder = {
    * @returns Its ASTC 4×4 blocks, `ceil(width / 4) × ceil(height / 4) × 16` bytes, block rows top-down.
    */
   encode(level: Pixels): Promise<Uint8Array>;
+  /**
+   * Decodes the blocks of one level; `--astc-try` needs it to compare a page with its WebP (F275).
+   *
+   * @param blocks - The blocks, as `encode` answered them.
+   * @param width - Width of the level.
+   * @param height - Height of the level.
+   * @returns The premultiplied RGBA pixels of the level.
+   */
+  decode?(blocks: Uint8Array, width: number, height: number): Promise<Pixels>;
 };
 
 /** The real encoder of a pack: an `AstcEncoder` that owns a temp folder, removed by `dispose`. */
@@ -210,6 +219,37 @@ export function astcHeaderProblem(
 }
 
 /**
+ * Writes an `.astc` file: the header `astcHeaderProblem` reads, then the blocks.
+ *
+ * @param blocks - The blocks of the level.
+ * @param width - Width of the level.
+ * @param height - Height of the level.
+ * @returns The file.
+ * @example
+ * ```ts
+ * astcHeaderProblem(astcFile(new Uint8Array(16), 4, 4), 4, 4); // undefined
+ * ```
+ */
+export function astcFile(blocks: Uint8Array, width: number, height: number): Uint8Array {
+  const file = new Uint8Array(ASTC_HEADER_BYTES + blocks.length);
+
+  new DataView(file.buffer).setUint32(0, ASTC_MAGIC, true);
+  file.set([4, 4, 1], 4);
+
+  for (const [at, size] of [
+    [7, width],
+    [10, height],
+    [13, 1]
+  ] as const) {
+    file.set([size & 0xff, (size >> 8) & 0xff, (size >> 16) & 0xff], at);
+  }
+
+  file.set(blocks, ASTC_HEADER_BYTES);
+
+  return file;
+}
+
+/**
  * Reads a file that a process should have written.
  *
  * @param file - Its path.
@@ -231,6 +271,7 @@ async function readIfThere(file: string): Promise<Uint8Array | undefined> {
  * @param binary - The path of astcenc, as `findAstcenc` found it.
  * @param run - Runs a process; `runProcess` in a pack, a fake in a test.
  * @param png - Writes the lossless PNG of a level (`Encoder.png`).
+ * @param read - Reads the PNG of a decoded level (`Encoder.decode`); without it the encoder has no `decode`.
  * @returns The encoder.
  * @throws {Error} When `-version` does not run.
  * @example
@@ -242,7 +283,8 @@ async function readIfThere(file: string): Promise<Uint8Array | undefined> {
 export async function createAstcenc(
   binary: string,
   run: RunProcess,
-  png: (pixels: Pixels) => Promise<Uint8Array>
+  png: (pixels: Pixels) => Promise<Uint8Array>,
+  read?: (bytes: Uint8Array) => Promise<Pixels>
 ): Promise<OwnedAstcEncoder> {
   const version = await run(binary, ["-version"]);
 
@@ -260,6 +302,37 @@ export async function createAstcenc(
     made.folder ??= mkdtemp(path.join(os.tmpdir(), "moku-astc-"));
 
     return made.folder;
+  };
+
+  // Write the blocks as an .astc file, run astcenc and read its PNG back.
+  const decodeWith = async (
+    readPng: (bytes: Uint8Array) => Promise<Pixels>,
+    blocks: Uint8Array,
+    width: number,
+    height: number
+  ): Promise<Pixels> => {
+    made.count += 1;
+
+    const base = path.join(await folder(), String(made.count));
+    const input = `${base}.astc`;
+    const output = `${base}.png`;
+
+    try {
+      await writeFile(input, astcFile(blocks, width, height));
+
+      const result = await run(binary, ["-dl", input, output, "-silent"]);
+
+      if (result.code !== 0) throw new Error(firstLine(result.stderr) || `exit ${result.code}`);
+
+      const file = await readIfThere(output);
+
+      if (file === undefined) throw new Error("no decoded file");
+
+      return await readPng(file);
+    } finally {
+      await rm(input, { force: true });
+      await rm(output, { force: true });
+    }
   };
 
   return {
@@ -300,6 +373,13 @@ export async function createAstcenc(
         await rm(output, { force: true });
       }
     },
+
+    ...(read === undefined
+      ? {}
+      : {
+          decode: (blocks: Uint8Array, width: number, height: number): Promise<Pixels> =>
+            decodeWith(read, blocks, width, height)
+        }),
 
     dispose: async (): Promise<void> => {
       if (made.folder === undefined) return;

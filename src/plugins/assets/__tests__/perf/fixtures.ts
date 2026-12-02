@@ -8,8 +8,10 @@ import { alloc } from "../../../../../tests/perf/alloc";
 import type { NodeInfo } from "../../../flow/types";
 import { lookupTexture } from "../../api";
 import { pickVictim, releaseSceneLeft } from "../../budget";
+import { blockBytes } from "../../ktx2";
 import { neighbourhood } from "../../preload";
 import { passReadyNode, stepReady } from "../../ready";
+import { writeKtx2 } from "../../scan/pack/ktx2";
 import { loadBundle } from "../../tiers";
 import { createMockAssets, graphOf, leaving, manifestOf, sceneOf } from "../unit/mock-assets";
 
@@ -155,6 +157,63 @@ export async function lookupHit(): Promise<() => void> {
   await loadBundle(mock.assetsCtx, "board", undefined, "request");
 
   return () => void lookupTexture(mock.assetsCtx, "board.cell");
+}
+
+/**
+ * A view's ask for a frame cut out of an atlas page that loaded as KTX2 (`astcAtlas`, F275): the hit path, as for a
+ * page of WebP.
+ *
+ * @returns The call the renderer makes.
+ */
+export async function lookupAstcFrame(): Promise<() => void> {
+  const page = { id: "ui/main-0", path: "ui/main-0.webp", width: 128, height: 128, mb: 0.063 };
+  const mock = createMockAssets({
+    manifest: {
+      version: 2,
+      bundles: {
+        ui: {
+          feature: "ui",
+          tier: "scene",
+          mb: 0.063,
+          pages: [
+            { ...page, astc: { path: "ui/main-0.ktx2", mb: 0.016, width: 128, height: 128 } }
+          ],
+          files: [
+            {
+              key: "ui.coin",
+              width: 64,
+              height: 64,
+              mb: 0,
+              atlas: { page: "ui/main-0", x: 2, y: 2, width: 64, height: 64 }
+            }
+          ]
+        }
+      }
+    }
+  });
+  const file = writeKtx2({
+    width: 128,
+    height: 128,
+    levels: [new Uint8Array(blockBytes(128, 128))]
+  });
+  const body = new ArrayBuffer(file.byteLength);
+
+  new Uint8Array(body).set(file);
+  mock.io.bodies.set("/ui/main-0.ktx2", body);
+  Object.assign(mock.io, {
+    compressed: () => true,
+    createCompressedTexture: () => ({ id: "compressed" })
+  });
+
+  await mock.start();
+  await loadBundle(mock.assetsCtx, "ui", undefined, "request");
+
+  // The fixture must measure the path it names: the page is the KTX2, and the frame answers.
+  if (mock.api.usage().textureMb > 0.02 || lookupTexture(mock.assetsCtx, "ui.coin") === undefined) {
+    throw new Error("lookupAstcFrame: the page did not load as KTX2");
+  }
+
+  return () => void lookupTexture(mock.assetsCtx, "ui.coin");
 }
 
 /**

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { createAstcenc, findAstcenc, isExecutableFile, runProcess } from "../../scan/pack/astc";
+import { composeCells, layoutCells } from "../../scan/pack/cells";
 import { loadEncoder, type Pixels } from "../../scan/pack/encode";
 
 // ---------------------------------------------------------------------------
@@ -69,7 +70,7 @@ describe("T13: the real astcenc", () => {
     }
 
     const sharpEncoder = await loadEncoder();
-    const astcenc = await createAstcenc(binary, runProcess, sharpEncoder.png);
+    const astcenc = await createAstcenc(binary, runProcess, sharpEncoder.png, sharpEncoder.decode);
     const scratch = await mkdtemp(path.join(tmpdir(), "moku-astcenc-t13-"));
 
     try {
@@ -96,6 +97,11 @@ describe("T13: the real astcenc", () => {
 
       expect(decoded.code).toBe(0);
 
+      // F275: the encoder's own decode answers the same pixels, so a page is compared the right way up.
+      const own = await astcenc.decode?.(blocks, 8, 8);
+
+      expect(own?.data).toEqual(redOverBlue().data);
+
       const pixels = await sharpEncoder.decode(new Uint8Array(await readFile(back)));
 
       expect([...pixels.data.subarray(0, 4)]).toEqual(RED);
@@ -103,6 +109,108 @@ describe("T13: the real astcenc", () => {
     } finally {
       await astcenc.dispose();
       await rm(scratch, { recursive: true, force: true });
+    }
+  });
+});
+
+/** A picture of noise and soft alpha, the same for the same seed. */
+function picture(seed: number, width: number, height: number): Pixels {
+  const data = new Uint8Array(width * height * 4);
+  let state = seed;
+
+  for (let at = 0; at < data.length; at += 4) {
+    state = (Math.imul(state, 1_103_515_245) + 12_345) >>> 0;
+
+    const alpha = (state >>> 16) & 0xff;
+
+    data.set(
+      [(state >>> 8) & 0xff, (state >>> 20) & 0xff, (at * 7) & 0xff, alpha].map((value, channel) =>
+        channel === 3 ? alpha : Math.round((value * alpha) / 255)
+      ),
+      at
+    );
+  }
+
+  return { width, height, data };
+}
+
+describe("B2 of F275: the blocks of a frame depend on the frame alone", () => {
+  // Bug caught: astcenc looks past a block (a filter, a rate control, the page size), and an `except` changes the
+  // frames that stay.
+  it("encodes the cell of a frame to the same bytes on other pages, places and beside other frames", async ctx => {
+    if (binary === undefined) {
+      if (required) throw new Error("MOKU_ASTCENC_REQUIRED=1, but astcenc is not on PATH.");
+
+      ctx.skip("astcenc not found");
+
+      return;
+    }
+
+    const encoder = await loadEncoder();
+    const astcenc = await createAstcenc(binary, runProcess, encoder.png, encoder.decode);
+
+    try {
+      const frame = picture(7, 37, 29);
+      const blocksOf = async (
+        others: ReadonlyArray<readonly [number, number]>
+      ): Promise<{ bytes: string; place: string }> => {
+        const list = [
+          { key: "ui.frame", pixels: frame },
+          ...others.map(([width, height], at) => ({
+            key: `ui.other-${at}`,
+            pixels: picture(100 + at + others.length, width, height)
+          }))
+        ];
+        const [page] = layoutCells(
+          list.map(({ key, pixels }) => ({ key, width: pixels.width, height: pixels.height }))
+        );
+        const at = page?.frames.find(entry => entry.key === "ui.frame");
+
+        if (page === undefined || at === undefined) throw new Error("no page");
+
+        const data = composeCells(
+          page.width,
+          page.height,
+          page.frames.flatMap(entry => {
+            const found = list.find(({ key }) => key === entry.key);
+
+            return found === undefined ? [] : [{ pixels: found.pixels, x: entry.x, y: entry.y }];
+          })
+        );
+        const blocks = await astcenc.encode({ width: page.width, height: page.height, data });
+        const columns = page.width / 4;
+        const own: number[] = [];
+
+        for (let row = 0; row < Math.ceil((frame.height + 2) / 4); row += 1) {
+          const from = (((at.y - 1) / 4 + row) * columns + (at.x - 1) / 4) * 16;
+
+          own.push(...blocks.subarray(from, from + Math.ceil((frame.width + 2) / 4) * 16));
+        }
+
+        return {
+          bytes: Buffer.from(own).toString("base64"),
+          place: `${at.x},${at.y} of ${page.width}×${page.height}`
+        };
+      };
+      const pages = [
+        await blocksOf([]),
+        await blocksOf([
+          [300, 200],
+          [90, 400]
+        ]),
+        await blocksOf([
+          [61, 33],
+          [35, 35],
+          [11, 90],
+          [200, 12]
+        ]),
+        await blocksOf(Array.from({ length: 30 }, (_, at) => [20 + at * 3, 70 - at] as const))
+      ];
+
+      expect(new Set(pages.map(page => page.place)).size).toBeGreaterThan(2);
+      expect(new Set(pages.map(page => page.bytes)).size).toBe(1);
+    } finally {
+      await astcenc.dispose();
     }
   });
 });

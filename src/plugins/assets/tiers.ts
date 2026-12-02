@@ -403,23 +403,25 @@ function astcReason(error: unknown): string {
 }
 
 /**
- * Loads the KTX2 of a marked file: fetched, read and made into a compressed texture whose frame is the encoded content
- * size and whose options are the WebP's, so it answers the same size. A KTX2 that is missing, refused by `readKtx2`
+ * Loads a KTX2, of a marked file or an atlas page: fetched, read and made into a compressed texture whose frame is the
+ * encoded content size and whose options are the WebP's, so it answers the same size. A KTX2 that is missing, refused by `readKtx2`
  * or by the io falls back: a warning, and `undefined` for the WebP path. An abort is rethrown.
  *
  * @param run - The running load.
- * @param file - The marked file.
+ * @param key - The asset key of the file, or the id of the page.
  * @param astc - Its KTX2 entry.
  * @param astc.path - Path of the KTX2.
  * @param astc.width - Width of the encoded content: the frame.
  * @param astc.height - Height of the encoded content: the frame.
+ * @param options - What the texture is made with.
  * @returns The texture, or `undefined` when the WebP is to be loaded instead.
  * @throws {Error} The `AbortError` of a cancelled load.
  */
 async function loadCompressed(
   run: Loading,
-  file: ManifestFile,
-  astc: { path: string; width: number; height: number }
+  key: string,
+  astc: { path: string; width: number; height: number },
+  options?: CreateTextureOptions
 ): Promise<Texture | undefined> {
   try {
     const startT = clockOf(run.trace);
@@ -430,14 +432,14 @@ async function loadCompressed(
     const levels = readKtx2(new Uint8Array(body));
     const texture = run.io.createCompressedTexture?.(
       { ...levels, frameWidth: astc.width, frameHeight: astc.height },
-      textureOptionsOf(file)
+      options
     );
 
     if (run.trace !== undefined && texture !== undefined) {
       noteFile(
         run.trace,
         {
-          key: file.key,
+          key,
           kind: "ktx2",
           url: fileUrl(run.base, astc.path),
           startT,
@@ -453,7 +455,7 @@ async function loadCompressed(
   } catch (error) {
     if (isAbortError(error)) throw error;
 
-    run.warnAstc(file.key, astcReason(error));
+    run.warnAstc(key, astcReason(error));
 
     return undefined;
   }
@@ -483,7 +485,9 @@ function hasKtx2(
  * @throws {Error} When the WebP response is not ok, or the load was aborted.
  */
 async function loadLoose(run: Loading, file: ManifestFile): Promise<Texture> {
-  const compressed = hasKtx2(run, file) ? await loadCompressed(run, file, file.astc) : undefined;
+  const compressed = hasKtx2(run, file)
+    ? await loadCompressed(run, file.key, file.astc, textureOptionsOf(file))
+    : undefined;
 
   // The GPU holds the KTX2, not the RGBA the manifest's `mb` counts (F273).
   if (compressed !== undefined && typeof file.astc === "object") {
@@ -621,6 +625,28 @@ export async function loadSound(run: Loading, file: ManifestFile): Promise<Audio
 }
 
 /**
+ * Loads one atlas page: its KTX2 when the run draws ASTC and the page has one (F275), else, or when the KTX2 did not
+ * load, its WebP.
+ *
+ * @param run - The running load.
+ * @param page - The page.
+ * @returns The texture the frames are cut from.
+ * @throws {Error} When the WebP response is not ok, or the load was aborted.
+ */
+async function loadPage(run: Loading, page: AtlasPage): Promise<Texture> {
+  const compressed =
+    run.astc && page.astc !== undefined ? await loadCompressed(run, page.id, page.astc) : undefined;
+
+  if (compressed !== undefined && page.astc !== undefined) {
+    run.astcSavedMb += page.mb - page.astc.mb;
+
+    return compressed;
+  }
+
+  return await loadImage(run, page.path, undefined, { key: page.id, kind: "page" });
+}
+
+/**
  * Starts the one load of every atlas page of a bundle. A page lands in the `pages` map of the
  * running load, so a failure later frees it with the rest. Nobody may wait for a page, so its
  * failure is marked as handled here; the files on it still reject with it.
@@ -633,13 +659,11 @@ function startPages(run: Loading, pages: readonly AtlasPage[]): Map<string, Prom
   const started = new Map<string, Promise<Texture>>();
 
   for (const page of pages) {
-    const promise = loadImage(run, page.path, undefined, { key: page.id, kind: "page" }).then(
-      texture => {
-        run.assets.pages.set(page.id, texture);
+    const promise = loadPage(run, page).then(texture => {
+      run.assets.pages.set(page.id, texture);
 
-        return texture;
-      }
-    );
+      return texture;
+    });
 
     promise.catch(ignoreFailure);
     started.set(page.id, promise);
@@ -919,7 +943,8 @@ async function runLoad(
     throwFirstFailure(files);
     throwFirstFailure(pages);
     throwFirstFailure(companionsDone);
-    astcSavedMb = run.astcSavedMb;
+    // The pages land on `loading`, the files on its copy `run`.
+    astcSavedMb = run.astcSavedMb + loading.astcSavedMb;
   } catch (error) {
     fail(ctx, { io, bundle, inflight, companions }, assets, error);
 

@@ -6,6 +6,8 @@
  * packed at). A hit replays the frames, with their trim and source size, and the encoded bytes:
  * no decode, no encode. A marked picture's KTX2 has an entry of its own, kind `"astc"`, keyed by the
  * versions of `sharp` and the ASTC encoder, the preset, the block, the chain, the scale and its source.
+ * The compressed pages of a group are kept under kind `"cells"`, their KTX2 with the edge errors of their frames under
+ * `"astc-cells"`, and the edge errors of a group's WebP in `<group>.edges.json`.
  * Entries are content-addressed, so the cache is never pruned.
  */
 import { createHash } from "node:crypto";
@@ -52,8 +54,8 @@ export type CacheMember = {
 
 /** What one cache key is computed from. */
 export type CacheKeyInput = {
-  /** `atlas` for the pages of a group, `loose` for one encoded loose texture. */
-  kind: "atlas" | "loose";
+  /** `atlas` for the pages of a group, `cells` for its compressed pages, `loose` for one encoded loose texture. */
+  kind: "atlas" | "cells" | "loose";
   /** The version of `sharp` that encodes. */
   sharp: string;
   /** The members, in any order. */
@@ -270,6 +272,8 @@ export type AstcEntry = {
   contentWidth: number;
   contentHeight: number;
   levels: number[];
+  /** The edge error of the frames of a compressed atlas page; absent for a marked picture. */
+  frames?: Array<{ key: string; edge: number }>;
 };
 
 /**
@@ -293,6 +297,34 @@ export function astcCacheKey(input: AstcKeyInput): string {
       mips: input.mips,
       scale: Math.round(input.scale * SCALE_PARTS) / SCALE_PARTS,
       members: [[input.key, input.source]]
+    })
+  );
+}
+
+/** What the cache key of one tried atlas page's KTX2 is computed from. */
+export type AstcPageKeyInput = {
+  /** The cache key of its group: the members, their sources and the layout follow from it. */
+  group: string;
+  /** Its place among the pages of the group. */
+  index: number;
+  /** The version of the ASTC encoder. */
+  encoder: string;
+};
+
+/**
+ * Computes the cache key of one tried atlas page's KTX2 and its comparison.
+ *
+ * @param input - The group, the place and the encoder.
+ * @returns The key.
+ */
+export function astcPageKey(input: AstcPageKeyInput): string {
+  return sha256(
+    JSON.stringify({
+      format: FORMAT,
+      kind: "astc-cells",
+      group: input.group,
+      index: input.index,
+      astc: { encoder: input.encoder, preset: ASTC_PRESET, block: ASTC_BLOCK }
     })
   );
 }
@@ -322,7 +354,7 @@ function isAstcEntry(value: unknown): value is AstcEntry {
  * shape, is a miss.
  *
  * @param folder - The cache folder, or `false` when the cache is off.
- * @param key - The key of `astcCacheKey`.
+ * @param key - The key of `astcCacheKey` or `astcPageKey`.
  * @returns The entry and the KTX2 bytes, or `undefined` on a miss.
  */
 export async function readAstcCache(
@@ -346,7 +378,7 @@ export async function readAstcCache(
  * Writes one ASTC entry of the cache: the `.ktx2` first, the JSON file last, as `writeCache` does.
  *
  * @param folder - The cache folder, or `false` when the cache is off.
- * @param key - The key of `astcCacheKey`.
+ * @param key - The key of `astcCacheKey` or `astcPageKey`.
  * @param entry - The sizes and the level lengths.
  * @param ktx2 - The KTX2 bytes.
  */
@@ -361,4 +393,55 @@ export async function writeAstcCache(
   await mkdir(folder, { recursive: true });
   await writeFile(path.join(folder, `${key}.ktx2`), ktx2);
   await writeFile(path.join(folder, `${key}.json`), JSON.stringify(entry));
+}
+
+/**
+ * Reads the edge errors of the WebP pages of a group.
+ *
+ * @param folder - The cache folder, or `false` for no cache.
+ * @param group - The cache key of the group.
+ * @returns Asset key to its error, or `undefined` when nothing is kept.
+ */
+export async function readEdges(
+  folder: string | false,
+  group: string
+): Promise<Map<string, number> | undefined> {
+  if (folder === false) return undefined;
+
+  try {
+    const parsed: unknown = JSON.parse(
+      await readFile(path.join(folder, `${group}.edges.json`), "utf8")
+    );
+
+    if (typeof parsed !== "object" || parsed === null) return undefined;
+
+    const entries = Object.entries(parsed);
+
+    return entries.every(([, edge]) => typeof edge === "number")
+      ? new Map(entries as Array<[string, number]>)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Keeps the edge errors of the WebP pages of a group.
+ *
+ * @param folder - The cache folder, or `false` for no cache.
+ * @param group - The cache key of the group.
+ * @param edges - Asset key to its error.
+ */
+export async function writeEdges(
+  folder: string | false,
+  group: string,
+  edges: ReadonlyMap<string, number>
+): Promise<void> {
+  if (folder === false) return;
+
+  await mkdir(folder, { recursive: true });
+  await writeFile(
+    path.join(folder, `${group}.edges.json`),
+    JSON.stringify(Object.fromEntries(edges))
+  );
 }
