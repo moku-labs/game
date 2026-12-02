@@ -25,7 +25,8 @@ type Heavy = { key: string; mb: number };
 type UnloadReason = Events["assets:bundle-unloaded"]["reason"];
 
 /**
- * Adds up the estimated texture memory of every loaded bundle.
+ * Adds up the texture memory every loaded bundle uploaded: a picture that went up as its KTX2 counts its ASTC size,
+ * every other one its RGBA `mb` (F273).
  *
  * @param state - The plugin state.
  * @returns The used megabytes.
@@ -34,9 +35,10 @@ export function usedMb(state: State): number {
   let total = 0;
 
   for (const [name, record] of state.records) {
-    if (record.status !== "loaded") continue;
-
-    total += state.manifest.bundles[name]?.mb ?? 0;
+    // A bundle a dev manifest change dropped costs nothing.
+    if (record.status === "loaded" && state.manifest.bundles[name] !== undefined) {
+      total += record.mb;
+    }
   }
 
   return total;

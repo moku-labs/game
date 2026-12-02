@@ -117,7 +117,8 @@ function loadingOf(swap: Swap, bundle: string, sizes: Sizes): Loading {
     astc: false,
     warnAstc: noAstcWarning,
     // The hot swap of a dev build writes no file lines.
-    trace: undefined
+    trace: undefined,
+    astcSavedMb: 0
   };
 }
 
@@ -276,6 +277,8 @@ function publish(ctx: AssetsCtx, batch: Batch, record: BundleRecord): void {
   const keys = batch.owners.map(owner => owner.file.key);
 
   entry.mb = sumMb([...entry.files, ...(entry.pages ?? [])]);
+  // The hot swap loads WebP only: the bundle now costs its RGBA size (F273).
+  record.mb = entry.mb;
   enforceBudget(ctx);
 
   // The budget may have taken this very bundle: its unload told every holder already.

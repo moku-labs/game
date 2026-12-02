@@ -668,6 +668,11 @@ export type BundleRecord = LoadedAssets & {
   status: "idle" | "loading" | "loaded";
   inflight: Inflight | undefined;
   lastUsed: number;
+  /**
+   * What the last load uploaded, in MB: the manifest's `mb`, less each picture that went up as its KTX2, which counts
+   * its `astc.mb` instead (F273). The budget and `usage()` sum it.
+   */
+  mb: number;
 };
 
 /**
@@ -1140,9 +1145,9 @@ export type Api = {
   audio(key: string): AudioAsset | undefined;
 
   /**
-   * What the loaded bundles cost, sorted by name. `lastUsed` is the use counter, not a clock. `textureMb` is the
-   * manifest cost of the loaded bundles, counted from the load on, drawn or not, and the budget evicts by it; it is not
-   * GPU memory, which `renderer.stats().textureMb` gives.
+   * What the loaded bundles cost, sorted by name. `lastUsed` is the use counter, not a clock. `textureMb` is what
+   * the loaded bundles uploaded, counted from the load on, drawn or not: the manifest's RGBA `mb`, a picture loaded as
+   * its KTX2 at its `astc.mb` (F273). The budget evicts by it; the measured GPU memory is `renderer.stats().textureMb`.
    *
    * @returns The used and allowed megabytes and one entry per loaded bundle.
    * @example

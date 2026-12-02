@@ -231,7 +231,7 @@ function usage(ctx: AssetsCtx): Usage {
 
     if (record.status !== "loaded" || entry === undefined) continue;
 
-    bundles.push({ name, tier: entry.tier, mb: entry.mb, lastUsed: record.lastUsed });
+    bundles.push({ name, tier: entry.tier, mb: record.mb, lastUsed: record.lastUsed });
   }
 
   bundles.sort((left, right) => left.name.localeCompare(right.name));
