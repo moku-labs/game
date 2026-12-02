@@ -360,7 +360,10 @@ task, so a probe never shows. One probe draw is one subject in one target:
   unit square of the module's own, drawn after the filter in the first target of the device, and in the
   same frame into a texture no clip ever draws into, so a view's first frame on its own shader (see
   "Kept pictures") compiles nothing on the canvas, under a filter or inside an outer picture. The texture
-  of the targets below keeps the stencil of its first clip, so it would hit the canvas's pipeline again;
+  of the targets below keeps the stencil of its first clip, so it would hit the canvas's pipeline again.
+  On WebGPU a filter's body and the text are also drawn once into that texture with no stencil, in the
+  frame of their last variant: a kept picture runs a body, or draws text, into a target with no stencil,
+  another pipeline (PromoSweep and PromoMirror compiled in the promo on the A26 before this);
 - the targets on WebGPU: the canvas and a texture (a 4 × 4 render texture the module owns, cleared
   at each draw), each with and without a stencil clip, as `sync` hangs clips; on WebGL one draw, the
   program does not depend on the target. A canvas the stage pass does not clear

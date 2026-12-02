@@ -319,8 +319,25 @@ function enqueue(warm: WarmState, subject: WarmSubject, variants: readonly WarmV
 }
 
 /**
- * Queues the draws of a filter, then the two of its quad: one for the canvas, one for a target with no stencil. A quad
- * program is a WebGPU program: WebGL draws the filter alone.
+ * The draws of the text probe: its variants, and on WebGPU one more into the texture with no stencil, as a kept
+ * picture draws text: another pipeline.
+ *
+ * @param sctx - Domain context of the sync module.
+ * @param variants - The variants of this device.
+ * @returns The draws, in queue order.
+ */
+function textDraws(sctx: SyncCtx, variants: readonly WarmVariant[]): WarmDraw[] {
+  const draws: WarmDraw[] = variants.map(variant => ({ subject: "text", variant }));
+
+  if (sctx.deps.host.kind() === "webgpu") draws.push({ subject: "text", variant: "plain" });
+
+  return draws;
+}
+
+/**
+ * Queues the draws of a filter, on WebGPU its body once more into a target with no stencil (a kept picture's), then
+ * the two of its quad: one for the canvas, one for a target with no stencil. A quad program is a WebGPU program, and
+ * WebGL makes one program per shader whatever the target: WebGL draws the filter alone.
  *
  * @param sctx - Domain context of the sync module.
  * @param filter - The filter.
@@ -337,7 +354,12 @@ function enqueueFilter(
 
   enqueue(warm, filter, variants);
 
-  if (quad === undefined || sctx.deps.host.kind() !== "webgpu") return variants.length;
+  if (sctx.deps.host.kind() !== "webgpu") return variants.length;
+
+  // A kept picture runs the body into a texture with no stencil: another pipeline than the four variants made.
+  enqueue(warm, filter, PLAIN_VARIANT);
+
+  if (quad === undefined) return variants.length + PLAIN_VARIANT.length;
 
   // Not all four variants: they made one pipeline, and the bench's warm-up on the A26 took 8.4 s, not 5.8. The second
   // draw is the frame's own: a queue entry more would be a frame more, per quad.
@@ -346,7 +368,7 @@ function enqueueFilter(
   enqueue(warm, { filter, quad }, once);
   enqueue(warm, { filter, quad }, PLAIN_VARIANT);
 
-  return variants.length + once.length + PLAIN_VARIANT.length;
+  return variants.length + PLAIN_VARIANT.length + once.length + PLAIN_VARIANT.length;
 }
 
 /**
@@ -421,7 +443,10 @@ export function startWarm(sctx: SyncCtx): void {
   if (font !== undefined) {
     warm.textFont = font;
     warm.textQueued = true;
-    enqueue(warm, "text", variants);
+    const draws = textDraws(sctx, variants);
+
+    warm.queue.push(...draws);
+    warm.total += draws.length;
   }
 
   for (const filter of warm.filters) {
@@ -450,7 +475,8 @@ export function queueText(sctx: SyncCtx, key: string): void {
   warm.textFont = key;
   warm.textQueued = true;
 
-  const draws: WarmDraw[] = variantsOf(sctx).map(variant => ({ subject: "text", variant }));
+  const draws = textDraws(sctx, variantsOf(sctx));
+
   let at = warm.head;
 
   while (at < warm.queue.length && typeof warm.queue[at]?.subject === "string") at += 1;
