@@ -10,8 +10,8 @@ import path from "node:path";
 import { createBrandConsole } from "@moku-labs/common/cli";
 import type { Manifest, ManifestBundle } from "../types";
 import { CACHE_FOLDER } from "./pack/cache";
+import { ASTC_EDGE, type AstcTry, type TriedPage } from "./pack/compress";
 import { type PackResult, packAssets } from "./pack/pack";
-import { ASTC_EDGE, type AstcTry, type TriedPage } from "./pack/tried";
 import { applyOutputs, scanAssets } from "./scan";
 
 const MANIFEST_FILE = "manifest.json";
@@ -393,17 +393,21 @@ function withLayers(layers: Layers): { layers?: Layers } {
 function refuseAstcTry(flags: Flags): void {
   const { values, switches } = flags;
 
-  if (switches.has("--astc-report")) {
-    if (values["--astc-try"] !== undefined) {
-      throw problem('"--astc-report" looks at every page; drop "--astc-try".');
-    }
-  } else if (values["--astc-try"] === undefined) {
+  const isReport = switches.has("--astc-report");
+  const hasTry = values["--astc-try"] !== undefined;
+
+  if (isReport && hasTry) {
+    throw problem('"--astc-report" looks at every page; drop "--astc-try".');
+  }
+
+  // Neither: only a lonely --astc-edge is wrong.
+  if (!isReport && !hasTry) {
     if (values["--astc-edge"] === undefined) return;
 
     throw problem('"--astc-edge" goes with "--astc-try".');
   }
 
-  const flag = switches.has("--astc-report") ? "--astc-report" : "--astc-try";
+  const flag = isReport ? "--astc-report" : "--astc-try";
 
   if (values["--pack"] === undefined) throw problem(`"${flag}" goes with "--pack".`);
   if (switches.has("--no-astc")) throw problem(`"${flag}" needs ASTC; drop "--no-astc".`);
@@ -471,7 +475,8 @@ function densityOf(given: string | undefined): number | undefined {
 }
 
 /**
- * Reads `--astc-try` and `--astc-edge`.
+ * Reads `--astc-try` and `--astc-edge`. `moku-game` checks them before it starts this command line (`src/app/astc-try.ts`);
+ * this one is run by other tools too, so it checks them itself.
  *
  * @param pages - The value of `--astc-try`: page ids apart by commas, or `passing`.
  * @param edge - The value of `--astc-edge`.
@@ -479,10 +484,10 @@ function densityOf(given: string | undefined): number | undefined {
  * @throws {Error} When there is no id, or the limit is not a number of 0 or more.
  * @example
  * ```ts
- * astcTryOf("ui/main-0, ui/main-1", undefined); // { pages: ["ui/main-0", "ui/main-1"], edge: 0.97 }
+ * readAstcTry("ui/main-0, ui/main-1", undefined); // { pages: ["ui/main-0", "ui/main-1"], edge: 0.97 }
  * ```
  */
-function astcTryOf(pages: string | undefined, edge: string | undefined): AstcTry | undefined {
+function readAstcTry(pages: string | undefined, edge: string | undefined): AstcTry | undefined {
   if (pages === undefined) return undefined;
 
   const ids = pages
@@ -491,10 +496,12 @@ function astcTryOf(pages: string | undefined, edge: string | undefined): AstcTry
     .filter(id => id !== "");
   const limit = edge === undefined ? ASTC_EDGE : Number(edge);
 
+  const isPassing = ids.length === 1 && ids[0] === "passing";
+
   if (ids.length === 0) throw problem('"--astc-try" needs page ids or "passing".');
   if (!Number.isFinite(limit) || limit < 0) throw problem(`"--astc-edge" needs ${EDGE_VALUE}.`);
 
-  return { pages: ids.length === 1 && ids[0] === "passing" ? "passing" : ids, edge: limit };
+  return { pages: isPassing ? "passing" : ids, edge: limit };
 }
 
 /**
@@ -541,7 +548,7 @@ function parseArgv(argv: readonly string[]): Options {
     layers: parseLayers(flags.layers),
     density: densityOf(values["--density"]),
     astc: !switches.has("--no-astc"),
-    astcTry: astcTryOf(
+    astcTry: readAstcTry(
       switches.has("--astc-report") ? "passing" : values["--astc-try"],
       values["--astc-edge"]
     ),
@@ -873,6 +880,9 @@ function warnAtlas(result: PackResult, ui: ScanUi): void {
   }
 }
 
+/** What a path inside a feature or a layer has before the part a glob is written against. */
+const ASSETS_FOLDER = "/assets/";
+
 /** The head of the report of `--astc-report`. */
 const REPORT_HEAD = [
   "page",
@@ -895,13 +905,69 @@ const REPORT_HEAD = [
  */
 function exceptOf(page: TriedPage, paths: ReadonlyMap<string, string>): string[] {
   const globs = page.worst.flatMap(frame => {
-    const path = paths.get(frame.key.replace(/#large$/, ""));
-    const at = path?.indexOf("/assets/") ?? -1;
+    const file = paths.get(frame.key.replace(/#large$/, ""));
+    const at = file?.indexOf(ASSETS_FOLDER) ?? -1;
 
-    return path === undefined || at === -1 ? [] : [path.slice(at + "/assets/".length)];
+    return file === undefined || at === -1 ? [] : [file.slice(at + ASSETS_FOLDER.length)];
   });
 
   return [...new Set(globs)].toSorted((left, right) => left.localeCompare(right));
+}
+
+/**
+ * The path of every picture of a scan by its key.
+ *
+ * @param manifest - The manifest of the scan.
+ * @returns Asset key to path.
+ */
+function pathsOf(manifest: Manifest): ReadonlyMap<string, string> {
+  return new Map(
+    Object.values(manifest.bundles).flatMap(bundle =>
+      bundle.files.flatMap(file =>
+        file.path === undefined ? [] : [[file.key, file.path] as const]
+      )
+    )
+  );
+}
+
+/**
+ * The cells of one row of the report.
+ *
+ * @param page - The page.
+ * @param isOn - Whether its bundle has `astcAtlas`.
+ * @returns One cell per column of `REPORT_HEAD`.
+ */
+function reportRow(page: TriedPage, isOn: boolean): string[] {
+  return [
+    page.id,
+    String(page.rgbaMb),
+    String(page.mb),
+    String(page.pages),
+    String(page.frames),
+    String(page.worse),
+    `+${Math.max(0, page.excess).toFixed(2)}`,
+    page.worse === 0 ? "yes" : "no",
+    isOn ? "on" : "-"
+  ];
+}
+
+/**
+ * Pads a row of the report: the page on the left, the numbers on the right.
+ *
+ * @param cells - The cells.
+ * @param widths - The width of every column.
+ * @returns The line.
+ * @example
+ * ```ts
+ * formatRow(["ui", "1"], [4, 3]); // "ui      1"
+ * ```
+ */
+function formatRow(cells: readonly string[], widths: readonly number[]): string {
+  return cells
+    .map((cell, column) =>
+      column === 0 ? cell.padEnd(widths[0] ?? 0) : cell.padStart(widths[column] ?? 0)
+    )
+    .join("  ");
 }
 
 /**
@@ -913,42 +979,22 @@ function exceptOf(page: TriedPage, paths: ReadonlyMap<string, string>): string[]
  * @param ui - Where the lines go.
  */
 function printReport(result: PackResult, manifest: Manifest, ui: ScanUi): void {
-  const paths = new Map(
-    Object.values(manifest.bundles).flatMap(bundle =>
-      bundle.files.flatMap(file =>
-        file.path === undefined ? [] : [[file.key, file.path] as const]
-      )
-    )
-  );
+  const paths = pathsOf(manifest);
   const on = result.astcAtlas ?? [];
   const pages = [...(result.astcTry ?? []), ...on];
-  const rows = pages.map(page => [
-    page.id,
-    String(page.rgbaMb),
-    String(page.mb),
-    String(page.pages),
-    String(page.frames),
-    String(page.worse),
-    `+${Math.max(0, page.excess).toFixed(2)}`,
-    page.worse === 0 ? "yes" : "no",
-    on.includes(page) ? "on" : "-"
-  ]);
+  const rows = pages.map(page => reportRow(page, on.includes(page)));
+
+  // Pad every column to its widest cell; the page names are on the left.
   const widths = REPORT_HEAD.map((head, column) =>
     Math.max(head.length, ...rows.map(row => row[column]?.length ?? 0))
   );
-  const line = (cells: readonly string[]): string =>
-    cells
-      .map((cell, column) =>
-        column === 0 ? cell.padEnd(widths[0] ?? 0) : cell.padStart(widths[column] ?? 0)
-      )
-      .join("  ");
 
-  ui.info(line(REPORT_HEAD));
+  ui.info(formatRow(REPORT_HEAD, widths));
 
   for (const [index, page] of pages.entries()) {
     const globs = exceptOf(page, paths);
 
-    ui.info(line(rows[index] ?? []));
+    ui.info(formatRow(rows[index] ?? [], widths));
     if (globs.length > 0) ui.info(`  except: ${JSON.stringify(globs).replaceAll('","', '", "')}`);
   }
 }

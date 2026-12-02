@@ -29,7 +29,18 @@ import {
   writeEdges
 } from "./cache";
 import { composeCells, layoutCells } from "./cells";
+import {
+  ASTC_EDGE,
+  type AstcTry,
+  askedProblems,
+  type Compressed,
+  compressPage,
+  isAsked,
+  judge,
+  type TriedPage
+} from "./compress";
 import { type Copied, copyAudio, copyFont, copyLoose, extensionOf, readSource } from "./copy";
+import { edgesOf } from "./edge";
 import { composePage, type Encoder, loadEncoder, type PagePart, type Pixels } from "./encode";
 import { type Group, planGroups } from "./groups";
 import {
@@ -46,17 +57,6 @@ import { contentHash, looseName, pageId, pageName } from "./names";
 import { recordTwin, type Twins, twinNotes } from "./notes";
 import { splitRepeats, withRepeats } from "./repeats";
 import { SCALE_PARTS, scaleOf, targetOf } from "./shrink";
-import {
-  ASTC_EDGE,
-  type AstcTry,
-  askedProblems,
-  type Compressed,
-  compressPage,
-  edgesOf,
-  isAsked,
-  judge,
-  type TriedPage
-} from "./tried";
 import { cropPixels, TRIM_MARGIN, trimBox } from "./trim";
 
 /**
@@ -65,7 +65,10 @@ import { cropPixels, TRIM_MARGIN, trimBox } from "./trim";
 export type PackOptions = {
   /** Path of the game source root: the `path` of every file of `manifest` is relative to it. */
   root: string;
-  /** The manifest the scan produced (version 1, loose files). */
+  /**
+   * The manifest `scanAssets` produced (version 1, loose files), as it is in memory: the marks of `astcAtlas` are not
+   * written to a manifest file, so one read back from disk packs its bundles plain.
+   */
   manifest: Manifest;
   /** The pack folder. It belongs to the command: created, written and pruned. */
   out: string;
@@ -105,7 +108,7 @@ export type PackOptions = {
    * @example
    * ```ts
    * const { astcTry } = await packAssets({ root, manifest, out, manifestFile, cache: false, astcTry: { pages: ["ui/main-0"], edge: 0.97 } });
-   * astcTry[0]?.taken; // true; its `worst` lists the frames worse than their WebP by more than 0.97
+   * astcTry?.[0]?.taken; // true; its `worst` lists the frames worse than their WebP by more than 0.97
    * ```
    */
   astcTry?: AstcTry | undefined;
@@ -155,9 +158,9 @@ export type PackResult = {
    * ```
    */
   astc: { pictures: number; ktx2Mb: number };
-  /** The pages `astcTry` looked at, in pack order; empty without it. */
+  /** The pages `astcTry` looked at, in pack order; `packAssets` always gives it, empty without the option. */
   astcTry?: TriedPage[];
-  /** The main pages of the bundles with `astcAtlas`, in pack order. */
+  /** The main pages of the bundles with `astcAtlas`, in pack order; `packAssets` always gives it. */
   astcAtlas?: TriedPage[];
   /**
    * How many large copies of pictures with two drawn sizes the pack wrote into the `<bundle>@large` bundles; 0 for a
@@ -1129,8 +1132,11 @@ async function packPlain(
   const images = await packGroup(run, bundle, group, members);
   const ids = images.map((_, index) => pageId(bundle, group, index));
   const byKey = new Map(members.map(member => [member.key, member.file]));
-  const tries = run.astcTry !== undefined && ids.some(id => isAsked(run.astcTry, group, id));
-  const webp = tries ? await webpEdges(run, members, images) : emptyMap<string, number>();
+  const asked = run.astcTry;
+  const isTried = (id: string): boolean => isAsked(asked, group, id);
+  const webp = ids.some(id => isTried(id))
+    ? await webpEdges(run, members, images)
+    : emptyMap<string, number>();
 
   run.plainIds.push(...ids);
 
@@ -1138,9 +1144,9 @@ async function packPlain(
   for (const [index, image] of images.entries()) {
     const id = ids[index] ?? pageId(bundle, group, index);
     const taken =
-      run.astcTry !== undefined &&
-      isAsked(run.astcTry, group, id) &&
-      (await packTried(run, run.astcTry, id, image, members, webp, packed));
+      asked !== undefined &&
+      isTried(id) &&
+      (await packTried(run, asked, id, image, members, webp, packed));
 
     if (taken) continue;
 
@@ -1169,9 +1175,11 @@ async function packGroups(
   const packed: PackedGroups = { pages: [], files: [] };
 
   for (const [group, members] of groups) {
-    await (compressed && group === "main" && run.astc !== undefined
-      ? packAtlas(run, run.astc, bundle, members, groups.get("plain") ?? [], packed)
-      : packPlain(run, bundle, group, members, packed));
+    const astc = compressed && group === "main" ? run.astc : undefined;
+
+    await (astc === undefined
+      ? packPlain(run, bundle, group, members, packed)
+      : packAtlas(run, astc, bundle, members, groups.get("plain") ?? [], packed));
   }
 
   return packed;

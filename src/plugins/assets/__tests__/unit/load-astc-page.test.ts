@@ -162,6 +162,25 @@ describe("an atlas page with a KTX2", () => {
     expect(mock.api.usage().textureMb).toBe(0.584);
   });
 
+  // Bug caught: a truncated or foreign file that was fetched fails the bundle instead of falling back.
+  it.each([
+    ["a truncated file", (body: ArrayBuffer) => body.slice(0, body.byteLength - 1)],
+    ["a file that is no KTX2", () => new ArrayBuffer(400)]
+  ])("falls back to the WebP for %s", async (_name, broken) => {
+    vi.stubGlobal("__MOKU_GAME_DEV__", true);
+
+    const { mock } = harness(true);
+    const whole = mock.io.bodies.get(url(PAGE_KTX2));
+
+    mock.io.bodies.set(url(PAGE_KTX2), broken(whole ?? new ArrayBuffer(0)));
+    await mock.start();
+    await mock.api.load("ui");
+
+    expect(mock.io.created).toHaveLength(1);
+    expect(mock.api.isLoaded("ui")).toBe(true);
+    expect(mock.api.usage().textureMb).toBe(0.584);
+  });
+
   // Bug caught: the budget counts the RGBA size of a page the GPU holds at a quarter.
   it("counts the block MB of the page in usage()", async () => {
     const { mock } = harness(true);

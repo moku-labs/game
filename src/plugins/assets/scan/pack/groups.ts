@@ -61,9 +61,9 @@ const GROUP_ORDER: readonly Group[] = ["fx", "main", "plain"];
  * it. A key whose last segment starts with `fx-`, or with a folder segment `fx` between the bundle
  * name and the stem, goes to `fx` whatever its size: the frames of an animation in `fx/` too. A
  * texture marked for ASTC stays loose whatever its size: its KTX2 is a file of its own. Any
- * other texture goes to `main`, or to `plain` when its bundle's `astcAtlas` excepts it, when no header side is above
- * `LOOSE_SIDE` (1018 px). The header
- * size decides: nothing is decoded before the groups are made, so a cache hit decodes nothing.
+ * other texture goes to `main`, or to `plain` when its bundle's `astcAtlas` excepts it, when no
+ * header side is above `LOOSE_SIDE` (1018 px). The header size decides: nothing is decoded before
+ * the groups are made, so a cache hit decodes nothing.
  *
  * @param texture - The key, the size and the mipmaps of the texture.
  * @returns The group, or `undefined` when the texture stays loose.

@@ -10,6 +10,23 @@ export type AstcTryFlags = { pages: string; edge?: string };
 const PAGE = /^[\w.@/-]+$/;
 
 /**
+ * Tells whether a text is a limit: a finite number of 0 or more. The scanner's command line checks it again, because
+ * other tools run it.
+ *
+ * @param text - What `--astc-edge` got.
+ * @returns True for a limit.
+ * @example
+ * ```ts
+ * isLimit("1.5"); // true
+ * ```
+ */
+function isLimit(text: string): boolean {
+  const number = Number(text);
+
+  return text.trim() !== "" && Number.isFinite(number) && number >= 0;
+}
+
+/**
  * Reads `--astc-try` and `--astc-edge`.
  *
  * @param command - The command, for the refusals.
@@ -39,10 +56,7 @@ export function astcTryOf(
     throw new Error(`[game] ${command}: --astc-try needs page ids or "passing", got "${pages}".`);
   }
 
-  if (
-    edge !== undefined &&
-    !(edge.trim() !== "" && Number(edge) >= 0 && Number.isFinite(Number(edge)))
-  ) {
+  if (edge !== undefined && !isLimit(edge)) {
     throw new Error(`[game] ${command}: --astc-edge needs a number of 0 or more, got "${edge}".`);
   }
 

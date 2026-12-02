@@ -304,6 +304,37 @@ export async function createAstcenc(
     return made.folder;
   };
 
+  // Write the blocks as an .astc file, run astcenc and read its PNG back.
+  const decodeWith = async (
+    readPng: (bytes: Uint8Array) => Promise<Pixels>,
+    blocks: Uint8Array,
+    width: number,
+    height: number
+  ): Promise<Pixels> => {
+    made.count += 1;
+
+    const base = path.join(await folder(), String(made.count));
+    const input = `${base}.astc`;
+    const output = `${base}.png`;
+
+    try {
+      await writeFile(input, astcFile(blocks, width, height));
+
+      const result = await run(binary, ["-dl", input, output, "-silent"]);
+
+      if (result.code !== 0) throw new Error(firstLine(result.stderr) || `exit ${result.code}`);
+
+      const file = await readIfThere(output);
+
+      if (file === undefined) throw new Error("no decoded file");
+
+      return await readPng(file);
+    } finally {
+      await rm(input, { force: true });
+      await rm(output, { force: true });
+    }
+  };
+
   return {
     version: firstLine(version.stdout) || firstLine(version.stderr),
 
@@ -346,31 +377,8 @@ export async function createAstcenc(
     ...(read === undefined
       ? {}
       : {
-          decode: async (blocks: Uint8Array, width: number, height: number): Promise<Pixels> => {
-            made.count += 1;
-
-            const base = path.join(await folder(), String(made.count));
-            const input = `${base}.astc`;
-            const output = `${base}.png`;
-
-            try {
-              await writeFile(input, astcFile(blocks, width, height));
-
-              const result = await run(binary, ["-dl", input, output, "-silent"]);
-
-              if (result.code !== 0)
-                throw new Error(firstLine(result.stderr) || `exit ${result.code}`);
-
-              const file = await readIfThere(output);
-
-              if (file === undefined) throw new Error("no decoded file");
-
-              return await read(file);
-            } finally {
-              await rm(input, { force: true });
-              await rm(output, { force: true });
-            }
-          }
+          decode: (blocks: Uint8Array, width: number, height: number): Promise<Pixels> =>
+            decodeWith(read, blocks, width, height)
         }),
 
     dispose: async (): Promise<void> => {

@@ -296,7 +296,7 @@ export type AtlasPage = {
   height: number;
   mb: number;
   /**
-   * The KTX2 of the page, beside its WebP (`moku-game pack --astc-try`, F275): a device with ASTC loads it and cuts the
+   * The KTX2 of the page, beside its WebP (`astcAtlas` of its bundle, or `--astc-try`, F275): a device with ASTC loads it and cuts the
    * frames from it, any other loads `path`. `mb` is its block MB, `width` × `height` the page's own size.
    */
   astc?: { path: string; mb: number; width: number; height: number };

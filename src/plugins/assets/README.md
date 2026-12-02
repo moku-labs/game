@@ -623,7 +623,7 @@ preload, no event and no budget work.
 | `warming.ts` | `warmingOf` (what the warms in flight of a state wait for), `shareWarming` (a dev build's API factory shares the reader, keyed by the API) and `readWarming` (the body of `game.warming`). |
 | `browser.ts` | The default io: the global `fetch`, `createImageBitmap`, `renderer.sync.textures` (`create`, `slice`, `destroy`). |
 | `scan/` | Build time only, reachable through `@moku-labs/game/assets`: the walk, the key rule, the image and font readers, the two emitters and the CLI. |
-| `scan/pack/` | Build time only: the production packer behind `--pack` (`pack`, `groups`, `layout`, `trim`, `encode`, `names`, `cache`, `copy`, `repeats`, `notes`). The only place that imports `sharp` and `maxrects-packer` (lint rule L11). |
+| `scan/pack/` | Build time only: the production packer behind `--pack` (`pack`, `groups`, `layout`, `cells` (the layout of a compressed page), `compress` (its KTX2 and its report), `edge` (how it compares), `trim`, `shrink`, `large`, `encode`, `astc` (astcenc), `marked`, `ktx2`, `names`, `cache`, `copy`, `repeats`, `notes`). The only place that imports `sharp` and `maxrects-packer` (lint rule L11). |
 
 ## What the scanner reads
 
@@ -705,6 +705,7 @@ atlas pages with `--pack <dir>`:
 | `--no-astc` | Packs the pictures marked by `astc` as WebP only (still loose): no `.ktx2`, no `astc` in the packed manifest, no astcenc needed. `moku-game pack --no-astc` and `moku-game build --no-astc` pass it. See "ASTC 4×4". |
 | `--astc-try <page ids>\|passing` | A trial (F275, a debug build only): the frames of the named `main` atlas pages are packed in cells, as KTX2 and WebP; `passing` takes every `main` page with no frame worse than its WebP by more than the limit. An unknown id and an fx page are problems. `moku-game pack`, `build --debug` and `native build … --debug` pass it; a release or store build refuses it. Needs astcenc. |
 | `--astc-edge <n>` | The limit of `--astc-try`, 0.97 by default: how much larger the edge error of a frame may be as ASTC than as WebP (the mean colour error, 0–255, over the pixels with alpha 1 to 246, on the worse of greys 244 and 24). Named pages are taken whatever they measure; their worse frames are printed. |
+| `--astc-report` | With `--pack`: prints every main page as ASTC and writes no pack. `moku-game astc` passes it; refused with `--astc-try` and `--no-astc`. |
 | `--check` | Refused with `--pack`: `[game] assets: "--pack" writes files; drop "--check".` Exit 1. |
 | `--layer <folder>[=<name>]` | Repeatable, goes with every mode. Scans `<root>/<folder>/` like one more feature under `<name>` (`<folder>` alone maps to itself). Refused before anything runs, exit 1: no value, `[game] assets: "--layer" needs "<folder>[=<name>]".`; an empty side or two `=`, `[game] assets: "--layer shared=" needs a folder and a name: "<folder>[=<name>]".`; a folder twice, `[game] assets: "--layer" names the folder "shared" twice.` A folder that is missing is a warning, so a typo does not drop the keys in silence. A folder with `/`, `\` or `.`, the features folder, a name with `.`, a name that is also a feature folder and two layers on one name are scan problems. |
 
@@ -775,7 +776,10 @@ The command prints one line per bundle and a closing line through the branded co
 `packAssets({ root, manifest, out, manifestFile, cache })` is the same packer as a function on the
 door, for the editor and for tests: it takes the manifest of `scanAssets` and resolves
 `{ manifest, pages, loose, bytes, cacheHits, notes, shrunk, savedMb, astc }`. `density`, `astc: false` and an
-`astcEncoder` of its own (`AstcEncoder` of the door) are optional.
+`astcEncoder` of its own (`AstcEncoder` of the door; without its optional `decode` pages are packed with no comparison),
+`astcTry: { pages, edge }` and `dry: true` (nothing is written) are optional. The result also carries `astcTry` and
+`astcAtlas`, one report per page. The manifest is the one `scanAssets` gives in memory: the `astcAtlas` marks are not
+written to a manifest file, so one read back from disk packs plain.
 
 ## Drawn size
 

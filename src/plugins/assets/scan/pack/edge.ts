@@ -3,6 +3,7 @@
  * metric of F275, the one the 132 pages of a real game were measured by). Pure over premultiplied pixels.
  */
 import type { Pixels } from "./encode";
+import type { LayoutFrame } from "./layout";
 
 /** The greys a frame is laid over, so an error of alpha shows on at least one. */
 const GREYS = [244, 24] as const;
@@ -12,6 +13,9 @@ const OPAQUE_FROM = 247;
 
 /** Bytes per pixel. */
 const CHANNELS = 4;
+
+/** The colour channels of a pixel, and where its alpha lies after them. */
+const COLOURS = 3;
 
 /** The largest value of one channel. */
 const MAX_CHANNEL = 255;
@@ -36,10 +40,11 @@ function pixelError(
   at: number,
   grey: number
 ): number {
-  const below = (grey * ((original[from + 3] ?? 0) - (other[at + 3] ?? 0))) / MAX_CHANNEL;
+  const below =
+    (grey * ((original[from + COLOURS] ?? 0) - (other[at + COLOURS] ?? 0))) / MAX_CHANNEL;
   let error = 0;
 
-  for (let channel = 0; channel < 3; channel += 1) {
+  for (let channel = 0; channel < COLOURS; channel += 1) {
     error += Math.abs((other[at + channel] ?? 0) - (original[from + channel] ?? 0) + below);
   }
 
@@ -68,7 +73,7 @@ export function edgeError(original: Pixels, other: Pixels, frame: Frame): number
   for (let y = frame.y; y < frame.y + frame.height; y += 1) {
     for (let x = frame.x; x < frame.x + frame.width; x += 1) {
       const from = (y * original.width + x) * CHANNELS;
-      const alpha = original.data[from + 3] ?? 0;
+      const alpha = original.data[from + COLOURS] ?? 0;
 
       if (alpha === 0 || alpha >= OPAQUE_FROM) continue;
 
@@ -82,5 +87,25 @@ export function edgeError(original: Pixels, other: Pixels, frame: Frame): number
     }
   }
 
-  return count === 0 ? undefined : Math.max(...sums) / (count * 3);
+  return count === 0 ? undefined : Math.max(...sums) / (count * COLOURS);
+}
+
+/**
+ * The edge errors of the frames of a page in one copy of it.
+ *
+ * @param frames - The frames of the page.
+ * @param original - The page, premultiplied.
+ * @param copy - The copy, premultiplied.
+ * @returns One entry per frame with a soft edge.
+ */
+export function edgesOf(
+  frames: readonly LayoutFrame[],
+  original: Pixels,
+  copy: Pixels
+): Array<{ key: string; edge: number }> {
+  return frames.flatMap(frame => {
+    const edge = edgeError(original, copy, frame);
+
+    return edge === undefined ? [] : [{ key: frame.key, edge }];
+  });
 }

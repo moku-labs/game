@@ -6,7 +6,7 @@
 import { blockBytes } from "../../ktx2";
 import type { AtlasPage } from "../../types";
 import { type AstcEntry, astcPageKey, readAstcCache, writeAstcCache } from "./cache";
-import { edgeError } from "./edge";
+import { edgesOf } from "./edge";
 import type { Pixels } from "./encode";
 import { writeKtx2 } from "./ktx2";
 import type { LayoutFrame } from "./layout";
@@ -65,26 +65,6 @@ export type Compressed = {
 
 /** The limit of `--astc-edge` when it is not given: what a person saw no difference at. */
 export const ASTC_EDGE = 0.97;
-
-/**
- * The edge errors of the frames of a page in one copy of it.
- *
- * @param frames - The frames of the page.
- * @param original - The page, premultiplied.
- * @param copy - The copy, premultiplied.
- * @returns One entry per frame with a soft edge.
- */
-export function edgesOf(
-  frames: readonly LayoutFrame[],
-  original: Pixels,
-  copy: Pixels
-): Array<{ key: string; edge: number }> {
-  return frames.flatMap(frame => {
-    const edge = edgeError(original, copy, frame);
-
-    return edge === undefined ? [] : [{ key: frame.key, edge }];
-  });
-}
 
 /**
  * Encodes one page and measures its frames.
@@ -243,14 +223,12 @@ export function askedProblems(asked: AstcTry | undefined, written: readonly stri
 
     if (!written.includes(id)) {
       const near = written.filter(other => other.startsWith(`${bundle}/`)).join(", ");
+      const hint =
+        near === ""
+          ? "Look the id up in the packed manifest."
+          : `The pages of "${bundle}": ${near}.`;
 
-      return [
-        `"--astc-try" names the page "${id}", which the pack does not write. ${
-          near === ""
-            ? "Look the id up in the packed manifest."
-            : `The pages of "${bundle}": ${near}.`
-        }`
-      ];
+      return [`"--astc-try" names the page "${id}", which the pack does not write. ${hint}`];
     }
 
     return id.slice(bundle.length + 1).startsWith("fx-")

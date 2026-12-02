@@ -6,6 +6,8 @@
  * packed at). A hit replays the frames, with their trim and source size, and the encoded bytes:
  * no decode, no encode. A marked picture's KTX2 has an entry of its own, kind `"astc"`, keyed by the
  * versions of `sharp` and the ASTC encoder, the preset, the block, the chain, the scale and its source.
+ * The compressed pages of a group are kept under kind `"cells"`, their KTX2 with the edge errors of their frames under
+ * `"astc-cells"`, and the edge errors of a group's WebP in `<group>.edges.json`.
  * Entries are content-addressed, so the cache is never pruned.
  */
 import { createHash } from "node:crypto";
@@ -352,7 +354,7 @@ function isAstcEntry(value: unknown): value is AstcEntry {
  * shape, is a miss.
  *
  * @param folder - The cache folder, or `false` when the cache is off.
- * @param key - The key of `astcCacheKey`.
+ * @param key - The key of `astcCacheKey` or `astcPageKey`.
  * @returns The entry and the KTX2 bytes, or `undefined` on a miss.
  */
 export async function readAstcCache(
@@ -376,7 +378,7 @@ export async function readAstcCache(
  * Writes one ASTC entry of the cache: the `.ktx2` first, the JSON file last, as `writeCache` does.
  *
  * @param folder - The cache folder, or `false` when the cache is off.
- * @param key - The key of `astcCacheKey`.
+ * @param key - The key of `astcCacheKey` or `astcPageKey`.
  * @param entry - The sizes and the level lengths.
  * @param ktx2 - The KTX2 bytes.
  */
