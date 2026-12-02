@@ -547,17 +547,23 @@ export function keysOfBundles(manifest: Manifest): Map<string, readonly string[]
   return keys;
 }
 
+/** The base bundle of a `<bundle>@large` and the keys whose large copies it holds (F262). */
+export type StandIns = { base: string; keys: readonly string[] };
+
 /**
- * Lists the large copies of one bundle the index does not know yet, and adds each to the index under `home`.
+ * Lists the large copies of one bundle the index does not know yet, and adds each to the index under `home`. Every
+ * picture with two sizes goes into `largeOf`, also one whose large copy the manifest lists.
  *
  * @param bundle - One bundle of the manifest.
  * @param index - The key index, written into.
+ * @param largeOf - Key to the key of its large copy, written into.
  * @param home - The name of the bundle's `@large` bundle.
  * @returns The keys it added, in manifest order.
  */
 function addLargeCopies(
   bundle: ManifestBundle,
   index: Map<string, string>,
+  largeOf: Map<string, string>,
   home: string
 ): string[] {
   const added: string[] = [];
@@ -567,6 +573,7 @@ function addLargeCopies(
 
     const key = `${file.key}${LARGE_KEY}`;
 
+    largeOf.set(file.key, key);
     if (index.has(key)) continue;
 
     index.set(key, home);
@@ -581,26 +588,36 @@ function addLargeCopies(
  * `<bundle>@large`, also when the manifest lists no `<key>#large` entry (a dev manifest serves the sources, so its
  * `@large` bundles have no files): `used()` and the `"leave"` release then read one index in dev and packed. A copy
  * the manifest lists keeps its entry; a bundle whose `@large` bundle the manifest lacks adds nothing. The keys are
- * built here, once per manifest.
+ * built here, once per manifest, and so is the map from each key to its large copy's key, which a miss of a key whose
+ * base bundle is not loaded reads (F262).
  *
  * @param manifest - The parsed manifest.
  * @param index - The key index of `indexKeys`, written into.
  * @param keys - The key lists of `keysOfBundles`, written into.
+ * @returns `largeOf`, each key of a picture with two sizes to `<key>#large`, and `standIns`, each `<bundle>@large` to
+ *   its base bundle and the keys its copies stand in for while that bundle is not loaded.
  */
 export function indexLargeKeys(
   manifest: Manifest,
   index: Map<string, string>,
   keys: Map<string, readonly string[]>
-): void {
+): { largeOf: Map<string, string>; standIns: Map<string, StandIns> } {
+  const largeOf = emptyMap<string, string>();
+  const standIns = emptyMap<string, StandIns>();
+
   for (const [name, bundle] of Object.entries(manifest.bundles)) {
     const home = `${name}${LARGE_BUNDLE}`;
 
     if (manifest.bundles[home] === undefined) continue;
 
-    const added = addLargeCopies(bundle, index, home);
+    const added = addLargeCopies(bundle, index, largeOf, home);
+    const paired = bundle.files.filter(file => file.drawnLarge !== undefined).map(file => file.key);
 
     if (added.length > 0) keys.set(home, Object.freeze([...(keys.get(home) ?? []), ...added]));
+    if (paired.length > 0) standIns.set(home, { base: name, keys: Object.freeze(paired) });
   }
+
+  return { largeOf, standIns };
 }
 
 /**

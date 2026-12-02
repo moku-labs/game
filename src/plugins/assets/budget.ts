@@ -4,6 +4,7 @@
  * never a clock.
  */
 
+import type { TexturesApi as SyncTextures } from "../renderer/types";
 import { unloadCompanions } from "./companions";
 import { LARGE_BUNDLE } from "./manifest";
 import { isPermanent } from "./tiers";
@@ -54,6 +55,41 @@ export function usedMb(state: State): number {
  */
 export function bundleKeys(state: State, bundle: string): readonly string[] {
   return state.keysOf.get(bundle) ?? NO_KEYS;
+}
+
+/**
+ * Tells whether a view draws a bundle: one of its keys, or, for a `<bundle>@large` whose base bundle is not loaded,
+ * one of the keys its copies stand in for (F262). Nothing is built per call.
+ *
+ * @param state - The plugin state.
+ * @param textures - `renderer.sync.textures`.
+ * @param bundle - Name of the bundle.
+ * @returns True when a view draws it.
+ */
+export function isDrawn(state: State, textures: SyncTextures, bundle: string): boolean {
+  if (textures.used(bundleKeys(state, bundle))) return true;
+
+  const standIns = state.standIns.get(bundle);
+
+  return (
+    standIns !== undefined &&
+    state.records.get(standIns.base)?.status !== "loaded" &&
+    textures.used(standIns.keys)
+  );
+}
+
+/**
+ * Tells `renderer` that the keys a `<bundle>@large` stands in for answer another texture now: its load or its unload
+ * changes what a key whose base bundle is not loaded resolves to (F262). Any other bundle tells nothing.
+ *
+ * @param state - The plugin state.
+ * @param textures - `renderer.sync.textures`.
+ * @param bundle - Name of the bundle that loaded or went.
+ */
+export function invalidateStandIns(state: State, textures: SyncTextures, bundle: string): void {
+  const standIns = state.standIns.get(bundle);
+
+  if (standIns !== undefined) textures.invalidate(standIns.keys);
 }
 
 /**
@@ -109,7 +145,7 @@ export function pickVictim(ctx: AssetsCtx, except?: string): string | undefined 
     if (keptByState(state, name, entry, except)) continue;
     if (record.lastUsed >= smallest) continue;
     // A drawn bundle never goes: its views would ask again at once and the reload evict the next one (F184).
-    if (textures.used(bundleKeys(state, name))) continue;
+    if (isDrawn(state, textures, name)) continue;
 
     smallest = record.lastUsed;
     victim = name;
@@ -201,6 +237,7 @@ export function unloadBundle(ctx: AssetsCtx, bundle: string, reason: UnloadReaso
   const keys = bundleKeys(state, bundle);
 
   ctx.deps.renderer.sync.textures.invalidate(keys);
+  invalidateStandIns(state, ctx.deps.renderer.sync.textures, bundle);
 
   // `keys` is what `text` and `audio` release: each of them made something per key.
   ctx.emit("assets:bundle-unloaded", { bundle, tier: entry.tier, mb: entry.mb, reason, keys });
@@ -525,7 +562,7 @@ function unloadIfLeft(ctx: AssetsCtx, name: string, onStack: ReadonlySet<string>
   const holders = name.endsWith(LARGE_BUNDLE) ? NO_FEATURES : onStack;
 
   if (isHeld(ctx, name, entry, holders)) return "kept";
-  if (ctx.deps.renderer.sync.textures.used(bundleKeys(state, name))) return "drawn";
+  if (isDrawn(state, ctx.deps.renderer.sync.textures, name)) return "drawn";
 
   unloadBundle(ctx, name, "leave");
 

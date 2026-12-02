@@ -148,6 +148,125 @@ describe("T9: a miss of a large copy (R5)", () => {
 });
 
 /**
+ * Starts the mock plugin over a manifest whose `board@large` lists the bow's large copy, as a pack writes it.
+ *
+ * @returns The started mock.
+ */
+async function startPackedLarge() {
+  const mock = createMockAssets({
+    manifest: {
+      version: 1,
+      bundles: {
+        board: devManifest.bundles.board as Manifest["bundles"][string],
+        "board@large": {
+          feature: "board",
+          tier: "lazy",
+          release: "leave",
+          mb: 0.141,
+          files: [{ ...item("bow"), key: "board.items.bow#large", drawn: 128 }]
+        }
+      }
+    }
+  });
+
+  await mock.start();
+
+  return mock;
+}
+
+describe("F262: a key whose base bundle is not loaded answers its large copy", () => {
+  // Bug caught: a window that names only board@large draws nothing large until the base bundle loads too, and the
+  // miss loads the base bundle, so the window holds the small pages beside the large ones.
+  it("answers the large texture and loads no base bundle while only board@large is loaded", async () => {
+    const mock = await startPackedLarge();
+
+    await mock.api.load("board@large");
+
+    const large = lookupTexture(mock.assetsCtx, "board.items.bow#large");
+
+    expect(large).toBeDefined();
+    expect(lookupTexture(mock.assetsCtx, "board.items.bow")).toBe(large);
+    expect(mock.ctx.state.records.has("board")).toBe(false);
+  });
+
+  // Bug caught: the first frames of the window, while board@large still loads, start the base bundle's load.
+  it("answers undefined and loads no base bundle while board@large loads", async () => {
+    const mock = await startPackedLarge();
+
+    mock.io.control.gated = true;
+
+    const loading = mock.api.load("board@large");
+
+    expect(lookupTexture(mock.assetsCtx, "board.items.bow")).toBeUndefined();
+    expect(mock.ctx.state.records.has("board")).toBe(false);
+
+    mock.io.releaseAll();
+    await loading;
+  });
+
+  // Bug caught: a dev board@large, which holds no texture, keeps a key from ever loading its base bundle.
+  it("loads the base bundle when board@large holds no texture of the key", async () => {
+    const mock = await startDev();
+
+    await mock.api.load("board@large");
+
+    expect(lookupTexture(mock.assetsCtx, "board.items.bow")).toBeUndefined();
+    expect(mock.ctx.state.records.get("board")?.status).toBe("loading");
+  });
+
+  // Bug caught: a view that waited for the key while board@large loaded is never told the key answers now, or a view
+  // drawing the large copy under its own key keeps a freed texture after board@large goes.
+  it("tells the renderer about the base keys when board@large loads and when it goes", async () => {
+    const mock = await startPackedLarge();
+
+    await mock.api.load("board@large");
+
+    expect(mock.renderer.invalidated).toContainEqual(["board.items.bow", "board.items.cup"]);
+
+    mock.renderer.invalidated.length = 0;
+    mock.api.unload("board@large");
+
+    expect(mock.renderer.invalidated).toContainEqual(["board.items.bow", "board.items.cup"]);
+  });
+
+  // Bug caught: the leave release frees board@large under a window view that draws it through the item's own key.
+  it("keeps board@large while a view draws the large copy through its own key", async () => {
+    const mock = await startPackedLarge();
+
+    await mock.api.load("board@large");
+    mock.renderer.drawn = new Set(["board.items.bow"]);
+    releaseLeftBundles(mock.assetsCtx);
+
+    expect(mock.api.isLoaded("board@large")).toBe(true);
+  });
+
+  // Bug caught: the stand-in hold outlives the base bundle's load, so a board view of the small copy holds board@large.
+  it("lets board@large go when the base bundle is loaded and only small copies are drawn", async () => {
+    const mock = await startPackedLarge();
+
+    await mock.api.load("board@large");
+    await mock.api.load("board");
+    mock.renderer.drawn = new Set(["board.items.bow"]);
+    releaseLeftBundles(mock.assetsCtx);
+
+    expect(mock.api.isLoaded("board@large")).toBe(false);
+  });
+
+  // Bug caught: a loaded base bundle stops answering its small copy once board@large is loaded too.
+  it("answers the small copy once the base bundle is loaded", async () => {
+    const mock = await startPackedLarge();
+
+    await mock.api.load("board@large");
+    await mock.api.load("board");
+
+    const small = lookupTexture(mock.assetsCtx, "board.items.bow");
+
+    expect(small).toBeDefined();
+    expect(small).not.toBe(lookupTexture(mock.assetsCtx, "board.items.bow#large"));
+  });
+});
+
+/**
  * Starts the dev plugin with the board feature on the flow stack and both bundles loaded.
  *
  * @returns The started mock.

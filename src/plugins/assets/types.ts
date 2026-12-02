@@ -766,6 +766,14 @@ export type State = {
   bundleOfKey: Map<string, string>;
   /** Bundle name to its asset keys, frozen, built with `bundleOfKey`: the budget and an unload read it, never `files.map`. */
   keysOf: Map<string, readonly string[]>;
+  /** Asset key of a picture with two drawn sizes to the key of its large copy, `<key>#large`, built with `bundleOfKey` (F262). */
+  largeOf: Map<string, string>;
+  /**
+   * `<bundle>@large` to its base bundle and the keys its copies stand in for: while the base bundle is not loaded, a view
+   * of such a key draws the large copy under its own key (F262), so a load or an unload of the `@large` bundle tells
+   * `renderer` about those keys too, and a view of one holds the bundle.
+   */
+  standIns: Map<string, { base: string; keys: readonly string[] }>;
   /** Bundles the budget unloaded since the last rest: a view that asks again for one of them starts the hold (F184). */
   budgetUnloaded: Set<string>;
   /**
