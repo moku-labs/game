@@ -764,6 +764,8 @@ describe("the warm-up of a filter's quad", () => {
     const geometry = vi.spyOn(probe?.geometry as pixi.MeshGeometry, "destroy");
     const mesh = vi.spyOn(probe?.mesh as pixi.Mesh, "destroy");
 
+    expect(probe?.mesh.renderPipeId).toBe("mokuQuad");
+
     warmed.mock.modules.sync.forget();
     warmed.mock.modules.sync.rebuildAll();
 

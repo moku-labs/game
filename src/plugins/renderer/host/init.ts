@@ -6,6 +6,7 @@ import type { RegisteredFeature } from "../../flow/types";
 import type { PixiModule, RendererCtx } from "../types";
 import { installOffTargetFilterSystem } from "./filter-skip";
 import { initTimed, startupMark } from "./gpu";
+import { installQuadPipe } from "./quad-pipe";
 import { installRebindingRenderGroupPipe } from "./render-group";
 import { installLazyCanvasPass } from "./render-pass";
 import { devicePixels, targetResolution } from "./resolution";
@@ -278,6 +279,7 @@ export async function createApplication(
   installTextBatch(ctx, pixi);
   // The pipe the shape views draw through (hot path 5): it has no fallback, a module that cannot take it fails here.
   installShapePipe(pixi);
+  installQuadPipe(pixi);
   installCounting(ctx, installFilterSkip(ctx, pixi), deps);
   installRenderGroup(ctx, pixi);
   installRenderPass(ctx, pixi);
