@@ -5,8 +5,7 @@
  * renderer's device on WebGPU, the GLSL through its WebGL context on WebGL, in parallel where the driver can
  * (`KHR_parallel_shader_compile`). An error is logged with its line, once per definition. The `load` stage of a node
  * entry waits for the answers, so no mounted scene shows a filtered view unfiltered while its shader is checked. On
- * WebGPU a kind's quad program is compiled after its body answered, and the definition answers with it: a quad that
- * fails logs one line and only takes the quad away, the kind stays ok and its views keep today's path.
+ * WebGPU a kind's text is the fragment of its quad too, so the one compile answers for both (F258).
  */
 import type { NodeInfo } from "../../flow/types";
 import { pageNow } from "../../renderer/monitor/clock";
@@ -178,90 +177,21 @@ function finish(
 }
 
 /**
- * Takes the compilation messages of a quad program: clean, the definition's quad is usable; an error is one log line,
- * however many the compiler found, and costs the quad only. Either way the definition answers ok: its body compiled.
- * An answer of an earlier run is ignored.
+ * Takes the WGSL compilation messages of one definition: every error is one log line, and one error breaks it. A kind's
+ * text that compiled is the fragment of its quad too, so the quad is usable with it. An answer of an earlier run is ignored.
  *
  * @param ectx - Domain context of the effects plugin.
  * @param run - The run the check was started in.
  * @param definition - The definition.
  * @param messages - What the compiler said.
- */
-function settleQuad(
-  ectx: EffectsCtx,
-  run: number,
-  definition: FilterDefinition,
-  messages: readonly GPUCompilationMessage[]
-): void {
-  const { checks } = ectx.state;
-
-  if (checks.run !== run || checks.status.get(definition) !== "pending") return;
-
-  const error = messages.find(message => message.type === "error");
-
-  if (error === undefined) {
-    checks.quads.add(definition);
-  } else {
-    ectx.log.error("effects:wgsl", {
-      filter: definition.id,
-      quad: true,
-      line: error.lineNum,
-      column: error.linePos,
-      message: error.message
-    });
-  }
-
-  finish(ectx, run, definition, true);
-}
-
-/**
- * Starts the compile of a definition's quad program, after its body compiled clean. With no device (lost since), or
- * info it cannot read, the definition is ok without a quad: an unchecked text never reaches the GPU.
- *
- * @param ectx - Domain context of the effects plugin.
- * @param run - The current run.
- * @param definition - The definition.
- * @param source - Its quad program.
- */
-function checkQuad(
-  ectx: EffectsCtx,
-  run: number,
-  definition: FilterDefinition,
-  source: string
-): void {
-  const device = ectx.deps.renderer.host.device();
-
-  if (device === undefined) {
-    finish(ectx, run, definition, true);
-
-    return;
-  }
-
-  device
-    .createShaderModule({ code: source })
-    .getCompilationInfo()
-    .then(
-      info => settleQuad(ectx, run, definition, info.messages),
-      () => finish(ectx, run, definition, true)
-    );
-}
-
-/**
- * Takes the WGSL compilation messages of one definition: every error is one log line, and one error breaks it. A body
- * that compiled goes on to its quad program, if it has one to check. An answer of an earlier run is ignored.
- *
- * @param ectx - Domain context of the effects plugin.
- * @param run - The run the check was started in.
- * @param definition - The definition.
- * @param messages - What the compiler said.
- * @param quad - The quad program to check after the body; `undefined` for none.
+ * @param quad - Whether the definition is a kind whose text a quad runs too.
  */
 function settle(
   ectx: EffectsCtx,
   run: number,
   definition: FilterDefinition,
   messages: readonly GPUCompilationMessage[],
-  quad: string | undefined
+  quad: boolean
 ): void {
   const { checks } = ectx.state;
 
@@ -278,25 +208,26 @@ function settle(
     });
   }
 
-  if (errors.length === 0 && quad !== undefined) checkQuad(ectx, run, definition, quad);
-  else finish(ectx, run, definition, errors.length === 0);
+  if (errors.length === 0 && quad) checks.quads.add(definition);
+
+  finish(ectx, run, definition, errors.length === 0);
 }
 
 /**
  * Starts the WGSL check of a definition through the renderer's device. With no device (lost) it is ok at once, with no
- * quad; otherwise it answers when `getCompilationInfo()` resolves, and a quad's after that. A check that cannot read
- * its info counts as ok.
+ * quad; otherwise it answers when `getCompilationInfo()` resolves. A check that cannot read its info counts as ok, with
+ * no quad.
  *
  * @param ectx - Domain context of the effects plugin.
  * @param run - The current run.
  * @param definition - The definition.
- * @param quad - Its quad program, for a kind that can run on one.
+ * @param quad - Whether the definition is a kind whose text a quad runs too.
  */
 function checkWgsl(
   ectx: EffectsCtx,
   run: number,
   definition: FilterDefinition,
-  quad: string | undefined
+  quad: boolean
 ): void {
   const device = ectx.deps.renderer.host.device();
 
@@ -311,7 +242,7 @@ function checkWgsl(
     .getCompilationInfo()
     .then(
       info => settle(ectx, run, definition, info.messages, quad),
-      () => settle(ectx, run, definition, [], quad)
+      () => settle(ectx, run, definition, [], false)
     );
 }
 
@@ -429,7 +360,7 @@ export function startChecks(ectx: EffectsCtx): void {
         ectx,
         checks.run,
         definition,
-        bodies.has(definition) ? definition.quadSource : undefined
+        bodies.has(definition) && definition.quadSource !== undefined
       );
     } else if (backend === "webgl") checkGlsl(ectx, checks.run, definition);
     else finish(ectx, checks.run, definition, true);

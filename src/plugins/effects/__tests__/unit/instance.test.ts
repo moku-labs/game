@@ -6,6 +6,7 @@ import { Alpha, Blur, ColorMatrix, Displacement, Glow, Noise } from "../../filte
 import { defineFilter } from "../../filters/define";
 import { createFilter, destroyFilter, writeFilter } from "../../filters/instance";
 import type { FilterFields, FilterInstance, FilterKind } from "../../filters/types";
+import { FILTER_VERTEX } from "../../filters/wgsl";
 import {
   atlasTexture,
   type FakeFilterManager,
@@ -113,7 +114,7 @@ describe("createFilter — ours", () => {
     expect(instance.kind).toBe("wgsl");
     expect(program?.options).toEqual({
       name: "fx.tint",
-      vertex: { source: Tint.filter.source, entryPoint: "mainVertex" },
+      vertex: { source: FILTER_VERTEX, entryPoint: "mainVertex" },
       fragment: { source: Tint.filter.source, entryPoint: "mainFragment" }
     });
     expect(filter.options.gpuProgram).toBe(program);

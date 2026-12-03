@@ -9,7 +9,15 @@
  * imports nothing of `leave.ts`; the take-down of the look at `play` is there.
  */
 import { easeCell } from "../../world/projection/easing";
-import { filterGlobals, NAMES_PER_INPUT, quadShader, ROOT_TARGET, unitQuad, VECTOR } from "../quad";
+import {
+  filterGlobals,
+  NAMES_PER_INPUT,
+  quadMesh,
+  quadShader,
+  ROOT_TARGET,
+  unitQuad,
+  VECTOR
+} from "../quad";
 import { destroyWhole } from "../sources";
 import type {
   FilterSlotQuad,
@@ -798,7 +806,7 @@ function paintMesh(
 
   if (picture.mesh === undefined) {
     picture.geometry ??= unitQuad(pixi);
-    picture.mesh = new pixi.Mesh({ geometry: picture.geometry, shader });
+    picture.mesh = quadMesh(pixi, picture.geometry, shader);
     picture.mesh.label = PICTURE_LABEL;
   }
 

@@ -2,15 +2,14 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { defineFilter } from "../../filters/define";
 import type { UniformSpec } from "../../filters/types";
-import { assemble, assembleQuad, HEADER } from "../../filters/wgsl";
+import { assemble, assembleShared, FILTER_VERTEX, HEADER, quadVertex } from "../../filters/wgsl";
 import { Frosted, SOFT_BODIES, SOFT_STAGES, Soft, softChain, Under } from "../filter-fixtures";
 
 // ---------------------------------------------------------------------------
-// Unit test: the quad program (F126 stage 2), the WGSL that runs a filter's own
-// fragment body on a mesh in the pass that draws the canvas: Pixi's two groups,
-// the filter's moved to 2 and 3, the body renamed `filterBody`. What the rewrite
-// cannot carry stays undefined, and the source a filter draws with today does
-// not move by one byte.
+// Unit test: the fragment a filter pass and a quad share (F258): the filter's own
+// body renamed `filterBody`, the filter's groups at 0 and 1, the mesh's colours
+// as flat varyings, behind one of two vertex stages. What the rewrite cannot
+// carry stays undefined and draws with the text it always had.
 // ---------------------------------------------------------------------------
 
 /** The plain signature, as most bodies write it. */
@@ -38,6 +37,13 @@ const AMOUNT: UniformSpec = { name: "amount", type: "f32", form: "number", size:
 /** The engine's uniform of a body that calls `canvasPixel`. */
 const ORIGIN: UniformSpec = { name: "keptOrigin", type: "vec2<f32>", form: "vector", size: 2 };
 
+/** The uniforms of a filter with one of each form. */
+const SOME = defineFilter("fixture.pinSome", {
+  wgsl: BODY,
+  glsl: GLSL,
+  uniforms: { amount: 1, color: { color: 0xff_00_00 }, at: [0, 0] }
+}).filter.uniforms;
+
 /**
  * Every binding of a WGSL source, as written.
  *
@@ -60,88 +66,88 @@ function digest(text: string): string {
   return createHash("sha256").update(text).digest("hex").slice(0, 16);
 }
 
-describe("assembleQuad", () => {
-  // Bug: a group left at 1 fails the pipeline layout, on the phone only.
-  it("binds Pixi's groups 0 and 1, the filter's at 2 and 3, each binding once", () => {
-    expect(bindings(assembleQuad([AMOUNT], BODY) ?? "")).toEqual([
-      "2 0 gfu",
-      "2 1 uTexture",
-      "2 2 uSampler",
-      "0 0 globalUniforms",
-      "1 0 localUniforms",
-      "3 0 fu"
+describe("assembleShared", () => {
+  // Bug: another text, or the filter's groups elsewhere, and the GPU compiles the fragment a second time.
+  it("binds the filter's groups 0 and 1 as a filter pass does, each binding once", () => {
+    expect(bindings(assembleShared([AMOUNT], BODY) ?? "")).toEqual([
+      "0 0 gfu",
+      "0 1 uTexture",
+      "0 2 uSampler",
+      "1 0 fu"
+    ]);
+    expect(bindings(assembleShared([], BODY) ?? "")).toEqual([
+      "0 0 gfu",
+      "0 1 uTexture",
+      "0 2 uSampler"
     ]);
   });
 
-  // Bug: an unused group 3 that a filter without uniforms has no group for: the shader cannot bind it.
-  it("declares no group 3 for a body without uniforms", () => {
-    expect(bindings(assembleQuad([], BODY) ?? "")).toEqual([
-      "2 0 gfu",
-      "2 1 uTexture",
-      "2 2 uSampler",
-      "0 0 globalUniforms",
-      "1 0 localUniforms"
-    ]);
+  // Bug: the mesh's groups over the filter's, or a hole between: the pipeline layout fails, on the phone only.
+  it("puts the mesh's groups right after the filter's", () => {
+    expect(bindings(quadVertex(true))).toEqual(["2 0 globalUniforms", "3 0 localUniforms"]);
+    expect(bindings(quadVertex(false))).toEqual(["1 0 globalUniforms", "2 0 localUniforms"]);
+    expect(bindings(FILTER_VERTEX)).toEqual(["0 0 gfu"]);
   });
 
-  // Bug: the mesh draws the body without the view's alpha: a double fade, or none.
-  it("calls the body from mainFragment times the mesh's colour and alpha, and leaves its text alone", () => {
-    const source = assembleQuad([AMOUNT], BODY) ?? "";
+  // Bug: the mesh draws the body without the view's alpha: a double fade, or none; a filter pass draws with another.
+  it("multiplies the body by the colours the vertex stage hands it, the mesh's own or white", () => {
+    const source = assembleShared([AMOUNT], BODY) ?? "";
 
     expect(source).toContain(BODY.replace(SIGNATURE, REWRITTEN));
-    expect(source).toContain(
-      "return filterBody(uv) * localUniforms.uColor * globalUniforms.uWorldColorAlpha;"
-    );
+    expect(source).toContain("return filterBody(uv) * tint * world;");
     expect(source.match(/@fragment/g)).toHaveLength(1);
-    expect(source.match(/@vertex/g)).toHaveLength(1);
+    expect(source).not.toContain("@vertex");
+    expect(quadVertex(true)).toContain(
+      "aUV, localUniforms.uColor, globalUniforms.uWorldColorAlpha);"
+    );
+    expect(FILTER_VERTEX).toContain("vec4<f32>(1.0), vec4<f32>(1.0));");
+  });
+
+  // Bug: the pass draws its quad elsewhere than it did: the same lines as the header it had.
+  it("places the filter's quad as the header does", () => {
+    const from = HEADER.indexOf("  var clip");
+    const to = HEADER.indexOf("  return VSOutput");
+
+    expect(FILTER_VERTEX).toContain(HEADER.slice(from, to));
+    expect(FILTER_VERTEX).toContain("aPosition * (gfu.uOutputFrame.zw * gfu.uInputSize.zw)");
   });
 
   // Bug: the quad's struct drifts from the one Pixi fills live: a body reads another member on the mesh.
   it("holds the global filter uniforms of the live header, member for member", () => {
     const struct = HEADER.slice(0, HEADER.indexOf("@group"));
 
-    expect(assembleQuad([], BODY)).toContain(struct);
+    expect(assembleShared([], BODY)).toContain(struct);
   });
 
   // Bug: a body that calls `canvasPixel` does not compile on the mesh and silently stays on stage 3.
   it("carries `canvasPixel` and the origin only for a body that has one", () => {
-    const placed = assembleQuad([AMOUNT], BODY, ORIGIN) ?? "";
+    const placed = assembleShared([AMOUNT], BODY, ORIGIN) ?? "";
 
     expect(placed).toContain("fn canvasPixel(uv: vec2<f32>) -> vec2<f32>");
     expect(placed).toContain("keptOrigin: vec2<f32>");
-    expect(assembleQuad([AMOUNT], BODY)).not.toContain("canvasPixel");
-  });
-
-  // Bug: the inputs parameter moves the quad of a filter without inputs, which drew right before it existed. The
-  // digests were read before the parameter existed.
-  it.each([
-    ["uniforms", [AMOUNT], undefined, "e86797dcae06ecae"],
-    ["uniforms and the origin", [AMOUNT], ORIGIN, "0bbea875d3070b21"],
-    ["no uniforms", [], undefined, "1b5c6ca0f265b108"]
-  ] as const)("does not move with no inputs, for a body with %s", (_name, uniforms, origin, pinned) => {
-    expect(digest(assembleQuad(uniforms, BODY, origin, []) ?? "")).toBe(pinned);
+    expect(assembleShared([AMOUNT], BODY)).not.toContain("canvasPixel");
   });
 });
 
-describe("assembleQuad with inputs", () => {
+describe("assembleShared with inputs", () => {
   /** `Soft`'s one input, `soft`: what the engine declares for it. */
   const inputs = Soft.filter.inputs;
 
   // Bug: a struct that does not match the instance's group member for member: a blank view, and only an asynchronous
   // GPU validation error.
   it("lists the uniforms, then each input's scale and clamp, then the origin", () => {
-    const source = assembleQuad([AMOUNT], BODY, ORIGIN, inputs) ?? "";
+    const source = assembleShared([AMOUNT], BODY, ORIGIN, inputs) ?? "";
 
     expect(source).toContain(
       "struct FilterUniforms {\n  amount: f32,\n  softScale: vec2<f32>,\n  softClamp: vec4<f32>,\n  keptOrigin: vec2<f32>,\n};"
     );
   });
 
-  // Bug: an input bound at group 1, Pixi's mesh group, or over `fu`: the pipeline layout fails, on the phone only.
-  it("binds each input's texture and sampler at group 3 after fu, and its sample helper once", () => {
-    const source = assembleQuad([AMOUNT], BODY, undefined, inputs) ?? "";
+  // Bug: an input bound over `fu`: the pipeline layout fails, on the phone only.
+  it("binds each input's texture and sampler at group 1 after fu, and its sample helper once", () => {
+    const source = assembleShared([AMOUNT], BODY, undefined, inputs) ?? "";
 
-    expect(bindings(source).slice(5)).toEqual(["3 0 fu", "3 1 softTexture", "3 2 softSampler"]);
+    expect(bindings(source).slice(3)).toEqual(["1 0 fu", "1 1 softTexture", "1 2 softSampler"]);
     expect(source.match(/fn sampleSoft\(uv: vec2<f32>\) -> vec4<f32>/g)).toHaveLength(1);
   });
 });
@@ -164,15 +170,16 @@ describe("the bodies the rewrite takes", () => {
       `var<private> localUniforms: f32;\n${SIGNATURE} { return vec4<f32>(0.0); }`
     ],
     ["a body with its own LocalUniforms", `struct LocalUniforms { a: f32 };\n${SIGNATURE} { }`],
+    ["a body that reads the header's VSOutput", `fn at(v: VSOutput) {}\n${SIGNATURE} { }`],
     ["two entry points", `${SIGNATURE} { }\n${SIGNATURE} { }`]
   ])("refuses %s", (_name, body) => {
-    expect(assembleQuad([], body)).toBeUndefined();
+    expect(assembleShared([], body)).toBeUndefined();
   });
 
   it("takes a commented-out @builtin", () => {
     const body = `// @builtin(position) was read here\n/* @builtin(front_facing) */\n${SIGNATURE} { return vec4<f32>(0.0); }`;
 
-    expect(assembleQuad([], body)).toContain(REWRITTEN);
+    expect(assembleShared([], body)).toContain(REWRITTEN);
   });
 
   // The effects README writes `@fragment` on its own line, and so do the built-ins.
@@ -184,7 +191,7 @@ fn mainFragment(
 ) -> @location(0) vec4<f32> {
   return textureSample(uTexture, uSampler, texCoord);
 }`;
-    const source = assembleQuad([], body);
+    const source = assembleShared([], body);
 
     expect(source).toContain("fn filterBody(texCoord: vec2<f32>) -> vec4<f32>");
     expect(source).toContain("return textureSample(uTexture, uSampler, texCoord);");
@@ -193,7 +200,7 @@ fn mainFragment(
   // Bug: the rewrite lands in the comment that quotes the signature, and the real entry point clashes with the wrapper.
   it("rewrites the signature, not a comment that quotes it", () => {
     const quoted = `// was: ${SIGNATURE}`;
-    const source = assembleQuad([], `${quoted}\n${SIGNATURE} { return vec4<f32>(0.0); }`);
+    const source = assembleShared([], `${quoted}\n${SIGNATURE} { return vec4<f32>(0.0); }`);
 
     expect(source).toContain(quoted);
     expect(source).toContain(`${REWRITTEN} { return vec4<f32>(0.0); }`);
@@ -210,9 +217,10 @@ describe("defineFilter and the quad text", () => {
       uniforms: { amount: 1 }
     });
 
-    expect(Tint.filter.quadSource).toBe(assembleQuad(Tint.filter.uniforms, BODY));
+    expect(Tint.filter.quadSource).toBe(assembleShared(Tint.filter.uniforms, BODY));
+    expect(Tint.filter.source).toBe(Tint.filter.quadSource);
     expect(Soft.filter.quadSource).toBe(
-      assembleQuad(Soft.filter.uniforms, SOFT_BODIES.wgsl, undefined, Soft.filter.inputs)
+      assembleShared(Soft.filter.uniforms, SOFT_BODIES.wgsl, undefined, Soft.filter.inputs)
     );
   });
 
@@ -231,7 +239,7 @@ describe("defineFilter and the quad text", () => {
     expect(Misted.filter.quadSource).toBeUndefined();
     expect(Under.filter.quadSource).toBeUndefined();
     expect(Frosted.filter.quadSource).toBe(
-      assembleQuad(
+      assembleShared(
         Frosted.filter.uniforms,
         SOFT_BODIES.wgsl,
         undefined,
@@ -242,37 +250,34 @@ describe("defineFilter and the quad text", () => {
   });
 });
 
-describe("the source a filter draws with today", () => {
-  // Bug: the group parameter moves `fu` of a live filter, at any byte of any shape. The digests were read before the
-  // quad existed.
+describe("the text of a body with no shared fragment", () => {
+  // Bug: the shared fragment moves a filter it does not serve, at any byte. The digests were read before it existed.
   it.each([
-    [
-      "a body without uniforms",
-      defineFilter("fixture.pinNone", { wgsl: BODY, glsl: GLSL }).filter.source,
-      "0c1108af15bba94f"
-    ],
-    [
-      "a body with uniforms",
-      defineFilter("fixture.pinSome", {
-        wgsl: BODY,
-        glsl: GLSL,
-        uniforms: { amount: 1, color: { color: 0xff_00_00 }, at: [0, 0] }
-      }).filter.source,
-      "42d52edb737944d0"
-    ],
+    ["a body without uniforms", assemble([], [], BODY), "0c1108af15bba94f"],
+    ["a body with uniforms", assemble(SOME, [], BODY), "42d52edb737944d0"],
     [
       "a body that calls canvasPixel",
-      defineFilter("fixture.pinPlaced", {
-        wgsl: `${BODY}\nfn at(uv: vec2<f32>) -> vec2<f32> { return canvasPixel(uv); }`,
-        glsl: GLSL,
-        uniforms: { amount: 1 }
-      }).filter.source,
+      assemble(
+        [AMOUNT],
+        [],
+        `${BODY}
+fn at(uv: vec2<f32>) -> vec2<f32> { return canvasPixel(uv); }`,
+        ORIGIN
+      ),
       "3e57d839b604d519"
     ],
-    ["a body with an input", Soft.filter.source, "a46694a8596c61b9"],
+    [
+      "a body with an input",
+      assemble(Soft.filter.uniforms, Soft.filter.inputs, SOFT_BODIES.wgsl),
+      "a46694a8596c61b9"
+    ],
     // A2 (F126 stage 5): a backdrop's struct gains `backOffset`, an input from back its offset; the live apply writes 0.
     ["a backdrop", Under.filter.source, "0a27dbb858b30146"],
-    ["a backdrop with an input", Frosted.filter.source, "5a26508d8b3e088a"]
+    [
+      "a backdrop with an input",
+      assemble(Frosted.filter.uniforms, Frosted.filter.inputs, SOFT_BODIES.wgsl, undefined, true),
+      "5a26508d8b3e088a"
+    ]
   ])("does not move for %s", (_name, source, pinned) => {
     expect(digest(source)).toBe(pinned);
   });
@@ -316,19 +321,16 @@ describe("a backdrop over a Source (F126 stage 5)", () => {
   });
 
   // Bug: the quad binds the Source where the input's result goes, or reads the window's place off nothing: the back
-  // texture is a plain group-3 binding after the inputs, with its own sampler, and both helpers add their offset.
-  it("binds the back after the inputs at group 3 and adds each offset; a filter that is no backdrop has none", () => {
+  // texture is where Pixi puts the canvas copy, its own sampler follows the inputs', and both helpers add their offset.
+  it("binds the back at group 0, its sampler after the inputs, and adds each offset; a filter that is no backdrop has none", () => {
     const quad = Frosted.filter.quadSource ?? "";
 
-    expect(quad).toContain("@group(3) @binding(1) var softTexture: texture_2d<f32>;");
-    expect(quad).toContain("@group(3) @binding(3) var uBackTexture: texture_2d<f32>;");
-    expect(quad).toContain("@group(3) @binding(4) var uBackSampler: sampler;");
+    expect(quad).toContain("@group(1) @binding(1) var softTexture: texture_2d<f32>;");
+    expect(quad).toContain("@group(0) @binding(3) var uBackTexture: texture_2d<f32>;");
+    expect(quad).toContain("@group(1) @binding(3) var uBackSampler: sampler;");
     expect(quad).toContain("uv * gfu.uInputSize.xy * fu.softScale + fu.softOffset");
     expect(quad).toContain(
       "textureSampleLevel(uBackTexture, uBackSampler, clamp(uv * gfu.uInputSize.xy * fu.backScale + fu.backOffset"
-    );
-    expect(Frosted.filter.source).toContain(
-      "textureSampleLevel(uBackTexture, uSampler, clamp(uv * gfu.uInputSize.xy * fu.backScale + fu.backOffset"
     );
     expect(Soft.filter.quadSource).not.toMatch(/uBackTexture|Offset/);
     expect(assemble([], Soft.filter.inputs, SOFT_BODIES.wgsl)).not.toContain("softOffset");
