@@ -219,6 +219,21 @@ describe("the colours of a gradient", () => {
     expect(quad?.topLeft.color).toEqual([255, 64, 16, 127]);
   });
 
+  // Bug: the fill a painted label falls back to tints its gradient, so a gold title turns brown.
+  it("leaves the fill of the label out of the gradient", () => {
+    const current = stageAt();
+    const text = paintText(current.label("a", { family: BOX_FAMILY }), [
+      [0, 0xff_80_40],
+      [1, 0xff_80_40]
+    ]);
+
+    text.style.fill = 0x80_40_20;
+
+    const [quad] = quadsOf(current, current.build([text]), text);
+
+    expect(quad?.topLeft.color).toEqual([255, 128, 64, 255]);
+  });
+
   // Bug: a changed resolution packs the edge again and drops the gradient.
   it("keeps the gradient when the resolution changes", () => {
     const current = stageAt(1);

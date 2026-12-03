@@ -278,7 +278,7 @@ numbers in a browser and in plain Bun — that is the contract `ui.layout` stand
   follows every update, reflow and destroy of its run. Icons cast no shadow, as in CSS
   `text-shadow`. Drawing order per run: shadow, outline copies, synthetic bold copies (a `<b>` run
   whose look names no bold font: 8 copies at `size / 20` of the look, in the run colour), the glyphs. A
-  run in a gradient look is built white, its glyphs and its synthetic bold copies handed the paint
+  run in a gradient look is built in its `fill` (what it draws in where nothing paints it), its glyphs and its synthetic bold copies handed the paint
   of the look (the stops as numbers, one object per look in `state.paints`, built by the first run
   drawn in it and dropped on a styles swap and a font install) before their first draw; the shadow
   of a look with a `blur` is handed a paint of its own, a soft edge `blur × 1.25` wide (the straight

@@ -103,7 +103,7 @@ export type SdfGlyphs = {
 /** What the routing pipe reads of an element: its batcher name and the glyphs of the text it belongs to, if any. */
 type Routed = {
   batcherName: string;
-  readonly renderable?: { readonly [SDF]?: SdfGlyphs } | null;
+  readonly renderable?: { readonly [SDF]?: SdfGlyphs; readonly groupColor?: number } | null;
 };
 
 /** Pixi's batcher pipe, as the renderer subclasses it. */
@@ -310,8 +310,9 @@ function softenElement(
 /**
  * Writes the paint of a text over the vertices an element was just packed with: the soft edge into the distances, then
  * the gradient into the colours. The colour of a vertex is the one of the gradient at the vertex's own height in the em
- * box, times the packed colour channel by channel (the label's tint and its group's); the alpha stays. Above the first
- * stop and below the last their colours stand.
+ * box, times the group colour channel by channel (the label's tint and its group's); the packed alpha stays. The fill
+ * the glyphs were built with is replaced, not multiplied in, so it is what they draw in where nothing paints them (a
+ * Pixi without the SDF pieces). Above the first stop and below the last their colours stand.
  *
  * One function for both: V8 takes a small one into the pack of every glyph once a painted label was drawn, and the pack
  * of the plain ones pays for it.
@@ -343,12 +344,12 @@ function paintElement(
   const { top, height } = glyphs;
   const last = stops.length - STOP_SIZE;
   const end = attributeOffset + element.attributeSize;
-  // The colour every vertex was packed with, read back so no number is handed over boxed: its channels are the tint.
-  const word = uint32View[index + COLOR_AT] ?? 0;
-  const alpha = word & 0xff_00_00_00;
-  const tintRed = (word & 255) / 255;
-  const tintGreen = ((word >>> 8) & 255) / 255;
-  const tintBlue = ((word >>> 16) & 255) / 255;
+  // The alpha every vertex was packed with, and the group colour: Pixi's blue, green and red of one byte each.
+  const alpha = (uint32View[index + COLOR_AT] ?? 0) & 0xff_00_00_00;
+  const tint = element.renderable?.groupColor ?? 0xff_ff_ff;
+  const tintRed = (tint & 255) / 255;
+  const tintGreen = ((tint >>> 8) & 255) / 255;
+  const tintBlue = ((tint >>> 16) & 255) / 255;
   let at = index + COLOR_AT;
   let row = Number.NaN;
   let color = 0;

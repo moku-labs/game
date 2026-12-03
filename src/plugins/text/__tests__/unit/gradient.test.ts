@@ -244,19 +244,19 @@ describe("the gradient of a bold look", () => {
     const object = build(drawing(), "1<b>2</b>", "bold.flat");
 
     expect(object.children.map(child => [stopsOf(child), fillOf(child)])).toEqual([
-      [goldStops, 0xff_ff_ff],
+      [goldStops, 0x3b_2a_1a],
       [undefined, 0x00_ff_00]
     ]);
   });
 });
 
 describe("the copies of a run in a gradient style", () => {
-  // The bug: the fill tints the gradient, so a gold title turns brown.
-  it("paint the glyphs on white", () => {
+  // The bug: where nothing paints the glyphs (a Pixi without the SDF pieces) the title draws white.
+  it("build the painted glyphs in the fill", () => {
     const [glyphs] = build(drawing(), "12", "title").children;
 
     expect(stopsOf(glyphs)).toEqual(goldStops);
-    expect(fillOf(glyphs)).toBe(0xff_ff_ff);
+    expect(fillOf(glyphs)).toBe(0xf7_c6_4a);
   });
 
   // The bug: the outline or the shadow takes the gradient and loses its colour.
@@ -283,7 +283,7 @@ describe("the copies of a run in a gradient style", () => {
     expect(children.every(child => paintOf(child) === paintOf(children[8]))).toBe(true);
     expect(stopsOf(children[0])).toEqual(goldStops);
     expect(children.map(child => [child.tint, fillOf(child)])).toEqual(
-      Array.from({ length: 9 }, () => [0xff_ff_ff, 0xff_ff_ff])
+      Array.from({ length: 9 }, () => [0xff_ff_ff, 0xf7_c6_4a])
     );
   });
 
@@ -305,7 +305,7 @@ describe("the copies of a run in a gradient style", () => {
 
     expect(inPlain.children.map(child => stopsOf(child))).toEqual([undefined, goldStops]);
     expect(inTitle.children.map(child => [stopsOf(child), fillOf(child)])).toEqual([
-      [goldStops, 0xff_ff_ff],
+      [goldStops, 0xf7_c6_4a],
       [undefined, 0x3b_2a_1a]
     ]);
   });

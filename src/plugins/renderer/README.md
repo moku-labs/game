@@ -2216,7 +2216,8 @@ at stop), with the base classes' own `static extension` objects; no Pixi prototy
 to the em box it measures with the edge: the font size high, in the middle of the font's line. The colours are the
 vertex colours of the batch, so there is no new program, no new pipeline, no new byte of vertex and no new draw: after
 the plain loop of the pack a painted element's colours are written over, the gradient at the vertex's height times the
-packed colour channel by channel (tint and group tint), the alpha as it is. A plain label pays one read and one
+group colour channel by channel (tint and group tint), the alpha as it is. The fill is replaced, so a Pixi without
+the SDF pieces draws the label flat in it (and a blurred shadow hard), after the warning of `host/init.ts`. A plain label pays one read and one
 compare a glyph. A vertex colour is linear through its quad, so a glyph that a stop passes through is cut there, the
 ends of the em box included (descenders and the page's padding reach past it): after Pixi's layout its texture
 instruction becomes one a piece, each piece the same page with a part of the glyph's frame. Pieces are kept per glyph

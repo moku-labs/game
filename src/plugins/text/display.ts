@@ -2,7 +2,7 @@
  * @file text plugin — the screen half: the fonts handed to the renderer, and the display adapter
  * that turns one `Text` into one Pixi container of `BitmapText` runs, their shadows and icon
  * sprites. Every run is built in its look and stands on the baseline of its line. A run in a
- * gradient look is built white and handed its paint, which the renderer draws, and the shadow of a
+ * gradient look is built in its fill and handed its paint, which the renderer draws over it, and the shadow of a
  * look with a blur its soft one (F286). Pixi is never imported here: the classes come from the
  * module the renderer loaded.
  */
@@ -48,7 +48,7 @@ const SYNTHETIC_ITALIC = -0.2;
 const WHITE = 0xff_ff_ff;
 
 /**
- * A ring of copies under a glyph run: its width, the colour each white copy is tinted, and the paint of a ring that
+ * A ring of copies under a glyph run: its width, the colour each copy is tinted or filled, and the paint of a ring that
  * draws in the gradient of the run.
  */
 type Ring = { width: number; color: number; paint: SdfPaint | undefined };
@@ -314,7 +314,7 @@ function alignOffset(style: TextStyle, width: number, line: Line): number {
  *
  * @param style - The look of the run.
  * @param run - The run to draw.
- * @param fill - The colour the run is filled with, white for a painted one.
+ * @param fill - The colour the run is filled with, under its paint if it has one.
  * @param paint - The paint of the run, if any.
  * @returns The rings, none for a plain run.
  */
@@ -519,7 +519,11 @@ function buildRing(
   at: Point
 ): PixiContainer[] {
   return ringSpots(ring, at).map(spot => {
-    const copy = buildGlyphs(pixi, run, style, WHITE, spot, ring.paint);
+    if (ring.paint !== undefined) {
+      return buildGlyphs(pixi, run, style, ring.color, spot, ring.paint);
+    }
+
+    const copy = buildGlyphs(pixi, run, style, WHITE, spot);
 
     copy.tint = ring.color;
 
@@ -548,7 +552,7 @@ function buildRun(
   if (run.kind === "icon") return [buildIcon(ctx, pixi, run, style, at)];
 
   const paint = fillPaintOf(ctx, run, style);
-  const fill = paint === undefined ? (run.color ?? style.fill) : WHITE;
+  const fill = run.color ?? style.fill;
   const objects =
     style.shadow === undefined ? [] : [buildShadow(ctx, pixi, run, style, style.shadow, at)];
 
