@@ -185,8 +185,8 @@ export const Frost = defineFilter("Frost", {
 inputs all read `from: "back"` (one or more), such as the set's `Frost`, no longer copies the canvas: the renderer draws its
 chains from the Source's texture, once per take of the Source (and when the chain's values change), off the canvas, and
 its body on the window's quad inside the canvas pass. It breaks no canvas pass and runs no filter pass of its own; a
-moving window takes nothing again. For it `defineFilter` assembles a quad text with the back at group 3 after the
-inputs (`uBackTexture`, `uBackSampler`) and hands the slot `quad.back`, the names the renderer binds and writes; its
+moving window takes nothing again. For it `defineFilter` assembles a fragment text with the back where Pixi puts the canvas
+copy (`uBackTexture`, group 0 binding 3) and its sampler after the inputs (`uBackSampler`, group 1) and hands the slot `quad.back`, the names the renderer binds and writes; its
 struct has, after each input from back and after the back, an offset (`<input>Offset`, `backOffset`, `vec2<f32>`): the
 helpers read `uv * size * scale + offset`, the live apply writes the offsets at 0, so the live path draws as before. The
 declaration is the same with or without a Source; without one the view keeps the backdrop path, and a dev build on WebGPU
@@ -241,21 +241,20 @@ picture of the view (renderer README, "Kept pictures"). A game writes nothing fo
 `cache` keeps its meaning. A `cache: false` body runs there too, from the view's first take on and also at rest: the mesh
 reads the canvas place, where a filter output would read the picture's target.
 
-For that `defineFilter` assembles a second text beside `source`, `FilterDefinition.quadSource`: Pixi's mesh stage, the
-filter's uniforms at groups 2 and 3, the body renamed `filterBody`, and a `mainFragment` that multiplies it by the
-mesh's colour and alpha. A filter with inputs that all start from its view (`from: "input"`) gets one too: the struct
-at group 3 lists the uniforms, then each input's scale and clamp, then `keptOrigin`, as the instance's group holds them,
-and each input's texture and sampler follow `fu` at group 3 with the same `sample<Name>` helper. The slot's quad names
-them (`inputNames`, texture then sampler per input), and the renderer binds the held chain results there while the
-chain stands; a change its chain reads leaves the mesh for today's path, and the view comes back by the usual count
-of writes (F126 stage 4 slice 1). The text of `source`
-does not change. On WebGPU the shader check compiles a kind's quad right
-after its body, and the kind answers when both did. The renderer gets the built program over the slot, `quad`, and
-over `sync.filters.warm`, so its pipelines are made while the game loads, one probe per kind; a stage or a fallback
-never runs on a quad and brings none. Every instance of a kind shares one program.
-
-A quad that does not compile logs one `effects:wgsl` line with `quad: true`. The kind stays ok and its views keep
-today's path: a pass for each new value.
+For that `defineFilter` assembles one fragment text for the pass and the quad (`source`; `quadSource` is the same text):
+the filter's bindings at groups 0 and 1, the body renamed `filterBody`, and a `mainFragment` that multiplies it by two
+flat numbers of the vertex stage. A filter pass hands white, the quad's vertex stage the mesh's colour and alpha. The
+text is one, so the GPU compiles the filter once for both (F258). The mesh's own two groups follow the filter's, which
+the renderer's quad pipe binds; Pixi's mesh pipe would write groups 0 and 1. A filter with inputs that all start from its
+view (`from: "input"`) gets one too: the struct lists the uniforms, then each input's scale and clamp, then
+`keptOrigin`, as the instance's group holds them, and each input's texture and sampler follow `fu` with the same
+`sample<Name>` helper. The slot's quad names them (`inputNames`, texture then sampler per input), and the renderer binds
+the held chain results there while the chain stands; a change its chain reads leaves the mesh for today's path, and the
+view comes back by the usual count of writes (F126 stage 4 slice 1). The shader check compiles the one text of a kind,
+and the kind's quad is usable when it compiled. The renderer gets the built program over the slot, `quad`, and over
+`sync.filters.warm`, so its pipelines are made while the game loads, one probe per kind; a stage or a fallback never runs
+on a quad and brings none. Every instance of a kind shares one program. WebGL draws a filter by its GLSL alone and has
+no quad.
 
 Some bodies cannot move, and stay on that path too:
 

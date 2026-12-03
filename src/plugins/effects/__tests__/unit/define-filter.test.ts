@@ -13,7 +13,7 @@ import { defineFilter } from "../../filters/define";
 import { GLOW_GLSL } from "../../filters/glow-glsl";
 import { assembleGlsl, GLSL_HEADER, glslInputs, glslUniforms } from "../../filters/glsl";
 import { OUTLINE_GLSL } from "../../filters/outline-glsl";
-import { assemble, HEADER, inputBindings, uniformStruct } from "../../filters/wgsl";
+import { assemble, assembleShared, HEADER, inputBindings, uniformStruct } from "../../filters/wgsl";
 import { Along, Small, SOFT_BODIES, Soft, SoftDim, softChain } from "../filter-fixtures";
 
 // ---------------------------------------------------------------------------
@@ -74,8 +74,8 @@ describe("defineFilter", () => {
     });
     const source = Tint.filter.source;
 
-    expect(source.startsWith(HEADER)).toBe(true);
-    expect(source.endsWith(BODY)).toBe(true);
+    expect(source).toBe(assembleShared(Tint.filter.uniforms, BODY));
+    expect(source).toContain(BODY.slice(BODY.indexOf("let c")));
     expect(source).toContain("struct FilterUniforms {");
     expect(source.indexOf("amount: f32")).toBeLessThan(source.indexOf("color: vec3<f32>"));
     expect(source).toContain("@group(1) @binding(0) var<uniform> fu: FilterUniforms;");
@@ -87,7 +87,8 @@ describe("defineFilter", () => {
   it("writes no uniform struct and no binding without uniforms", () => {
     const Copy = defineFilter("fx.copy", { wgsl: BODY, glsl: GLSL });
 
-    expect(Copy.filter.source).toBe(`${HEADER}${BODY}`);
+    expect(Copy.filter.source).toBe(assembleShared([], BODY));
+    expect(assemble([], [], BODY)).toBe(`${HEADER}${BODY}`);
     expect(Copy.filter.source).not.toContain("var<uniform> fu");
     expect(Copy.filter.uniforms).toEqual([]);
     expect(Copy.defaults).toEqual({ enabled: true, order: 0 });
@@ -121,7 +122,7 @@ describe("defineFilter", () => {
       `${GLSL_HEADER}uniform float amount;\nuniform vec3 color;\nuniform vec2 offset;\nuniform vec4 box;\n\n${GLSL}`
     );
     // The WGSL beside it is the same as before: no public field was renamed.
-    expect(Tint.filter.source).toBe(assemble(Tint.filter.uniforms, [], BODY));
+    expect(Tint.filter.source).toBe(assembleShared(Tint.filter.uniforms, BODY));
   });
 
   it("writes no uniform line into the GLSL without uniforms", () => {
@@ -413,7 +414,8 @@ const SOFT_GLSL =
 describe("defineFilter — inputs", () => {
   it("declares the texture, the sampler, the scale, the clamp and the sample function of an input in the WGSL", () => {
     expect(inputBindings(Soft.filter.inputs)).toBe(SOFT_WGSL);
-    expect(Soft.filter.source).toBe(
+    expect(Soft.filter.source).toContain(SOFT_WGSL);
+    expect(assemble(Soft.filter.uniforms, Soft.filter.inputs, SOFT_BODIES.wgsl)).toBe(
       `${HEADER}struct FilterUniforms {\n  spread: f32,\n  tone: f32,\n  softScale: vec2<f32>,\n  softClamp: vec4<f32>,\n};\n\n` +
         `@group(1) @binding(0) var<uniform> fu: FilterUniforms;\n${SOFT_WGSL}${SOFT_BODIES.wgsl}`
     );
@@ -445,7 +447,7 @@ describe("defineFilter — inputs", () => {
   it("assembles a filter without inputs byte for byte as before", () => {
     const Tint = defineFilter("fx.tint", { wgsl: BODY, glsl: GLSL, uniforms: { amount: 0.5 } });
 
-    expect(Tint.filter.source).toBe(
+    expect(assemble(Tint.filter.uniforms, [], BODY)).toBe(
       `${HEADER}struct FilterUniforms {\n  amount: f32,\n};\n\n@group(1) @binding(0) var<uniform> fu: FilterUniforms;\n${BODY}`
     );
     expect(Tint.filter.glsl).toBe(`${GLSL_HEADER}uniform float amount;\n\n${GLSL}`);

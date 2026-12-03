@@ -141,12 +141,14 @@ function lastSlots(mock: MockEffects): readonly FilterSlot[] {
  */
 function quadPrograms(source: string | undefined): FakeFxGpuProgram[] {
   return FakeFxGpuProgram.made.filter(
-    program => (program.options.fragment as { source: string }).source === source
+    program =>
+      (program.options.fragment as { source: string }).source === source &&
+      String(program.options.name).endsWith(".quad")
   );
 }
 
 /**
- * The members of the struct a quad program declares at group 3, in order.
+ * The members of the struct a quad program declares at group 1, in order.
  *
  * @param source - The quad text.
  * @returns The names.
@@ -413,59 +415,53 @@ describe("the quad over the slot", () => {
 });
 
 describe("the quad in the check", () => {
-  // Bug: a bad quad text breaks a filter that draws.
-  it("logs one line for a quad that fails, keeps the kind ok and hands no quad", async () => {
-    const mock = await checked([Tint], [Tint.filter.quadSource]);
+  // Bug: the quad's fragment compiled for a second time: the phone pays for each filter twice (F258).
+  it("compiles one text for a kind and its quad", async () => {
+    const mock = await checked([Tint]);
 
-    mock.gpu.answer = () => [];
+    expect(mock.gpu.compiled.filter(code => code === Tint.filter.source)).toHaveLength(1);
+    expect(mock.gpu.compiled.some(code => code.includes("localUniforms"))).toBe(false);
+    expect(mock.state.checks.quads.has(Tint.filter)).toBe(true);
+  });
+
+  // Bug: another text for the quad's fragment than the pass's: the GPU compiles the filter twice (F258).
+  it("gives the pass and the quad one fragment, behind two vertex stages", async () => {
+    const mock = await checked([Tint]);
 
     view(mock, [Tint()]);
 
-    const lines = vi.mocked(mock.log.error).mock.calls.filter(([name]) => name === "effects:wgsl");
+    const made = FakeFxGpuProgram.made.filter(program =>
+      String(program.options.name).startsWith(Tint.filter.id)
+    );
+    const stage = (name: "vertex" | "fragment"): Set<string> =>
+      new Set(made.map(program => (program.options[name] as { source: string }).source));
 
-    expect(lines).toEqual([
-      ["effects:wgsl", { filter: Tint.filter.id, quad: true, line: 41, column: 3, message: "bad" }]
-    ]);
-    expect(mock.state.checks.status.get(Tint.filter)).toBe("ok");
-    expect(mock.state.broken.has(Tint.filter.id)).toBe(false);
-    expect(lastSlots(mock)).toHaveLength(1);
-    expect(lastSlots(mock)[0]).not.toHaveProperty("quad");
+    expect(new Set(made.map(program => program.options.name))).toEqual(
+      new Set([Tint.filter.id, `${Tint.filter.id}.quad`])
+    );
+    expect(stage("fragment")).toEqual(new Set([Tint.filter.source]));
+    expect(stage("vertex").size).toBe(2);
   });
 
-  // Bug: a run of error lines for one text: the owner reads them as several filters broken.
-  it("logs one line however many errors the quad has", async () => {
-    const mock = createMockEffects();
-
-    mock.renderer.device = mock.gpu.device;
-    mock.gpu.answer = code => (code === Tint.filter.quadSource ? [...BAD, ...BAD] : []);
-    mock.features.push({ name: "fx", description: { filters: [Tint] } });
-    mock.start();
-    mock.frame();
-    await settle();
-
-    expect(mock.log.error).toHaveBeenCalledOnce();
-  });
-
-  // Bug: the same error logged twice for one body, as a shader and as its quad.
-  it("does not compile the quad of a body that failed", async () => {
+  // Bug: a text that failed reaches the GPU as a quad.
+  it("has no quad for a body that failed", async () => {
     const mock = await checked([Tint], [Tint.filter.source]);
 
-    expect(mock.gpu.compiled).not.toContain(Tint.filter.quadSource);
     expect(mock.log.error).toHaveBeenCalledWith("effects:wgsl", expect.anything());
     expect(mock.state.checks.quads.has(Tint.filter)).toBe(false);
   });
 
-  // Bug: the check pays for shaders nothing can draw on a mesh: `effects:checks` is a gate of the plan.
-  it("compiles the quad of a kind only: not of a stage, not of a fallback", async () => {
+  // Bug: a stage or a fallback is taken for a kind, and the warm-up pays for a quad nothing draws.
+  it("has a quad for a kind only: not for a stage, not for a fallback", async () => {
     const mock = await checked([Soft, Veiled]);
 
-    expect(mock.gpu.compiled).not.toContain(Small.filter.quadSource);
-    expect(mock.gpu.compiled).not.toContain(SoftDim.filter.quadSource);
-    expect(mock.gpu.compiled.filter(code => code === Glow.filter.quadSource)).toHaveLength(1);
+    expect(mock.state.checks.quads.has(Small.filter)).toBe(false);
+    expect(mock.state.checks.quads.has(SoftDim.filter)).toBe(false);
+    expect(mock.state.checks.quads.has(Soft.filter)).toBe(true);
   });
 
   // Bug: the first view is built before the quad answered, its slot has no quad, and no later sync hands one.
-  it("keeps the kind pending until its quad answered", async () => {
+  it("keeps the kind pending until its text answered", async () => {
     const held = Promise.withResolvers<void>();
     const mock = createMockEffects();
 
@@ -482,24 +478,6 @@ describe("the quad in the check", () => {
     await settle();
 
     expect(mock.state.checks.status.get(Tint.filter)).toBe("ok");
-  });
-
-  // Bug: a device lost between the two compiles throws out of the check, and the kind never answers.
-  it("answers ok with no quad when the device went between the two compiles", async () => {
-    const held = Promise.withResolvers<void>();
-    const mock = createMockEffects();
-
-    mock.renderer.device = mock.gpu.device;
-    mock.gpu.waits.set(Tint.filter.source, held.promise);
-    mock.features.push({ name: "fx", description: { filters: [Tint] } });
-    mock.start();
-    mock.frame();
-    mock.renderer.device = undefined;
-    held.resolve();
-    await settle();
-
-    expect(mock.state.checks.status.get(Tint.filter)).toBe("ok");
-    expect(mock.state.checks.quads.has(Tint.filter)).toBe(false);
   });
 
   // Bug: a quad whose answer could not be read counts as compiled, and an unchecked text reaches the GPU.
@@ -522,7 +500,7 @@ describe("the quad in the check", () => {
   });
 
   // Bug: an answer of a stopped run adds a quad to the next run, or logs for a game that left.
-  it("ignores a quad's answer from before a stop", async () => {
+  it("ignores an answer from before a stop", async () => {
     const held = Promise.withResolvers<void>();
     const mock = createMockEffects();
 
@@ -610,20 +588,5 @@ describe("the quad in the warm-up", () => {
     await settle();
 
     expect(handedWith(mock, SoftDim.filter.id)).toBe("quad");
-  });
-
-  // Bug: a failed quad reaches the warm-up, whose scope logs a fault the check already reported.
-  it("hands a kind whose quad failed alone", async () => {
-    const mock = createMockEffects();
-
-    mock.renderer.device = mock.gpu.device;
-    mock.renderer.warmAnswer = "later";
-    mock.gpu.answer = code => (code === Tint.filter.quadSource ? [...BAD] : []);
-    mock.features.push({ name: "fx", description: { filters: [Tint] } });
-    mock.start();
-    mock.frame();
-    await settle();
-
-    expect(handedWith(mock, Tint.filter.id)).toBe("alone");
   });
 });

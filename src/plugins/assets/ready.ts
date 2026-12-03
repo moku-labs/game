@@ -289,8 +289,8 @@ export function stepReady(
  * at most `READY_WARM_CAP_MS` later, see `stepReady`) and the renderer's pipeline warm-up ended (F258,
  * with no cap once the view rests; `ready([])` waits for these alone), for the rest this ask leads to only (F204,
  * `settleAsk`): a `ready` nobody rests on would end the next wait at once. The posting does not
- * wait on the node's signal: the warm is shared work. A bundle it answers `false` for
- * is rested on (`readyWaiting`) until a `ready` finds it there: neither the budget nor the `"leave"`
+ * wait on the node's signal: the warm is shared work. Every bundle of a list it answers `false` for
+ * is rested on (`readyWaiting`), also one that is there (F282), until a `ready` that names it answers `true`: neither the budget nor the `"leave"`
  * release of the rest in between takes it, else the node that asks again finds it gone and the two
  * nodes cycle forever (F190). `ageReadyWaiting` ends the hold of one nobody asks for again.
  *
@@ -311,22 +311,21 @@ export function answerReady(ctx: AssetsCtx, bundles: readonly string[], live = t
 
   const missing = bundles.filter(name => !isThere(state, name));
 
-  // What is there is no longer rested on; what is missing is, from now, until a ready finds it there.
-  for (const name of bundles) {
-    if (missing.includes(name)) state.readyWaiting.set(name, 0);
-    else state.readyWaiting.delete(name);
+  // Nothing missing and no warm to wait for: the node goes on, what it named is no longer rested on.
+  if (missing.length === 0 && (!live || !warmPending(ctx))) {
+    for (const name of bundles) state.readyWaiting.delete(name);
+
+    return true;
   }
 
-  // Nothing missing and no warm to wait for: go on.
-  if (missing.length === 0 && (!live || !warmPending(ctx))) return true;
+  // The node rests on this ask: the whole list stays held through that rest, also what is there already. Let go, the
+  // release of the rest takes it, the next ask loads it back and lets another one go, forever (F250, F282).
+  for (const name of bundles) state.readyWaiting.set(name, 0);
 
   const ask = beginAsk(ctx);
 
-  // Nothing missing, the warm still runs: rest until it ends. The node rests on this ask: what it named stays held
-  // through that rest, as a missing one does, or the release of the rest takes a bundle the next node loads back (F250).
+  // Nothing missing, the warm still runs: rest until it ends.
   if (missing.length === 0) {
-    for (const name of bundles) state.readyWaiting.set(name, 0);
-
     waitForWarm(state, ask);
 
     return false;

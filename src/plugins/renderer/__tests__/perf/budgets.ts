@@ -336,7 +336,7 @@ export const BUDGET = {
   // 2в: new. A wrapper of a parent view through the pool: reset in place, stored, taken back; no container made.
   wrapperPoolTrip: 0,
   // R1.3a: new. What a blank adds to a view's life: its container out of the wrapper pool, "empty" on and off, back
-  // through `releaseWrapper`. Pixi's tree steps taken off.
+  // through `releaseWrapper`. Pixi's tree steps left out.
   blankViewSteps: 0,
   // R1.3a: new. A box built empty and dropped, minus the same box built drawn and dropped: the blank allocates no more.
   blankViewBuild: 0,

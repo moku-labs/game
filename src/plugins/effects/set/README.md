@@ -181,8 +181,8 @@ padding, `Bloom` one input, drawn from its view): its category is `"local"`, and
 and on WebGPU a view whose value moves draws the member's body on its own quad in the canvas pass from its third write
 (renderer README, "Kept pictures"): `canvasPasses` stays 1. Two members on one view, or a member beside `Alpha`, draw
 through the filter pass, the way two filters of a game do. On WebGL a tween costs one filter pass a frame; the GLSL
-twin does the same math, line for line. `Bloom` reads a second texture: its quad program declares `bright` at group 3
-after the uniforms (`assembleQuad` with inputs), the slot's quad names it (`inputNames`), and the renderer binds the
+twin does the same math, line for line. `Bloom` reads a second texture: its fragment declares `bright` at group 1
+after the uniforms (`assembleShared` with inputs), the slot's quad names it (`inputNames`), and the renderer binds the
 held chain result there. A moving `strength` rides the quad; a change its chain reads, `threshold` or `radius`, reruns
 the chain and stage 3, on WebGPU and WebGL alike.
 

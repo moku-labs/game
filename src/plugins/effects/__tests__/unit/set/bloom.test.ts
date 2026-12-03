@@ -66,7 +66,7 @@ describe("Bloom", () => {
     expect(headsOf(BLOOM_WGSL)).toBe(1);
     expect(Bloom.filter.quadSource).toContain("fn filterBody(uv: vec2<f32>) -> vec4<f32>");
     expect(Bloom.filter.quadSource).toContain(
-      "@group(3) @binding(1) var brightTexture: texture_2d<f32>;"
+      "@group(1) @binding(1) var brightTexture: texture_2d<f32>;"
     );
     expect(Bloom.filter.cache).toBe("local");
     expect(Bloom.filter.padding).toBe(0);
