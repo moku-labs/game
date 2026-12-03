@@ -1130,7 +1130,7 @@ describe("the command line", () => {
       "  astc [--astc-edge n]                  print what every atlas page would cost and look like as ASTC; writes no pack",
       "  sizes [--json]                        print drawn sizes from the visual baselines",
       "  visual [--update] [--only <name>]     run tests/visual/index.ts: headless, pixels on a Mac",
-      "    [--no-pixels | --pixels] [--webgl] [--packed] [--no-verify-frames] [--dir tests/visual/baselines]",
+      "    [--no-pixels | --pixels] [--webgl] [--packed] [--no-verify-frames] [--no-log-errors] [--dir tests/visual/baselines]",
       "    [--tests tests/visual/index.ts] [--url <url>]",
       "  help                                  print this text",
       "",

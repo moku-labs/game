@@ -8,6 +8,7 @@ import { createBrandConsole } from "@moku-labs/common/cli";
 import { checkVisualTest } from "./define";
 import { runBrowserLeg } from "./leg-browser";
 import { runHeadlessLeg } from "./leg-headless";
+import { logMessages } from "./log-check";
 import type {
   CheckpointResult,
   VisualFlags,
@@ -41,7 +42,8 @@ const SWITCHES: Readonly<Record<string, VisualFlags>> = {
   "--pixels": { pixels: true },
   "--webgl": { renderer: "webgl" },
   "--packed": { packed: true },
-  "--no-verify-frames": { verifyFrames: false }
+  "--no-verify-frames": { verifyFrames: false },
+  "--no-log-errors": { logErrors: false }
 };
 
 /** Why a packed run may not write baselines. */
@@ -56,6 +58,7 @@ const PACKED_PIXELS =
 type ReportConsole = {
   check(ok: boolean, label: string): void;
   error(message: string): void;
+  line(text: string): void;
 };
 
 /**
@@ -79,9 +82,11 @@ function valueAfter(argv: readonly string[], index: number, placeholder: string)
 
 /**
  * Reads the flags of the visual tests from a command line: `--update`, `--no-pixels`, `--pixels`,
- * `--webgl`, `--packed`, `--no-verify-frames`, `--only <name>` (repeatable) and `--dir <path>`.
+ * `--webgl`, `--packed`, `--no-verify-frames`, `--no-log-errors`, `--only <name>` (repeatable) and
+ * `--dir <path>`.
  * `--pixels` forces the pixel leg on off a Mac; the last of `--pixels` and `--no-pixels` wins.
- * `--no-verify-frames` keeps the browser leg from checking the frames the renderer skips. An argument it does not know is left
+ * `--no-verify-frames` keeps the browser leg from checking the frames the renderer skips;
+ * `--no-log-errors` prints the errors a test logged without failing it. An argument it does not know is left
  * to the script that got it, so a test runner's own arguments pass through. `moku-game visual`
  * reads its flags with it.
  *
@@ -97,6 +102,7 @@ function valueAfter(argv: readonly string[], index: number, placeholder: string)
  * parseVisualArgv(["--pixels"]); // { pixels: true }
  * parseVisualArgv(["--packed"]); // { packed: true }
  * parseVisualArgv(["--no-verify-frames"]); // { verifyFrames: false }
+ * parseVisualArgv(["--no-log-errors"]); // { logErrors: false }
  * ```
  */
 export function parseVisualArgv(argv: readonly string[]): VisualFlags {
@@ -117,7 +123,7 @@ export function parseVisualArgv(argv: readonly string[]): VisualFlags {
 /**
  * Fills in the options of a run: an explicit option wins over a flag of `argv`, a flag over the
  * default. `pixels` is on by default only with a `page` on a Mac; `renderer` is `"webgpu"`;
- * `verifyFrames` is on.
+ * `verifyFrames` and `logErrors` are on.
  *
  * @param setup - The setup, for its `page`.
  * @param options - The options the script passed.
@@ -135,6 +141,7 @@ export function resolveVisualOptions(setup: VisualSetup, options: VisualOptions 
       options.pixels ?? flags.pixels ?? (setup.page !== undefined && process.platform === "darwin"),
     packed: options.packed ?? flags.packed ?? false,
     verifyFrames: options.verifyFrames ?? flags.verifyFrames ?? true,
+    logErrors: options.logErrors ?? flags.logErrors ?? true,
     renderer: options.renderer ?? flags.renderer ?? "webgpu",
     settleFrames: options.settleFrames ?? DEFAULT_SETTLE_FRAMES,
     tolerance: options.tolerance ?? { ...DEFAULT_TOLERANCE }
@@ -182,7 +189,7 @@ function legTests(tests: readonly VisualTest[], run: VisualRun): VisualTest[] {
  *   test.
  */
 function selectTests(tests: readonly VisualTest[], only?: readonly string[]): VisualTest[] {
-  for (const test of tests) checkVisualTest(test.name, test.steps);
+  for (const test of tests) checkVisualTest(test.name, test.steps, test.allowErrors);
 
   const names = tests.map(test => test.name);
   const twice = names.find((name, index) => names.indexOf(name) !== index);
@@ -276,18 +283,45 @@ function passed(result: CheckpointResult): boolean {
 }
 
 /**
- * Prints one line per checkpoint, and the error of a test that ended early.
+ * Tells whether a test passed: it played to its end, every checkpoint passed and, unless
+ * `logErrors` is off, its log left nothing to report.
+ *
+ * @param result - The result of the test.
+ * @param logErrors - Whether the log counts.
+ * @returns True when the test passed.
+ */
+function testPassed(result: VisualTestResult, logErrors: boolean): boolean {
+  if (result.error !== undefined) return false;
+  if (logErrors && result.log !== undefined) return false;
+
+  return result.checkpoints.every(checkpoint => passed(checkpoint));
+}
+
+/**
+ * Prints one line per checkpoint, the error of a test that ended early, and what its log left to
+ * report: as an error, or as a plain line when `logErrors` is off.
  *
  * @param ui - Where the lines go.
  * @param results - The results of the run.
+ * @param logErrors - Whether the log counts.
  */
-function printResults(ui: ReportConsole, results: readonly VisualTestResult[]): void {
+function printResults(
+  ui: ReportConsole,
+  results: readonly VisualTestResult[],
+  logErrors: boolean
+): void {
   for (const result of results) {
     for (const checkpoint of result.checkpoints) {
       ui.check(passed(checkpoint), checkpointLine(result.name, checkpoint));
     }
 
     if (result.error !== undefined) ui.error(result.error);
+    if (result.log === undefined) continue;
+
+    for (const message of logMessages(result.name, result.log)) {
+      if (logErrors) ui.error(message);
+      else ui.line(message);
+    }
   }
 }
 
@@ -313,7 +347,7 @@ async function withPixelLeg(
   try {
     return await runBrowserLeg(setup, tests, run, headless);
   } catch (error) {
-    printResults(ui, headless);
+    printResults(ui, headless, run.logErrors);
 
     throw error;
   }
@@ -337,12 +371,14 @@ async function withPixelLeg(
  * differs when more than `tolerance.ratio` of its pixels do; `screen.actual.webp` and
  * `screen.diff.webp` are written beside the baseline then. A pixel difference over the same state
  * and describe is a rendering regression (`verdict: "rendering"`). One line per checkpoint goes
- * to the branded console; the script sets the exit code from `ok`.
+ * to the branded console; the script sets the exit code from `ok`. A test that logs an error-level
+ * entry in the headless leg fails, also with `--update`, unless its `allowErrors` lists it; so does
+ * an allowed error it never logs. `logErrors: false` (`--no-log-errors`) prints both and fails nothing.
  *
  * @param setup - How to build a game: a fresh, unstarted app per test, and the dev page.
  * @param tests - Every visual test of the game.
  * @param options - Overrides of the flags of `argv` and of the defaults.
- * @returns The report: `ok` when no test failed and nothing is `"different"`.
+ * @returns The report: `ok` when no test failed, nothing is `"different"` and no log failed a test.
  * @throws {Error} When a test is not well formed, two tests share a name, `only` names no test,
  *   a flag misses its value, `packed` comes with `update` or without the pixel leg, or the
  *   browser leg fails as a whole: no `page`, no
@@ -370,12 +406,9 @@ export async function runVisualTests(
   const headless = await runHeadlessLeg(setup, selected, run);
   const results = run.pixels ? await withPixelLeg(ui, setup, selected, run, headless) : headless;
 
-  printResults(ui, results);
+  printResults(ui, results, run.logErrors);
 
-  const ok = results.every(
-    result =>
-      result.error === undefined && result.checkpoints.every(checkpoint => passed(checkpoint))
-  );
+  const ok = results.every(result => testPassed(result, run.logErrors));
 
   return { ok, tests: results };
 }

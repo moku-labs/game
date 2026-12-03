@@ -16,7 +16,9 @@ const visualFunctions = ["defineVisualTest", "parseVisualArgv", "runVisualTests"
 
 /** The types of the visual entry. */
 const visualTypes = [
+  "AllowedError",
   "CheckpointResult",
+  "LoggedError",
   "VisualApp",
   "VisualOptions",
   "VisualPage",

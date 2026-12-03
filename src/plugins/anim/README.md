@@ -662,7 +662,9 @@ additive track leaves, the field is written once more without offsets.
   writes `play` onto `world.ecs.resource(AnimPlayer)`, installs the `TweenDriver` through
   `world.projection.setDriver`, registers
   `flow.fx.handle("play", …, { runInFast: false })`, registers `ecs.onAdded` and `ecs.onRemoved`
-  on `Frames` and seeds the loop table with the entities that carry it already.
+  on `Frames` and seeds the loop table with the entities that carry it already. A `play` effect of
+  an animation no feature lists logs the error `anim:not-registered` with `{ animation }` and
+  resolves in a dev build, so a visual test fails on it; elsewhere the handler throws.
 - **onStop** — finishes everything, so every pending `done` resolves and every `frames` step
   releases its hold, then removes the driver, the frame callback, the handler and the two `Frames`
   hooks and clears the tables. `AnimPlayer` is left to `world`, which drops every resource when it

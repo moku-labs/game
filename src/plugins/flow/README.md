@@ -444,6 +444,7 @@ app.log.trace().filter(entry => entry.event === "flow:fx-cosmetic-failed");
 | `message` | The text of what the handler threw or rejected with: `Error.message`, or `String(value)` for a value that is no error. A warn entry carries no error object. |
 | When | At the moment the failure arrives. It does not wait for the `signals` phase. |
 | How often | Once per failure. The same sound that fails twice is two entries. |
+| A `play` of an animation no feature lists | This entry in a release build. A dev build writes the error entry `anim:not-registered` with `{ animation }` instead: `anim` resolves the effect. |
 | After the abort of the node | Nothing is written: the handler was told to stop, so its rejection is no failure. |
 | A hint (`fx.emit`) and `fx.dispatch` | Not this entry. A handler that fails there writes the error entry `flow:fx-handler-failed` with `{ kind }`. |
 

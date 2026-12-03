@@ -264,6 +264,15 @@ describe("moku-game visual, the tests module and the baselines", () => {
     expect(seen.calls[0]?.options.verifyFrames).toBe(false);
   });
 
+  // A dropped flag would fail a run that asked the logged errors to be printed only (F284).
+  it("passes --no-log-errors on to the runner", async () => {
+    const root = makeGame();
+    const { code, seen } = await run(["visual", "--no-pixels", "--no-log-errors"], root);
+
+    expect(code).toBe(0);
+    expect(seen.calls[0]?.options.logErrors).toBe(false);
+  });
+
   it("reads the module and the baselines of the --root game", async () => {
     const root = makeGame();
     const cwd = path.dirname(root);

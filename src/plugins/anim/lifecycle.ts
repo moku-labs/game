@@ -312,7 +312,8 @@ function readPlayPayload(
 /**
  * The handler of the `play` effect: it builds the tree, starts the timeline and resolves when the
  * timeline ends. An aborted node finishes it, so the picture lands at the end and no track
- * survives the node.
+ * survives the node. An id nobody registered throws; a dev build logs the error
+ * `anim:not-registered` and goes on.
  *
  * @param actx - Domain context of the anim plugin.
  * @param rt - The timeline runtime.
@@ -327,6 +328,12 @@ function createPlayHandler(actx: AnimCtx, rt: TimelineRuntime): FxHandler {
     const definition = actx.state.registry.get(request.animation);
 
     if (definition === undefined) {
+      if (typeof __MOKU_GAME_DEV__ !== "undefined" && __MOKU_GAME_DEV__) {
+        actx.log.error("anim:not-registered", { animation: request.animation });
+
+        return Promise.resolve();
+      }
+
       throw new Error(
         `[game] Animation "${request.animation}" is not registered.\n` +
           "  Add it to the animations key of a feature."

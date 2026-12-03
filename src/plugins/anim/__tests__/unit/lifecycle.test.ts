@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { type } from "../../../flow/runner/define";
 import { Transform } from "../../../renderer/components";
 import { AnimPlayer } from "../../components";
@@ -75,6 +75,10 @@ function drawnAt(mode: "live" | "paused"): number | undefined {
 }
 
 describe("anim lifecycle", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it("hands the start value of reduced motion to the renderer's leave", () => {
     const off = createMockAnim();
     const on = createMockAnim({ reducedMotion: true });
@@ -193,7 +197,8 @@ describe("anim lifecycle", () => {
     expect(mock.api.active()).toBe(0);
   });
 
-  it("throws for a play descriptor whose animation nobody registered", () => {
+  it("throws for a play descriptor whose animation nobody registered, outside a dev build", () => {
+    vi.stubGlobal("__MOKU_GAME_DEV__", false);
     const mock = createMockAnim();
 
     mock.start();
@@ -209,6 +214,26 @@ describe("anim lifecycle", () => {
       '[game] Animation "hud.coinsFly" is not registered.\n' +
         "  Add it to the animations key of a feature."
     );
+  });
+
+  // Bug (F284): the throw of a cosmetic effect ends as a warning, so a visual test never saw the missing animation.
+  it("logs an animation nobody registered as an error in a dev build, and resolves", async () => {
+    vi.stubGlobal("__MOKU_GAME_DEV__", true);
+    const mock = createMockAnim();
+
+    mock.start();
+
+    const running = mock.handlers.get("play")?.run(playDescriptor(flight, { it: 1 }), {
+      signal: new AbortController().signal,
+      mode: "live"
+    });
+
+    await expect(running).resolves.toBeUndefined();
+    expect(mock.log.error).toHaveBeenCalledExactlyOnceWith("anim:not-registered", {
+      animation: "hud.coinsFly"
+    });
+    expect(mock.log.warn).not.toHaveBeenCalled();
+    expect(mock.api.active()).toBe(0);
   });
 
   it("freezes the timelines while the world is paused and finishes them in fast mode", () => {

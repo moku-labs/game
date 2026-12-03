@@ -378,7 +378,7 @@ moku-game <command> [options]
   keys [--check]                        write generated/assets.ts and generated/manifest.json
   pack [--no-cache]                     pack the assets into dist/assets
   visual [--update] [--only <name>]     run tests/visual/index.ts: headless, pixels on a Mac
-    [--no-pixels | --pixels] [--webgl] [--packed] [--no-verify-frames] [--dir tests/visual/baselines]
+    [--no-pixels | --pixels] [--webgl] [--packed] [--no-verify-frames] [--no-log-errors] [--dir tests/visual/baselines]
     [--tests tests/visual/index.ts] [--url <url>]
   help                                  print this text
 
@@ -612,7 +612,8 @@ import { rewardPopup } from "./reward-popup.visual";
 export default { app: { app: fixtureApp }, tests: [rewardPopup] };
 ```
 
-- The flags of the runner are read by `parseVisualArgv`: `--update`, `--only`, `--no-pixels`, `--pixels`, `--webgl`, `--packed`, `--no-verify-frames`, `--dir`.
+- The flags of the runner are read by `parseVisualArgv`: `--update`, `--only`, `--no-pixels`, `--pixels`, `--webgl`, `--packed`, `--no-verify-frames`, `--no-log-errors`, `--dir`.
+- A test that logs an error-level entry in the headless leg fails unless its `allowErrors` lists it; `--no-log-errors` prints the errors and fails nothing. See [the log](./testing.md#the-log).
 - The baselines live in `tests/visual/baselines/<test>/<checkpoint>/`.
 - The pixel leg runs on a Mac only, unless `--pixels` or `--no-pixels` says otherwise. When it runs without `--url`, the command writes its own page into `.moku/visual/`: `index.html`, `dev.ts`, `main.ts` and `bunfig.toml`, which reach the game from two folders up. The page of `dev` and of the editor in `.moku/` stays as it is, so `visual` runs while either serves the game. Then, as `dev` does, the command runs Bun again under `.moku/visual/bunfig.toml`, in the same working directory, with the same arguments. So the page is bundled like the dev page: the hot plugin first, every `--serve-plugin`, every `--preload`, `__MOKU_GAME_DEV__` defined `true`. The hot plugin changes nothing in a run: no file changes while it plays. The child plays the tests and serves the page with the server of `dev`, on a free port of `127.0.0.1`. It stops the server at the end, or when the parent is gone. Ctrl+C and the stop signals go to the child, and the exit code is the child's. A run that serves no page plays in the bin's own process, or in a child with the preloads when `--preload` is given.
 - Without `generated/manifest.json` a run that serves the page stops: `[game] visual: no generated/manifest.json in "<game>".` with `Run "moku-game keys" first.`

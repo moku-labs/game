@@ -181,6 +181,7 @@ const ALL_OPTIONS = {
   only: { type: "string", multiple: true },
   "no-pixels": { type: "boolean" },
   "no-verify-frames": { type: "boolean" },
+  "no-log-errors": { type: "boolean" },
   pixels: { type: "boolean" },
   dir: { type: "string" },
   webgl: { type: "boolean" },
@@ -194,7 +195,8 @@ const ALL_OPTIONS = {
 } as const;
 
 /** The flags of `visual` that `parseVisualArgv` reads, in the runner's words. */
-const VISUAL_FLAGS = /^(?:update|only|no-pixels|pixels|dir|webgl|packed|no-verify-frames)$/;
+const VISUAL_FLAGS =
+  /^(?:update|only|no-pixels|pixels|dir|webgl|packed|no-verify-frames|no-log-errors)$/;
 
 /** The flags of one command besides the global ones. */
 const COMMAND_OPTIONS: Readonly<Record<Command, readonly (keyof typeof ALL_OPTIONS)[]>> = {
@@ -225,7 +227,8 @@ const COMMAND_OPTIONS: Readonly<Record<Command, readonly (keyof typeof ALL_OPTIO
     "dir",
     "webgl",
     "packed",
-    "no-verify-frames"
+    "no-verify-frames",
+    "no-log-errors"
   ]
 };
 
@@ -279,7 +282,7 @@ const USAGE = [
   "  astc [--astc-edge n]                  print what every atlas page would cost and look like as ASTC; writes no pack",
   "  sizes [--json]                        print drawn sizes from the visual baselines",
   "  visual [--update] [--only <name>]     run tests/visual/index.ts: headless, pixels on a Mac",
-  "    [--no-pixels | --pixels] [--webgl] [--packed] [--no-verify-frames] [--dir tests/visual/baselines]",
+  "    [--no-pixels | --pixels] [--webgl] [--packed] [--no-verify-frames] [--no-log-errors] [--dir tests/visual/baselines]",
   "    [--tests tests/visual/index.ts] [--url <url>]",
   "  help                                  print this text",
   "",

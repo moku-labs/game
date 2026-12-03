@@ -46,6 +46,31 @@ describe("defineVisualTest", () => {
     expect(test.steps).toHaveLength(1);
   });
 
+  it("takes the errors a test may log as a frozen copy (F284)", () => {
+    const allowErrors = [{ event: "anim:target-missing", data: { key: "c300" }, why: "it flies" }];
+    const test = defineVisualTest("strip", { start, steps: [], allowErrors });
+
+    expect(test.allowErrors).toEqual(allowErrors);
+    expect(test.allowErrors).not.toBe(allowErrors);
+    expect(Object.isFrozen(test.allowErrors?.[0]?.data)).toBe(true);
+    expect(defineVisualTest("home", { start, steps: [] })).not.toHaveProperty("allowErrors");
+  });
+
+  it("refuses an allowed error without an event or a why (F284)", () => {
+    const named = { event: "anim:target-missing", why: "it flies" };
+
+    expect(() =>
+      defineVisualTest("strip", { start, steps: [], allowErrors: [named, { ...named, why: " " }] })
+    ).toThrow(
+      '[game] Visual test "strip", allowErrors entry 2 has an empty why.\n  Say why the test may log this error.'
+    );
+    expect(() =>
+      defineVisualTest("strip", { start, steps: [], allowErrors: [{ ...named, event: "" }] })
+    ).toThrow(
+      '[game] Visual test "strip", allowErrors entry 1 has an empty event.\n  Name the event of the log entry.'
+    );
+  });
+
   it("refuses a name that is not a file name", () => {
     expect(() => defineVisualTest("Reward Popup", { start, steps: [] })).toThrow(
       '[game] The visual test name "Reward Popup" is not a file name.\n  Use lowercase letters, digits and dashes.'
