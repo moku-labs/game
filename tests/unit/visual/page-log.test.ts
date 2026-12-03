@@ -91,6 +91,7 @@ type Legs = {
   headless?: OnTap;
   page?: OnTap;
   load?: OnTap;
+  restore?: OnTap;
   faults?: BrowserFaults;
   allowErrors?: readonly AllowedError[];
   options?: VisualOptions;
@@ -103,7 +104,15 @@ type Legs = {
  * @returns The report.
  */
 async function report(legs: Legs) {
-  const { headless = quiet, page = quiet, load = quiet, faults, allowErrors, options } = legs;
+  const {
+    headless = quiet,
+    page = quiet,
+    load = quiet,
+    restore = quiet,
+    faults,
+    allowErrors,
+    options
+  } = legs;
 
   installCodec();
 
@@ -111,7 +120,20 @@ async function report(legs: Legs) {
 
   stop = started.stop;
   load(started.app);
-  vi.stubGlobal("game", tapping(started.game, page));
+
+  const game = tapping(started.game, page);
+
+  vi.stubGlobal("game", {
+    ...game,
+    flow: {
+      ...game.flow,
+      restore: (...input: Parameters<typeof game.flow.restore>) => {
+        restore(game);
+
+        return game.flow.restore(...input);
+      }
+    }
+  });
   fake.launch = fakeChromium(faults).chromium.launch;
 
   const test = defineVisualTest("strip", {
@@ -190,6 +212,15 @@ describe("the page's log of a visual test", () => {
   // Bug caught: the sink starts after the load, so what the page logged before it is lost.
   it("lists an error the page logged while it loaded", async () => {
     const { tests } = await report({ load: logMissing });
+
+    expect(tests[0]?.log?.errors).toEqual([
+      { where: "the page, the start", event: MISSING, data, count: 1 }
+    ]);
+  });
+
+  // Bug caught: the log is not read after the restore, so its errors are reported at step 1.
+  it("lists an error the restore of the start logged in the page at the start", async () => {
+    const { tests } = await report({ restore: logMissing });
 
     expect(tests[0]?.log?.errors).toEqual([
       { where: "the page, the start", event: MISSING, data, count: 1 }
