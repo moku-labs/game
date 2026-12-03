@@ -134,16 +134,16 @@ A checkpoint settles the motions (unless it says `finish: false`) and saves thre
 
 #### The log
 
-A test fails on an error-level log entry (`log.error`) of the headless leg, from the fresh app to its stop. A warning does not fail it. The errors do not end the test: the checkpoints after them are compared as always, and the messages come after the lines of the test. Equal entries of one place are one line with a count. The run goes red also with `--update`, which writes the files as before. The page's own log is not read by this check.
+A test fails on an error-level log entry (`log.error`) of the headless leg, from the fresh app to its stop, and of the page in the pixel leg, from its load to its close. A warning does not fail it. The errors do not end the test: the checkpoints after them are compared as always, and the messages come after the lines of the test. Equal entries of one place are one line with a count. The run goes red also with `--update`, which writes the files as before. An error both legs logged at the same place is listed once, as the headless leg's; an error only the page logged has `the page, ` before its place. The page's uncaught errors and its console are not read by this check. The frame check of the pixel leg (`verifyFrames`) is apart from it: it ends the test at the step.
 
 ```
 [game] Visual test "visitors-strip-staff-ready" logged 2 errors.
   step 4 (answer): anim:target-missing {"projection":"board.items","key":"c300"}
-  step 4 (answer): anim:target-missing {"projection":"board.items","key":"c301"}
+  the page, step 4 (answer): anim:target-missing {"projection":"board.items","key":"c301"}
   Fix the cause, or list the error in allowErrors of the test.
 ```
 
-`allowErrors` lists the errors a test may log, each with its `why`. `data` matches a part of the entry's data, deep, as `log.expect().toHaveEvent` does; without it every entry of the event is allowed. An empty `event` or `why` is refused. An entry the test never logged fails it too, so the list shrinks when the cause is gone; a test that ended early on a step is not asked.
+`allowErrors` lists the errors a test may log, each with its `why`. `data` matches a part of the entry's data, deep, as `log.expect().toHaveEvent` does; without it every entry of the event is allowed. An empty `event` or `why` is refused. The list covers both legs. An entry neither leg logged fails the test too, so the list shrinks when the cause is gone; a test that ended early in either leg is not asked. With `--no-pixels` only the headless leg runs, so an entry that only the page logs counts as never logged there.
 
 ```ts
 export const strip = defineVisualTest("visitors-strip-staff-ready", {

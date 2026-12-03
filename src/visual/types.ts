@@ -72,8 +72,8 @@ export type VisualStep =
 
 /**
  * A log error a visual test may log without failing: the event, the part of its `data` that has to match (as
- * `log.expect().toHaveEvent` matches; left out, every entry of the event is allowed) and why it is allowed. An entry
- * the test never logged fails it.
+ * `log.expect().toHaveEvent` matches; left out, every entry of the event is allowed) and why it is allowed. It covers
+ * the headless leg and the page of the browser leg. One that no leg of the run logged fails the test.
  *
  * @example
  * ```ts
@@ -238,8 +238,9 @@ export type VisualOptions = {
    */
   verifyFrames?: boolean;
   /**
-   * A test fails on an error-level log entry of the headless leg that its `allowErrors` does not list, and on an entry
-   * of `allowErrors` it never logged; `true` by default. `false` (`--no-log-errors`) prints them and fails nothing.
+   * A test fails on an error-level log entry of the headless leg, or of the page of the browser leg, its load included,
+   * that its `allowErrors` does not list, and on an entry of `allowErrors` no leg logged; `true` by default. `false`
+   * (`--no-log-errors`) prints them and fails nothing.
    */
   logErrors?: boolean;
   renderer?: VisualRenderer;
@@ -285,7 +286,7 @@ export type CheckpointResult = {
 
 /**
  * An error-level log entry of a visual test: where in the test it was logged (`"the start"`, `"step 4 (answer)"` or
- * `"the stop"`), its event, its data as plain JSON without the `Error`, the message of that `Error`, and how many equal
+ * `"the stop"`; with `the page, ` before it when only the page of the browser leg logged it), its event, its data as plain JSON without the `Error`, the message of that `Error`, and how many equal
  * entries were logged there.
  *
  * @example
@@ -310,8 +311,9 @@ export type LoggedError = {
 
 /**
  * The outcome of one visual test: every checkpoint it reached, the error that ended it early, and `log`, present only
- * when the test logged an error it does not allow or never logged one it allows. A test that ended early in
- * the headless leg has no `unused`: the steps left out could have logged them.
+ * when the test logged an error it does not allow, or never logged one it allows. It holds both legs: an error the page
+ * of the browser leg logged as well is listed once, as the headless leg's, and an allowed error is unused when neither
+ * leg logged it. A test that ended early in either leg has no `unused`: the steps left out could have logged them.
  *
  * @example
  * ```ts
