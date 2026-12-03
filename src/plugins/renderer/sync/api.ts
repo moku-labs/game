@@ -1038,6 +1038,10 @@ export function createSyncApi(ctx: RendererCtx, deps: SyncDeps): SyncModule {
 
     holding: (): boolean => holdingNow(sctx),
 
+    endHold: (): void => {
+      state.warm.open = true;
+    },
+
     canvasPasses: (): number => canvasPassesOf(state),
 
     root: (): PixiContainer | undefined => state.root,

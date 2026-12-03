@@ -2071,6 +2071,12 @@ export type SyncInternal = {
   holding(): boolean;
 
   /**
+   * Ends the wait for the first screen (F281): the graph rests at a node with no scene, so no screen comes by itself and
+   * a `ready` may be what it rests on. Nothing once the first screen stood.
+   */
+  endHold(): void;
+
+  /**
    * Whether the overdraw heat map draws: the frame then asks to be drawn, and the stage pass goes through
    * `drawOverdraw`.
    *

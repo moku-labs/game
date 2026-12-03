@@ -370,6 +370,7 @@ export function createMockRenderer(
     state: () => ({ mode: "live", path: flowState.path }),
     features: { all: () => [] },
     fx: { onHint: noRemover },
+    onEnter: noRemover,
     edgeTimes: () => edges.timing
   } as unknown as FlowApi;
 
