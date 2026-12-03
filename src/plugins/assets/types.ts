@@ -630,14 +630,16 @@ export type LoadResult = { loaded: string[]; mb: number };
 export type LoadReason = "boot" | "enter" | "request" | "preload";
 
 /**
- * The running load of one bundle. Every caller is a waiter; the last one to leave aborts it.
- * `promise` never rejects: what broke waits in `error`, so a load nobody joined any more cannot
+ * The running load of one bundle. Every caller that joins it is a waiter; the last one to leave aborts it. One that
+ * comes after the abort is no waiter: it lets the load roll back and looks again. `unloads` counts the `unload` calls
+ * the load met: such a caller gives up when one came after it. `promise` never rejects: what broke waits in `error`, so a load nobody joined any more cannot
  * become an unhandled rejection.
  */
 export type Inflight = {
   promise: Promise<void>;
   controller: AbortController;
   waiters: number;
+  unloads: number;
   error: unknown;
 };
 
@@ -1065,8 +1067,8 @@ export type Events = {
 export type Api = {
   /**
    * Loads every file of a bundle and waits for its companions. An already loaded bundle resolves
-   * at once, a loading one joins the running load. Headless it resolves at once and touches
-   * nothing.
+   * at once, a loading one joins the running load; an aborted load that still rolls back is waited
+   * for, then the bundle loads again. Headless it resolves at once and touches nothing.
    *
    * @param bundle - Name of a bundle of the manifest.
    * @returns A promise that resolves when every texture of the bundle exists and every companion
@@ -1106,7 +1108,8 @@ export type Api = {
   /**
    * Destroys the textures of a bundle and tells `renderer` that its keys are gone; every
    * companion's `unload` runs. A pinned bundle and the tiers `boot` and `core` are refused with a
-   * warning. A running load is aborted.
+   * warning. A running load is aborted: its callers reject, one that asks after the unload loads
+   * the bundle again.
    *
    * @param bundle - Name of a loaded bundle.
    * @example

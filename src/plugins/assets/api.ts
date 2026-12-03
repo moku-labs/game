@@ -217,7 +217,14 @@ function unload(ctx: AssetsCtx, bundle: string): void {
     return;
   }
 
-  state.records.get(bundle)?.inflight?.controller.abort();
+  const inflight = state.records.get(bundle)?.inflight;
+
+  // A running load is aborted: the callers that wait for it give up, and a running warm is forgotten with it.
+  if (inflight !== undefined) {
+    inflight.unloads += 1;
+    inflight.controller.abort();
+    state.warmed.delete(bundle);
+  }
 
   const wasLoaded = state.records.get(bundle)?.status === "loaded";
 

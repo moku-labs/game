@@ -126,6 +126,81 @@ describe("unload", () => {
     expect(mock.ctx.state.records.get("board")?.status).toBe("idle");
   });
 
+  // Bug caught (F287): the caller waits for the aborted load and loads the bundle after the last word was unload.
+  it("rejects a caller that waits for an aborted load, and serves one that comes after the unload", async () => {
+    const mock = createMockAssets({ manifest });
+
+    await mock.start();
+    mock.io.control.gated = true;
+
+    const ended = (): Promise<string> =>
+      mock.api.load("board").then(
+        () => "loaded",
+        (error: Error) => error.name
+      );
+    const running = ended();
+
+    await tick();
+    mock.api.unload("board");
+
+    const waiting = ended();
+
+    mock.api.unload("board");
+
+    const after = ended();
+
+    await tick();
+    mock.io.releaseAll();
+
+    expect(await Promise.all([running, waiting, after])).toEqual([
+      "AbortError",
+      "AbortError",
+      "loaded"
+    ]);
+  });
+
+  it("keeps the bundle unloaded when nobody asks after the unload", async () => {
+    const mock = createMockAssets({ manifest });
+
+    await mock.start();
+    mock.io.control.gated = true;
+
+    const running = mock.api.load("board").catch(() => undefined);
+
+    await tick();
+    mock.api.unload("board");
+
+    const waiting = mock.api.load("board").catch(() => undefined);
+
+    mock.api.unload("board");
+    await Promise.all([running, waiting]);
+
+    expect(mock.ctx.state.records.get("board")?.status).toBe("idle");
+  });
+
+  // Bug caught (F287): the second warm joins the one the unload aborted, and fails with its abort.
+  it("warms again after it aborted the load of a running warm", async () => {
+    const mock = createMockAssets({ manifest });
+
+    await mock.start();
+    mock.io.control.gated = true;
+
+    const first = mock.api.warm("board").catch((error: unknown) => (error as Error).name);
+
+    await tick();
+    mock.api.unload("board");
+
+    const second = mock.api.warm("board").then(
+      () => "warm",
+      (error: Error) => error.name
+    );
+
+    await tick();
+    mock.io.releaseAll();
+
+    expect(await Promise.all([first, second])).toEqual(["AbortError", "warm"]);
+  });
+
   it("says once that a view still draws the bundle it unloads, and the views asking again add no warning per key (F250)", async () => {
     const mock = createMockAssets({ manifest });
 

@@ -326,7 +326,9 @@ A sub-feature without flows (a `kit`) has a `feature`-tier bundle nothing enters
 
 ## Loading one bundle
 
-One running load per bundle; every caller is a waiter. The `reason` of `assets:bundle-loaded` is
+One running load per bundle; every caller that joins it is a waiter. A caller that meets an
+aborted load waits for its rollback and looks again; an `unload` or a stop in the meantime ends it
+with an `AbortError` (F287). The `reason` of `assets:bundle-loaded` is
 the reason of the caller that started the load — a later waiter changes nothing. A caller's
 `signal` rejects only that caller with an `AbortError`; when the last waiter leaves, the shared
 controller aborts the fetches and the record goes back to `idle`.

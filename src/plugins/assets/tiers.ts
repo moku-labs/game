@@ -976,6 +976,7 @@ function begin(
     promise: Promise.resolve(),
     controller: new AbortController(),
     waiters: 0,
+    unloads: 0,
     error: undefined
   };
 
@@ -1061,11 +1062,15 @@ export async function loadBundle(
 
   const record = recordOf(state, bundle);
 
-  // An aborted load is nobody's to join: it ends with its abort. Wait until it is rolled back, then look again (F287).
+  // An aborted load is nobody's to join. Wait until it is over, then look again (F287): a stop or an unload that came
+  // in the meantime is the last word.
   while (record.inflight?.controller.signal.aborted === true) {
-    await race(record.inflight.promise, signal);
+    const { inflight } = record;
+    const { unloads } = inflight;
 
-    if (state.io !== io) throw abortError();
+    await race(inflight.promise, signal);
+
+    if (state.io !== io || inflight.unloads !== unloads) throw abortError();
   }
 
   if (record.status === "loaded") {
