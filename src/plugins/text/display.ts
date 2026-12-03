@@ -261,6 +261,9 @@ export function applyReplaced(
 
   if (!reinstallFonts(ctx, fonts, reload)) return;
 
+  // A new field may hold less blur than the old one.
+  if (fonts.length > 0) warnBlurs(ctx);
+
   if (markDirty(ctx, text => drawsWith(ctx, text, keys)) === 0) return;
 
   ctx.state.generation += 1;

@@ -67,7 +67,7 @@ const PROGRAM_NAME = "moku-sdf-batch";
  * What the glyphs of a bitmap text are painted with. One object a look, shared by its texts.
  */
 export type SdfPaint = {
-  /** How wide the edge of the glyphs is, px of the text's own space; 0 for the sharp edge of a plain text. */
+  /** How wide the edge of the glyphs is, px of the text's own space; 0 for the ordinary edge of a plain text. */
   readonly soft: number;
   /**
    * The stops of a gradient down the em box of the line, in place of one colour: `STOP_SIZE` numbers a stop (where it
@@ -298,11 +298,11 @@ function softenElement(
 ): void {
   const slope = Math.min(Math.max(glyphs.perScale / paint.soft, 1), MAX_SLOPE);
   // The distance every vertex was packed with, read back so no number is handed over boxed.
-  const sharp = Math.round(
+  const distance = Math.round(
     Math.min(float32View[index + DISTANCE_AT] ?? 0, MAX_DISTANCE) * DISTANCE_STEPS
   );
   const steps = Math.round(slope * SLOPE_STEPS);
-  const word = -(steps * SLOPE_UNIT + sharp);
+  const word = -(steps * SLOPE_UNIT + distance);
 
   for (let at = index + DISTANCE_AT; at < end; at += VERTEX_SIZE) float32View[at] = word;
 }
@@ -357,6 +357,7 @@ function paintElement(
   for (let vertex = attributeOffset; vertex < end; vertex += 1) {
     const y = positions[vertex * 2 + 1] ?? 0;
 
+    // The colour of this row: the gradient at its height in the em box, times the tint.
     if (y !== row) {
       const place = (y - top) / height;
       let right = 0;
