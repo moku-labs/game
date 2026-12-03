@@ -820,8 +820,8 @@ export type State = {
    */
   leftDrawn: string[];
   /**
-   * Bundles a node rests on through the `ready` effect, to the live rests seen since: a `ready` answered `false` for
-   * them, and none answered `true` since. Held from the budget and from the `"leave"` release, so the rest the node
+   * Bundles a node rests on through the `ready` effect, to the live rests seen since: a `ready` answered `false` for a
+   * list that names them (there already or not, F282), and none answered `true` since. Held from the budget and from the `"leave"` release, so the rest the node
    * waits on cannot take them before the node asks again (F190). A bundle no `ready` asked for again by its second
    * rest is let go: the node it was asked for was left another way (Back).
    */
