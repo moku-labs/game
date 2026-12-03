@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -307,11 +307,16 @@ describe("the log of a visual test", () => {
     );
   });
 
-  it("writes the baselines with --update and stays not ok", async () => {
+  it("rewrites the baselines with --update and stays not ok", async () => {
+    const state = path.join(dir, "strip", "open", "state.json");
+
+    await mkdir(path.dirname(state), { recursive: true });
+    await writeFile(state, '{ "path": "wrong" }');
+
     const { ok } = await report(twoMissing, stripTest(), { argv: ["--update"] });
 
     expect(ok).toBe(false);
-    expect(await readdir(path.join(dir, "strip", "open"))).toContain("state.json");
+    expect(JSON.parse(await readFile(state, "utf8"))).toMatchObject({ path: "reward" });
   });
 
   it("keeps the errors of one test out of the next", async () => {

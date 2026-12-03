@@ -70,7 +70,7 @@ function checkSteps(test: string, steps: readonly VisualStep[]): void {
  * Tells whether a value is missing or an empty text.
  *
  * @param text - What a descriptor holds where a text belongs.
- * @returns True for anything but a text with a character in it.
+ * @returns True for anything but a text that is not blank.
  * @example
  * ```ts
  * isEmpty("  "); // true

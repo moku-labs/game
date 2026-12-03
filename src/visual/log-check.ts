@@ -74,6 +74,7 @@ function partsOf(data: unknown): Pick<LoggedError, "data" | "message"> {
   if (data instanceof Error) return { message: data.message };
   if (!isRecord(data)) return { data: plainOf(data) };
 
+  // The log merged the Error of the entry into its data: take its message out.
   const { error, ...fields } = data;
   const merged = isRecord(error) && typeof error.message === "string" && "stack" in error;
   const kept = Object.entries(merged ? fields : data);
@@ -118,7 +119,7 @@ function holds(value: unknown, part: unknown): boolean {
 }
 
 /**
- * Creates the collector of one test. It never throws into the app that logs.
+ * Creates the collector of one test. Data JSON cannot hold, a cycle or a bigint, is kept as a stand-in.
  *
  * @param allowed - The errors the test may log.
  * @returns The collector, standing at the start of the test.
@@ -137,6 +138,7 @@ export function createLogCheck(allowed: readonly AllowedError[]): LogCheck {
   const write = (entry: Log.LogEntry): void => {
     if (entry.level !== "error") return;
 
+    // An allowed error is set aside, and counts as used.
     const matching = allowed.filter(
       allow =>
         allow.event === entry.event && (allow.data === undefined || holds(entry.data, allow.data))
@@ -145,6 +147,7 @@ export function createLogCheck(allowed: readonly AllowedError[]): LogCheck {
     for (const allow of matching) used.add(allow);
     if (matching.length > 0) return;
 
+    // Equal errors at one place are one line with a count.
     const logged = { where: place, event: entry.event, ...partsOf(entry.data), count: 1 };
     const key = JSON.stringify(logged);
     const equal = errors.get(key);

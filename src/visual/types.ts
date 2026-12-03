@@ -310,8 +310,8 @@ export type LoggedError = {
 
 /**
  * The outcome of one visual test: every checkpoint it reached, the error that ended it early, and `log`, present only
- * when the test logged an error it does not allow or never logged one it allows. A test that ended early has no
- * `unused` of its own: the steps left out could have logged them.
+ * when the test logged an error it does not allow or never logged one it allows. A test that ended early in
+ * the headless leg has no `unused`: the steps left out could have logged them.
  *
  * @example
  * ```ts
