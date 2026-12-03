@@ -1,14 +1,17 @@
 /**
  * @file text plugin — the screen half: the fonts handed to the renderer, and the display adapter
  * that turns one `Text` into one Pixi container of `BitmapText` runs, their shadows and icon
- * sprites. Every run is built in its look and stands on the baseline of its line. Pixi is never
+ * sprites. Every run is built in its look and stands on the baseline of its line. A run in a
+ * gradient look is built white and handed its paint, which the renderer draws (F286). Pixi is never
  * imported here: the classes come from the module the renderer loaded.
  */
+import { SDF_PAINT, type SdfPaint } from "../renderer/host/sdf-batcher";
 import type { DisplayAdapter } from "../renderer/sync/types";
 import type { PixiContainer, PixiModule, PixiSprite, PixiTexture } from "../renderer/types";
 import type { Entity } from "../world/ecs/types";
 import { ascentOf, fontOfRun, leadingOf, lineHeightOf, lookIn, metricsFontOf } from "./lines";
 import { measureRun, parseAdvances } from "./measure";
+import { fillPaintOf } from "./paint";
 import { drawsWith, dropLayouts, markDirty, shownLayoutOf, styleOf, warnOnce } from "./resolve";
 import type {
   DrawCursor,
@@ -40,11 +43,14 @@ const WIDE_OUTLINE = 6;
 /** How far a synthetic italic run leans. */
 const SYNTHETIC_ITALIC = -0.2;
 
-/** What a shadow copy is painted with, so its tint alone gives it the shadow colour. */
+/** What a tinted or painted copy is filled with, so its tint or its paint alone gives it its colour. */
 const WHITE = 0xff_ff_ff;
 
-/** A ring of copies under a glyph run: its width, and the colour each white copy is tinted. */
-type Ring = { width: number; color: number };
+/**
+ * A ring of copies under a glyph run: its width, the colour each white copy is tinted, and the paint of a ring that
+ * draws in the gradient of the run.
+ */
+type Ring = { width: number; color: number; paint: SdfPaint | undefined };
 
 /**
  * What `eachRun` calls per run with its look; where the run starts is in `state.cursor.at`. A module
@@ -54,6 +60,9 @@ type RunVisitor = (ctx: TextCtx, run: Run, look: TextStyle) => void;
 
 /** A Pixi bitmap text: a glyph run, one copy of its rings or its shadow. */
 type PixiBitmapText = InstanceType<PixiModule["BitmapText"]>;
+
+/** A bitmap text the renderer may be handed a paint on, before its first draw. */
+type PaintedText = PixiBitmapText & { [SDF_PAINT]?: SdfPaint };
 
 // Twins of Reload, reloadPage and reasonOf live in assets/swap.ts: a change edits both.
 /** What a font replace that failed calls: the page reload, or the spy of a test. */
@@ -85,6 +94,8 @@ function installFont(ctx: TextCtx, key: string): boolean {
   if (needsInstall) {
     renderer.sync.fonts.install(key, font.fnt, font.texture);
     ctx.state.installed.add(key);
+    // The labels of the font are built again (F269), with paints of the font that is installed now.
+    ctx.state.paints.clear();
   }
 
   return needsTable;
@@ -290,19 +301,28 @@ function alignOffset(style: TextStyle, width: number, line: Line): number {
 
 /**
  * The rings of copies one run is drawn over, bottom first: the outline of a stroked look, then the
- * synthetic bold in the fill when the look names no bold font.
+ * synthetic bold in the fill, or the paint, when the look names no bold font.
  *
  * @param style - The look of the run.
  * @param run - The run to draw.
- * @param fill - The colour the run is filled with.
+ * @param fill - The colour the run is filled with, white for a painted one.
+ * @param paint - The paint of the run, if any.
  * @returns The rings, none for a plain run.
  */
-function ringsOf(style: TextStyle, run: TextRun, fill: number): Ring[] {
+function ringsOf(
+  style: TextStyle,
+  run: TextRun,
+  fill: number,
+  paint: SdfPaint | undefined
+): Ring[] {
   const rings: Ring[] = [];
 
-  if (style.strokeWidth > 0) rings.push({ width: style.strokeWidth, color: style.stroke });
+  if (style.strokeWidth > 0) {
+    rings.push({ width: style.strokeWidth, color: style.stroke, paint: undefined });
+  }
+
   if (run.bold && style.bold === undefined) {
-    rings.push({ width: style.size / SYNTHETIC_BOLD, color: fill });
+    rings.push({ width: style.size / SYNTHETIC_BOLD, color: fill, paint });
   }
 
   return rings;
@@ -379,13 +399,15 @@ function buildIcon(
 
 /**
  * Builds the `BitmapText` of one glyph run in one colour and places it. No stroke goes to Pixi: it
- * draws nothing on an MSDF font and only pads the anchor, so outlines are rings of copies.
+ * draws nothing on an MSDF font and only pads the anchor, so outlines are rings of copies. A painted run
+ * carries its paint from here, before its first draw.
  *
  * @param pixi - The Pixi module the renderer loaded.
  * @param run - The glyphs to draw.
  * @param style - The look of the run.
  * @param fill - The colour of the glyphs.
  * @param at - Where the run starts, in the local space of the block.
+ * @param paint - The paint of the glyphs, if any.
  * @returns The display object.
  */
 function buildGlyphs(
@@ -393,9 +415,10 @@ function buildGlyphs(
   run: TextRun,
   style: TextStyle,
   fill: number,
-  at: Point
+  at: Point,
+  paint?: SdfPaint
 ): PixiContainer {
-  const line = new pixi.BitmapText({
+  const line: PaintedText = new pixi.BitmapText({
     text: run.text,
     style: {
       fontFamily: fontOfRun(style, run),
@@ -405,6 +428,7 @@ function buildGlyphs(
     }
   });
 
+  if (paint !== undefined) line[SDF_PAINT] = paint;
   if (run.italic && style.italic === undefined) line.skew.x = SYNTHETIC_ITALIC;
 
   line.x = at.x;
@@ -431,7 +455,8 @@ function buildShadow(
   shadow: TextShadow,
   at: Point
 ): PixiContainer {
-  const copy = buildGlyphs(pixi, run, style, WHITE, { x: at.x + shadow.dx, y: at.y + shadow.dy });
+  const spot = { x: at.x + shadow.dx, y: at.y + shadow.dy };
+  const copy = buildGlyphs(pixi, run, style, WHITE, spot);
 
   copy.tint = shadow.color;
   copy.alpha = shadow.alpha;
@@ -448,7 +473,7 @@ function buildShadow(
  * @returns One point per copy.
  * @example
  * ```ts
- * ringSpots({ width: 4, color: 0 }, { x: 0, y: 0 })[0]; // { x: 4, y: 0 }
+ * ringSpots({ width: 4, color: 0, paint: undefined }, { x: 0, y: 0 })[0]; // { x: 4, y: 0 }
  * ```
  */
 function ringSpots(ring: Ring, at: Point): Point[] {
@@ -466,12 +491,12 @@ function ringSpots(ring: Ring, at: Point): Point[] {
 
 /**
  * Builds one ring under a glyph run: white copies of it on a circle of the ring width around the
- * run, tinted with the ring colour, opaque like the run.
+ * run, tinted with the ring colour or in the paint of the run, opaque like the run.
  *
  * @param pixi - The Pixi module the renderer loaded.
  * @param run - The glyphs the ring surrounds.
  * @param style - The look of the run.
- * @param ring - The width and colour of the ring.
+ * @param ring - The width, the colour and the paint of the ring.
  * @param at - Where the run starts, in the local space of the block.
  * @returns The copies, to be drawn under the run.
  */
@@ -483,7 +508,7 @@ function buildRing(
   at: Point
 ): PixiContainer[] {
   return ringSpots(ring, at).map(spot => {
-    const copy = buildGlyphs(pixi, run, style, WHITE, spot);
+    const copy = buildGlyphs(pixi, run, style, WHITE, spot, ring.paint);
 
     copy.tint = ring.color;
 
@@ -511,14 +536,15 @@ function buildRun(
 ): PixiContainer[] {
   if (run.kind === "icon") return [buildIcon(ctx, pixi, run, style, at)];
 
-  const fill = run.color ?? style.fill;
+  const paint = fillPaintOf(ctx, run, style);
+  const fill = paint === undefined ? (run.color ?? style.fill) : WHITE;
   const objects =
     style.shadow === undefined ? [] : [buildShadow(pixi, run, style, style.shadow, at)];
 
-  for (const ring of ringsOf(style, run, fill))
+  for (const ring of ringsOf(style, run, fill, paint))
     objects.push(...buildRing(pixi, run, style, ring, at));
 
-  objects.push(buildGlyphs(pixi, run, style, fill, at));
+  objects.push(buildGlyphs(pixi, run, style, fill, at, paint));
 
   return objects;
 }

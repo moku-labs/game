@@ -3,7 +3,7 @@ import { boldLookOf } from "../../components";
 import { fontLineOf, lineHeightOf } from "../../lines";
 import { layoutRuns, measureRun, parseAdvances } from "../../measure";
 import type { AdvanceTable, LayoutOptions, Run, TextRun, TextStyle, Warn } from "../../types";
-import { latinFontJson, miniFontJson, miniFontXml } from "../fixtures/mini-font";
+import { latinFontJson, miniFontJson, miniFontMsdfXml, miniFontXml } from "../fixtures/mini-font";
 
 // ---------------------------------------------------------------------------
 // The measurement is pure: runs, a style and the advance tables in, lines and
@@ -102,6 +102,26 @@ describe("parseAdvances", () => {
     expect(parseAdvances(json, "f").base).toBe(32);
     expect(parseAdvances(zero, "f").base).toBe(32);
     expect(parseAdvances(xml, "f").base).toBe(32);
+  });
+
+  // The bug: the range is dropped or read as a whole number, so nothing tells a font a gradient can be painted on.
+  it("reads the range of the distance field from XML and JSON, a decimal too", () => {
+    const decimal = miniFontMsdfXml.replace('distanceRange="6"', 'distanceRange="4.5"');
+
+    expect(parseAdvances(miniFontMsdfXml, "f").range).toBe(6);
+    expect(parseAdvances(decimal, "f").range).toBe(4.5);
+    expect(parseAdvances(latinFontJson, "f").range).toBe(6);
+  });
+
+  // The bug: a plain font counts as one with a distance field, and its labels are painted white.
+  it("has no range for a font without a distance field, or one of type none", () => {
+    const none = miniFontMsdfXml.replace('fieldType="msdf"', 'fieldType="none"');
+    const zero = miniFontMsdfXml.replace('distanceRange="6"', 'distanceRange="0"');
+    const json = latinFontJson.replace('"msdf"', '"none"');
+
+    for (const fnt of [miniFontXml, miniFontJson, none, zero, json]) {
+      expect(Object.hasOwn(parseAdvances(fnt, "f"), "range")).toBe(false);
+    }
   });
 
   it("refuses a file that is neither format", () => {

@@ -12,7 +12,9 @@ import {
   createSdfBatcher,
   createSdfBatcherPipe,
   SDF,
-  type SdfGlyphBatcher
+  SDF_PAINT,
+  type SdfGlyphBatcher,
+  type SdfPaint
 } from "../host/sdf-batcher";
 import { createSdfTextPipe } from "../host/sdf-text";
 import type { PixiModule } from "../types";
@@ -22,6 +24,12 @@ export const SDF_FAMILY = "sdf-stage";
 
 /** The font family of the stages' plain bitmap font, without a distance field. */
 export const PLAIN_FAMILY = "sdf-stage-plain";
+
+/**
+ * The font family of the stages' boxed distance-field font, normalised as `fonts.install` does: the line starts at the
+ * top, size 32, line 40, so the em box of a line is 4 to 36 font px; glyphs of real sizes on a 256 x 256 page.
+ */
+export const BOX_FAMILY = "sdf-stage-box";
 
 /** The module the pipes are built from: the real one. */
 const module = pixi as unknown as PixiModule;
@@ -57,7 +65,10 @@ export type SdfBatchStage = {
   batchPipe: InstanceType<PixiModule["BatcherPipe"]>;
   contexts: InstanceType<typeof pixi.GraphicsContextSystem>;
   /** A text of the stage's distance-field font, or of `family`. */
-  label(text: string, options?: { size?: number; family?: string }): StageText;
+  label(
+    text: string,
+    options?: { size?: number; family?: string; fill?: number; letterSpacing?: number }
+  ): StageText;
   /**
    * A rebuild of one render group: `buildStart`, every text added through the text pipe, `buildEnd`; into the given
    * instruction set, emptied first, or a new one.
@@ -129,6 +140,57 @@ function installFont(family: string, type: "msdf" | "none"): void {
   pixi.Cache.set(`${family}-bitmap`, font);
 }
 
+/** The glyphs of the boxed font: where each sits on the page, how high it is and how far below the line top. */
+const BOX_GLYPHS = {
+  // A tall glyph from the top of the line to its bottom: both ends of the em box pass through it.
+  a: { x: 0, y: 0, width: 16, height: 40, yOffset: 0 },
+  // A short glyph of the upper half.
+  b: { x: 20, y: 8, width: 12, height: 14, yOffset: 6 },
+  // A descender, past the bottom of the em box.
+  g: { x: 40, y: 16, width: 18, height: 24, yOffset: 16 },
+  // A glyph that starts a quarter px above the middle of the em box, and one that ends just past it.
+  c: { x: 64, y: 0, width: 10, height: 12, yOffset: 20 },
+  d: { x: 80, y: 0, width: 10, height: 12, yOffset: 8 }
+} as const;
+
+/**
+ * Installs the boxed font once, its line normalised as the renderer's `fonts.install` does.
+ */
+function installBoxFont(): void {
+  if (pixi.Cache.has(`${BOX_FAMILY}-bitmap`)) return;
+
+  const chars: Record<string, object> = {};
+
+  for (const [char, glyph] of Object.entries(BOX_GLYPHS)) {
+    chars[char] = {
+      id: char.codePointAt(0),
+      page: 0,
+      xOffset: 1,
+      xAdvance: glyph.width + 2,
+      kerning: {},
+      ...glyph
+    };
+  }
+
+  const font = new pixi.BitmapFont({
+    data: {
+      pages: [{ id: 0, file: "" }],
+      chars,
+      fontSize: 32,
+      lineHeight: 40,
+      baseLineOffset: 10,
+      fontFamily: BOX_FAMILY,
+      distanceField: { type: "msdf", range: 4 }
+    },
+    textures: [new pixi.Texture({ source: new pixi.TextureSource({ width: 256, height: 256 }) })]
+  } as unknown as ConstructorParameters<typeof pixi.BitmapFont>[0]);
+
+  // What `sync/fonts.ts` does to every font it installs.
+  Object.assign(font, { baseLineOffset: 0 });
+  Object.assign(font.fontMetrics, { fontSize: font.lineHeight });
+  pixi.Cache.set(`${BOX_FAMILY}-bitmap`, font);
+}
+
 /**
  * Gives Pixi's GLSL compile a document: a `GlProgram` asks a canvas for the highest fragment precision, and a canvas
  * without WebGL answers `mediump`. A test unstubs it.
@@ -142,9 +204,16 @@ export function stubCanvasDocument(): void {
  *
  * @param backend - `"webgpu"` or `"webgl"`.
  * @param resolution - The renderer's resolution.
+ * @param boxed - A text of the boxed font in place of the plain one: its first glyphs, and its gradient, if any.
+ * @param boxed.text - Its first glyphs.
+ * @param boxed.gradient - Its stops, `[at, colour]` each.
  * @returns The stage.
  */
-export function sdfTextStage(backend: "webgpu" | "webgl" = "webgpu", resolution = 1): SdfTextStage {
+export function sdfTextStage(
+  backend: "webgpu" | "webgl" = "webgpu",
+  resolution = 1,
+  boxed?: { text: string; gradient?: ReadonlyArray<readonly [number, number]> }
+): SdfTextStage {
   let made = 0;
 
   /** Pixi's shader, counted. */
@@ -156,6 +225,7 @@ export function sdfTextStage(backend: "webgpu" | "webgl" = "webgpu", resolution 
   }
 
   installFont(SDF_FAMILY, "msdf");
+  installBoxFont();
 
   const Pipe = createSdfTextPipe({ ...module, Shader: CountedShader } as unknown as PixiModule);
   const renderer = {
@@ -173,12 +243,17 @@ export function sdfTextStage(backend: "webgpu" | "webgl" = "webgpu", resolution 
     }
   };
   const pipe = new Pipe(renderer as unknown as ConstructorParameters<typeof Pipe>[0]);
-  const text = new pixi.BitmapText({ text: "0", style: { fontFamily: SDF_FAMILY, fontSize: 32 } });
+  const text = new pixi.BitmapText({
+    text: boxed?.text ?? "0",
+    style: { fontFamily: boxed === undefined ? SDF_FAMILY : BOX_FAMILY, fontSize: 32 }
+  });
   const instructions = {} as Parameters<typeof pipe.addRenderable>[1];
   const gpuData = text._gpuData as Record<
     number,
     { context: { customShader: unknown } } | undefined
   >;
+
+  if (boxed?.gradient !== undefined) paintText(text, boxed.gradient);
 
   // As a render group collects it: added, then its view update taken.
   pipe.addRenderable(text, instructions);
@@ -210,6 +285,7 @@ const adaptor = { start: (): void => undefined, execute: (): void => undefined }
 export function sdfBatchStage(resolution = 1): SdfBatchStage {
   installFont(SDF_FAMILY, "msdf");
   installFont(PLAIN_FAMILY, "none");
+  installBoxFont();
   stubCanvasDocument();
 
   const view = { resolution };
@@ -254,7 +330,12 @@ export function sdfBatchStage(resolution = 1): SdfBatchStage {
     label: (text, options = {}) =>
       new pixi.BitmapText({
         text,
-        style: { fontFamily: options.family ?? SDF_FAMILY, fontSize: options.size ?? 32 }
+        style: {
+          fontFamily: options.family ?? SDF_FAMILY,
+          fontSize: options.size ?? 32,
+          fill: options.fill ?? 0xff_ff_ff,
+          letterSpacing: options.letterSpacing ?? 0
+        }
       }),
     build: (texts, into) => {
       const set = into ?? new pixi.InstructionSet();
@@ -317,4 +398,24 @@ export function glyphsOf(text: StageText): { perScale: number } | undefined {
   const proxy = (text._gpuData as Record<number, { [SDF]?: { perScale: number } }>)[1];
 
   return proxy?.[SDF];
+}
+
+/**
+ * Paints a text with a gradient before its first draw, as the text plugin does.
+ *
+ * @param text - A text no pipe laid out yet.
+ * @param gradient - Its stops, `[at, colour]` each.
+ * @returns The same text.
+ */
+export function paintText(
+  text: StageText,
+  gradient: ReadonlyArray<readonly [number, number]>
+): StageText {
+  const paint: SdfPaint = {
+    stops: Float64Array.from(
+      gradient.flatMap(([at, color]) => [at, (color >> 16) & 255, (color >> 8) & 255, color & 255])
+    )
+  };
+
+  return Object.assign(text, { [SDF_PAINT]: paint });
 }

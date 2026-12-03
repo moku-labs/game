@@ -4,7 +4,8 @@
  * adaptor, a uniform bind group per label, and a break of the batch around it. The renderer batches them through
  * Pixi's public batcher extension instead: `SdfBatcher` packs Pixi's default vertex (position, uv, colour, texture id
  * and rounding) and one float more, the edge width of the glyph's label, and the routing pipe hands the glyphs of a
- * label to it, so consecutive labels share one draw. Text never joins a batch of sprites: Pixi hands those to its
+ * label to it, so consecutive labels share one draw. A label with a gradient keeps the vertex: its colours are written
+ * over the packed ones. Text never joins a batch of sprites: Pixi hands those to its
  * default batcher by name. The shader is Pixi's SDF shader without its local uniforms: the fragment step applies the
  * alpha once (Pixi's step raises the premultiplied alpha into the coverage, so a label at alpha 0.5 drew at about
  * 0.25), and the edge is measured in device pixels at the label's world scale (PX1, K5). The vertex carries Pixi's
@@ -18,6 +19,15 @@ import type { PixiModule } from "../types";
 /** The key of the glyph record on the proxy graphics of every bitmap text the renderer's pipe lays out. */
 export const SDF = Symbol("moku-sdf-glyphs");
 
+/**
+ * The key of the paint of a bitmap text. Who builds the text writes it before the text's first draw; the renderer's
+ * text pipe copies it into the glyph record, and it never changes for a live text.
+ */
+export const SDF_PAINT = Symbol("moku-sdf-paint");
+
+/** Numbers of one stop of a paint: its place, red, green and blue. */
+export const STOP_SIZE = 4;
+
 /** The name the renderer's batcher of distance-field glyphs registers under, and the element's `batcherName`. */
 export const SDF_BATCHER = "moku-sdf";
 
@@ -30,12 +40,22 @@ const VERTEX_SIZE = 7;
 /** Bytes of one vertex. */
 const STRIDE = VERTEX_SIZE * 4;
 
+/** Where the colour sits in a vertex. */
+const COLOR_AT = 4;
+
 /** The name of the renderer's batched SDF program, on both backends. */
 const PROGRAM_NAME = "moku-sdf-batch";
 
 /**
- * The edge of the glyphs of one bitmap text, kept on its proxy graphics under `SDF`: one shape for every text. It
- * changes only with the text's font family or size.
+ * What the glyphs of a bitmap text are painted with in place of one colour: the stops of a gradient down the em box of
+ * its line, `STOP_SIZE` numbers a stop (where it sits, 0 the top of the box and 1 its bottom, then red, green and blue
+ * of 0 to 255), top to bottom. One object a look, shared by its texts.
+ */
+export type SdfPaint = { readonly stops: Float64Array };
+
+/**
+ * The edge and the paint of the glyphs of one bitmap text, kept on its proxy graphics under `SDF`: one shape for every
+ * text. The numbers change only with the text's font family or size, the paint never.
  */
 export type SdfGlyphs = {
   /**
@@ -48,6 +68,12 @@ export type SdfGlyphs = {
   family: string | string[] | undefined;
   /** The font size it was measured for. */
   size: number;
+  /** The gradient of the text, or `undefined` for a text of one colour. */
+  readonly paint: SdfPaint | undefined;
+  /** Where the em box of the line starts, px of the text's own space. */
+  top: number;
+  /** How high the em box is: the font size. */
+  height: number;
 };
 
 /** What the routing pipe reads of an element: its batcher name and the glyphs of the text it belongs to, if any. */
@@ -163,7 +189,7 @@ const SDF_BIT_GL: ShaderBitGl = {
  * The edge width one vertex of an element carries: Pixi's distance at the element's scale in its render group, times
  * the resolution. A text's group transform is what Pixi scales by; the render group's own scale is the shader's.
  *
- * @param element - The element.
+ * @param glyphs - The glyph record of the element's text, if any.
  * @param a - `a` of its group transform.
  * @param b - `b` of its group transform.
  * @param c - `c` of its group transform.
@@ -172,20 +198,80 @@ const SDF_BIT_GL: ShaderBitGl = {
  * @returns The distance, device px at the render group's scale 1; 0 for an element without glyphs.
  */
 function distanceOf(
-  element: Routed,
+  glyphs: SdfGlyphs | undefined,
   a: number,
   b: number,
   c: number,
   d: number,
   density: number
 ): number {
-  const glyphs = element.renderable?.[SDF];
-
   if (glyphs === undefined) return 0;
 
   // per pack: the square root of the squares, as Pixi's own; `Math.hypot` takes its arguments as a list.
   // eslint-disable-next-line unicorn/prefer-modern-math-apis -- the hot path's form, E1.
   return (glyphs.perScale * (Math.sqrt(a * a + b * b) + Math.sqrt(c * c + d * d)) * density) / 2;
+}
+
+/**
+ * Writes the colours of a gradient over the ones a mesh element was just packed with: the colour of the gradient at the
+ * vertex's own height in the em box, times the packed colour channel by channel (the label's tint and its group's); the
+ * alpha stays. Above the first stop and below the last their colours stand.
+ *
+ * @param element - The element, its vertices packed.
+ * @param glyphs - The glyph record of its text.
+ * @param stops - The stops of its paint.
+ * @param uint32View - The attribute buffer as unsigned integers.
+ * @param index - The first float of the element.
+ */
+function paintElement(
+  element: MeshElement,
+  glyphs: SdfGlyphs,
+  stops: Float64Array,
+  uint32View: Uint32Array,
+  index: number
+): void {
+  const { positions, attributeOffset } = element;
+  const { top, height } = glyphs;
+  const last = stops.length - STOP_SIZE;
+  const end = attributeOffset + element.attributeSize;
+  // The colour every vertex was packed with, read back so no number is handed over boxed: its channels are the tint.
+  const word = uint32View[index + COLOR_AT] ?? 0;
+  const alpha = word & 0xff_00_00_00;
+  const tintRed = (word & 255) / 255;
+  const tintGreen = ((word >>> 8) & 255) / 255;
+  const tintBlue = ((word >>> 16) & 255) / 255;
+  let at = index + COLOR_AT;
+  let row = Number.NaN;
+  let color = 0;
+
+  // per vertex of a painted glyph: two vertices of a quad share a row, and a row its colour.
+  for (let vertex = attributeOffset; vertex < end; vertex += 1) {
+    const y = positions[vertex * 2 + 1] ?? 0;
+
+    if (y !== row) {
+      const place = (y - top) / height;
+      let right = 0;
+
+      while (right < last && place > (stops[right] ?? 0)) right += STOP_SIZE;
+
+      const left = right === 0 ? 0 : right - STOP_SIZE;
+      const from = stops[left] ?? 0;
+      const share = right === 0 ? 0 : Math.min(1, (place - from) / ((stops[right] ?? 0) - from));
+      const red = stops[left + 1] ?? 0;
+      const green = stops[left + 2] ?? 0;
+      const blue = stops[left + 3] ?? 0;
+
+      color =
+        alpha |
+        (Math.round((blue + ((stops[right + 3] ?? 0) - blue) * share) * tintBlue) << 16) |
+        (Math.round((green + ((stops[right + 2] ?? 0) - green) * share) * tintGreen) << 8) |
+        Math.round((red + ((stops[right + 1] ?? 0) - red) * share) * tintRed);
+      row = y;
+    }
+
+    uint32View[at] = color;
+    at += VERTEX_SIZE;
+  }
 }
 
 /**
@@ -310,7 +396,8 @@ export function createSdfBatcher(pixi: PixiModule): SdfBatcherClass {
     protected vertexSize = VERTEX_SIZE;
 
     /**
-     * Packs the vertices of a mesh element: Pixi's default vertex and the distance.
+     * Packs the vertices of a mesh element: Pixi's default vertex and the distance, the colours of a painted text over
+     * the plain ones.
      *
      * @param element - The element.
      * @param float32View - The attribute buffer as floats.
@@ -327,7 +414,16 @@ export function createSdfBatcher(pixi: PixiModule): SdfBatcherClass {
     ): void {
       const textureIdAndRound = (textureId << 16) | (element.roundPixels & 0xff_ff);
       const { a, b, c, d, tx, ty } = element.transform;
-      const distance = distanceOf(element, a, b, c, d, this.density);
+      const glyphs = element.renderable?.[SDF];
+      // per glyph quad: one read and one compare more; a painted label's colours go over the plain ones below.
+      let paint: SdfPaint | undefined;
+      let distance = 0;
+
+      if (glyphs !== undefined) {
+        paint = glyphs.paint;
+        distance = distanceOf(glyphs, a, b, c, d, this.density);
+      }
+
       const positions = element.positions;
       const uvs = element.uvs;
       const argb = element.color;
@@ -347,6 +443,10 @@ export function createSdfBatcher(pixi: PixiModule): SdfBatcherClass {
         uint32View[at + 5] = textureIdAndRound;
         float32View[at + 6] = distance;
         at += VERTEX_SIZE;
+      }
+
+      if (paint !== undefined && glyphs !== undefined) {
+        paintElement(element, glyphs, paint.stops, uint32View, index);
       }
     }
 
@@ -371,7 +471,7 @@ export function createSdfBatcher(pixi: PixiModule): SdfBatcherClass {
       const uvs = element.texture.uvs;
       const argb = element.color;
       const textureIdAndRound = (textureId << 16) | (element.roundPixels & 0xff_ff);
-      const distance = distanceOf(element, a, b, c, d, this.density);
+      const distance = distanceOf(element.renderable?.[SDF], a, b, c, d, this.density);
 
       // Pixi's four corners in its order, each followed by its uv, the colour, the texture id and the distance.
       float32View[index] = a * minX + c * minY + tx;

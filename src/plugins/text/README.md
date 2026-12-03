@@ -29,8 +29,8 @@ numbers in a browser and in plain Bun — that is the contract `ui.layout` stand
   `label({ text, style, at, anchor? })`, `defineTextStyles(map)`, `defineTextFormats(map)`,
   `textFor<TextStyles, Fonts, TextFormats>()` for `defineGame`.
 - **Styles:** `font`, `size` and `fill` are required. `bold`, `italic`, `stroke`, `strokeWidth`,
-  `letterSpacing`, `align`, `wrap`, `digits`, `shadow`, `lineHeight`, `balance`, `boldStyle` and
-  `textIndent` have defaults.
+  `letterSpacing`, `align`, `wrap`, `digits`, `shadow`, `lineHeight`, `balance`, `gradient`,
+  `boldStyle` and `textIndent` have defaults.
   `lineHeight` is the line as a multiple of `size`, like a unitless CSS `line-height`:
   `{ font: "text-medium", size: 14, fill: 0, lineHeight: 1.28 }` lays every line 17.92 px high, so
   three lines measure 53.76. The glyphs sit in the middle of the line (half the leading above,
@@ -43,9 +43,34 @@ numbers in a browser and in plain Bun — that is the contract `ui.layout` stand
   `strokeWidth` is 6 or more) on a circle of radius `strokeWidth`, tinted `stroke`. An outline
   never changes what `measure` answers.
 
-  `boldStyle` is the look of the `<b>` runs of the style (F152): a `TextRunStyle` of up to seven
-  fields, `font`, `size`, `fill`, `letterSpacing`, `stroke`, `strokeWidth` and `shadow`, laid over
-  the style. A field left out is the style's. `boldStyle.font` is the font a `<b>` run draws with
+  `gradient` paints the glyphs in two or three colours from top to bottom (F286):
+
+  ```ts
+  defineTextStyles({
+    "gift.title": {
+      font: "ui.fonts.title", size: 48, fill: 0xf7c64a,
+      gradient: [[0, 0xfff3b8], [0.6, 0xf7c64a], [1, 0xe79a2c]],
+      shadow: { color: 0x7a3d0a, dx: 0, dy: 3 }
+    }
+  });
+  ```
+
+  Each stop is `[at, color]`, `at` from 0 (the top) to 1 (the bottom), ascending; above the first
+  stop and below the last their colours stand. It runs down the em box of each line: `size` high,
+  in the middle of the font's line, as CSS `line-height: 1` draws it; `lineHeight` does not move
+  it, and every line of a wrapped block shows the whole gradient. A `<b>` run takes
+  `boldStyle.gradient`; without one, a `boldStyle.fill` draws it flat and anything else keeps the
+  style's gradient. A `<span>` takes the gradient of its style, a `<color>` run draws flat over
+  it. Synthetic bold and italic draw in it; outlines, shadows and icons keep their colours. Tint
+  and alpha multiply it as they do a flat fill. It never changes what `measure` answers. `fill`
+  stays required: a font that is not loaded, or has no distance field, draws in it, and the label
+  is built again in the gradient when the font lands. Anything but two or three ascending stops of
+  finite numbers is a thrown `[game] Text style "<name>" has gradient…` (or `boldStyle.gradient`)
+  error at start. The stored style has the field only when the game gave one.
+
+  `boldStyle` is the look of the `<b>` runs of the style (F152): a `TextRunStyle` of up to eight
+  fields, `font`, `size`, `fill`, `gradient`, `letterSpacing`, `stroke`, `strokeWidth` and
+  `shadow`, laid over the style. A field left out is the style's. `boldStyle.font` is the font a `<b>` run draws with
   and wins over `bold`; a look with neither draws the synthetic bold at its own `size / 20`.
 
   ```ts
@@ -134,7 +159,7 @@ numbers in a browser and in plain Bun — that is the contract `ui.layout` stand
   unknown tag stays literal and is reported once.
 
   `<span style=KEY>…</span>` draws what it holds in the glyph look of the style `KEY`: its font,
-  `bold` and `italic` fonts, size, fill, letter spacing, outline, shadow and line. `align`,
+  `bold` and `italic` fonts, size, fill, gradient, letter spacing, outline, shadow and line. `align`,
   `wrap`, `balance`, `textIndent` and `digits` stay the paragraph's.
 
   ```ts
@@ -237,7 +262,11 @@ numbers in a browser and in plain Bun — that is the contract `ui.layout` stand
   tinted with `color`, at `alpha`, moved by `dx` and `dy`. It sits in the same container, so it
   follows every update, reflow and destroy of its run. Icons cast no shadow, as in CSS
   `text-shadow`. Drawing order per run: shadow, outline copies, synthetic bold copies (a `<b>` run
-  whose look names no bold font: 8 copies at `size / 20` of the look, in the run colour), the glyphs. No
+  whose look names no bold font: 8 copies at `size / 20` of the look, in the run colour), the glyphs. A
+  run in a gradient look is built white, its glyphs and its synthetic bold copies handed the paint
+  of the look (the stops as numbers, one object per look in `state.paints`, built by the first run
+  drawn in it and dropped on a styles swap and a font install) before their first draw; the
+  renderer draws it (renderer README, Distance-field text). No
   stroke is handed to Pixi `BitmapText`: it draws nothing on an MSDF font. Headless nothing is built and no font is installed.
 - **Hot swap:** `replaceStyles` (a saved styles file) builds the bold looks again and moves the
   generation, so every label is built again on the next frame: a label whose `<span>` style or

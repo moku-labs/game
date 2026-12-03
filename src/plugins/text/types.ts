@@ -11,6 +11,7 @@ import type { Api as AssetsApi, Events as AssetsEvents } from "../assets/types";
 import type { Api as ClockApi } from "../clock/types";
 import type { Api as FlowApi } from "../flow/types";
 import type { I18nApi, Events as I18nEvents, Message } from "../i18n/types";
+import type { SdfPaint } from "../renderer/host/sdf-batcher";
 import type { PixiContainer, PixiModule, Api as RendererApi } from "../renderer/types";
 import type { Api as TimeApi } from "../time/types";
 import type { AnyComponent, Entity } from "../world/ecs/types";
@@ -232,6 +233,32 @@ export type TextAlign = "left" | "center" | "right";
 export type TextWrap = number | "box" | "none";
 
 /**
+ * One stop of a gradient: where it sits down the em box of a line, 0 the top and 1 the bottom, and its colour.
+ *
+ * @example
+ * ```ts
+ * const middle: TextGradientStop = [0.6, 0xf7c64a]; // 60 % down the line's em box
+ * ```
+ */
+export type TextGradientStop = readonly [at: number, color: number];
+
+/**
+ * A gradient of a text style: two or three stops from top to bottom, every place above the one before it. The colour
+ * runs linearly from stop to stop; above the first and below the last it stands. It runs down the em box of each line:
+ * `size` high, in the middle of the font's line, whatever `lineHeight` the style names, so every line of a block and
+ * every letter of a line shows the same colours.
+ *
+ * @example
+ * ```ts
+ * // CSS linear-gradient(180deg, #fff3b8, #f7c64a 60%, #e79a2c).
+ * const gold: TextGradient = [[0, 0xfff3b8], [0.6, 0xf7c64a], [1, 0xe79a2c]];
+ * ```
+ */
+export type TextGradient =
+  | readonly [TextGradientStop, TextGradientStop]
+  | readonly [TextGradientStop, TextGradientStop, TextGradientStop];
+
+/**
  * The drop shadow of a style as the plugin stores it: a copy of every glyph run in `color`, at
  * `alpha`, moved by `dx` and `dy` reference pixels.
  *
@@ -246,6 +273,7 @@ export type TextShadow = { color: number; dx: number; dy: number; alpha: number 
  * The glyph look of a piece of a line: what `boldStyle` lays over a style for its `<b>` runs.
  * Every field is optional; one left out comes from the style. `font` is the font the run draws
  * with, so it wins over `bold`. `shadow` is a drop shadow as on a style, `alpha` 1 when left out.
+ * `gradient` replaces the style's; a `fill` without a `gradient` draws the run flat in that fill.
  *
  * @example
  * ```ts
@@ -261,6 +289,7 @@ export type TextRunStyle = {
   font?: string;
   size?: number;
   fill?: number;
+  gradient?: TextGradient;
   letterSpacing?: number;
   stroke?: number;
   strokeWidth?: number;
@@ -287,6 +316,27 @@ export type TextStyleInput = {
   italic?: string;
   size: number;
   fill: number;
+  /**
+   * Paints the glyphs in two or three colours from top to bottom instead of the flat `fill`: a list of
+   * `[at, color]`, `at` from 0 (the top of the line's em box) to 1 (its bottom), ascending. Every line of
+   * the block shows the whole gradient, also after a wrap. Only the fill takes it: outline, shadow and
+   * icons keep their colours, a `<color>` run draws flat. `fill` stays required: it is what a font that is not
+   * loaded, or has no distance field, draws in. It never changes what `measure` answers. Anything else
+   * is refused.
+   *
+   * @example
+   * ```ts
+   * // The gift title: CSS linear-gradient(180deg, #fff3b8, #f7c64a 60%, #e79a2c).
+   * defineTextStyles({
+   *   "gift.title": {
+   *     font: "ui.fonts.title", size: 48, fill: 0xf7c64a,
+   *     gradient: [[0, 0xfff3b8], [0.6, 0xf7c64a], [1, 0xe79a2c]],
+   *     shadow: { color: 0x7a3d0a, dx: 0, dy: 3 }
+   *   }
+   * }).map["gift.title"]?.gradient; // [[0, 0xfff3b8], [0.6, 0xf7c64a], [1, 0xe79a2c]]
+   * ```
+   */
+  gradient?: TextGradient;
   /** The outline colour. Drawn only when `strokeWidth` is above 0. */
   stroke?: number;
   /**
@@ -340,8 +390,9 @@ export type TextStyleInput = {
   /**
    * The look of the `<b>` runs of this style: the style with these fields laid over it. Without
    * it a `<b>` run draws in the `bold` font, or as a synthetic bold when the style names none.
-   * A key outside the seven of `TextRunStyle`, a `size` that is not a number above 0, or a
-   * `letterSpacing` or `strokeWidth` that is not finite is refused when the style is defined.
+   * A key outside the eight of `TextRunStyle`, a `size` that is not a number above 0, a
+   * `letterSpacing` or `strokeWidth` that is not finite, or a `gradient` that is none is refused when
+   * the style is defined.
    *
    * @example
    * ```ts
@@ -379,7 +430,8 @@ export type TextStyleInput = {
 /**
  * One style as the plugin stores it: every field filled, `bold` and `italic` only when the game
  * shipped those MSDF fonts, `shadow` only when the style has one, `lineHeight` only when the style
- * names its line (`undefined` is the font's line), and `balance` only on a style that balances.
+ * names its line (`undefined` is the font's line), `gradient` only when the game gave one, and
+ * `balance` only on a style that balances.
  * `boldStyle` holds the fields the game gave, its shadow with the alpha filled, and `textIndent`
  * is there only above 0: a style that names neither equals the literal below.
  *
@@ -406,6 +458,7 @@ export type TextStyle = {
   digits: boolean;
   shadow: TextShadow | undefined;
   lineHeight: number | undefined;
+  gradient?: TextGradient;
   balance?: true;
   boldStyle?: TextRunStyle;
   textIndent?: number;
@@ -425,12 +478,13 @@ export type TextStyles = { readonly kind: "textStyles"; readonly map: Record<str
 /**
  * The advances of one font at the size the `.fnt` was exported with. Widths scale by
  * `style.size / size`; kerning pairs are ignored. `base` is how far the baseline sits below the
- * top of a line of the font (`common.base`), 0.8 × `size` when the file names none.
+ * top of a line of the font (`common.base`), 0.8 × `size` when the file names none. `range` is the
+ * distance range of a distance-field font, font px; a font without a distance field has none.
  *
  * @example
  * ```ts
  * const table: AdvanceTable = {
- *   size: 32, lineHeight: 40, base: 32, advances: new Map([["1", 18]])
+ *   size: 32, lineHeight: 40, base: 32, range: 6, advances: new Map([["1", 18]])
  * };
  * ```
  */
@@ -438,6 +492,7 @@ export type AdvanceTable = {
   size: number;
   lineHeight: number;
   base: number;
+  range?: number;
   advances: Map<string, number>;
 };
 
@@ -542,6 +597,12 @@ export type ShownLayout = {
 };
 
 /**
+ * The paints of one look, one object each for every copy that is drawn with it: `fill` the gradient of its glyphs. A
+ * paint is there once a run of the look was drawn with it.
+ */
+export type LookPaints = { fill?: SdfPaint };
+
+/**
  * Where a draw is: the container it writes into, the Pixi module, the index of the next child, and
  * where the run at hand starts (`at[0]` across, `at[1]` down, in a typed array so writing a spot
  * boxes no number). One per plugin, written in place by every fill and retext, so neither builds a
@@ -629,6 +690,11 @@ export type State = {
    * a look and build none.
    */
   looks: Map<TextStyle, TextStyle>;
+  /**
+   * The paints of the gradient looks, by look. Built by the first run drawn in a look and shared by every copy after;
+   * dropped with the looks on a hot swap, and when a font is installed.
+   */
+  paints: Map<TextStyle, LookPaints>;
   /** Style name to the feature that brought it, for the duplicate error. */
   styleOwner: Map<string, string>;
   /** The number formats of every feature by name, in feature order. */

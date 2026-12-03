@@ -122,6 +122,13 @@ export const BUDGET = {
   // S: new. The SDF batcher's pack of a glyph quad: Pixi's `DefaultBatcher` loop and the distance. Pixi's own pack of
   // the same element measured 0 B.
   sdfPack: 0,
+  // F286: the pack of a gradient label's glyph, whole or in pieces, and Pixi's update of a moving one: the plain pack,
+  // then the colours written over it from numbers read back out of the buffer.
+  sdfPackGradient: 0,
+  // F286: one piece of a cut glyph of a gradient label laid out again: the texture instruction Pixi builds a quad from,
+  // its transform and its texture shared. Measured 128 B a piece; the retext of a gradient label no stop cuts measured
+  // the 2 929 B of the plain one.
+  sdfCutPiece: 128,
   // S: new. The routing of a label's glyph to the SDF batcher and Pixi's add. Pixi's own `addToBatch` measured 0 B.
   sdfAddToBatch: 0,
   // S: new. A pooled element named for the SDF batcher, sent back to Pixi's default one.

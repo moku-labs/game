@@ -20,6 +20,8 @@ import type {
   TextBind,
   TextFormat,
   TextFormats,
+  TextGradient,
+  TextGradientStop,
   TextRunStyle,
   TextStyles,
   TextValue
@@ -177,3 +179,25 @@ defineTextStyles({ "hud.digits": { ...row, boldStyle: { font: "ui.font-comic" } 
 
 // @ts-expect-error — the indent is reference px, not a CSS string
 defineTextStyles({ "hud.digits": { font: "ui.font-body", size: 13, fill: 0, textIndent: "20px" } });
+
+// ─── F286: the gradient of a style and of <b> ─────────────────
+
+const top: TextGradientStop = [0, 0xff_f3_b8];
+const gold: TextGradient = [top, [0.6, 0xf7_c6_4a], [1, 0xe7_9a_2c]];
+
+looseStyles({ anything: { font: "any.font", size: 48, fill: 0, gradient: gold } });
+defineTextStyles({
+  "hud.digits": { ...row, gradient: [top, [1, 0]], boldStyle: { gradient: gold } }
+});
+
+// @ts-expect-error — a gradient has two or three stops
+defineTextStyles({ "hud.digits": { ...row, gradient: [top] } });
+
+// @ts-expect-error — a gradient has two or three stops
+defineTextStyles({ "hud.digits": { ...row, gradient: [top, [0.3, 0], [0.6, 0], [1, 0]] } });
+
+// @ts-expect-error — a stop is a place and a colour, not a CSS string
+defineTextStyles({ "hud.digits": { ...row, gradient: [top, [1, "#e79a2c"]] } });
+
+// @ts-expect-error — `fill` stays required beside a gradient
+defineTextStyles({ "hud.digits": { font: "ui.font-body", size: 48, gradient: gold } });

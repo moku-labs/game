@@ -1,7 +1,7 @@
 import * as pixi from "pixi.js";
 import { afterAll, bench, describe } from "vitest";
 import { BENCH_OPTIONS } from "../../../../../tests/perf/alloc";
-import { sdfBatchStage } from "../sdf-text-stage";
+import { BOX_FAMILY, paintText, sdfBatchStage } from "../sdf-text-stage";
 
 const stage = sdfBatchStage(2.8);
 const labels = Array.from({ length: 10 }, (_, index) => stage.label(String(index * 7)));
@@ -11,6 +11,21 @@ const [glyph] = stage.elements(labels[0] ?? stage.label("0"));
 const [batch] = stage.batches(set);
 
 stage.draw(set);
+
+// F286: the same glyph of the boxed font plain, in a gradient that leaves it whole, and cut into four.
+const gold = [
+  [0, 0xff_f3_b8],
+  [0.5, 0xf7_c6_4a],
+  [1, 0xe7_9a_2c]
+] as const;
+const whole = paintText(stage.label("d", { family: BOX_FAMILY }), gold);
+const cut = paintText(stage.label("a", { family: BOX_FAMILY }), gold);
+const painted = stage.build([whole, cut]);
+const paintedBatcher = stage.sdfBatcher(painted);
+const [wholeGlyph] = stage.elements(whole);
+const pieces = stage.elements(cut);
+
+stage.draw(painted);
 
 afterAll(() => {
   stage.remove();
@@ -24,6 +39,36 @@ describe("the SDF batch", () => {
         const { float32View, uint32View } = batcher.attributeBuffer;
 
         batcher.packAttributes(glyph, float32View, uint32View, glyph._attributeStart, 0);
+      }
+    },
+    BENCH_OPTIONS
+  );
+
+  bench(
+    "pack of a gradient glyph quad",
+    () => {
+      if (wholeGlyph !== undefined) {
+        const { float32View, uint32View } = paintedBatcher.attributeBuffer;
+
+        paintedBatcher.packAttributes(
+          wholeGlyph,
+          float32View,
+          uint32View,
+          wholeGlyph._attributeStart,
+          0
+        );
+      }
+    },
+    BENCH_OPTIONS
+  );
+
+  bench(
+    "pack of the four pieces of a cut gradient glyph",
+    () => {
+      const { float32View, uint32View } = paintedBatcher.attributeBuffer;
+
+      for (const piece of pieces) {
+        paintedBatcher.packAttributes(piece, float32View, uint32View, piece._attributeStart, 0);
       }
     },
     BENCH_OPTIONS

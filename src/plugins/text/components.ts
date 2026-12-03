@@ -15,6 +15,8 @@ import type {
   TextBind,
   TextFormatFunction,
   TextFormats,
+  TextGradient,
+  TextGradientStop,
   TextRunStyle,
   TextShadow,
   TextStyle,
@@ -193,6 +195,7 @@ const RUN_STYLE_KEYS: readonly string[] = Object.freeze([
   "font",
   "size",
   "fill",
+  "gradient",
   "letterSpacing",
   "stroke",
   "strokeWidth",
@@ -213,6 +216,108 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
+/** What to write instead of a bad gradient. */
+const GRADIENT_FIX = "Use two or three [at, color] stops, at from 0 to 1 and ascending.";
+
+/**
+ * Tells whether a value is one stop of a gradient: a place from 0 to 1 and a colour.
+ *
+ * @param value - One entry of a gradient, as it was stored.
+ * @returns True for a pair of finite numbers, the first from 0 to 1.
+ * @example
+ * ```ts
+ * isStop([1.1, 0xffffff]); // false
+ * ```
+ */
+function isStop(value: unknown): value is TextGradientStop {
+  if (!Array.isArray(value) || value.length !== 2) return false;
+
+  const [at, color] = value as readonly unknown[];
+
+  return isFiniteNumber(at) && at >= 0 && at <= 1 && isFiniteNumber(color);
+}
+
+/**
+ * Tells whether a value is a gradient a label can be painted with: two or three stops, every place above the one
+ * before it.
+ *
+ * @param value - The gradient of a style, as it was stored.
+ * @returns False for anything else.
+ * @example
+ * ```ts
+ * isGradient([[0, 0xff0000], [1, 0x0000ff]]); // true
+ * isGradient([[1, 0xff0000], [0, 0x0000ff]]); // false
+ * ```
+ */
+function isGradient(value: unknown): value is TextGradient {
+  if (!Array.isArray(value) || value.length < 2 || value.length > 3) return false;
+
+  const stops: readonly unknown[] = value;
+  let above = -1;
+
+  for (const stop of stops) {
+    if (!isStop(stop) || stop[0] <= above) return false;
+
+    above = stop[0];
+  }
+
+  return true;
+}
+
+/**
+ * Copies a gradient, so the stored style is its own.
+ *
+ * @param gradient - The gradient a game wrote, checked.
+ * @returns The same stops.
+ * @example
+ * ```ts
+ * gradientOf([[0, 0xff0000], [1, 0x0000ff]]); // [[0, 0xff0000], [1, 0x0000ff]]
+ * ```
+ */
+function gradientOf(gradient: TextGradient): TextGradient {
+  const [[top, topColor], [next, nextColor], third] = gradient;
+
+  return third === undefined
+    ? [
+        [top, topColor],
+        [next, nextColor]
+      ]
+    : [
+        [top, topColor],
+        [next, nextColor],
+        [third[0], third[1]]
+      ];
+}
+
+/**
+ * A value as an error shows it.
+ *
+ * @param value - What the game wrote.
+ * @returns Its JSON, or its string when it has none.
+ * @example
+ * ```ts
+ * shown([[0, 1]]); // "[[0,1]]"
+ * ```
+ */
+function shown(value: unknown): string {
+  return JSON.stringify(value) ?? String(value);
+}
+
+/**
+ * Refuses a gradient no label can be painted with.
+ *
+ * @param name - The style name, for the error.
+ * @param gradient - What the game wrote, when it wrote one.
+ * @throws {Error} When it is not two or three stops in ascending order.
+ */
+function checkGradient(name: string, gradient: unknown): void {
+  if (gradient === undefined || isGradient(gradient)) return;
+
+  throw new Error(
+    `[game] Text style "${name}" has gradient ${shown(gradient)}.\n  ${GRADIENT_FIX}`
+  );
+}
+
 /**
  * Builds the error of one bad `boldStyle` field.
  *
@@ -226,9 +331,10 @@ function boldStyleError(name: string, field: string, fix: string): Error {
 }
 
 /**
- * Refuses a field of `boldStyle` that is not one of the seven, and a value a run cannot be drawn
+ * Refuses a field of `boldStyle` that is not one of the eight, and a value a run cannot be drawn
  * with: a size that is not a number above 0, a spacing or an outline width that is not finite, a
- * font that is not a key, a colour that is not a number, a shadow that is no shadow.
+ * font that is not a key, a colour that is not a number, a gradient that is none, a shadow that is
+ * no shadow.
  *
  * @param name - The style name, for the error.
  * @param record - What the game wrote under `boldStyle`.
@@ -238,18 +344,18 @@ function checkRunStyle(
   name: string,
   record: Record<string, unknown>
 ): asserts record is Record<string, unknown> & TextRunStyle {
-  // Only the seven glyph fields: `wrap`, `align` and the rest are the paragraph's.
+  // Only the eight glyph fields: `wrap`, `align` and the rest are the paragraph's.
   const unknown = Object.keys(record).find(key => !RUN_STYLE_KEYS.includes(key));
 
   if (unknown !== undefined) {
     throw boldStyleError(
       name,
       `.${unknown}`,
-      "Use only font, size, fill, letterSpacing, stroke, strokeWidth and shadow."
+      "Use only font, size, fill, gradient, letterSpacing, stroke, strokeWidth and shadow."
     );
   }
 
-  const { font, size, fill, letterSpacing, stroke, strokeWidth, shadow } = record;
+  const { font, size, fill, gradient, letterSpacing, stroke, strokeWidth, shadow } = record;
 
   // A size a run can be drawn at.
   if (size !== undefined && !(isFiniteNumber(size) && size > 0)) {
@@ -266,6 +372,10 @@ function checkRunStyle(
     if (value !== undefined && !isFiniteNumber(value)) {
       throw boldStyleError(name, `.${key} ${String(value)}`, "Use a finite number.");
     }
+  }
+
+  if (gradient !== undefined && !isGradient(gradient)) {
+    throw boldStyleError(name, `.gradient ${shown(gradient)}`, GRADIENT_FIX);
   }
 
   // A font key and a shadow the draw can read.
@@ -293,8 +403,8 @@ function runStyleOf(name: string, input: unknown): TextRunStyle | undefined {
   if (!isRecord(input)) {
     throw boldStyleError(
       name,
-      ` ${JSON.stringify(input) ?? String(input)}`,
-      "Use an object of font, size, fill, letterSpacing, stroke, strokeWidth and shadow."
+      ` ${shown(input)}`,
+      "Use an object of font, size, fill, gradient, letterSpacing, stroke, strokeWidth and shadow."
     );
   }
 
@@ -306,6 +416,7 @@ function runStyleOf(name: string, input: unknown): TextRunStyle | undefined {
   if (look.font !== undefined) stored.font = look.font;
   if (look.size !== undefined) stored.size = look.size;
   if (look.fill !== undefined) stored.fill = look.fill;
+  if (look.gradient !== undefined) stored.gradient = gradientOf(look.gradient);
   if (look.letterSpacing !== undefined) stored.letterSpacing = look.letterSpacing;
   if (look.stroke !== undefined) stored.stroke = look.stroke;
   if (look.strokeWidth !== undefined) stored.strokeWidth = look.strokeWidth;
@@ -336,8 +447,8 @@ function checkIndent(name: string, textIndent: unknown): void {
 /**
  * Fills the defaults of one style and refuses a wrap that is not a width, `"box"` or `"none"`,
  * a line height that is not a number above zero, a balance that is not true or false, a bad
- * `boldStyle` and a bad `textIndent`. The stored style carries `balance` only when it balances,
- * `boldStyle` only when the game gave one and `textIndent` only above 0.
+ * `gradient`, a bad `boldStyle` and a bad `textIndent`. The stored style carries `balance` only when
+ * it balances, `gradient` and `boldStyle` only when the game gave one and `textIndent` only above 0.
  *
  * @param name - The style name, for the error.
  * @param input - What the game wrote.
@@ -345,7 +456,8 @@ function checkIndent(name: string, textIndent: unknown): void {
  * @throws {Error} When `wrap` is a number that is not greater than zero, or another word.
  * @throws {Error} When `lineHeight` is not a finite number greater than zero.
  * @throws {Error} When `balance` is neither left out nor a boolean.
- * @throws {Error} When `boldStyle` or `textIndent` is bad: see `runStyleOf` and `checkIndent`.
+ * @throws {Error} When `gradient`, `boldStyle` or `textIndent` is bad: see `checkGradient`, `runStyleOf` and
+ *   `checkIndent`.
  */
 function normalizeStyle(name: string, input: TextStyleInput): TextStyle {
   // What no label can be laid out with is refused, in the order the fields are documented.
@@ -372,6 +484,7 @@ function normalizeStyle(name: string, input: TextStyleInput): TextStyle {
   }
 
   checkIndent(name, input.textIndent);
+  checkGradient(name, input.gradient);
 
   const boldStyle = runStyleOf(name, input.boldStyle);
 
@@ -393,6 +506,7 @@ function normalizeStyle(name: string, input: TextStyleInput): TextStyle {
   };
 
   // Present only on a style that names them, so every style that does not equals its old literal.
+  if (input.gradient !== undefined) style.gradient = gradientOf(input.gradient);
   if (input.balance === true) style.balance = true;
   if (boldStyle !== undefined) style.boldStyle = boldStyle;
   if (input.textIndent !== undefined && input.textIndent > 0) style.textIndent = input.textIndent;
@@ -403,8 +517,9 @@ function normalizeStyle(name: string, input: TextStyleInput): TextStyle {
 /**
  * The look of the `<b>` runs of a style: the style with the glyph fields of its `boldStyle` laid
  * over it. The bold font is `boldStyle.font`, else the style's own `bold`; the font, the italic,
- * the line and the paragraph fields stay the style's. Built once per style, at start and on every
- * hot swap, so a layout and a draw read it and build nothing.
+ * the line and the paragraph fields stay the style's. A `fill` of `boldStyle` without a `gradient`
+ * is a flat look: the gradient of the style does not paint over it. Built once per style, at start
+ * and on every hot swap, so a layout and a draw read it and build nothing.
  *
  * @param style - A stored style.
  * @param bold - Its `boldStyle`.
@@ -418,7 +533,8 @@ function normalizeStyle(name: string, input: TextStyleInput): TextStyle {
  * ```
  */
 export function boldLookOf(style: TextStyle, bold: TextRunStyle): TextStyle {
-  return {
+  const gradient = bold.gradient ?? (bold.fill === undefined ? style.gradient : undefined);
+  const look: TextStyle = {
     font: style.font,
     bold: bold.font ?? style.bold,
     italic: style.italic,
@@ -433,6 +549,11 @@ export function boldLookOf(style: TextStyle, bold: TextRunStyle): TextStyle {
     shadow: shadowOf(bold.shadow) ?? style.shadow,
     lineHeight: style.lineHeight
   };
+
+  // Present only on a look that has one, so every other look equals its old literal.
+  if (gradient !== undefined) look.gradient = gradient;
+
+  return look;
 }
 
 /**
@@ -444,6 +565,7 @@ export function boldLookOf(style: TextStyle, bold: TextRunStyle): TextStyle {
  * @throws {Error} When a style names a wrap that is not a width, `"box"` or `"none"`.
  * @throws {Error} When a style names a lineHeight that is not a number above 0.
  * @throws {Error} When a style names a balance that is not true or false.
+ * @throws {Error} When a style names a `gradient` that is not two or three ascending stops.
  * @throws {Error} When a style names a bad `boldStyle` or a `textIndent` below 0.
  * @example
  * ```ts
@@ -526,6 +648,7 @@ export function readStyle(name: string, value: object): TextStyle | undefined {
     digits: value.digits,
     shadow: readShadow(value.shadow),
     lineHeight: value.lineHeight,
+    gradient: value.gradient,
     balance: value.balance,
     boldStyle: readRunStyle(value.boldStyle),
     textIndent: value.textIndent
@@ -558,7 +681,7 @@ function readShadow(value: unknown): TextStyleInput["shadow"] {
 }
 
 /**
- * Reads the `boldStyle` of a registered style back: the seven fields of a plain record, the shadow
+ * Reads the `boldStyle` of a registered style back: the eight fields of a plain record, the shadow
  * through `readShadow`. Anything else is handed on as it is, so `normalizeStyle` refuses it.
  *
  * @param value - The `boldStyle` field of a stored style.
@@ -575,6 +698,7 @@ function readRunStyle(value: unknown): unknown {
     font: value.font,
     size: value.size,
     fill: value.fill,
+    gradient: value.gradient,
     letterSpacing: value.letterSpacing,
     stroke: value.stroke,
     strokeWidth: value.strokeWidth,

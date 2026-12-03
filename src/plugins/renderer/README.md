@@ -2188,7 +2188,8 @@ at stop), with the base classes' own `static extension` objects; no Pixi prototy
   one shape for every proxy: Pixi's distance at scale 1 (`range × fontSize / baseRenderedFontSize`, Pixi's own formula
   from `_updateDistanceField`), 0 for a font without a distance field. `addRenderable` and `updateRenderable` bring it
   up to date before Pixi's own; it is measured again only when the font family or size changes, so a text update
-  makes no cache key.
+  makes no cache key. A text that carries a paint (`SDF_PAINT`, a gradient's stops) is cut after Pixi laid it out, see
+  Gradients below.
 - **The batcher** (`host/sdf-batcher.ts`), a subclass of Pixi's `Batcher` under the name `moku-sdf`: Pixi's default
   vertex (position, uv, colour, texture id and rounding) and one float more, the label's edge width; its geometry is
   Pixi's batch geometry with `aSdfDistance` after the texture id, 7 floats a vertex. Its packing is Pixi's
@@ -2207,6 +2208,19 @@ at stop), with the base classes' own `static extension` objects; no Pixi prototy
   before Pixi binds its geometry, when the renderer's resolution changed since it last drew: two compares per batch
   run otherwise. The counting batch pipe of a dev or debug build extends this pipe (the plugin root hands it to
   `monitor`), and is installed after it, in its place.
+
+**Gradients (F286).** Who builds a bitmap text may put a paint on it under `SDF_PAINT` before its first draw: two or
+three stops, each a place down the em box of the line and a colour. The text pipe copies it into the glyph record, next
+to the em box it measures with the edge: the font size high, in the middle of the font's line. The colours are the
+vertex colours of the batch, so there is no new program, no new pipeline, no new byte of vertex and no new draw: after
+the plain loop of the pack a painted element's colours are written over, the gradient at the vertex's height times the
+packed colour channel by channel (tint and group tint), the alpha as it is. A plain label pays one read and one
+compare a glyph. A vertex colour is linear through its quad, so a glyph that a stop passes through is cut there, the
+ends of the em box included (descenders and the page's padding reach past it): after Pixi's layout its texture
+instruction becomes one a piece, each piece the same page with a part of the glyph's frame. Pieces are kept per glyph
+texture and cut, rounded to 1/256 of an atlas px so that labels of every size share them; a cut nearer than half an
+atlas px to the edge of the quad is not made. A retext of a label no stop cuts allocates what a plain one does, a cut
+glyph 128 B a piece more; packs, moves and still frames allocate nothing.
 
 Consecutive labels share one draw. Text never joins a batch of sprites: Pixi hands sprites to its default batcher by
 name, so draws fall where labels follow each other in the draw order. A Pixi module without the pieces draws on with

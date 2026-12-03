@@ -41,6 +41,7 @@ export function createTextState(): State {
   return {
     styles: emptyMap(),
     looks: emptyMap(),
+    paints: emptyMap(),
     styleOwner: emptyMap(),
     formats: emptyMap(),
     formatOwner: emptyMap(),

@@ -133,12 +133,13 @@ function buildStyles(ctx: TextCtx): void {
 
 /**
  * Builds the bold look of every style that has `boldStyle`, and forgets the looks of styles that
- * are gone: a hot swap replaces the style objects the looks are keyed by.
+ * are gone and the paints of every look: a hot swap replaces the style objects both are keyed by.
  *
  * @param state - The plugin state, its style table filled.
  */
 function buildLooks(state: State): void {
   state.looks.clear();
+  state.paints.clear();
 
   for (const style of state.styles.values()) {
     if (style.boldStyle !== undefined) state.looks.set(style, boldLookOf(style, style.boldStyle));
@@ -334,9 +335,10 @@ export function stopText(state: State): void {
 
   state.removers.length = 0;
 
-  // The tables read at start: styles, looks, formats and fonts.
+  // The tables read at start: styles, looks and their paints, formats and fonts.
   state.styles.clear();
   state.looks.clear();
+  state.paints.clear();
   state.styleOwner.clear();
   state.formats.clear();
   state.formatOwner.clear();

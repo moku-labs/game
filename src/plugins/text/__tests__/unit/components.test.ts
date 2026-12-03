@@ -406,7 +406,7 @@ describe("defineTextStyles — boldStyle and textIndent (F152)", () => {
 
     expect(() => defineTextStyles({ "album.row.13": input })).toThrow(
       '[game] Text style "album.row.13" has boldStyle.wrap.\n' +
-        "  Use only font, size, fill, letterSpacing, stroke, strokeWidth and shadow."
+        "  Use only font, size, fill, gradient, letterSpacing, stroke, strokeWidth and shadow."
     );
     expect(() => readStyle("album.row.13", { ...row, boldStyle: { size: 0 } })).toThrow(
       '[game] Text style "album.row.13" has boldStyle.size 0.\n  Use a size above 0.'

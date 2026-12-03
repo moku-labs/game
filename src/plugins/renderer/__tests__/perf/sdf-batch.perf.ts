@@ -2,7 +2,7 @@ import * as pixi from "pixi.js";
 import { afterAll, describe, expect, it } from "vitest";
 import { alloc } from "../../../../../tests/perf/alloc";
 import { SDF_BATCHER } from "../../host/sdf-batcher";
-import { type StageElement, sdfBatchStage } from "../sdf-text-stage";
+import { BOX_FAMILY, paintText, type StageElement, sdfBatchStage } from "../sdf-text-stage";
 import { BUDGET, NOISE } from "./budgets";
 import { bytesPerCall } from "./fixtures";
 
@@ -20,6 +20,19 @@ const [glyph] = stage.elements(labels[0] ?? stage.label("0"));
 const [batch] = stage.batches(set);
 
 stage.draw(set);
+
+// F286: a gradient label whose glyph no stop passes through, and one whose glyph is cut into four.
+const gold = [
+  [0, 0xff_f3_b8],
+  [0.5, 0xf7_c6_4a],
+  [1, 0xe7_9a_2c]
+] as const;
+const whole = paintText(stage.label("d", { family: BOX_FAMILY }), gold);
+const cut = paintText(stage.label("a", { family: BOX_FAMILY }), gold);
+const painted = stage.build([whole, cut]);
+const paintedBatcher = stage.sdfBatcher(painted);
+
+stage.draw(painted);
 
 afterAll(() => {
   stage.remove();
@@ -62,6 +75,62 @@ describe("the SDF batch", () => {
         batcher.packAttributes(glyph, float32View, uint32View, glyph._attributeStart, 0)
       )
     ).toBeLessThanOrEqual(BUDGET.sdfPack + NOISE);
+  });
+
+  it("packs a gradient glyph quad, whole or cut, and allocates nothing", () => {
+    const { float32View, uint32View } = paintedBatcher.attributeBuffer;
+    const [wholeGlyph] = stage.elements(whole);
+    const pieces = stage.elements(cut);
+
+    expect(pieces).toHaveLength(4);
+
+    if (wholeGlyph === undefined) throw new Error("sdf batch perf: no glyph");
+
+    expect(
+      bytesPerCall(() =>
+        paintedBatcher.packAttributes(
+          wholeGlyph,
+          float32View,
+          uint32View,
+          wholeGlyph._attributeStart,
+          0
+        )
+      )
+    ).toBeLessThanOrEqual(BUDGET.sdfPackGradient + NOISE);
+    expect(
+      bytesPerCall(() => {
+        // eslint-disable-next-line unicorn/no-for-loop -- the indexed walk allocates nothing.
+        for (let at = 0; at < pieces.length; at += 1) {
+          const piece = pieces[at];
+
+          if (piece !== undefined) {
+            paintedBatcher.packAttributes(piece, float32View, uint32View, piece._attributeStart, 0);
+          }
+        }
+      })
+    ).toBeLessThanOrEqual(BUDGET.sdfPackGradient + NOISE);
+  });
+
+  it("updates a moving gradient label, allocating nothing", () => {
+    let x = 0;
+
+    expect(
+      bytesPerCall(() => {
+        x = (x + 1) % 100;
+        cut.groupTransform.tx = x;
+        stage.textPipe.updateRenderable(cut);
+      })
+    ).toBeLessThanOrEqual(BUDGET.sdfPackGradient + NOISE);
+  });
+
+  it("draws a batch with gradient labels at a still resolution, allocating nothing", () => {
+    const [still] = stage.batches(painted);
+
+    if (still === undefined) throw new Error("sdf batch perf: no batch");
+
+    expect(bytesPerCall(() => stage.batchPipe.execute(still))).toBeLessThanOrEqual(
+      BUDGET.sdfDrawStill + NOISE
+    );
   });
 
   it("routes a label's glyph to the SDF batcher and adds it, allocating nothing", () => {
