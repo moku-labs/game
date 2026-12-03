@@ -38,6 +38,20 @@ async function compilePipes(ctx: RendererCtx, deps: ShotsDeps, device: GPUDevice
 }
 
 /**
+ * Starts the compile on the live device, once: nothing is due after it. Nothing on WebGL.
+ *
+ * @param ctx - Domain context of the renderer plugin.
+ * @param deps - The modules it reads.
+ */
+function startCompile(ctx: RendererCtx, deps: ShotsDeps): void {
+  const device = deps.host.device();
+
+  ctx.state.shots.due = false;
+
+  if (device !== undefined) void compilePipes(ctx, deps, device);
+}
+
+/**
  * The texture of the oldest shot, which leaves its key to a new one, once `keep` shots stand.
  *
  * @param state - The shots branch of the plugin state.
@@ -156,13 +170,15 @@ export function createShotsApi(ctx: RendererCtx, deps: ShotsDeps): ShotsModule {
 
       state.off ??= deps.sync.textures.provide(key => state.taken.get(key));
 
-      const device = deps.host.device();
-
-      if (device !== undefined) void compilePipes(ctx, deps, device);
+      // F281: its two compiles hold the GPU queue of a cold iPhone, so they wait until the first screen was drawn.
+      if (deps.sync.holding()) state.due = true;
+      else startCompile(ctx, deps);
     },
 
     after: (drawn: boolean): void => {
-      // per frame: nothing wanted, one length read.
+      if (state.due && !deps.sync.holding()) startCompile(ctx, deps);
+
+      // per frame: nothing due, nothing wanted, two reads.
       if (state.wanted.length === 0) return;
 
       if (drawn) shoot(ctx, deps);

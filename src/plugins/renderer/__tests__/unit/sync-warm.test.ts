@@ -174,6 +174,8 @@ async function startWarm(
 
   running.push(mock);
   await mock.start();
+  // The first screen stood (F281): nothing is held back for it (`warm-first-screen.test.ts`).
+  mock.ctx.state.sync.warm.open = true;
   mock.world.projection.setLayers([{ name: "items", sort: "order" }]);
   stage.last().renderer.watchers.push(call => {
     if (call.container.label === "renderer.warm") {
@@ -425,9 +427,10 @@ describe("the warm-up of a filter", () => {
     const frames = warmed.frames(40);
 
     expect(warmed.probes()).toEqual([
-      ...CONTENT.flatMap(subject => inFour(subject)),
+      ...inFour("sprite"),
       ...inFour("text"),
       "text plain",
+      ...CONTENT.slice(1).flatMap(subject => inFour(subject)),
       ...inFour("probe"),
       "probe plain"
     ]);
@@ -448,7 +451,7 @@ describe("the warm-up of a filter", () => {
     expect(warmed.probes().filter(probe => probe.endsWith(" plain"))).toEqual([]);
   });
 
-  it("the text probe is queued when the first font is installed, ahead of waiting filters", async () => {
+  it("the text probe is queued when the first font is installed, right after the sprite", async () => {
     const warmed = await startWarm();
     const filter = new pixi.AlphaFilter();
 
@@ -458,8 +461,9 @@ describe("the warm-up of a filter", () => {
     warmed.frames(32);
 
     expect(warmed.probes()).toEqual([
-      ...CONTENT.flatMap(subject => inFour(subject)),
+      ...inFour("sprite"),
       ...withPlain("text"),
+      ...CONTENT.slice(1).flatMap(subject => inFour(subject)),
       ...withPlain("probe")
     ]);
   });
@@ -584,8 +588,9 @@ describe("the warm-up of a filter", () => {
     warmed.frames(10);
 
     expect(warmed.probes().slice(25)).toEqual([
-      ...CONTENT.flatMap(subject => inFour(subject)),
-      ...withPlain("text")
+      ...inFour("sprite"),
+      ...withPlain("text"),
+      ...CONTENT.slice(1).flatMap(subject => inFour(subject))
     ]);
   });
 

@@ -2062,6 +2062,21 @@ export type SyncInternal = {
   canWarm(): boolean;
 
   /**
+   * Tells whether the warm-up waits for the first screen (F281): only the sprite and the text are warmed until a view, a
+   * scene, or 120 frames. Read by `shots`, which compiles after it. False on a renderer that cannot warm, so with
+   * `warm: 0`. A few field reads; allocates nothing.
+   *
+   * @returns True until the first screen stood.
+   */
+  holding(): boolean;
+
+  /**
+   * Ends the wait for the first screen (F281): the graph rests at a node with no scene, so no screen comes by itself and
+   * a `ready` may be what it rests on. Nothing once the first screen stood.
+   */
+  endHold(): void;
+
+  /**
    * Whether the overdraw heat map draws: the frame then asks to be drawn, and the stage pass goes through
    * `drawOverdraw`.
    *
@@ -2242,6 +2257,13 @@ export type WarmState = {
   generation: number;
   /** A scene build ran at the last warm-up step: the first frame after it draws no probe. */
   building: boolean;
+  /**
+   * The first screen stood (F281): a view, or the end of a scene build, or the cap of the wait. Until then only the
+   * sprite and the text are warmed. It never closes within a start: a restore finds it open.
+   */
+  open: boolean;
+  /** The drawn frames the queue waited for the first screen, counted to the cap. */
+  heldFrames: number;
   /** The keys `label|filter` warned as `renderer:late-pipeline`, each once. */
   late: Set<string>;
 };

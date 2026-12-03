@@ -354,7 +354,7 @@ task, so a probe never shows. One probe draw is one subject in one target:
   plain bitmap text), the same sprite blending `"add"` and `"screen"` (`sprite-add`, `sprite-screen`: a glow's
   pipelines, see "Blend"), a `Graphics` with `batchMode: "no-batch"`, a `ParticleContainer` with the
   normal and the add blend, a `BitmapText` in the first font installed (queued when it arrives,
-  ahead of the filters still waiting), every filter handed to `filters.warm` (`effects` hands it
+  right after the sprite), every filter handed to `filters.warm` (`effects` hands it
   every checked definition, every stage of its inputs and every Pixi-core kind once the shader
   checks settled), and on WebGPU the quad a filter was handed over with: a mesh of its program on a
   unit square of the module's own, drawn after the filter in the first target of the device, and in the
@@ -405,7 +405,17 @@ windows lose no probe frame. Paused frames keep asking for the next frame while 
 long build draws every frame until it ends or its probes are drawn, and a build that ends with no visible change
 still resumes the probes. Whether a scene build runs is read at every step, an empty queue too, so a filter handed
 over in the frame the build ends waits for the frame after. The probe frames of `app.start`, before the first
-node's scene build, keep drawing.
+node's scene build, keep drawing the sprite and the text.
+
+**The wait for the first screen (F281).** Until the first screen stood only the sprite and the text are drawn; every
+other subject waits in the queue, counted in `total`, so `warming()`, the progress and `ready` end where they ended
+before. It stood when a scene build ended, when a view is on the stage outside one, when the graph
+rests live at a node that names no scene (no screen comes by itself, and the rest may wait for `ready`), or after 120
+drawn frames of waiting. A `ready` asked on the way to a scene ends nothing: the scene comes. The frame it stood in
+draws no probe. It stays so until the stop: a restore warms
+everything at once. Why: a cold program holds the GPU queue of an iPhone about 0.6 s, one at a time, whether it is
+made sync or async, so graphics and particles stood before the splash. `shots` waits for the same moment
+(`sync.holding()`); with `warm: 0` nothing waits.
 
 **Progress and the wait of `ready` (F258).** A device run counts `done`, the probe draws made (one per entry taken
 off the queue, the plain draw of a quad with it), and `total`, the draws queued (the content subjects, the text
@@ -1216,10 +1226,11 @@ app.renderer.shots.has("shot.panorama.bolt"); // true once the next frame was dr
   `bgra8unorm`, out of Pixi's collector.
 - **The cost.** On a Galaxy A26 (spike, 1080 x 2340, 96 x 208): GPU 1.8 ms median, 2.9 ms p90, main thread 1.5 ms, once
   a take. In Chrome on a Mac, against the exact area average and Gaussian of the same frame, on a test scene of 700
-  sharp white squares: 0.31 of 255 RMSE at sigma 4.8. Per frame `after` reads one length: 0 B (`shots.perf.ts`). A game
+  sharp white squares: 0.31 of 255 RMSE at sigma 4.8. Per frame `after` reads a flag and a length: 0 B (`shots.perf.ts`). A game
   without `shots` compiles no pipeline.
-- **The pipelines.** Both compile with `createRenderPipelineAsync`, off the main thread, when the renderer comes up and
-  `shots` is set: 43 ms on the A26. A take before they are ready takes no shot and waits for no frame: a game draws its
+- **The pipelines.** Both compile with `createRenderPipelineAsync`, off the main thread, right after the first
+  screen's frame (see "The wait for the first screen"; when the renderer comes up with `warm: 0`) and only with
+  `shots` set: 43 ms on the A26. A take before they are ready takes no shot and waits for no frame: a game draws its
   baked picture, never a sync compile in the tap frame. A failed compile logs `renderer:shots-unavailable` once and
   leaves `take` a no-op. A compile that ends on a device that went is dropped.
 - **A lost device** loses the shots and the waiting takes, silently: `has` answers false, and the pipelines compile

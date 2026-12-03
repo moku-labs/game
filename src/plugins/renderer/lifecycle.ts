@@ -203,7 +203,12 @@ export async function startRenderer(ctx: KernelSlice): Promise<void> {
     modules.shots.start();
     rendererCtx.state.host.cleanups.push(
       rendererCtx.deps.time.onFrame("input", () => modules.monitor.begin()),
-      rendererCtx.deps.time.onFrame("render", time => renderFrame(rendererCtx, modules, time))
+      rendererCtx.deps.time.onFrame("render", time => renderFrame(rendererCtx, modules, time)),
+      rendererCtx.deps.flow.onEnter("scene", (node, { mode }) => {
+        // F281: the graph rests with no scene of its own, so a `ready` it rests on would wait for a screen that waits
+        // for it: nothing more is held back.
+        if (mode === "live" && node.rest && node.scene === undefined) modules.sync.endHold();
+      })
     );
     modules.monitor.attach();
     modules.monitor.attachPasses();

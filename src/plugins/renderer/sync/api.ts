@@ -94,7 +94,15 @@ import {
   wrapForPicture,
   writeVisual
 } from "./views";
-import { canWarm, expectHandOver, startWarm, warmFilter, warmingNow, warmStep } from "./warm";
+import {
+  canWarm,
+  expectHandOver,
+  holdingNow,
+  startWarm,
+  warmFilter,
+  warmingNow,
+  warmStep
+} from "./warm";
 
 /** Label of the container the viewport transform is written on. */
 const ROOT_LABEL = "renderer.root";
@@ -1027,6 +1035,12 @@ export function createSyncApi(ctx: RendererCtx, deps: SyncDeps): SyncModule {
     warming: (): boolean => warmingNow(sctx),
 
     canWarm: (): boolean => canWarm(sctx),
+
+    holding: (): boolean => holdingNow(sctx),
+
+    endHold: (): void => {
+      state.warm.open = true;
+    },
 
     canvasPasses: (): number => canvasPassesOf(state),
 
