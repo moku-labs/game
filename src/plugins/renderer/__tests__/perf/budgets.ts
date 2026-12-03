@@ -125,6 +125,9 @@ export const BUDGET = {
   // F286: the pack of a gradient label's glyph, whole or in pieces, and Pixi's update of a moving one: the plain pack,
   // then the colours written over it from numbers read back out of the buffer.
   sdfPackGradient: 0,
+  // F286: the pack of a soft glyph, of one with a gradient too, and Pixi's update of a moving soft label: the plain pack,
+  // then one number written over the distances, its edge width read back out of the buffer.
+  sdfPackSoft: 0,
   // F286: one piece of a cut glyph of a gradient label laid out again: the texture instruction Pixi builds a quad from,
   // its transform and its texture shared. Measured 128 B a piece; the retext of a gradient label no stop cuts measured
   // the 2 929 B of the plain one.

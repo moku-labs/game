@@ -107,9 +107,9 @@ function paintOf(object: FakeObject | undefined): SdfPaint | undefined {
 
 /** The stops of the paint of an object, as plain numbers. */
 function stopsOf(object: FakeObject | undefined): number[] | undefined {
-  const paint = paintOf(object);
+  const stops = paintOf(object)?.stops;
 
-  return paint === undefined ? undefined : [...paint.stops];
+  return stops === undefined ? undefined : [...stops];
 }
 
 /** The colour an object was built with. */

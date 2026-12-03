@@ -201,3 +201,16 @@ defineTextStyles({ "hud.digits": { ...row, gradient: [top, [1, "#e79a2c"]] } });
 
 // @ts-expect-error — `fill` stays required beside a gradient
 defineTextStyles({ "hud.digits": { font: "ui.font-body", size: 48, gradient: gold } });
+
+// ─── F286: the blur of a shadow ─────────────────
+
+defineTextStyles({
+  "hud.digits": {
+    ...row,
+    shadow: { color: 0, dx: 0, dy: 1, alpha: 0.6, blur: 2 },
+    boldStyle: { shadow: { color: 0, dx: 0, dy: 1, blur: 2 } }
+  }
+});
+
+// @ts-expect-error — the blur is reference px, not a CSS string
+defineTextStyles({ "hud.digits": { ...row, shadow: { color: 0, dx: 0, dy: 1, blur: "2px" } } });

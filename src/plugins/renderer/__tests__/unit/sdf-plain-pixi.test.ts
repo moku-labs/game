@@ -129,4 +129,31 @@ describe("a label without a gradient", () => {
 
     expect(words).toEqual(PLAIN_VERTICES.flat());
   });
+
+  // Bug: the short way of an upright label packs another edge than the roots do: a mirrored one gets a negative edge,
+  // which the shader reads as a soft one, or the last bit of a still label changes when it turns.
+  it("packs the same edge upright as by the roots, mirrored too", () => {
+    stage = sdfBatchStage(2.8);
+
+    const upright = stage.label("1", { size: 37 });
+
+    for (const [a, d] of [
+      [-1, 1],
+      [0.1, -0.7],
+      [1.000_000_1, 0.333_333],
+      [2.8, 3.14]
+    ] as const) {
+      upright.groupTransform.set(a, 0, 0, d, 0, 0);
+
+      const set = stage.build([upright]);
+
+      stage.draw(set);
+
+      const root = Math.hypot(a, 0) + Math.hypot(0, d);
+
+      expect(stage.sdfBatcher(set).attributeBuffer.float32View[6]).toBe(
+        Math.fround((((4 * 37) / 32) * root * 2.8) / 2)
+      );
+    }
+  });
 });

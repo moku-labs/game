@@ -27,6 +27,16 @@ const pieces = stage.elements(cut);
 
 stage.draw(painted);
 
+// F286: the same glyph soft, as a shadow is, and soft with a gradient.
+const soft = paintText(stage.label("d", { family: BOX_FAMILY }), undefined, 1.25);
+const softGold = paintText(stage.label("d", { family: BOX_FAMILY }), gold, 1.25);
+const softened = stage.build([soft, softGold]);
+const softBatcher = stage.sdfBatcher(softened);
+const [softGlyph] = stage.elements(soft);
+const [softGoldGlyph] = stage.elements(softGold);
+
+stage.draw(softened);
+
 afterAll(() => {
   stage.remove();
 });
@@ -69,6 +79,42 @@ describe("the SDF batch", () => {
 
       for (const piece of pieces) {
         paintedBatcher.packAttributes(piece, float32View, uint32View, piece._attributeStart, 0);
+      }
+    },
+    BENCH_OPTIONS
+  );
+
+  bench(
+    "pack of a soft glyph quad",
+    () => {
+      if (softGlyph !== undefined) {
+        const { float32View, uint32View } = softBatcher.attributeBuffer;
+
+        softBatcher.packAttributes(
+          softGlyph,
+          float32View,
+          uint32View,
+          softGlyph._attributeStart,
+          0
+        );
+      }
+    },
+    BENCH_OPTIONS
+  );
+
+  bench(
+    "pack of a soft glyph quad with a gradient",
+    () => {
+      if (softGoldGlyph !== undefined) {
+        const { float32View, uint32View } = softBatcher.attributeBuffer;
+
+        softBatcher.packAttributes(
+          softGoldGlyph,
+          float32View,
+          uint32View,
+          softGoldGlyph._attributeStart,
+          0
+        );
       }
     },
     BENCH_OPTIONS

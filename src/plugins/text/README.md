@@ -36,9 +36,24 @@ numbers in a browser and in plain Bun — that is the contract `ui.layout` stand
   three lines measure 53.76. The glyphs sit in the middle of the line (half the leading above,
   half below, as CSS does), and an inline icon fills the line. Left out, the line is the font's.
   It must be a number above 0. Wrap widths do not change with it.
-  `shadow: { color, dx, dy, alpha? }` is a drop shadow under every glyph run. The offset is in
-  reference px at the style size. `alpha` defaults to 1, and the shadow draws at it: `0.55` is
+  `shadow: { color, dx, dy, alpha?, blur? }` is a drop shadow under every glyph run. The offset is
+  in reference px at the style size. `alpha` defaults to 1, and the shadow draws at it: `0.55` is
   0.55. A shadow never changes what `measure` answers.
+
+  `blur` softens the edge of the shadow (F286): reference px at the style size, the number of a CSS
+  `text-shadow`. `shadow: { color: 0x0a0428, dx: 0, dy: 1, alpha: 0.6, blur: 2 }` is CSS
+  `0 1px 2px rgba(10, 4, 40, 0.6)`. Left out or 0 is a hard edge, and 0 is not stored. It works in
+  `boldStyle.shadow` too. The edge is drawn from the font's distance field, so a font holds a blur
+  only up to `distanceRange × size / (1.25 × the size of the .fnt)`: a font exported at 48 px with a
+  range of 6 holds a tenth of the text size, 4.8 at 48 px and 2 at 20 px. Above the limit the limit
+  is drawn, and `text: shadow blur beyond the font` `{ style, blur, limit }` is logged once per
+  style, when the font's table arrives or after `replaceStyles`; the font that counts is the style's
+  `font`, and for the bold look `boldStyle.font`, else `bold`, else `font`. A wider range at export
+  (a bigger page) holds a wider blur. A font that is not loaded, or has no distance field, draws a
+  hard shadow; the label is built again when the font lands. The glyphs, their outline and icons
+  stay sharp. A blur that is no number, below 0 or not finite is a thrown
+  `[game] Text style "<name>" has shadow.blur…` (or `boldStyle.shadow.blur`) error at start.
+
   `stroke` and `strokeWidth` draw an outline: 8 white copies of each glyph run (12 when
   `strokeWidth` is 6 or more) on a circle of radius `strokeWidth`, tinted `stroke`. An outline
   never changes what `measure` answers.
@@ -265,8 +280,10 @@ numbers in a browser and in plain Bun — that is the contract `ui.layout` stand
   whose look names no bold font: 8 copies at `size / 20` of the look, in the run colour), the glyphs. A
   run in a gradient look is built white, its glyphs and its synthetic bold copies handed the paint
   of the look (the stops as numbers, one object per look in `state.paints`, built by the first run
-  drawn in it and dropped on a styles swap and a font install) before their first draw; the
-  renderer draws it (renderer README, Distance-field text). No
+  drawn in it and dropped on a styles swap and a font install) before their first draw; the shadow
+  of a look with a `blur` is handed a paint of its own, a soft edge `blur × 1.25` wide (the straight
+  ramp with the slope of CSS's Gaussian). The renderer draws both (renderer README, Distance-field
+  text). No
   stroke is handed to Pixi `BitmapText`: it draws nothing on an MSDF font. Headless nothing is built and no font is installed.
 - **Hot swap:** `replaceStyles` (a saved styles file) builds the bold looks again and moves the
   generation, so every label is built again on the next frame: a label whose `<span>` style or

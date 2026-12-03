@@ -1,8 +1,9 @@
 /**
  * @file The browser leg of text styles (F286): labels of the shipped MSDF font on the real engine, the real Pixi and the
  * real GPU, in Chrome, on WebGPU and on WebGL, at resolution 1 and 2. Every gradient scene is read row by row against
- * its stops; a kept picture must equal its live frame; a gradient label adds no draw, no text program and no text
- * pipeline. Not a vitest file: `bun tests/visual/text-style.visual.ts`. With `--base <checkout>` the plain set of the
+ * its stops and every blur scene against the edge, the halo and the colour it should have; a kept picture must equal its
+ * live frame; a gradient or a blurred label adds no draw, no text program and no text pipeline; the WebGL capture of a
+ * blur scene is within 8/255 of the WebGPU one on 99.5 % of the pixels. Not a vitest file: `bun tests/visual/text-style.visual.ts`. With `--base <checkout>` the plain set of the
  * page is bundled from that checkout too, and every plain capture must equal the checkout's pixel for pixel, with as
  * many text pipelines. `--out <dir>` writes the captures. Exits 1 when a run fails.
  */
@@ -20,6 +21,12 @@ const DEV = {
 
 const RENDERERS = ["webgpu", "webgl"] as const;
 const RESOLUTIONS = [1, 2] as const;
+
+/** The share of pixels a WebGL capture must hold to the WebGPU one within `CROSS_OFF`. */
+const CROSS_SHARE = 0.995;
+
+/** How far a channel of a WebGL capture may be off the WebGPU one. */
+const CROSS_OFF = 8;
 
 /** The text programs of a page: the one SDF program. */
 const TEXT_PROGRAMS = 1;
@@ -144,14 +151,19 @@ async function play(
 }
 
 /**
- * How many pixels of two PNGs differ at all.
+ * How many pixels of two PNGs differ.
  *
  * @param one - A PNG data URL.
  * @param other - Another.
- * @returns The differing pixels, and the largest difference of a channel; -1 pixels for two sizes.
+ * @param slack - How far a channel may be off in a pixel that does not.
+ * @returns The differing pixels, their share, and the largest difference of a channel; -1 pixels for two sizes.
  */
-async function differing(one: string, other: string): Promise<{ pixels: number; most: number }> {
-  if (one === other) return { pixels: 0, most: 0 };
+async function differing(
+  one: string,
+  other: string,
+  slack = 0
+): Promise<{ pixels: number; share: number; most: number }> {
+  if (one === other) return { pixels: 0, share: 0, most: 0 };
 
   const context = await browser.newContext({
     viewport: { width: 480, height: 640 },
@@ -165,7 +177,7 @@ async function differing(one: string, other: string): Promise<{ pixels: number; 
     await page.goto(`${server.url.href}?script=none`);
 
     return (await page.evaluate(
-      async pngs => {
+      async ([pngs, allowed]) => {
         const read = async (png: string): Promise<ImageData> => {
           const response = await fetch(png);
           const bitmap = await createImageBitmap(await response.blob());
@@ -180,7 +192,7 @@ async function differing(one: string, other: string): Promise<{ pixels: number; 
         const [first, second] = await Promise.all(pngs.map(png => read(png)));
 
         if (first === undefined || second?.data.length !== first.data.length) {
-          return { pixels: -1, most: 255 };
+          return { pixels: -1, share: 1, most: 255 };
         }
 
         let pixels = 0;
@@ -196,14 +208,14 @@ async function differing(one: string, other: string): Promise<{ pixels: number; 
             );
           }
 
-          if (off > 0) pixels += 1;
+          if (off > allowed) pixels += 1;
           most = Math.max(most, off);
         }
 
-        return { pixels, most };
+        return { pixels, share: pixels / (first.data.length / 4), most };
       },
-      [one, other]
-    )) as { pixels: number; most: number };
+      [[one, other], slack] as const
+    )) as { pixels: number; share: number; most: number };
   } finally {
     await page.close();
   }
@@ -233,7 +245,9 @@ async function againstBase(renderer: string, resolution: number): Promise<string
   for (const [at, scene] of mine.scenes.entries()) {
     const other = theirs.scenes[at];
     const off =
-      other === undefined ? { pixels: -1, most: 255 } : await differing(scene.png, other.png);
+      other === undefined
+        ? { pixels: -1, share: 1, most: 255 }
+        : await differing(scene.png, other.png);
 
     if (off.pixels !== 0) {
       problems.push(`base, ${scene.name}: ${off.pixels} px differ, by ${off.most}`);
@@ -247,6 +261,36 @@ async function againstBase(renderer: string, resolution: number): Promise<string
   console.log(
     `${renderer} ${resolution}x against the base: ${mine.scenes.length} plain captures, ${problems.length === 0 ? "every pixel equal" : "FAIL"}`
   );
+
+  return problems;
+}
+
+/**
+ * Holds the WebGL captures of the blur scenes against the WebGPU ones.
+ *
+ * @param gpu - The scenes of the WebGPU run.
+ * @param gl - The scenes of the WebGL run.
+ * @returns The problems, in words.
+ */
+async function againstWebGpu(
+  gpu: TextStyleResult["scenes"],
+  gl: TextStyleResult["scenes"]
+): Promise<string[]> {
+  const problems: string[] = [];
+
+  for (const scene of gl.filter(({ cross }) => cross)) {
+    const other = gpu.find(({ name }) => name === scene.name);
+    const off =
+      other === undefined
+        ? { pixels: -1, share: 1, most: 255 }
+        : await differing(other.png, scene.png, CROSS_OFF);
+
+    if (off.share > 1 - CROSS_SHARE) {
+      problems.push(
+        `${scene.name}: ${(off.share * 100).toFixed(2)} % of the pixels off WebGPU, by ${off.most} at most`
+      );
+    }
+  }
 
   return problems;
 }
@@ -271,6 +315,9 @@ async function writeCaptures(folder: string, run: string, result: TextStyleResul
   }
 }
 
+/** The scenes of the WebGPU run of each resolution, which comes first. */
+const gpuScenes = new Map<number, TextStyleResult["scenes"]>();
+
 try {
   for (const renderer of RENDERERS) {
     for (const resolution of RESOLUTIONS) {
@@ -288,12 +335,15 @@ try {
         }
         if (answer.textPipelines.all !== answer.textPipelines.plain) {
           problems.push(
-            `${answer.textPipelines.all} text pipelines, ${answer.textPipelines.plain} without gradients`
+            `${answer.textPipelines.all} text pipelines, ${answer.textPipelines.plain} without gradients and blurs`
           );
         }
         if (renderer === "webgl" && answer.textPipelines.all !== TEXT_PROGRAMS) {
           problems.push(`${answer.textPipelines.all} text programs`);
         }
+        if (renderer === "webgpu") gpuScenes.set(resolution, answer.scenes);
+        else
+          problems.push(...(await againstWebGpu(gpuScenes.get(resolution) ?? [], answer.scenes)));
         if (out !== undefined) await writeCaptures(out, `${renderer}-${resolution}x`, answer);
       }
 

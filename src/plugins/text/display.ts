@@ -2,8 +2,9 @@
  * @file text plugin — the screen half: the fonts handed to the renderer, and the display adapter
  * that turns one `Text` into one Pixi container of `BitmapText` runs, their shadows and icon
  * sprites. Every run is built in its look and stands on the baseline of its line. A run in a
- * gradient look is built white and handed its paint, which the renderer draws (F286). Pixi is never
- * imported here: the classes come from the module the renderer loaded.
+ * gradient look is built white and handed its paint, which the renderer draws, and the shadow of a
+ * look with a blur its soft one (F286). Pixi is never imported here: the classes come from the
+ * module the renderer loaded.
  */
 import { SDF_PAINT, type SdfPaint } from "../renderer/host/sdf-batcher";
 import type { DisplayAdapter } from "../renderer/sync/types";
@@ -11,7 +12,7 @@ import type { PixiContainer, PixiModule, PixiSprite, PixiTexture } from "../rend
 import type { Entity } from "../world/ecs/types";
 import { ascentOf, fontOfRun, leadingOf, lineHeightOf, lookIn, metricsFontOf } from "./lines";
 import { measureRun, parseAdvances } from "./measure";
-import { fillPaintOf } from "./paint";
+import { fillPaintOf, shadowPaintOf, warnBlurs } from "./paint";
 import { drawsWith, dropLayouts, markDirty, shownLayoutOf, styleOf, warnOnce } from "./resolve";
 import type {
   DrawCursor,
@@ -132,7 +133,12 @@ export function installFonts(ctx: TextCtx): void {
   }
 
   if (installed.length > 0) rebuildLabelsOf(ctx, installed);
-  if (arrived) refresh(ctx);
+
+  if (arrived) {
+    refresh(ctx);
+    // The tables say how wide a blur each font holds.
+    warnBlurs(ctx);
+  }
 }
 
 /**
@@ -439,8 +445,9 @@ function buildGlyphs(
 
 /**
  * Builds the shadow of one glyph run: the same glyphs in white, tinted with the shadow colour, at
- * the shadow alpha, moved by its offset.
+ * the shadow alpha, moved by its offset; with a blur, in the soft paint of the look.
  *
+ * @param ctx - Domain context of the text plugin.
  * @param pixi - The Pixi module the renderer loaded.
  * @param run - The glyphs that cast the shadow.
  * @param style - The look of the run.
@@ -449,6 +456,7 @@ function buildGlyphs(
  * @returns The display object, to be drawn under the run.
  */
 function buildShadow(
+  ctx: TextCtx,
   pixi: PixiModule,
   run: TextRun,
   style: TextStyle,
@@ -456,7 +464,7 @@ function buildShadow(
   at: Point
 ): PixiContainer {
   const spot = { x: at.x + shadow.dx, y: at.y + shadow.dy };
-  const copy = buildGlyphs(pixi, run, style, WHITE, spot);
+  const copy = buildGlyphs(pixi, run, style, WHITE, spot, shadowPaintOf(ctx, run, style));
 
   copy.tint = shadow.color;
   copy.alpha = shadow.alpha;
@@ -539,7 +547,7 @@ function buildRun(
   const paint = fillPaintOf(ctx, run, style);
   const fill = paint === undefined ? (run.color ?? style.fill) : WHITE;
   const objects =
-    style.shadow === undefined ? [] : [buildShadow(pixi, run, style, style.shadow, at)];
+    style.shadow === undefined ? [] : [buildShadow(ctx, pixi, run, style, style.shadow, at)];
 
   for (const ring of ringsOf(style, run, fill, paint))
     objects.push(...buildRing(pixi, run, style, ring, at));

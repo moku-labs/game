@@ -401,20 +401,31 @@ export function glyphsOf(text: StageText): { perScale: number } | undefined {
 }
 
 /**
- * Paints a text with a gradient before its first draw, as the text plugin does.
+ * Paints a text before its first draw, as the text plugin does: with a gradient, a soft edge, or both.
  *
  * @param text - A text no pipe laid out yet.
- * @param gradient - Its stops, `[at, colour]` each.
+ * @param gradient - Its stops, `[at, colour]` each, or `undefined` for none.
+ * @param soft - How wide its edge is, px of the text's own space; 0 for a sharp one.
  * @returns The same text.
  */
 export function paintText(
   text: StageText,
-  gradient: ReadonlyArray<readonly [number, number]>
+  gradient: ReadonlyArray<readonly [number, number]> | undefined,
+  soft = 0
 ): StageText {
   const paint: SdfPaint = {
-    stops: Float64Array.from(
-      gradient.flatMap(([at, color]) => [at, (color >> 16) & 255, (color >> 8) & 255, color & 255])
-    )
+    soft,
+    stops:
+      gradient === undefined
+        ? undefined
+        : Float64Array.from(
+            gradient.flatMap(([at, color]) => [
+              at,
+              (color >> 16) & 255,
+              (color >> 8) & 255,
+              color & 255
+            ])
+          )
   };
 
   return Object.assign(text, { [SDF_PAINT]: paint });

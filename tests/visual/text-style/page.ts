@@ -4,7 +4,7 @@
  * of the page. A small game draws labels of the shipped MSDF font on the real engine, the real Pixi and the real GPU.
  * The plain set holds no field of F286: the leg compares it with the same page bundled from another checkout
  * (`?set=plain`). The gradient set is read pixel by pixel: down a stem of a letter every row must show the colour of
- * the gradient at that height of the em box. It answers in `globalThis.textStyle`.
+ * the gradient at that height of the em box. The blur set is in `blur.ts`. It answers in `globalThis.textStyle`.
  */
 
 import { defineGameApp } from "../../../src/app";
@@ -17,11 +17,12 @@ import {
   Layer,
   Parent,
   Shape,
-  Text,
   Transform,
   type
 } from "../../../src/index";
 import manifestJson from "../../fixtures/mini-game/generated/manifest.json";
+import { blurScenes, blurStyles } from "./blur";
+import { BODY, dusk, type Probe, type Scene, type Stop, WHITE, write } from "./scene";
 
 /** What one scene answered. */
 export type SceneResult = {
@@ -34,6 +35,8 @@ export type SceneResult = {
   draws: number;
   /** What the scene shows that it should not, in words. */
   problems: string[];
+  /** A scene whose WebGL capture the leg holds against the WebGPU one. */
+  cross: boolean;
 };
 
 /** What the page answers. */
@@ -47,55 +50,16 @@ export type TextStyleResult = {
   warnings: Array<{ event: string; data: unknown }>;
 };
 
-/** A stop of a gradient, as a style names it. */
-type Stop = readonly [at: number, color: number];
-
-/** One place of a scene to read: a stem of a letter, and the gradient it must show. */
-type Probe = {
-  /** Where to look across, CSS px. */
-  x0: number;
-  x1: number;
-  /** The top of the line, CSS px, and the size of the text as drawn. */
-  top: number;
-  size: number;
-  stops: readonly Stop[];
-  /** The share of the em box to read, from and to. */
-  from?: number;
-  to?: number;
-  /** A tint or an alpha on the way, channel by channel. */
-  times?: readonly [number, number, number];
-};
-
-/** One scene: what it spawns, what it is read for. */
-type Scene = {
-  name: string;
-  spawn(): World.Entity[];
-  probes?: readonly Probe[];
-  /** Runs once the scene stands, before the capture. */
-  prepare?(): void;
-  /** Its picture must equal its live frame. */
-  kept?: boolean;
-  /** Its frame must have the draws of the named scene. */
-  drawsLike?: string;
-};
-
 const FRAME_MS = 1000 / 60;
 const OWNER = { kind: "plugin", name: "visual" } as const;
 
 /** How far a channel of a read pixel may be off the gradient: the rounding of the vertex colour and of the blend. */
 const CHANNEL_SLACK = 5;
 
-const BODY = "ui.font-body";
-const WHITE = 0xff_ff_ff;
-
 const gold: readonly [Stop, Stop, Stop] = [
   [0, 0xff_f3_b8],
   [0.6, 0xf7_c6_4a],
   [1, 0xe7_60_2c]
-];
-const dusk: readonly [Stop, Stop] = [
-  [0, 0xff_20_20],
-  [1, 0x20_40_ff]
 ];
 const inner: readonly [Stop, Stop, Stop] = [
   [0.25, 0xff_20_20],
@@ -188,7 +152,10 @@ const main = kit.defineScene("main", {
 });
 const textStyles: ReturnType<typeof defineTextStyles> = {
   kind: "textStyles",
-  map: { ...plainStyles.map, ...(plainOnly ? {} : gradientStyles().map) }
+  map: {
+    ...plainStyles.map,
+    ...(plainOnly ? {} : { ...gradientStyles().map, ...blurStyles().map })
+  }
 };
 const feature = kit.defineFeature("visual", { scenes: [main], textStyles });
 
@@ -417,19 +384,6 @@ function differing(one: ImageData, other: ImageData): number {
   }
 
   return count;
-}
-
-/**
- * The words of a label that stands on its top left corner.
- *
- * @param content - The words.
- * @param style - Their style.
- * @param over - The alpha of the label, if not 1.
- * @param over.alpha - The alpha.
- * @returns The component.
- */
-function write(content: string, style: string, over: { alpha?: number } = {}) {
-  return Text({ content, style, anchor: { x: 0, y: 0 }, ...over });
 }
 
 /**
@@ -763,6 +717,8 @@ async function play(): Promise<TextStyleResult> {
     }
   ];
 
+  const blur = plainOnly ? [] : blurScenes({ spawn, child, label });
+  const blurred = new Set(blur);
   const results: SceneResult[] = [];
 
   const measure = async (scene: Scene): Promise<SceneResult> => {
@@ -782,6 +738,8 @@ async function play(): Promise<TextStyleResult> {
       readProbe(image, resolution, probe).map(problem => `probe ${at}: ${problem}`)
     );
 
+    problems.push(...(scene.check?.(image, resolution) ?? []));
+
     if (scene.kept === true) problems.push(...(await keptProblems(app, image)));
 
     const draws = stats.drawCalls ?? -1;
@@ -789,7 +747,7 @@ async function play(): Promise<TextStyleResult> {
     if (scene.drawsLike !== undefined) {
       const like = results.find(result => result.name === scene.drawsLike);
 
-      if (like?.draws !== draws) problems.push(`${draws} draws, ${like?.draws} without a gradient`);
+      if (like?.draws !== draws) problems.push(`${draws} draws, ${like?.draws} of plain labels`);
     }
 
     const lit = litOf(image);
@@ -799,14 +757,14 @@ async function play(): Promise<TextStyleResult> {
     for (const entity of entities) ecs.despawn(entity);
     await step(app, 3);
 
-    return { name: scene.name, png: capture.png, lit, draws, problems };
+    return { name: scene.name, png: capture.png, lit, draws, problems, cross: blurred.has(scene) };
   };
 
   for (const scene of plain) results.push(await measure(scene));
 
   const plainPipelines = made.text;
 
-  for (const scene of plainOnly ? [] : gradient) results.push(await measure(scene));
+  for (const scene of plainOnly ? [] : [...gradient, ...blur]) results.push(await measure(scene));
 
   const warnings = app.log
     .trace()

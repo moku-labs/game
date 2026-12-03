@@ -34,6 +34,14 @@ const paintedBatcher = stage.sdfBatcher(painted);
 
 stage.draw(painted);
 
+// F286: a soft label, as a shadow is, and a soft one with a gradient.
+const soft = paintText(stage.label("d", { family: BOX_FAMILY }), undefined, 1.25);
+const softGold = paintText(stage.label("d", { family: BOX_FAMILY }), gold, 1.25);
+const softened = stage.build([soft, softGold]);
+const softBatcher = stage.sdfBatcher(softened);
+
+stage.draw(softened);
+
 afterAll(() => {
   stage.remove();
 });
@@ -125,6 +133,51 @@ describe("the SDF batch", () => {
 
   it("draws a batch with gradient labels at a still resolution, allocating nothing", () => {
     const [still] = stage.batches(painted);
+
+    if (still === undefined) throw new Error("sdf batch perf: no batch");
+
+    expect(bytesPerCall(() => stage.batchPipe.execute(still))).toBeLessThanOrEqual(
+      BUDGET.sdfDrawStill + NOISE
+    );
+  });
+
+  it("packs a soft glyph quad, with and without a gradient, and allocates nothing", () => {
+    const { float32View, uint32View } = softBatcher.attributeBuffer;
+
+    for (const text of [soft, softGold]) {
+      const [softGlyph] = stage.elements(text);
+
+      if (softGlyph === undefined) throw new Error("sdf batch perf: no glyph");
+
+      expect(float32View[softGlyph._attributeStart + 6]).toBeLessThan(0);
+      expect(
+        bytesPerCall(() =>
+          softBatcher.packAttributes(
+            softGlyph,
+            float32View,
+            uint32View,
+            softGlyph._attributeStart,
+            0
+          )
+        )
+      ).toBeLessThanOrEqual(BUDGET.sdfPackSoft + NOISE);
+    }
+  });
+
+  it("updates a moving soft label, allocating nothing", () => {
+    let x = 0;
+
+    expect(
+      bytesPerCall(() => {
+        x = (x + 1) % 100;
+        soft.groupTransform.tx = x;
+        stage.textPipe.updateRenderable(soft);
+      })
+    ).toBeLessThanOrEqual(BUDGET.sdfPackSoft + NOISE);
+  });
+
+  it("draws a batch with soft labels at a still resolution, allocating nothing", () => {
+    const [still] = stage.batches(softened);
 
     if (still === undefined) throw new Error("sdf batch perf: no batch");
 

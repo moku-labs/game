@@ -209,16 +209,16 @@ function cutGlyph(
 
 /**
  * Cuts the glyphs of a painted text at the stops of its gradient, after Pixi laid them out and before the graphics
- * context is built from them. A text without a paint, or in a font without a distance field, keeps its glyphs whole.
+ * context is built from them. A text without a gradient, or in a font without a distance field, keeps its glyphs whole.
  *
  * @param pieceOf - The pieces of the glyph textures.
  * @param instructions - The instructions of the text's graphics context.
  * @param glyphs - The glyph record of the text, measured.
  */
 function cutGlyphs(pieceOf: PieceOf, instructions: Instructions, glyphs: SdfGlyphs): void {
-  const paint = glyphs.paint;
+  const stops = glyphs.paint?.stops;
 
-  if (paint === undefined || glyphs.perScale === 0) return;
+  if (stops === undefined || glyphs.perScale === 0) return;
 
   // The glyphs laid out; the pieces pushed behind them are cut already.
   const laid = instructions.length;
@@ -227,7 +227,7 @@ function cutGlyphs(pieceOf: PieceOf, instructions: Instructions, glyphs: SdfGlyp
     const instruction = instructions[at];
 
     if (instruction?.action === "texture") {
-      cutGlyph(pieceOf, instructions, instruction.data, glyphs, paint.stops);
+      cutGlyph(pieceOf, instructions, instruction.data, glyphs, stops);
     }
   }
 }
@@ -253,7 +253,7 @@ export function createSdfTextPipe(pixi: PixiModule): BitmapTextPipeClass {
      * glyphs out here and again in the first `addRenderable`, which finds the text's update flag still set from its
      * construction: the layout made here is the text as it stands, so the flag is cleared, and a text changed later
      * sets it again (F195: the second layout was half the glyph work of every window's first draw). A painted text's
-     * paint is copied into the record here, and its glyphs are cut once the record is measured.
+     * paint is copied into the record here, and the glyphs of a gradient are cut once the record is measured.
      *
      * @param text - The text.
      * @returns The proxy.
@@ -283,7 +283,7 @@ export function createSdfTextPipe(pixi: PixiModule): BitmapTextPipeClass {
     }
 
     /**
-     * Adds a text to the instructions as Pixi does, its glyph edge measured first and a painted text whose glyphs
+     * Adds a text to the instructions as Pixi does, its glyph edge measured first and a gradient text whose glyphs
      * changed laid out and cut first.
      *
      * @param text - The text.
@@ -292,8 +292,8 @@ export function createSdfTextPipe(pixi: PixiModule): BitmapTextPipeClass {
     public override addRenderable(text: BitmapText, instructionSet: InstructionSet): void {
       const proxy = this.measure(text);
 
-      // per text added to a build: one compare. A changed painted text is laid out here, as Pixi does, and cut.
-      if (proxy !== undefined && proxy[SDF].paint !== undefined && text._didTextUpdate) {
+      // per text added to a build: one compare. A changed gradient text is laid out here, as Pixi does, and cut.
+      if (proxy?.[SDF].paint?.stops !== undefined && text._didTextUpdate) {
         text._didTextUpdate = false;
         (this as unknown as LayoutPipe)._updateContext(text, proxy);
         cutGlyphs(pieceOf, proxy.context.instructions, proxy[SDF]);

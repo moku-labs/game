@@ -260,19 +260,20 @@ export type TextGradient =
 
 /**
  * The drop shadow of a style as the plugin stores it: a copy of every glyph run in `color`, at
- * `alpha`, moved by `dx` and `dy` reference pixels.
+ * `alpha`, moved by `dx` and `dy` reference pixels. `blur` is there only above 0.
  *
  * @example
  * ```ts
  * const shadow: TextShadow = { color: 0x5b3a1e, dx: 0, dy: 4, alpha: 1 };
  * ```
  */
-export type TextShadow = { color: number; dx: number; dy: number; alpha: number };
+export type TextShadow = { color: number; dx: number; dy: number; alpha: number; blur?: number };
 
 /**
  * The glyph look of a piece of a line: what `boldStyle` lays over a style for its `<b>` runs.
  * Every field is optional; one left out comes from the style. `font` is the font the run draws
- * with, so it wins over `bold`. `shadow` is a drop shadow as on a style, `alpha` 1 when left out.
+ * with, so it wins over `bold`. `shadow` is a drop shadow as on a style, `alpha` 1 and `blur` 0 when
+ * left out.
  * `gradient` replaces the style's; a `fill` without a `gradient` draws the run flat in that fill.
  *
  * @example
@@ -293,7 +294,7 @@ export type TextRunStyle = {
   letterSpacing?: number;
   stroke?: number;
   strokeWidth?: number;
-  shadow?: { color: number; dx: number; dy: number; alpha?: number };
+  shadow?: { color: number; dx: number; dy: number; alpha?: number; blur?: number };
 };
 
 /**
@@ -350,9 +351,25 @@ export type TextStyleInput = {
   digits?: boolean;
   /**
    * A drop shadow under every glyph run, in reference px at the style size. `alpha` is 1 when
-   * left out. It never changes what `measure` answers.
+   * left out. `blur` softens its edge, the number of a CSS `text-shadow`; left out or 0 is a hard
+   * edge. A font holds a blur up to `range × size / (1.25 × its .fnt size)`, the range its
+   * `distanceRange`; above it the limit is drawn and `text: shadow blur beyond the font` is logged
+   * once per style. A font that is not loaded, or has no distance field, draws a hard shadow. A
+   * blur that is no number, below 0 or not finite is refused. A shadow never changes what `measure`
+   * answers.
+   *
+   * @example
+   * ```ts
+   * // CSS text-shadow: 0 1px 2px rgba(10, 4, 40, 0.6).
+   * defineTextStyles({
+   *   "reward.count": {
+   *     font: "ui.fonts.text", size: 22, fill: 0xffffff,
+   *     shadow: { color: 0x0a0428, dx: 0, dy: 1, alpha: 0.6, blur: 2 }
+   *   }
+   * }).map["reward.count"]?.shadow; // { color: 0x0a0428, dx: 0, dy: 1, alpha: 0.6, blur: 2 }
+   * ```
    */
-  shadow?: { color: number; dx: number; dy: number; alpha?: number };
+  shadow?: { color: number; dx: number; dy: number; alpha?: number; blur?: number };
   /**
    * The line as a multiple of `size`, like a unitless CSS `line-height`: every line of a label is
    * `lineHeight × size` reference px high, and its glyphs sit in the middle of it. An inline icon
@@ -597,10 +614,10 @@ export type ShownLayout = {
 };
 
 /**
- * The paints of one look, one object each for every copy that is drawn with it: `fill` the gradient of its glyphs. A
- * paint is there once a run of the look was drawn with it.
+ * The paints of one look, one object each for every copy that is drawn with it: `fill` the gradient of its glyphs,
+ * `shadow` the soft edge of its shadow. A paint is there once a run of the look was drawn with it.
  */
-export type LookPaints = { fill?: SdfPaint };
+export type LookPaints = { fill?: SdfPaint; shadow?: SdfPaint };
 
 /**
  * Where a draw is: the container it writes into, the Pixi module, the index of the next child, and
@@ -691,8 +708,8 @@ export type State = {
    */
   looks: Map<TextStyle, TextStyle>;
   /**
-   * The paints of the gradient looks, by look. Built by the first run drawn in a look and shared by every copy after;
-   * dropped with the looks on a hot swap, and when a font is installed.
+   * The paints of the looks with a gradient or a soft shadow, by look. Built by the first run drawn in a look and
+   * shared by every copy after; dropped with the looks on a hot swap, and when a font is installed.
    */
   paints: Map<TextStyle, LookPaints>;
   /** Style name to the feature that brought it, for the duplicate error. */

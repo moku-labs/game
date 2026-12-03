@@ -13,6 +13,7 @@ import { worldPlugin } from "../world";
 import { boldLookOf, builtInStyles, readStyle, Text } from "./components";
 import { closeCursor, createTextAdapter, installFonts } from "./display";
 import { isTextFormat } from "./format";
+import { warnBlurs } from "./paint";
 import {
   createTextFrame,
   createTextSystem,
@@ -256,10 +257,11 @@ function collectFonts(ctx: TextCtx): void {
 
 /**
  * Writes the styles of a saved styles file over the table: a known name keeps its owner, a new
- * name is added, and the bold looks are built again. Then the fonts of the new styles are read,
- * the layouts measured with the old styles are dropped, every label is marked and the generation
- * moves, so the next frame lays every label out again and the display adapter builds it again: a
- * label whose own style stood still may draw a span or a bold look that changed.
+ * name is added, and the bold looks are built again. Then the fonts of the new styles are read and
+ * the blurs of the new shadows checked against them, the layouts measured with the old styles are
+ * dropped, every label is marked and the generation moves, so the next frame lays every label out
+ * again and the display adapter builds it again: a label whose own style stood still may draw a
+ * span or a bold look that changed.
  *
  * @param ctx - Domain context of the text plugin.
  * @param styles - What `defineTextStyles` returned in the saved module.
@@ -279,6 +281,7 @@ export function replaceStyles(ctx: TextCtx, styles: TextStyles): void {
   buildLooks(ctx.state);
   collectFonts(ctx);
   installFonts(ctx);
+  warnBlurs(ctx);
 
   // Throw away what was measured with the old styles, and ask every label again.
   dropLayouts(ctx.state);

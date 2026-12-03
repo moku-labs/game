@@ -143,19 +143,22 @@ export function label(
 
 /**
  * Fills the alpha of a shadow a game wrote. Its own function, so the stored shadow carries the
- * four fields and nothing else.
+ * four fields, the blur when it is above 0, and nothing else.
  *
  * @param input - The shadow of a style, when it has one.
  * @returns The shadow to draw with, or `undefined`.
  * @example
  * ```ts
  * shadowOf({ color: 0, dx: 0, dy: 4 }); // { color: 0, dx: 0, dy: 4, alpha: 1 }
+ * shadowOf({ color: 0, dx: 0, dy: 4, blur: 2 }); // { color: 0, dx: 0, dy: 4, alpha: 1, blur: 2 }
  * ```
  */
 function shadowOf(input: TextStyleInput["shadow"]): TextShadow | undefined {
   if (input === undefined) return undefined;
 
-  return { color: input.color, dx: input.dx, dy: input.dy, alpha: input.alpha ?? 1 };
+  const { color, dx, dy, alpha = 1, blur = 0 } = input;
+
+  return blur > 0 ? { color, dx, dy, alpha, blur } : { color, dx, dy, alpha };
 }
 
 /**
@@ -318,6 +321,38 @@ function checkGradient(name: string, gradient: unknown): void {
   );
 }
 
+/** What to write instead of a bad blur. */
+const BLUR_FIX = "Use reference px of 0 or more, such as 2.";
+
+/**
+ * Tells whether a value is a blur a shadow can carry: left out, or a finite number of 0 or more. A
+ * style read back from a feature may carry anything, so the type is checked as well.
+ *
+ * @param blur - The blur of a shadow, as it was stored.
+ * @returns False for a number below 0 or not finite, and for anything else.
+ * @example
+ * ```ts
+ * isBlur(2); // true
+ * isBlur("2px"); // false
+ * ```
+ */
+function isBlur(blur: unknown): blur is number | undefined {
+  return blur === undefined || (isFiniteNumber(blur) && blur >= 0);
+}
+
+/**
+ * Refuses a blur no shadow can be drawn with.
+ *
+ * @param name - The style name, for the error.
+ * @param blur - What the game wrote, when it wrote one.
+ * @throws {Error} When it is not a finite number of 0 or more.
+ */
+function checkBlur(name: string, blur: unknown): void {
+  if (isBlur(blur)) return;
+
+  throw new Error(`[game] Text style "${name}" has shadow.blur ${String(blur)}.\n  ${BLUR_FIX}`);
+}
+
 /**
  * Builds the error of one bad `boldStyle` field.
  *
@@ -334,7 +369,7 @@ function boldStyleError(name: string, field: string, fix: string): Error {
  * Refuses a field of `boldStyle` that is not one of the eight, and a value a run cannot be drawn
  * with: a size that is not a number above 0, a spacing or an outline width that is not finite, a
  * font that is not a key, a colour that is not a number, a gradient that is none, a shadow that is
- * no shadow.
+ * no shadow, a blur that is below 0 or no finite number.
  *
  * @param name - The style name, for the error.
  * @param record - What the game wrote under `boldStyle`.
@@ -383,8 +418,16 @@ function checkRunStyle(
     throw boldStyleError(name, `.font ${String(font)}`, "Use the asset key of a font.");
   }
 
-  if (shadow !== undefined && readShadow(shadow) === undefined) {
-    throw boldStyleError(name, ".shadow", "Use { color, dx, dy, alpha? } of numbers.");
+  if (shadow === undefined) return;
+
+  const read = readShadow(shadow);
+
+  if (read === undefined) {
+    throw boldStyleError(name, ".shadow", "Use { color, dx, dy, alpha?, blur? } of numbers.");
+  }
+
+  if (!isBlur(read.blur)) {
+    throw boldStyleError(name, `.shadow.blur ${String(read.blur)}`, BLUR_FIX);
   }
 }
 
@@ -447,8 +490,9 @@ function checkIndent(name: string, textIndent: unknown): void {
 /**
  * Fills the defaults of one style and refuses a wrap that is not a width, `"box"` or `"none"`,
  * a line height that is not a number above zero, a balance that is not true or false, a bad
- * `gradient`, a bad `boldStyle` and a bad `textIndent`. The stored style carries `balance` only when
- * it balances, `gradient` and `boldStyle` only when the game gave one and `textIndent` only above 0.
+ * `gradient`, a bad `shadow.blur`, a bad `boldStyle` and a bad `textIndent`. The stored style carries
+ * `balance` only when it balances, `gradient` and `boldStyle` only when the game gave one and
+ * `textIndent` and `shadow.blur` only above 0.
  *
  * @param name - The style name, for the error.
  * @param input - What the game wrote.
@@ -456,8 +500,8 @@ function checkIndent(name: string, textIndent: unknown): void {
  * @throws {Error} When `wrap` is a number that is not greater than zero, or another word.
  * @throws {Error} When `lineHeight` is not a finite number greater than zero.
  * @throws {Error} When `balance` is neither left out nor a boolean.
- * @throws {Error} When `gradient`, `boldStyle` or `textIndent` is bad: see `checkGradient`, `runStyleOf` and
- *   `checkIndent`.
+ * @throws {Error} When `gradient`, `shadow.blur`, `boldStyle` or `textIndent` is bad: see `checkGradient`,
+ *   `checkBlur`, `runStyleOf` and `checkIndent`.
  */
 function normalizeStyle(name: string, input: TextStyleInput): TextStyle {
   // What no label can be laid out with is refused, in the order the fields are documented.
@@ -485,6 +529,7 @@ function normalizeStyle(name: string, input: TextStyleInput): TextStyle {
 
   checkIndent(name, input.textIndent);
   checkGradient(name, input.gradient);
+  checkBlur(name, input.shadow?.blur);
 
   const boldStyle = runStyleOf(name, input.boldStyle);
 
@@ -566,6 +611,7 @@ export function boldLookOf(style: TextStyle, bold: TextRunStyle): TextStyle {
  * @throws {Error} When a style names a lineHeight that is not a number above 0.
  * @throws {Error} When a style names a balance that is not true or false.
  * @throws {Error} When a style names a `gradient` that is not two or three ascending stops.
+ * @throws {Error} When a style names a `shadow.blur` that is not a finite number of 0 or more.
  * @throws {Error} When a style names a bad `boldStyle` or a `textIndent` below 0.
  * @example
  * ```ts
@@ -657,9 +703,13 @@ export function readStyle(name: string, value: object): TextStyle | undefined {
   return normalizeStyle(name, { ...input, ...pruned(optional) });
 }
 
+/** A shadow as it was stored, its blur not checked yet. */
+type ReadShadow = { color: number; dx: number; dy: number; alpha?: number; blur?: unknown };
+
 /**
  * Reads the shadow of a registered style back. One that lacks a numeric colour or offset is not
- * a shadow and is left out, so the style still draws.
+ * a shadow and is left out, so the style still draws. Its blur is handed on as it is, so a bad one
+ * is refused where the style is checked.
  *
  * @param value - The `shadow` field of a stored style.
  * @returns The shadow as a game writes it, or `undefined`.
@@ -668,16 +718,21 @@ export function readStyle(name: string, value: object): TextStyle | undefined {
  * readShadow({ color: 0, dx: 0, dy: 4, alpha: 1 }); // { color: 0, dx: 0, dy: 4, alpha: 1 }
  * ```
  */
-function readShadow(value: unknown): TextStyleInput["shadow"] {
+function readShadow(value: unknown): ReadShadow | undefined {
   if (!isRecord(value)) return undefined;
 
-  const { color, dx, dy, alpha } = value;
+  const { color, dx, dy, alpha, blur } = value;
 
   if (typeof color !== "number" || typeof dx !== "number" || typeof dy !== "number") {
     return undefined;
   }
 
-  return typeof alpha === "number" ? { color, dx, dy, alpha } : { color, dx, dy };
+  const shadow: ReadShadow = { color, dx, dy };
+
+  if (typeof alpha === "number") shadow.alpha = alpha;
+  if (blur !== undefined) shadow.blur = blur;
+
+  return shadow;
 }
 
 /**
