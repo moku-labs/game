@@ -9,11 +9,11 @@ import {
 } from "./blank-view.fixture";
 import { BUDGET, NOISE } from "./budgets";
 import { bytesPerCall } from "./fixtures";
-import { treeSteps } from "./wrapper-pool.fixture";
 
 // ---------------------------------------------------------------------------
 // Perf: a `Shape` built while it draws nothing holds one plain container of the wrapper pool (spec 26 R1.3a), on the
-// real Pixi module. What Pixi allocates by itself in a tree step is weighed alone and taken off.
+// real Pixi module. The steps a blank adds are weighed with Pixi's tree verbs left out; in a fill what Pixi allocates by itself is
+// weighed alone and taken off.
 // ---------------------------------------------------------------------------
 
 /** Calls of a window for the steps that build and drop a view: a few hundred bytes each, kept in the young space. */
@@ -23,12 +23,10 @@ const BUILD_CALLS = 20_000;
 const LABEL_BYTES = 40_000;
 
 describe("a blank view", () => {
-  // Bug: a blank's container is made new per trip instead of taken from the wrapper pool, or its reasons build a list.
+  // Bug: a blank's container is made new per trip instead of taken from the wrapper pool, its reasons build a list, or
+  // `ensureWrapper` makes a context for a closure of a path it does not take (48 B, hidden by the subtraction before).
   it("allocates nothing in the steps a blank adds to a view's life", async () => {
-    const trip = await blankSteps();
-    const tree = bytesPerCall(treeSteps());
-
-    expect(bytesPerCall(trip) - tree).toBeLessThanOrEqual(BUDGET.blankViewSteps + NOISE);
+    expect(bytesPerCall(await blankSteps())).toBeLessThanOrEqual(BUDGET.blankViewSteps + NOISE);
   });
 
   // Bug: a box built empty allocates more than the same box drawn (a container made over a pooled one, a record of

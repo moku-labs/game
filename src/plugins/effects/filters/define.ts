@@ -21,7 +21,7 @@ import type {
   UniformDeclaration,
   UniformSpec
 } from "./types";
-import { assemble, assembleQuad } from "./wgsl";
+import { assemble, assembleShared } from "./wgsl";
 
 /** The most inputs one filter reads: each is a texture the body samples. */
 const MAX_INPUTS = 4;
@@ -858,7 +858,7 @@ function cacheWithInputs(
 }
 
 /**
- * The quad text of a definition: a filter whose inputs all read the view, or a backdrop with inputs that all read back
+ * The fragment text a definition's pass and quad share: a filter whose inputs all read the view, or a backdrop with inputs that all read back
  * (its quad reads a Source in place of the canvas under the view, as `Frost`'s); none for a mix. A backdrop without
  * inputs opts into no Source: it keeps today's backdrop path, with no kept record and no warning.
  *
@@ -867,7 +867,7 @@ function cacheWithInputs(
  * @param origin - The `keptOrigin` uniform, for a body that calls `canvasPixel`.
  * @param inputs - The read inputs.
  * @param backdrop - Whether the filter reads what was drawn under its view.
- * @returns The quad text, or `undefined`.
+ * @returns The shared text, or `undefined`.
  */
 function quadSourceOf(
   uniforms: readonly UniformSpec[],
@@ -881,7 +881,7 @@ function quadSourceOf(
   if (backdrop && inputs.length === 0) return undefined;
   if (!inputs.every(input => input.from === from)) return undefined;
 
-  return assembleQuad(uniforms, wgsl, origin, inputs, backdrop);
+  return assembleShared(uniforms, wgsl, origin, inputs, backdrop);
 }
 
 /**
@@ -955,13 +955,15 @@ export function defineFilter<
   // Assemble the frozen definition: both shaders with the engine's header, and what the renderer's cache may keep.
   const origin = callsCanvasPixel(spec.wgsl, spec.glsl) ? KEPT_ORIGIN : undefined;
   const cache = cacheWithInputs(cacheOf(spec.wgsl, spec.glsl, spec.cache, backdrop), inputs);
+  // A body that runs on a mesh too has one fragment text for both: the GPU compiles it once (F258). A mesh binds the
+  // held results of inputs drawn from the view; a backdrop's, those of inputs drawn from a Source the renderer took
+  // under the window (F126 stage 5), so its inputs all start from back.
+  const shared = quadSourceOf(uniforms, spec.wgsl, origin, inputs, backdrop);
   const filter: FilterDefinition = Object.freeze({
     id,
-    source: assemble(uniforms, inputs, spec.wgsl, origin, backdrop),
+    source: shared ?? assemble(uniforms, inputs, spec.wgsl, origin, backdrop),
     glsl: assembleGlsl(uniforms, inputs, spec.glsl, origin, backdrop),
-    // A mesh binds the held results of inputs drawn from the view; a backdrop's, those of inputs drawn from a Source
-    // the renderer took under the window (F126 stage 5), so its inputs all start from back.
-    quadSource: quadSourceOf(uniforms, spec.wgsl, origin, inputs, backdrop),
+    quadSource: shared,
     uniforms,
     passes,
     padding,

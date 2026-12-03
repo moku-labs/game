@@ -20,7 +20,7 @@
  * probe is drawn while world builds a scene or a warm window, nor in the scene's first frame.
  */
 
-import { filterGlobals, quadShader, unitQuad } from "../quad";
+import { filterGlobals, quadMesh, quadShader, unitQuad } from "../quad";
 import { destroyWhole } from "../sources";
 import type { FilterSlotQuad, PixiContainer, PixiFilter, PixiModule, PixiSprite } from "../types";
 import { buildRuns, sceneBuildRuns } from "./build";
@@ -209,9 +209,9 @@ function buildObjects(pixi: PixiModule): WarmObjects {
  * @param pixi - The module that draws.
  * @returns The mesh, its geometry and the uniforms its probes bind.
  */
-function quadMesh(pixi: PixiModule): WarmMesh {
+function warmMesh(pixi: PixiModule): WarmMesh {
   const geometry = unitQuad(pixi);
-  const mesh = new pixi.Mesh({ geometry });
+  const mesh = quadMesh(pixi, geometry);
 
   mesh.label = "renderer.warm.quad";
   mesh.scale.set(PROBE_SIZE);
@@ -554,7 +554,7 @@ function filterOf(subject: Exclude<WarmSubject, string>): PixiFilter {
  * @returns The mesh.
  */
 function quadNode(pixi: PixiModule, objects: WarmObjects, subject: WarmQuad): PixiContainer {
-  const probe = objects.quad ?? quadMesh(pixi);
+  const probe = objects.quad ?? warmMesh(pixi);
 
   objects.quad = probe;
   probe.shader = quadShader(pixi, subject.quad, probe.gfu, pixi.Texture.WHITE.source);

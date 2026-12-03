@@ -3410,7 +3410,7 @@ export function createReconciler(
         entering.list[held] = entity;
         held += 1;
       } else {
-        playEnter(element, time.delta);
+        playEnter(element, time);
       }
     }
 
@@ -3423,9 +3423,10 @@ export function createReconciler(
    * scrolled in is not new: it plays no `enter` hook, only its loop starts.
    *
    * @param element - The element the `Box` was attached to.
-   * @param deltaMs - The game time of the frame it enters in.
+   * @param time - The time of the frame it enters in, whole: a fractional delta passed on is boxed (16 B) where V8 does
+   *   not inline the call.
    */
-  function playEnter(element: Element, deltaMs: number): void {
+  function playEnter(element: Element, time: Readonly<Time>): void {
     if (element.entered) return;
 
     element.entered = true;
@@ -3437,6 +3438,8 @@ export function createReconciler(
     } else {
       // The level of an overlay follows its enter motion: the hook's tracks are measured as it plays.
       const span = createSpan();
+      // Read before the hook runs, which is the game's code.
+      const deltaMs = time.delta;
 
       modules.layout.enter(element, span);
       enterOverlay(ctx, state, modules.layout, { element, span, deltaMs });

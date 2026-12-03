@@ -8,7 +8,15 @@
  * The filter's uniform group is the instance's own, read by the mesh as it stands. A filter that reads inputs binds the
  * record's held stage 2 results under the names its quad gives (F126 stage 4).
  */
-import { filterGlobals, NAMES_PER_INPUT, quadShader, ROOT_TARGET, unitQuad, VECTOR } from "../quad";
+import {
+  filterGlobals,
+  NAMES_PER_INPUT,
+  quadMesh,
+  quadShader,
+  ROOT_TARGET,
+  unitQuad,
+  VECTOR
+} from "../quad";
 import type {
   FilterSlot,
   FilterSlotQuad,
@@ -89,7 +97,7 @@ function meshOf(
   record: KeptRecord,
   shader: PixiShader
 ): KeptShade["mesh"] {
-  const mesh = new pixi.Mesh({ geometry: geometryOf(kctx.state, pixi), shader });
+  const mesh = quadMesh(pixi, geometryOf(kctx.state, pixi), shader);
 
   mesh.label = `kept:${labelOf(record.top)}`;
 

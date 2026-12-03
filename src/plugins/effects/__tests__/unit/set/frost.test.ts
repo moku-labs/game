@@ -54,7 +54,7 @@ describe("Frost", () => {
     ]);
     expect(headsOf(FROST_WGSL)).toBe(1);
     expect(Frost.filter.quadSource).toContain(
-      "@group(3) @binding(3) var uBackTexture: texture_2d<f32>;"
+      "@group(0) @binding(3) var uBackTexture: texture_2d<f32>;"
     );
   });
 

@@ -8,7 +8,7 @@ import type { FilterSlot, FilterSlotInputs, FilterSlotQuad, FilterSlotQuadTextur
 
 /**
  * The stages of a quad program, shaped as `effects` assembles them: Pixi reads the groups out of this text. Each input
- * gets its texture and sampler at group 3 after `fu`, as `assembleQuad` binds them.
+ * gets its texture and sampler at group 1 after `fu`, as `assembleShared` binds them.
  *
  * @param inputs - The names of the filter's inputs, in declaration order.
  * @returns The text.
@@ -17,8 +17,8 @@ function quadWgsl(inputs: readonly string[]): string {
   const bindings = inputs
     .map(
       (input, index) =>
-        `@group(3) @binding(${1 + 2 * index}) var ${input}Texture: texture_2d<f32>;\n` +
-        `@group(3) @binding(${2 + 2 * index}) var ${input}Sampler: sampler;\n`
+        `@group(1) @binding(${1 + 2 * index}) var ${input}Texture: texture_2d<f32>;\n` +
+        `@group(1) @binding(${2 + 2 * index}) var ${input}Sampler: sampler;\n`
     )
     .join("");
 
@@ -38,12 +38,12 @@ struct GlobalUniforms {
 };
 struct LocalUniforms { uTransformMatrix: mat3x3<f32>, uColor: vec4<f32>, uRound: f32 };
 struct FilterUniforms { amount: f32 };
-@group(0) @binding(0) var<uniform> globalUniforms: GlobalUniforms;
-@group(1) @binding(0) var<uniform> localUniforms: LocalUniforms;
-@group(2) @binding(0) var<uniform> gfu: GlobalFilterUniforms;
-@group(2) @binding(1) var uTexture: texture_2d<f32>;
-@group(2) @binding(2) var uSampler: sampler;
-@group(3) @binding(0) var<uniform> fu: FilterUniforms;
+@group(2) @binding(0) var<uniform> globalUniforms: GlobalUniforms;
+@group(3) @binding(0) var<uniform> localUniforms: LocalUniforms;
+@group(0) @binding(0) var<uniform> gfu: GlobalFilterUniforms;
+@group(0) @binding(1) var uTexture: texture_2d<f32>;
+@group(0) @binding(2) var uSampler: sampler;
+@group(1) @binding(0) var<uniform> fu: FilterUniforms;
 ${bindings}struct VSOutput { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32> };
 @vertex fn mainVertex(@location(0) aPosition: vec2<f32>, @location(1) aUV: vec2<f32>) -> VSOutput {
   return VSOutput(vec4<f32>(aPosition, 0.0, 1.0), aUV);
@@ -87,7 +87,7 @@ export function quadOfFilter(name?: string): FilterSlotQuad {
 
 /**
  * The quad of a filter instance that reads inputs, as `effects` hands one for a `Bloom`: the program binds each input's
- * texture and sampler at group 3, and the quad names them, texture then sampler.
+ * texture and sampler at group 1, and the quad names them, texture then sampler.
  *
  * @param inputs - The names of the filter's inputs.
  * @param fu - The instance's numbers; a group of one `amount` when left out.
@@ -168,15 +168,15 @@ export function chainSlot(
 
 /**
  * The stages of a backdrop's quad program, as `effects` assembles them for a Source (F126 stage 5): each input from
- * back at group 3 after `fu`, then the back texture and its own sampler.
+ * back at group 1 after `fu`, then the back's own sampler, its texture in group 0.
  *
  * @param inputs - The names of the filter's inputs, every one from back.
  * @returns The text.
  */
 function backQuadWgsl(inputs: readonly string[]): string {
   const back =
-    `@group(3) @binding(${1 + 2 * inputs.length}) var uBackTexture: texture_2d<f32>;\n` +
-    `@group(3) @binding(${2 + 2 * inputs.length}) var uBackSampler: sampler;\n`;
+    "@group(0) @binding(3) var uBackTexture: texture_2d<f32>;\n" +
+    `@group(1) @binding(${1 + 2 * inputs.length}) var uBackSampler: sampler;\n`;
 
   return quadWgsl(inputs)
     .replace(
