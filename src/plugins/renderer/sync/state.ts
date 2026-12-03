@@ -128,6 +128,8 @@ function createWarmState(): WarmState {
     expected: 0,
     generation: 0,
     building: false,
+    open: false,
+    heldFrames: 0,
     late: emptySet()
   };
 }

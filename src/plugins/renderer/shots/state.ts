@@ -35,6 +35,7 @@ export function createShotsState(): ShotsState {
     wanted: emptyKeys(),
     taken: emptyShots(),
     pipes: undefined,
+    due: false,
     off: undefined,
     warned: false
   };
@@ -80,6 +81,7 @@ export function forgetShots(state: ShotsState): void {
   state.wanted.length = 0;
   state.taken.clear();
   state.pipes = undefined;
+  state.due = false;
 }
 
 /**

@@ -93,6 +93,8 @@ export type ShotsState = {
   taken: Map<string, PixiRenderTexture>;
   /** The pipelines of the live device; `undefined` until they compiled, and after a loss. */
   pipes: ShotPipes | undefined;
+  /** The compile waits for the first screen (F281): the next drawn frame with no hold starts it. */
+  due: boolean;
   /** Removes the texture provider; `undefined` until `start` provided it. */
   off: (() => void) | undefined;
   /** A failed compile was logged: the next stays quiet. */
@@ -148,11 +150,11 @@ export type ShotsApi = {
  * What the plugin root and the frame drive. Not public.
  */
 export type ShotsInternal = {
-  /** From `host.onReady` and a rebuilt `host.onRestore`: provides the textures once, compiles the pipelines. */
+  /** From `host.onReady` and a rebuilt `host.onRestore`: provides the textures once, compiles the pipelines, after the first screen. */
   start(): void;
   /**
-   * Right after the stage render, in the same task, while the canvas texture is valid. One length read with nothing
-   * wanted; with keys wanted it empties them, and when `drawn` takes the shot and asks for one more frame.
+   * Right after the stage render, in the same task, while the canvas texture is valid. Two reads with nothing due and nothing
+   * wanted; starts a due compile after the first screen's frame (F281); with keys wanted it empties them, and when `drawn` takes the shot and asks for one more frame.
    *
    * @param drawn - False for a frame of the heat map or one Pixi did not render: it takes nothing.
    */
@@ -168,5 +170,5 @@ export type ShotsDeps = {
   host: HostModule;
   viewport: ViewportModule;
   demand: DemandModule;
-  sync: Pick<SyncModule, "textures">;
+  sync: Pick<SyncModule, "textures" | "holding">;
 };
