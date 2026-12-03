@@ -192,7 +192,7 @@ A dev build keeps the last 120 frames of world changes, about 2 s at 60 fps. A p
 | `moku-game build --debug=read` (rare: a read-only build) | define `"false"` | define `"true"` + global | define `"false"` + global | `"debug-<stamp>"` |
 | a library test, `createHeadless` | undefined unless stubbed | undefined unless stubbed | undefined unless stubbed | undefined |
 
-`__MOKU_GAME_ENGINE__` is set on the dev page and on a debug page, `__MOKU_GAME_EDITOR__` on a debug page only (`--editor`, default `127.0.0.1:47600`), `__MOKU_GAME_APP__` on a debug page of a game with a native section; a release page sets none of them. `moku-game dev` defines the three flags `true` in the bunfig of the dev page, `define = { "__MOKU_GAME_DEV__" = "true", "__MOKU_GAME_AGENT__" = "true", "__MOKU_GAME_CONTROL__" = "true" }`, and its `.moku/dev.ts`, imported right after the startup mark of `.moku/main.ts`, sets the globals for code that reads `globalThis`, DEV last:
+`__MOKU_GAME_ENGINE__` is set on the dev page and on a debug page, `__MOKU_GAME_EDITOR__` on a debug page only (`--editor`, default `127.0.0.1:47600`), `__MOKU_GAME_LINK_KEY__` on a debug page built with `--editor` (a secret, [shell.md](shell.md#debug-build)), `__MOKU_GAME_APP__` on a debug page of a game with a native section; a release page sets none of them. `moku-game dev` defines the three flags `true` in the bunfig of the dev page, `define = { "__MOKU_GAME_DEV__" = "true", "__MOKU_GAME_AGENT__" = "true", "__MOKU_GAME_CONTROL__" = "true" }`, and its `.moku/dev.ts`, imported right after the startup mark of `.moku/main.ts`, sets the globals for code that reads `globalThis`, DEV last:
 
 ```ts
 // Written by moku-game dev. Do not edit.

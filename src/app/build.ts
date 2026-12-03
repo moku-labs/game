@@ -41,6 +41,7 @@ import {
   pageHtml,
   scriptMark
 } from "./generate";
+import { makeLinkKey } from "./link-key";
 import { DEV_MANIFEST, devModulesOf, hotPluginOf, loadGame } from "./serve";
 import type { ResolvedGameConfig } from "./types";
 
@@ -76,8 +77,8 @@ export type BuildRun = {
 };
 
 /**
- * What a debug page is built with: its profile, its build id, the engine id, the editor address
- * and the app id (`undefined` for a game with no native identifier).
+ * What a debug page is built with: its profile, its build id, the engine id, the editor address,
+ * the app id (`undefined` for a game with no native identifier) and the link key, when it has one.
  */
 type DebugPage = {
   level: DebugLevel;
@@ -85,6 +86,7 @@ type DebugPage = {
   engine: string;
   editor: string;
   app: string | undefined;
+  linkKey?: string | undefined;
 };
 
 /** The address the page agent of a debug page dials without `--editor`. */
@@ -448,7 +450,8 @@ function pageFiles(
     build: page.build,
     control: page.level === "full",
     engine: page.engine,
-    app: page.app
+    app: page.app,
+    linkKey: page.linkKey
   };
 
   return {
@@ -811,10 +814,35 @@ function debugWarning(
 }
 
 /**
+ * The link key of a debug build, when it gets one: only under an explicit `--editor`, and never for
+ * a test app, which is store-signed. A key that could not be kept is a warning, not a failure.
+ *
+ * @param run - The flags of the run.
+ * @param testApp - Whether the page is a test app's (`MOKU_NATIVE_PROFILE=dev`).
+ * @param deps - The home folder, the clock and the console.
+ * @returns The key the page carries, or `undefined`.
+ */
+function linkKeyOf(run: BuildRun, testApp: boolean, deps: CliDeps): string | undefined {
+  const carriesKey = run.debug !== undefined && run.editor !== undefined && !testApp;
+
+  if (!carriesKey) return undefined;
+
+  const linkKey = makeLinkKey(deps.home, deps.now());
+
+  if (linkKey === undefined) {
+    deps.ui.warn(
+      "build: no link key, ~/.moku/link-keys cannot be written. The phone will ask for the code."
+    );
+  }
+
+  return linkKey;
+}
+
+/**
  * Builds the page of a game: packs the assets, replaces the output folder with the bundled page,
  * refuses a release page that carries the editor's agent, and copies the pack beside it. A debug
- * run first checks that the game resolves the editor's agent and fingerprints the engine, and
- * prints one warning before the size line.
+ * run first checks that the game resolves the editor's agent and fingerprints the engine, makes the
+ * link key under `--editor`, and prints one warning before the size line.
  *
  * @param run - The flags of the run.
  * @param deps - The process seams: the asset scanner, the resolver, the clock, the environment and
@@ -841,9 +869,12 @@ export async function runBuild(run: BuildRun, deps: CliDeps): Promise<number> {
 
   rmSync(run.out, { recursive: true, force: true });
 
+  const linkKey = debug === undefined ? undefined : linkKeyOf(run, debug.testApp, deps);
+  const page = debug === undefined ? undefined : { ...debug.page, linkKey };
+
   // The page bundles in the game folder, as the dev child serves from it: a `--serve-plugin` such
   // as the tree recipe resolves the game's packages from the working directory.
-  await inFolder(run.root, () => bundlePage(run, settings, debug?.page));
+  await inFolder(run.root, () => bundlePage(run, settings, page));
   relinkIcons(run, settings);
 
   if (debug === undefined) refuseAgent(run.out);
@@ -856,6 +887,12 @@ export async function runBuild(run: BuildRun, deps: CliDeps): Promise<number> {
     .reduce((sum, size) => sum + size, 0);
 
   if (debug !== undefined) deps.ui.warn(debugWarning(run, debug));
+
+  if (linkKey !== undefined) {
+    deps.ui.info(
+      "build: the page carries a link key for the editor of this computer, good for 14 days. Keep the build to yourself."
+    );
+  }
 
   deps.ui.info(
     `built "${run.out}": ${files.length} files, ${Math.round(bytes / BYTES_PER_KB)} KB.`
