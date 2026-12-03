@@ -144,9 +144,11 @@ it. So `fx.start(ready(...))`, an ask left by Back, or the second of two asks of
 nothing, and the next window's wait does not end at once on a stale event (on the A26 it cost every
 cold window two frames and the dim of its first wait).
 
-**The rest on a `ready` holds its bundles (F190).** A bundle `ready` answered `false` for is rested
-on (`state.readyWaiting`): neither the budget nor the `release: "leave"` release takes it until a
-`ready` finds it there. Without the hold the rest node the transit node goes to released it on its
+**The rest on a `ready` holds its bundles (F190).** Every bundle of a list `ready` answered `false`
+for is rested on (`state.readyWaiting`), also the ones that are there already (F282): neither the budget
+nor the `release: "leave"` release takes one until a `ready` that names it answers `true`. Letting go of
+the ones that are there made two bundles of one list swap forever: each ask found the other gone. A held list that
+does not fit the budget goes over it, with the warning, and is trimmed once the hold ends. Without the hold the rest node the transit node goes to released it on its
 own arrival (its `flow:rest` marks the release, its `load` stage runs it), the bundle a scene of the
 next node names but no mounted scene names yet; the transit node asked again, found it gone, and the
 two nodes cycled forever: a fetch-and-free loop in a browser, a microtask loop that hung headless
