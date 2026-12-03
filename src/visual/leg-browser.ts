@@ -610,9 +610,9 @@ async function browserTest(
     return there === undefined ? result : withPixels(result, there);
   });
 
-  return failed === undefined
-    ? { name: headless.name, checkpoints }
-    : { name: headless.name, checkpoints, error: failed };
+  const result = { ...headless, checkpoints };
+
+  return failed === undefined ? result : { ...result, error: failed };
 }
 
 /**

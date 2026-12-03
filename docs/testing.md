@@ -93,11 +93,11 @@ The factory takes the seams of one app: `player`, `session`, `seed` and `clock`,
 
 | Export | Signature | Purpose |
 |---|---|---|
-| `defineVisualTest` | `(name: string, test: { start: VisualStart; steps: readonly VisualStep[]; webgl?: boolean }) => VisualTest` | A visual test as frozen data: where it starts, its steps, and whether it also runs in the WebGL leg |
+| `defineVisualTest` | `(name: string, test: { start: VisualStart; steps: readonly VisualStep[]; webgl?: boolean; allowErrors?: readonly AllowedError[] }) => VisualTest` | A visual test as frozen data: where it starts, its steps, whether it also runs in the WebGL leg, and the log errors it may log |
 | `runVisualTests` | `(setup: VisualSetup, tests: readonly VisualTest[], options?: VisualOptions) => Promise<VisualReport>` | Plays the tests and compares every checkpoint with its baseline files |
-| `parseVisualArgv` | `(argv: readonly string[]) => { update?; pixels?; packed?; verifyFrames?; only?; dir?; renderer? }` | Reads `--update`, `--no-pixels`, `--pixels`, `--webgl`, `--packed`, `--no-verify-frames`, `--only <name>` and `--dir <path>` from a command line. `--pixels` runs the pixel leg off a Mac too; the last of `--pixels` and `--no-pixels` wins. `--webgl` runs only the tests with `webgl: true`, on the page with `?renderer=webgl`: such a test writes its picture to `screen.webgl.webp` and shares `state.json` and `describe.json` with the WebGPU leg |
+| `parseVisualArgv` | `(argv: readonly string[]) => { update?; pixels?; packed?; verifyFrames?; logErrors?; only?; dir?; renderer? }` | Reads `--update`, `--no-pixels`, `--pixels`, `--webgl`, `--packed`, `--no-verify-frames`, `--no-log-errors`, `--only <name>` and `--dir <path>` from a command line. `--pixels` runs the pixel leg off a Mac too; the last of `--pixels` and `--no-pixels` wins. `--webgl` runs only the tests with `webgl: true`, on the page with `?renderer=webgl`: such a test writes its picture to `screen.webgl.webp` and shares `state.json` and `describe.json` with the WebGPU leg |
 
-The types `VisualTest`, `VisualStart`, `VisualStep`, `VisualSetup`, `VisualApp`, `VisualPage`, `VisualOptions`, `VisualRenderer`, `VisualTolerance`, `VisualReport`, `VisualTestResult` and `CheckpointResult` come from the same entry.
+The types `VisualTest`, `AllowedError`, `LoggedError`, `VisualStart`, `VisualStep`, `VisualSetup`, `VisualApp`, `VisualPage`, `VisualOptions`, `VisualRenderer`, `VisualTolerance`, `VisualReport`, `VisualTestResult` and `CheckpointResult` come from the same entry.
 
 A visual test is data: where the game starts, then steps. A step is a `/control` command by its short name (`answer`, `tap`, `drag`, `key`, `fill`, `walk`, `restore`, `step`, `pause`, `resume`, `reducedMotion`) with that command's input, or a checkpoint. A checkpoint lands every motion (`anim.finishAll()`) before its snapshot. `{ checkpoint: "name", finish: false }` does not: the snapshot shows the motions where the same frames left them in both legs, so a hint that fades out at the end of its animation is still on it.
 
@@ -131,6 +131,31 @@ export default { app: { app: () => game.screen({ manifest, io }).app }, tests: [
 ```
 
 A checkpoint settles the motions (unless it says `finish: false`) and saves three baseline files next to the test: `<dir>/<test>/<checkpoint>/state.json`, `describe.json` and `screen.webp`. A missing file is written; `--update` rewrites them; any other file is compared. The headless leg plays every test in plain Bun and compares `state.json` and `describe.json` exactly, so it runs in `bun run test`. The pixel leg plays the same steps on the dev page in Chrome with WebGPU, or with WebGL under `--webgl`, on a Mac only, and compares `screen.webp` with a tolerance; a pixel difference with the same state and describe is reported as a rendering regression. The pixel leg also turns on `renderer.sync.debug.verifyFrames` through the door `game.debug`: every frame the renderer skips (`renderer.onDemand`) is compared with the same frame drawn live, and the first `renderer:missed-frame`, `renderer:missed-mark` or `renderer:stale-picture` the page logs fails the step it happened in, as does the first `effects:broken`, `renderer:warm-failed` or `renderer: pixel read failed` (one logged while the page loaded fails the start); `--no-verify-frames` leaves the check off. `--packed` runs the pixel leg on `dist/assets` from `moku-game pack` and compares it with the baselines of the sources; it never writes one. Build the pack first: `moku-game pack && moku-game visual --packed`. A packed run refuses `--update`, `--url` and `--no-pixels`, a missing baseline fails the test, and a difference goes to `screen.packed.actual.webp`. The page is the contract: a dev build that sets `globalThis.game` to the app and `globalThis.doors` to `{ read, watch, sources, run, commands }`. No CI job runs pixels.
+
+#### The log
+
+A test fails on an error-level log entry (`log.error`) of the headless leg, from the fresh app to its stop. A warning does not fail it. The errors do not end the test: the checkpoints after them are compared as always, and the messages come after the lines of the test. Equal entries of one place are one line with a count. The run goes red also with `--update`, which writes the files as before. The page's own log is not read by this check.
+
+```
+[game] Visual test "visitors-strip-staff-ready" logged 2 errors.
+  step 4 (answer): anim:target-missing {"projection":"board.items","key":"c300"}
+  step 4 (answer): anim:target-missing {"projection":"board.items","key":"c301"}
+  Fix the cause, or list the error in allowErrors of the test.
+```
+
+`allowErrors` lists the errors a test may log, each with its `why`. `data` matches a part of the entry's data, deep, as `log.expect().toHaveEvent` does; without it every entry of the event is allowed. An empty `event` or `why` is refused. An entry the test never logged fails it too, so the list shrinks when the cause is gone; a test that ended early on a step is not asked.
+
+```ts
+export const strip = defineVisualTest("visitors-strip-staff-ready", {
+  start: { player: fixtures.ready, checkpoint: "home" },
+  steps: [{ answer: { intent: "staff" } }, { checkpoint: "ready" }],
+  allowErrors: [
+    { event: "anim:target-missing", data: { key: "c300" }, why: "the strip is rebuilt while the card flies" }
+  ]
+});
+```
+
+`VisualTestResult.log` holds `{ errors, unused }` when one of them is not empty. `--no-log-errors` (`logErrors: false`) prints the same messages and fails nothing.
 
 #### Pixels
 

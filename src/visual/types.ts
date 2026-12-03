@@ -71,8 +71,29 @@ export type VisualStep =
   | { [K in StepCommand]: { [P in K]: InputOf<Catalogue[K]["input"]> } }[StepCommand];
 
 /**
- * A visual test as `defineVisualTest` answers it: its name, where it starts, its steps, and
- * `webgl`, true when it also runs in the WebGL leg. Frozen data; nothing runs at definition.
+ * A log error a visual test may log without failing: the event, the part of its `data` that has to match (as
+ * `log.expect().toHaveEvent` matches; left out, every entry of the event is allowed) and why it is allowed. An entry
+ * the test never logged fails it.
+ *
+ * @example
+ * ```ts
+ * // The staff card leaves the board in the frame its flight starts.
+ * const allowed: AllowedError = {
+ *   event: "anim:target-missing",
+ *   data: { key: "c300" },
+ *   why: "the strip is rebuilt while the card flies"
+ * };
+ * ```
+ */
+export type AllowedError = {
+  event: string;
+  data?: Readonly<Record<string, Json>>;
+  why: string;
+};
+
+/**
+ * A visual test as `defineVisualTest` answers it: its name, where it starts, its steps, `webgl`, true when it also
+ * runs in the WebGL leg, and `allowErrors` when it was given. Frozen data; nothing runs at definition.
  *
  * @example
  * ```ts
@@ -90,6 +111,7 @@ export type VisualTest = {
   readonly start: Readonly<VisualStart>;
   readonly steps: readonly VisualStep[];
   readonly webgl: boolean;
+  readonly allowErrors?: readonly AllowedError[];
 };
 
 /**
@@ -185,6 +207,8 @@ export type VisualRenderer = "webgpu" | "webgl";
  * const webgl: VisualOptions = { renderer: "webgl" };
  * // The same as `bun tests/visual/run.ts --no-verify-frames`: skipped frames are not checked.
  * const unchecked: VisualOptions = { verifyFrames: false };
+ * // The same as `bun tests/visual/run.ts --no-log-errors`: logged errors are printed and fail nothing.
+ * const printed: VisualOptions = { logErrors: false };
  * ```
  */
 export type VisualOptions = {
@@ -213,6 +237,11 @@ export type VisualOptions = {
    * logged while the page loaded; `true` by default, `false` with `--no-verify-frames`.
    */
   verifyFrames?: boolean;
+  /**
+   * A test fails on an error-level log entry of the headless leg that its `allowErrors` does not list, and on an entry
+   * of `allowErrors` it never logged; `true` by default. `false` (`--no-log-errors`) prints them and fails nothing.
+   */
+  logErrors?: boolean;
   renderer?: VisualRenderer;
   only?: readonly string[];
   settleFrames?: number;
@@ -255,7 +284,34 @@ export type CheckpointResult = {
 };
 
 /**
- * The outcome of one visual test: every checkpoint it reached, and the error that ended it early.
+ * An error-level log entry of a visual test: where in the test it was logged (`"the start"`, `"step 4 (answer)"` or
+ * `"the stop"`), its event, its data as plain JSON without the `Error`, the message of that `Error`, and how many equal
+ * entries were logged there.
+ *
+ * @example
+ * ```ts
+ * // A world system that threw in each of the 600 frames of a settle.
+ * const logged: LoggedError = {
+ *   where: "step 1 (walk)",
+ *   event: "world:system-failed",
+ *   data: { system: "puzzles.cometFlights", phase: "tick" },
+ *   message: "boom",
+ *   count: 600
+ * };
+ * ```
+ */
+export type LoggedError = {
+  where: string;
+  event: string;
+  data?: unknown;
+  message?: string;
+  count: number;
+};
+
+/**
+ * The outcome of one visual test: every checkpoint it reached, the error that ended it early, and `log`, present only
+ * when the test logged an error it does not allow or never logged one it allows. A test that ended early has no
+ * `unused` of its own: the steps left out could have logged them.
  *
  * @example
  * ```ts
@@ -269,11 +325,12 @@ export type VisualTestResult = {
   name: string;
   checkpoints: readonly CheckpointResult[];
   error?: string;
+  log?: { errors: readonly LoggedError[]; unused: readonly AllowedError[] };
 };
 
 /**
- * What `runVisualTests` answers: `ok` is true when no test failed and no outcome is
- * `"different"`.
+ * What `runVisualTests` answers: `ok` is true when no test failed, no outcome is `"different"` and, unless `logErrors`
+ * is false, no test has a `log`.
  *
  * @example
  * ```ts
@@ -290,6 +347,7 @@ export type VisualRun = {
   pixels: boolean;
   packed: boolean;
   verifyFrames: boolean;
+  logErrors: boolean;
   renderer: VisualRenderer;
   only?: readonly string[];
   settleFrames: number;
@@ -303,6 +361,7 @@ export type VisualFlags = {
   pixels?: boolean;
   packed?: boolean;
   verifyFrames?: boolean;
+  logErrors?: boolean;
   renderer?: VisualRenderer;
   only?: readonly string[];
 };

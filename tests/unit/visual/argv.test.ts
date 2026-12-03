@@ -46,6 +46,7 @@ describe("parseVisualArgv", () => {
   it("reads --pixels as the pixel leg forced on; the last of --pixels and --no-pixels wins", () => {
     expect(parseVisualArgv(["--pixels"])).toEqual({ pixels: true });
     expect(parseVisualArgv(["--no-verify-frames"])).toEqual({ verifyFrames: false });
+    expect(parseVisualArgv(["--no-log-errors"])).toEqual({ logErrors: false });
     expect(parseVisualArgv(["--pixels", "--no-pixels"])).toEqual({ pixels: false });
     expect(parseVisualArgv(["--no-pixels", "--pixels"])).toEqual({ pixels: true });
   });
@@ -81,6 +82,7 @@ describe("resolveVisualOptions", () => {
       pixels: false,
       packed: false,
       verifyFrames: true,
+      logErrors: true,
       renderer: "webgpu",
       settleFrames: 600,
       tolerance: { ratio: 0.001, threshold: 24 }
@@ -131,6 +133,7 @@ describe("resolveVisualOptions", () => {
       pixels: true,
       packed: false,
       verifyFrames: true,
+      logErrors: true,
       only: ["reward-popup"],
       dir: "baselines",
       renderer: "webgpu",
@@ -150,6 +153,14 @@ describe("resolveVisualOptions", () => {
       resolveVisualOptions(withPage, { argv: ["--no-verify-frames"], verifyFrames: true })
         .verifyFrames
     ).toBe(true);
+  });
+
+  it("counts the logged errors unless --no-log-errors or the option says no", () => {
+    const argv = ["--no-log-errors"];
+
+    expect(resolveVisualOptions(withPage, { argv }).logErrors).toBe(false);
+    expect(resolveVisualOptions(withPage, { argv: [], logErrors: false }).logErrors).toBe(false);
+    expect(resolveVisualOptions(withPage, { argv, logErrors: true }).logErrors).toBe(true);
   });
 
   it("takes the WebGL leg from --webgl or from the renderer option", () => {

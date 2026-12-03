@@ -1,9 +1,9 @@
 /**
- * @file visual — `defineVisualTest`: a name, where the test starts, its steps and whether it runs
- * in the WebGL leg, checked and frozen. Nothing runs at definition.
+ * @file visual — `defineVisualTest`: a name, where the test starts, its steps, whether it runs in
+ * the WebGL leg and the errors it may log, checked and frozen. Nothing runs at definition.
  */
 import { stepEntry } from "./steps";
-import type { VisualStart, VisualStep, VisualTest } from "./types";
+import type { AllowedError, VisualStart, VisualStep, VisualTest } from "./types";
 
 /** A file name: lowercase letters and digits, words joined by single dashes. */
 const fileName = /^[\da-z]+(?:-[\da-z]+)*$/u;
@@ -67,16 +67,57 @@ function checkSteps(test: string, steps: readonly VisualStep[]): void {
 }
 
 /**
+ * Tells whether a value is missing or an empty text.
+ *
+ * @param text - What a descriptor holds where a text belongs.
+ * @returns True for anything but a text with a character in it.
+ * @example
+ * ```ts
+ * isEmpty("  "); // true
+ * ```
+ */
+function isEmpty(text: unknown): boolean {
+  return typeof text !== "string" || text.trim() === "";
+}
+
+/**
+ * Checks the errors a test may log: each names its event and says why it is allowed.
+ *
+ * @param test - The test name.
+ * @param allowed - The entries of `allowErrors`.
+ * @throws {Error} When the `event` or the `why` of an entry is empty.
+ */
+function checkAllowErrors(test: string, allowed: readonly AllowedError[]): void {
+  for (const [index, entry] of allowed.entries()) {
+    const at = `[game] Visual test "${test}", allowErrors entry ${index + 1}`;
+
+    if (isEmpty(entry.event)) {
+      throw new Error(`${at} has an empty event.\n  Name the event of the log entry.`);
+    }
+
+    if (isEmpty(entry.why)) {
+      throw new Error(`${at} has an empty why.\n  Say why the test may log this error.`);
+    }
+  }
+}
+
+/**
  * Checks a visual test: its name and its checkpoint names are file names, no checkpoint name is
- * used twice, and every step is one step command. `defineVisualTest` checks at definition, and
- * the runner checks again, so a descriptor written by hand cannot reach outside its folder.
+ * used twice, every step is one step command, and every allowed error has an event and a why.
+ * `defineVisualTest` checks at definition, and the runner checks again, so a descriptor written by
+ * hand cannot reach outside its folder.
  *
  * @param name - The test name.
  * @param steps - The steps.
- * @throws {Error} When a name is not a file name, a checkpoint name is used twice, or a step is
- *   not one step command.
+ * @param allowErrors - The errors the test may log.
+ * @throws {Error} When a name is not a file name, a checkpoint name is used twice, a step is
+ *   not one step command, or an allowed error has an empty `event` or `why`.
  */
-export function checkVisualTest(name: string, steps: readonly VisualStep[]): void {
+export function checkVisualTest(
+  name: string,
+  steps: readonly VisualStep[],
+  allowErrors: readonly AllowedError[] = []
+): void {
   if (!fileName.test(name)) {
     throw new Error(
       `[game] The visual test name "${name}" is not a file name.\n  ${FILE_NAME_RULE}`
@@ -84,6 +125,7 @@ export function checkVisualTest(name: string, steps: readonly VisualStep[]): voi
   }
 
   checkSteps(name, steps);
+  checkAllowErrors(name, allowErrors);
 }
 
 /**
@@ -94,16 +136,19 @@ export function checkVisualTest(name: string, steps: readonly VisualStep[]): voi
  * popup its last node opens never mounts, so the step before a checkpoint that shows a node's
  * result is `answer` or `tap`. With `webgl: true` the test also runs in the WebGL leg
  * (`--webgl`), whose pictures go to `screen.webgl.webp`: set it on a screen with a custom filter.
+ * A test fails on an error-level log entry of the headless leg; `allowErrors` lists the ones it may
+ * log, each with its why, and an entry it never logs fails it too.
  * The answer is a frozen copy; nothing runs here.
  *
  * @param name - The test name, also its folder: lowercase letters, digits and dashes.
- * @param test - Where it starts, its steps and its WebGL leg.
+ * @param test - Where it starts, its steps, its WebGL leg and the errors it may log.
  * @param test.start - The player, and optionally the session, the rng and the checkpoint.
  * @param test.steps - The commands and the checkpoints, in order.
  * @param test.webgl - True to run the test in the WebGL leg too; false by default.
+ * @param test.allowErrors - The errors the test may log; none by default.
  * @returns The test, frozen.
  * @throws {Error} When the name or a checkpoint name is not a file name, a checkpoint name is
- *   used twice, or a step is not one step command.
+ *   used twice, a step is not one step command, or an allowed error has an empty `event` or `why`.
  * @example
  * ```ts
  * // tests/visual/home.visual.ts: Home with the glowing Play plank, in both legs.
@@ -113,11 +158,20 @@ export function checkVisualTest(name: string, steps: readonly VisualStep[]): voi
  */
 export function defineVisualTest(
   name: string,
-  test: { start: VisualStart; steps: readonly VisualStep[]; webgl?: boolean }
+  test: {
+    start: VisualStart;
+    steps: readonly VisualStep[];
+    webgl?: boolean;
+    allowErrors?: readonly AllowedError[];
+  }
 ): VisualTest {
-  checkVisualTest(name, test.steps);
+  const { start, steps, webgl = false, allowErrors } = test;
 
-  const webgl = test.webgl ?? false;
+  checkVisualTest(name, steps, allowErrors);
 
-  return freezeDeep(structuredClone({ name, start: test.start, steps: test.steps, webgl }));
+  const described = { name, start, steps, webgl };
+
+  return freezeDeep(
+    structuredClone(allowErrors === undefined ? described : { ...described, allowErrors })
+  );
 }

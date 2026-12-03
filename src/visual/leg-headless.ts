@@ -2,13 +2,15 @@
  * @file visual — the headless leg: plain Bun, the renderer inert, the mode `live`. Each test gets
  * a fresh app: start, restore its start through `game.restore`, play its steps through the
  * `/control` commands, and at each checkpoint land every motion and compare `state.json` and
- * `describe.json` with their baselines, or write them.
+ * `describe.json` with their baselines, or write them. The log is watched from the fresh app to
+ * the stop: an error the test does not allow goes into its result.
  */
 import { commands } from "../plugins/flow/doors/commands";
 import { run } from "../plugins/flow/doors/run";
 import { describeOf, stateOf } from "./capture";
 import { stableJson } from "./compare";
 import { baselineFile, checkBaseline } from "./files";
+import { createLogCheck, type LogCheck } from "./log-check";
 import { frames, settle } from "./settle";
 import { type CheckpointEntry, runStep, stepEntry } from "./steps";
 import type {
@@ -23,8 +25,8 @@ import type {
 /** Where the rejection of `flow.run()` waits until a settle asks for it. */
 type Loop = { error: unknown };
 
-/** What one test plays on: its app, the test, the run options and the loop's error. */
-type Play = { app: VisualApp; test: VisualTest; run: VisualRun; loop: Loop };
+/** What one test plays on: its app, the test, the run options, the loop's error and the log's collector. */
+type Play = { app: VisualApp; test: VisualTest; run: VisualRun; loop: Loop; log: LogCheck };
 
 /** The frames run after `finishAll`, so the landed pose is laid out and synced. */
 const REST_FRAMES = 2;
@@ -191,7 +193,7 @@ async function checkpoint(
  * @param checkpoints - Where each checkpoint's outcome goes, as soon as it is known.
  */
 async function playSteps(play: Play, checkpoints: CheckpointResult[]): Promise<void> {
-  const { app, test } = play;
+  const { app, test, log } = play;
   const repro = { ...test.start, route: [] };
 
   await settleAt(play, "the start");
@@ -201,6 +203,8 @@ async function playSteps(play: Play, checkpoints: CheckpointResult[]): Promise<v
   for (const [index, step] of test.steps.entries()) {
     const entry = stepEntry(test.name, step, index);
     const where = `step ${index + 1} (${entry.kind === "checkpoint" ? "checkpoint" : entry.name})`;
+
+    log.at(where);
 
     if (entry.kind === "checkpoint") {
       checkpoints.push(await checkpoint(play, entry, where));
@@ -213,34 +217,39 @@ async function playSteps(play: Play, checkpoints: CheckpointResult[]): Promise<v
 }
 
 /**
- * Plays one test on a fresh app, live, and stops the app at the end.
+ * Plays one test on a fresh app, live, and stops the app at the end. The log is watched before the
+ * start, so an app that does not start still reports what it logged.
  *
  * @param setup - How the runner builds a game.
  * @param test - The test.
  * @param options - The run options.
  * @param checkpoints - Where each checkpoint's outcome goes.
+ * @param log - The collector of the errors the app logs.
  */
 async function playTest(
   setup: VisualSetup,
   test: VisualTest,
   options: VisualRun,
-  checkpoints: CheckpointResult[]
+  checkpoints: CheckpointResult[],
+  log: LogCheck
 ): Promise<void> {
   const app = setup.app();
 
+  log.watch(app.log);
   app.flow.setMode("live");
   await app.start();
 
   try {
-    await playSteps({ app, test, run: options, loop: startLoop(app) }, checkpoints);
+    await playSteps({ app, test, run: options, loop: startLoop(app), log }, checkpoints);
   } finally {
+    log.at("the stop");
     await app.stop();
   }
 }
 
 /**
  * Plays one test and turns its outcome into a result. A test that fails keeps the checkpoints it
- * reached and carries the error instead of throwing it.
+ * reached and carries the error instead of throwing it; one with log errors carries them.
  *
  * @param setup - How the runner builds a game.
  * @param test - The test to play.
@@ -253,14 +262,23 @@ async function playOne(
   options: VisualRun
 ): Promise<VisualTestResult> {
   const checkpoints: CheckpointResult[] = [];
+  const log = createLogCheck(test.allowErrors ?? []);
+  let failed: string | undefined;
 
   try {
-    await playTest(setup, test, options, checkpoints);
-
-    return { name: test.name, checkpoints };
+    await playTest(setup, test, options, checkpoints, log);
   } catch (error) {
-    return { name: test.name, checkpoints, error: messageOf(error) };
+    failed = messageOf(error);
   }
+
+  const logged = log.found(failed !== undefined);
+
+  return {
+    name: test.name,
+    checkpoints,
+    ...(failed === undefined ? {} : { error: failed }),
+    ...(logged === undefined ? {} : { log: logged })
+  };
 }
 
 /**

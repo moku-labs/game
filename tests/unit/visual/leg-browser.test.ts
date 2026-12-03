@@ -579,6 +579,34 @@ describe("runBrowserLeg", () => {
     expect(results[1]?.checkpoints[0]).toMatchObject({ pixels: "written" });
   });
 
+  // F284: the result was built anew from the name and the checkpoints, so the errors of the headless leg were lost.
+  it("plays a test whose only fault is its log, and keeps the log, also beside a page failure", async () => {
+    const shots = [pngOf(2, 2), undefined];
+
+    await pageGame({ screen: () => shots.shift() });
+
+    const log = {
+      errors: [{ where: "the start", event: "game:late", count: 1 }],
+      unused: []
+    };
+    const visualRun = resolveVisualOptions(setup, { argv: [], dir, pixels: true });
+    const tests = [openPopup(7, "first"), openPopup(7, "second")];
+    const headless = await runHeadlessLeg(setup, tests, visualRun);
+    const { chromium } = fakeChromium();
+    const results = await runBrowserLeg(
+      setup,
+      tests,
+      visualRun,
+      headless.map(result => ({ ...result, log })),
+      () => Promise.resolve(chromium)
+    );
+
+    expect(results[0]?.checkpoints[0]).toMatchObject({ pixels: "written" });
+    expect(results[0]).toMatchObject({ log });
+    expect(results[0]).not.toHaveProperty("error");
+    expect(results[1]).toMatchObject({ log, error: expect.stringContaining("gave no picture") });
+  });
+
   it("ends a test whose command fails in the page, naming the step", async () => {
     await pageGame();
     vi.stubGlobal("doors", {

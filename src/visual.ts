@@ -6,7 +6,9 @@
 export { defineVisualTest } from "./visual/define";
 export { parseVisualArgv, runVisualTests } from "./visual/run";
 export type {
+  AllowedError,
   CheckpointResult,
+  LoggedError,
   VisualApp,
   VisualOptions,
   VisualPage,
