@@ -245,6 +245,21 @@ describe("the ready effect (F52)", () => {
     expect(askReady(mock, "board")).toBe(false);
   });
 
+  // Bug (F282): a list lets go of what is there while the node still rests on it, and its bundles swap forever; or the
+  // hold outlives the answer, and the release after the next rest leaves the art of a window left loaded.
+  it("holds the whole list while it answers false and nothing of it once it answers true", async () => {
+    const mock = await started();
+    const held = (): string[] => [...mock.ctx.state.readyWaiting.keys()].toSorted();
+
+    await mock.api.warm("ui");
+    expect(askReady(mock, ["ui", "board"])).toBe(false);
+    expect(held()).toEqual(["board", "ui"]);
+
+    await mock.api.warm("board");
+    expect(askReady(mock, ["ui", "board"])).toBe(true);
+    expect(held()).toEqual([]);
+  });
+
   // Bug: a headless game checks names it never loads, or makes its transit node wait for a load that never runs.
   it("answers true headless, before any name check", async () => {
     const mock = await started({ io: undefined });

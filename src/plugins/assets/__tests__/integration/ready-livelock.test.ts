@@ -205,7 +205,7 @@ describe("assets integration: a ready over several leave bundles (F282)", () => 
   });
 
   // Bug: a list that held for good: the art of a shop left stays under every screen after.
-  it("ends the hold once the answer is true: the release after the next rest takes both", async () => {
+  it("lets both go once the window is left", async () => {
     const { app, frames } = await startGame();
 
     await app.assets.warm("family");
