@@ -823,17 +823,15 @@ function debugWarning(
  * @returns The key the page carries, or `undefined`.
  */
 function linkKeyOf(run: BuildRun, testApp: boolean, deps: CliDeps): string | undefined {
-  if (run.debug === undefined || run.editor === undefined || testApp) return undefined;
+  const carriesKey = run.debug !== undefined && run.editor !== undefined && !testApp;
+
+  if (!carriesKey) return undefined;
 
   const linkKey = makeLinkKey(deps.home, deps.now());
 
   if (linkKey === undefined) {
     deps.ui.warn(
       "build: no link key, ~/.moku/link-keys cannot be written. The phone will ask for the code."
-    );
-  } else {
-    deps.ui.info(
-      "build: the page carries a link key for the editor of this computer, good for 14 days. Keep the build to yourself."
     );
   }
 
@@ -843,8 +841,8 @@ function linkKeyOf(run: BuildRun, testApp: boolean, deps: CliDeps): string | und
 /**
  * Builds the page of a game: packs the assets, replaces the output folder with the bundled page,
  * refuses a release page that carries the editor's agent, and copies the pack beside it. A debug
- * run first checks that the game resolves the editor's agent and fingerprints the engine, and
- * prints one warning before the size line.
+ * run first checks that the game resolves the editor's agent and fingerprints the engine, makes the
+ * link key under `--editor`, and prints one warning before the size line.
  *
  * @param run - The flags of the run.
  * @param deps - The process seams: the asset scanner, the resolver, the clock, the environment and
@@ -889,6 +887,12 @@ export async function runBuild(run: BuildRun, deps: CliDeps): Promise<number> {
     .reduce((sum, size) => sum + size, 0);
 
   if (debug !== undefined) deps.ui.warn(debugWarning(run, debug));
+
+  if (linkKey !== undefined) {
+    deps.ui.info(
+      "build: the page carries a link key for the editor of this computer, good for 14 days. Keep the build to yourself."
+    );
+  }
 
   deps.ui.info(
     `built "${run.out}": ${files.length} files, ${Math.round(bytes / BYTES_PER_KB)} KB.`

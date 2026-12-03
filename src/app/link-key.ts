@@ -12,6 +12,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  rmSync,
   unlinkSync,
   writeFileSync
 } from "node:fs";
@@ -25,6 +26,12 @@ const ID_BYTES = 8;
 
 /** The random bytes of a key: 256 bits. */
 const KEY_BYTES = 32;
+
+/** The folder of the store: its owner only. */
+const STORE_MODE = 0o700;
+
+/** A key file: its owner only. */
+const KEY_FILE_MODE = 0o600;
 
 /** The name of a key file. */
 const KEY_FILE = /^[\da-f]{16}\.json$/;
@@ -40,9 +47,11 @@ function isExpired(file: string, now: number): boolean {
   try {
     const stored: unknown = JSON.parse(readFileSync(file, "utf8"));
 
-    if (typeof stored !== "object" || stored === null || !("until" in stored)) return false;
+    if (typeof stored !== "object" || stored === null) return false;
 
-    return typeof stored.until === "number" && stored.until <= now;
+    const until: unknown = Reflect.get(stored, "until");
+
+    return typeof until === "number" && until <= now;
   } catch {
     // Not a key file of ours, or gone: nothing to remove.
     return false;
@@ -78,13 +87,29 @@ function pruneKeys(store: string, now: number): void {
  * @throws {Error} When the path is not a folder of this user.
  */
 function openStore(store: string, uid: number): void {
-  mkdirSync(store, { recursive: true, mode: 0o700 });
+  mkdirSync(store, { recursive: true, mode: STORE_MODE });
 
   const stats = lstatSync(store);
 
   if (!stats.isDirectory() || stats.uid !== uid) throw new Error("not a folder of this user");
 
-  chmodSync(store, 0o700);
+  chmodSync(store, STORE_MODE);
+}
+
+/**
+ * Writes a key file, owner only, never over another file; a half-written one does not stay.
+ *
+ * @param file - The file.
+ * @param text - Its text.
+ * @throws {Error} When the file cannot be written.
+ */
+function writeKey(file: string, text: string): void {
+  try {
+    writeFileSync(file, text, { flag: "wx", mode: KEY_FILE_MODE });
+  } catch (error) {
+    rmSync(file, { force: true });
+    throw error;
+  }
 }
 
 /**
@@ -103,20 +128,19 @@ function openStore(store: string, uid: number): void {
 export function makeLinkKey(home: string, now: number): string | undefined {
   const uid = process.getuid?.();
 
-  if (uid === undefined) return undefined;
+  // No owner to check, or a home that would put the store under the working folder.
+  if (uid === undefined || !path.isAbsolute(home)) return undefined;
 
+  // The id is public, the key is the secret.
   const store = path.join(home, ".moku", "link-keys");
   const id = randomBytes(ID_BYTES).toString("hex");
   const key = randomBytes(KEY_BYTES).toString("hex");
+  const file = path.join(store, `${id}.json`);
 
   try {
     openStore(store, uid);
     pruneKeys(store, now);
-    writeFileSync(
-      path.join(store, `${id}.json`),
-      `${JSON.stringify({ v: 1, key, until: now + KEY_LIFE_MS })}\n`,
-      { flag: "wx", mode: 0o600 }
-    );
+    writeKey(file, `${JSON.stringify({ v: 1, key, until: now + KEY_LIFE_MS })}\n`);
   } catch {
     // The build goes on without a key: the phone asks for the code. The error is not printed.
     return undefined;

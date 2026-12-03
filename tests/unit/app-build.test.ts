@@ -626,7 +626,10 @@ describe.skipIf(typeof Bun === "undefined")("moku-game build --debug, the bundle
   });
 
   // Bug: the phone asks for the code again, or the key leaks into a print or the pack folder.
-  it("--debug --editor bakes one link key into the page and keeps it for 14 days, owner-only, printed nowhere", async () => {
+  it.each([
+    ["no profile", {}],
+    ["the native debug profile", { MOKU_NATIVE_PROFILE: "debug" }]
+  ])("under %s --debug --editor bakes one link key into the page and keeps it for 14 days, owner-only, printed nowhere", async (_name, env) => {
     const root = game();
 
     fakeEditor(root);
@@ -636,7 +639,7 @@ describe.skipIf(typeof Bun === "undefined")("moku-game build --debug, the bundle
       root,
       MANIFEST_ONLY,
       0,
-      debugSeams
+      recorded => ({ ...debugSeams(recorded), env })
     );
     const text = outputText(path.join(root, "dist", "web"));
     const found = [
@@ -704,6 +707,23 @@ describe.skipIf(typeof Bun === "undefined")("moku-game build --debug, the bundle
     expect(seen.warnings[0]).toBe(
       "build: no link key, ~/.moku/link-keys cannot be written. The phone will ask for the code."
     );
+  });
+
+  it("a refused store build leaves no key behind", async () => {
+    const root = game();
+
+    fakeEditor(root);
+
+    const { code } = await build(
+      ["--debug", "--editor", "192.168.1.20:47600"],
+      root,
+      MANIFEST_ONLY,
+      0,
+      recorded => ({ ...debugSeams(recorded), env: { MOKU_NATIVE_PROFILE: "store" } })
+    );
+
+    expect(code).toBe(1);
+    expect(keyFiles(root)).toEqual([]);
   });
 
   // Bug: a page for a store, a tester or the wire carries a key.
