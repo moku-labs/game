@@ -1,5 +1,7 @@
 import * as pixi from "pixi.js";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { flowPlugin } from "../../../flow";
+import type { EnterCallback, NodeInfo } from "../../../flow/runner/types";
 import { Layer } from "../../../world/ecs/define";
 import type { LayerSpec } from "../../../world/types";
 import { Sprite, Transform } from "../../components";
@@ -192,6 +194,54 @@ describe("the warm-up before the first screen", () => {
     run.frames(40);
 
     expect(subjects(run)).toEqual(ALL);
+  });
+});
+
+/**
+ * Enters a node as the loop of `flow` does, at its "scene" stage.
+ *
+ * @param run - The running renderer.
+ * @param node - What differs from a rest without a scene.
+ * @param mode - How the graph runs.
+ */
+function enter(run: WarmRun, node: Partial<NodeInfo>, mode: "live" | "fast" = "live"): void {
+  const onEnter = vi.mocked(run.mock.ctx.require(flowPlugin).onEnter);
+  const callback: EnterCallback | undefined = onEnter.mock.calls.find(
+    ([stage]) => stage === "scene"
+  )?.[1];
+  const gate: NodeInfo = {
+    path: "gate",
+    flow: "main",
+    node: "gate",
+    rest: true,
+    over: false,
+    checkpoint: false,
+    barrier: false
+  };
+
+  expect(callback).toBeDefined();
+  callback?.({ ...gate, ...node }, { mode, signal: new AbortController().signal });
+}
+
+describe("the nodes of the graph", () => {
+  it("end the wait at a live rest without a scene", async () => {
+    const run = await started();
+
+    expect(run.mock.modules.sync.holding()).toBe(true);
+    enter(run, {});
+    expect(run.mock.modules.sync.holding()).toBe(false);
+  });
+
+  // Bug: any node entered on the way to the splash ends the wait, and the splash stands behind graphics again.
+  it.each<[string, Partial<NodeInfo>, "live" | "fast"]>([
+    ["a rest on its scene", { scene: "splash" }, "live"],
+    ["a transit without a scene", { rest: false }, "live"],
+    ["a rest without a scene on a fast walk", {}, "fast"]
+  ])("keep it at %s", async (_name, node, mode) => {
+    const run = await started();
+
+    enter(run, node, mode);
+    expect(run.mock.modules.sync.holding()).toBe(true);
   });
 });
 
