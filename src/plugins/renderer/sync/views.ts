@@ -1585,6 +1585,25 @@ export function ensureWrapper(sctx: SyncCtx, parentEntity: Entity): PixiContaine
     return view.object;
   }
 
+  return wrapView(sctx, parentEntity, view, pixi);
+}
+
+/**
+ * Builds the wrapper of a parent view and moves the view into it. Its own function: the closure below makes V8 keep a
+ * context of 48 B at every entry, which `ensureWrapper` must not pay where the wrapper stands.
+ *
+ * @param sctx - Domain context of the sync module.
+ * @param parentEntity - The entity named as a parent.
+ * @param view - Its view, without a wrapper.
+ * @param pixi - The Pixi module.
+ * @returns The wrapper.
+ */
+function wrapView(
+  sctx: SyncCtx,
+  parentEntity: Entity,
+  view: View,
+  pixi: PixiModule
+): PixiContainer {
   // A new level in the tree: structural, marked before it is built.
   markView(sctx, parentEntity);
 

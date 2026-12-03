@@ -68,10 +68,31 @@ function storedShape(stage: BlankStage, entity: Entity): ShapeValue {
 }
 
 /**
+ * Hangs a node under a parent, nothing else: the stand-in of Pixi's `addChild`.
+ *
+ * @param node - The node.
+ * @param parent - Its parent.
+ */
+function hang(node: PixiContainer, parent: PixiContainer): void {
+  (node as { parent: PixiContainer | null }).parent = parent;
+}
+
+/**
+ * Takes a node out of its parent, nothing else: the stand-in of Pixi's `removeChild`.
+ *
+ * @param node - The node.
+ */
+function unhang(node: PixiContainer): void {
+  // eslint-disable-next-line unicorn/no-null -- `null` is how Pixi holds no parent.
+  (node as { parent: PixiContainer | null }).parent = null;
+}
+
+/**
  * Only what a blank adds to a view's life, as `pooledTrip` of the wrapper pool weighs it: its container taken out of
  * the wrapper pool and set to sort, hung, hidden by `"empty"`, its first child, `ensureWrapper` asked (the reason comes
- * off), the reasons cleared and the container given back. The tree steps are those of `treeSteps`: two `addChild`, two
- * `removeChild`.
+ * off), the reasons cleared and the container given back. The two tree steps Pixi allocates in (a child hung, a child
+ * taken out) are stand-ins that keep nothing: how many bytes Pixi's own weigh depends on what V8 inlined (416 or 528 B
+ * a trip), so taking them off measured another number than 0, and hid 48 B of the engine's.
  *
  * @returns One trip.
  */
@@ -84,12 +105,17 @@ export async function blankSteps(): Promise<() => void> {
   stage.drawn.frame();
 
   const view = viewOf(stage, box);
-  // A plain container for the layer, as `treeSteps` hangs into one: the tree steps weigh the same.
-  const layer = new pixi.Container() as unknown as PixiContainer;
-  const child = new pixi.Sprite();
+  const child = new pixi.Sprite() as unknown as PixiContainer;
+  const blank = view.object;
+  // Where a container's parent and children are read and written by the engine's own steps, Pixi's verbs left out.
+  const layer = {
+    removeChild: (node: PixiContainer): void => unhang(node)
+  } as unknown as PixiContainer;
 
   clearHidden(view);
-  releaseWrapper(sctx, view.object);
+  releaseWrapper(sctx, blank);
+  Object.defineProperty(blank, "children", { value: [child], writable: true });
+  Object.defineProperty(blank, "removeChild", { value: unhang });
 
   return () => {
     const container = acquire(state, WRAPPER_POOL);
@@ -98,9 +124,9 @@ export async function blankSteps(): Promise<() => void> {
 
     container.sortableChildren = true;
     view.object = container;
-    layer.addChild(container);
+    hang(container, layer);
     setHidden(sctx, box, view, "empty", true);
-    container.addChild(child as unknown as PixiContainer);
+    hang(child, container);
     ensureWrapper(sctx, box);
     clearHidden(view);
     releaseWrapper(sctx, container);
