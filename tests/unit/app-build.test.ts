@@ -731,8 +731,8 @@ describe.skipIf(typeof Bun === "undefined")("moku-game build --debug, the bundle
 
     const text = outputText(path.join(root, "dist", "web"));
 
-    expect(text).not.toContain("LINK_KEY");
-    expect(text).not.toMatch(/[\da-f]{16}\.[\da-f]{64}/);
+    expect(text.includes("LINK_KEY")).toBe(false);
+    expect(/[\da-f]{16}\.[\da-f]{64}/.test(text)).toBe(false);
     expect(keyFiles(root)).toEqual([]);
   });
 
