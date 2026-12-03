@@ -410,7 +410,8 @@ node's scene build, keep drawing the sprite and the text.
 **The wait for the first screen (F281).** Until the first screen stood only the sprite and the text are drawn; every
 other subject waits in the queue, counted in `total`, so `warming()`, the progress and `ready` end where they ended
 before. It stood when a scene build ended, when a view is on the stage outside one, or after 120 drawn frames of
-waiting (a game without a screen, a first node that rests on `ready`). It stays so until the stop: a restore warms
+waiting (a game without a screen, a first node that rests on `ready`: that one waits those frames longer). The frame
+it stood in draws no probe. It stays so until the stop: a restore warms
 everything at once. Why: a cold program holds the GPU queue of an iPhone about 0.6 s, one at a time, whether it is
 made sync or async, so graphics and particles stood before the splash. `shots` waits for the same moment
 (`sync.holding()`); with `warm: 0` nothing waits.

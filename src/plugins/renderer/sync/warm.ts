@@ -414,6 +414,8 @@ function abandon(warm: WarmState): void {
   warm.head = 0;
   warm.draws = 0;
   warm.done = warm.total;
+  // Nothing waits for the first screen any more, `shots` either (F281).
+  warm.open = true;
 }
 
 /**
@@ -501,6 +503,7 @@ export function queueText(sctx: SyncCtx, key: string): void {
 
   let at = warm.head;
 
+  // Past the sprite's draws still waiting: the text goes right after them.
   while (warm.queue[at]?.subject === "sprite") at += 1;
 
   warm.queue.splice(at, 0, ...draws);
@@ -861,7 +864,8 @@ function ridesAlong(warm: WarmState): boolean {
 
 /**
  * Tells whether the warm-up still waits for the first screen (F281): on an iPhone every cold program holds the GPU queue
- * ~0.6 s, so what the first screen does not need compiles after it. False on a renderer that cannot warm. A few field
+ * ~0.6 s, so what the first screen does not need compiles after it. The wait ends at `FIRST_SCREEN_CAP` drawn frames at
+ * the latest. False on a renderer that cannot warm. A few field
  * reads; allocates nothing.
  *
  * @param sctx - Domain context of the sync module.
@@ -885,25 +889,29 @@ function heldBack(warm: WarmState): boolean {
 
 /**
  * Opens the rest of the queue once the first screen stood: a scene build ended, or a view is on the stage outside one,
- * or the queue waited out its cap. Once open, one field read.
+ * or the queue waited out its cap. Once open, one field read. The frame it opens in draws no probe: it is the first
+ * screen's own.
  *
  * @param warm - The warm branch of the sync state.
  * @param views - The views of the stage.
  * @param building - A scene build runs.
  * @param sceneEnded - A scene build ended in this frame.
+ * @returns True in the frame it opened.
  */
 function openAfterFirstScreen(
   warm: WarmState,
   views: number,
   building: boolean,
   sceneEnded: boolean
-): void {
-  if (warm.open || building) return;
+): boolean {
+  if (warm.open || building) return false;
 
   // per step: the wait is counted only while a draw is held back.
   if (warm.head < warm.queue.length && heldBack(warm)) warm.heldFrames += 1;
 
   warm.open = sceneEnded || views > 0 || warm.heldFrames > FIRST_SCREEN_CAP;
+
+  return warm.open;
 }
 
 /**
@@ -1017,9 +1025,11 @@ export function warmStep(sctx: SyncCtx): boolean {
   const sceneEnded = warm.building && !building;
 
   warm.building = building;
-  openAfterFirstScreen(warm, sctx.ctx.state.sync.views.size, building, sceneEnded);
 
-  if (warm.head < warm.queue.length && !sceneEnded && !buildRuns(sctx)) return drawProbes(sctx);
+  const opened = openAfterFirstScreen(warm, sctx.ctx.state.sync.views.size, building, sceneEnded);
+  const firstFrame = sceneEnded || opened;
+
+  if (warm.head < warm.queue.length && !firstFrame && !buildRuns(sctx)) return drawProbes(sctx);
 
   // The chain of frames survives the pause under `onDemand`: a build that ends with no visible change asks for none.
   if (warm.head < warm.queue.length) sctx.deps.demand.request();

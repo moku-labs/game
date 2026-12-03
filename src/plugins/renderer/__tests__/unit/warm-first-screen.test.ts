@@ -1,6 +1,9 @@
 import * as pixi from "pixi.js";
 import { afterEach, describe, expect, it } from "vitest";
+import { Layer } from "../../../world/ecs/define";
 import type { LayerSpec } from "../../../world/types";
+import { Sprite, Transform } from "../../components";
+import { stopWarm } from "../../sync/warm";
 import { createShotRenderer, settle } from "../shots-gpu";
 import { startWarmRun, type WarmRun } from "../warm-harness";
 
@@ -143,6 +146,41 @@ describe("the warm-up before the first screen", () => {
     expect(run.mock.api.sync.warming()).toBe(false);
   });
 
+  // Bug: a screen shown without a scene build (a restore, a block swap) waits out the cap, or compiles in its own frame.
+  it("opens with a view no build made, and draws nothing in that view's first frame", async () => {
+    const run = await started();
+
+    run.frames(30);
+    run.mock.world.ecs.spawn(OWNER, [
+      Layer({ name: "items" }),
+      Transform(),
+      Sprite({ texture: "ui.probe" })
+    ]);
+    expect(run.frame().probes).toEqual([]);
+
+    expect(run.frame().probes).toEqual(["sprite-add"]);
+  });
+
+  // Bug: the start after a stop finds the wait open, and a page that starts the game again compiles before its splash.
+  it("waits again after a stop", async () => {
+    const run = await started();
+
+    showScene(run);
+    stopWarm(run.mock.ctx.state.sync);
+
+    expect(run.mock.ctx.state.sync.warm).toMatchObject({ open: false, heldFrames: 0 });
+  });
+
+  // Bug: a Pixi that cannot build the probes holds the shots for good in a game with no screen.
+  it("ends when the warm-up is abandoned", async () => {
+    const run = await startWarmRun({}, "ParticleContainer", false);
+
+    running.push(run);
+    run.frame();
+
+    expect(run.mock.modules.sync.holding()).toBe(false);
+  });
+
   // Bug: a restore waits for a first screen that stood long ago, and a game without views compiles in play.
   it("does not wait again after a restore", async () => {
     const run = await started();
@@ -163,13 +201,29 @@ describe("the shot filters", () => {
     const { mock, gpu } = createShotRenderer({ warm: 1 });
 
     await mock.start();
-    mock.runPhase("render");
+    // The frames of the wait, without the probes: the fake Pixi builds none, which ends the wait.
+    mock.modules.shots.after(true);
     expect(gpu().compiles).toHaveLength(0);
 
     mock.ctx.state.sync.warm.open = true;
     mock.runPhase("render");
     mock.runPhase("render");
     expect(gpu().compiles).toHaveLength(2);
+    mock.stop();
+  });
+
+  // Bug: a compile due on a device that went starts twice, or never, on the restored one.
+  it("are due again on the new device when the first one is lost before the screen", async () => {
+    const { mock, gpus } = createShotRenderer({ warm: 1 });
+
+    await mock.start();
+    mock.modules.shots.forget();
+    mock.ctx.state.sync.warm.open = true;
+    mock.runPhase("render");
+    expect(gpus.flatMap(gpu => gpu.compiles)).toHaveLength(0);
+
+    mock.modules.shots.start();
+    expect(gpus.flatMap(gpu => gpu.compiles)).toHaveLength(2);
     mock.stop();
   });
 
