@@ -61,6 +61,13 @@ import { type AlbumPerf, startAlbumPerf } from "./album.fixture";
 const CALLS = 200;
 
 /**
+ * Frames of the rest before its windows. V8 goes on optimizing what a frame calls for some 300 000 of them, and each
+ * function it finishes keeps 1-8 KB in the window it falls in: after the 5 000 calls of `alloc` alone, all three
+ * windows held one now and then, and a frame of 0 B measured 0.1192 to 0.3144.
+ */
+const REST_WARM = 400_000;
+
+/**
  * The engine's own bytes a turn may keep, the handles and Yoga's bytes left out: the measured ~5 620 B and a margin,
  * far under the 139 360 B before the change. Not 0: what is left is named in the comment above.
  */
@@ -143,12 +150,16 @@ describe("ui: the album's page beside, built in parts behind the clip (spec 33 G
 
     for (let frame = 0; frame < 5; frame += 1) perf.ui.app.time.step(16);
 
+    for (let call = 0; call < REST_WARM; call += 1) perf.rest();
+
     const open = alloc(perf.rest);
 
     // A commit of the same tree finishes the build before its diff; then the root rests.
     perf.render(peek);
 
     for (let frame = 0; frame < 5; frame += 1) perf.ui.app.time.step(16);
+
+    for (let call = 0; call < REST_WARM; call += 1) perf.rest();
 
     const steady = alloc(perf.rest);
 
