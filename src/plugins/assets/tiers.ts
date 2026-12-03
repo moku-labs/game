@@ -1034,7 +1034,8 @@ async function waitFor(
 
 /**
  * Loads every file of one bundle. A second caller joins the running load instead of fetching
- * again; the reason of the event stays the reason of the caller that started it.
+ * again; the reason of the event stays the reason of the caller that started it. A caller that
+ * comes while an aborted load rolls back waits for that and starts the next load, or joins it.
  *
  * @param ctx - Domain context of the plugin.
  * @param bundle - Name of a bundle of the manifest.
@@ -1059,6 +1060,13 @@ export async function loadBundle(
   if (entry === undefined) throw unknownBundle(bundle);
 
   const record = recordOf(state, bundle);
+
+  // An aborted load is nobody's to join: it ends with its abort. Wait until it is rolled back, then look again (F287).
+  while (record.inflight?.controller.signal.aborted === true) {
+    await race(record.inflight.promise, signal);
+
+    if (state.io !== io) throw abortError();
+  }
 
   if (record.status === "loaded") {
     touch(state, record);
