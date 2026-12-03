@@ -59,6 +59,12 @@ const CONTENT: readonly WarmSubject[] = Object.freeze([
   "particles-add"
 ]);
 
+/**
+ * The longest the queue waits for the first screen, in drawn frames (F281): a game that shows none, or whose first node
+ * rests on `ready` before it, still ends its warm-up. Frames, not time: a frame held by a compile counts once.
+ */
+const FIRST_SCREEN_CAP = 120;
+
 /** The probe object of each content subject the tree holds from its first warm frame on. */
 const FIXED_NODES: Readonly<
   Record<Exclude<WarmSubject, "text" | PixiFilter | WarmQuad>, FixedNode>
@@ -411,11 +417,33 @@ function abandon(warm: WarmState): void {
 }
 
 /**
+ * Queues the text probe of a run that starts with a font installed already.
+ *
+ * @param sctx - Domain context of the sync module.
+ * @param variants - The variants of this device.
+ */
+function enqueueInstalledText(sctx: SyncCtx, variants: readonly WarmVariant[]): void {
+  const { fonts, warm } = sctx.ctx.state.sync;
+  const [font] = fonts.keys();
+
+  if (font === undefined) return;
+
+  warm.textFont = font;
+  warm.textQueued = true;
+
+  const draws = textDraws(sctx, variants);
+
+  warm.queue.push(...draws);
+  warm.total += draws.length;
+}
+
+/**
  * Starts the warm-up of a device, at `sync.start()` and after every rebuild of a restore: the probe tree of an earlier
- * device goes, and the queue starts over with the content subjects, the text when a font is installed, and every filter
+ * device goes, and the queue starts over with the content subjects, the text after the sprite when a font is installed, and every filter
  * handed over before (the device is new; no promise is answered again). A probe that threw on the earlier application
  * stops nothing here: the new application has a filter stack of its own. A new run: its counts start at 0, and the next
  * step sends its numbers. Asks for a frame.
+ * Whether the first screen stood (F281) is kept: a restore warms everything at once.
  *
  * @param sctx - Domain context of the sync module.
  */
@@ -436,17 +464,11 @@ export function startWarm(sctx: SyncCtx): void {
 
   const variants = variantsOf(sctx);
 
-  for (const subject of CONTENT) enqueue(warm, subject, variants);
+  for (const subject of CONTENT) {
+    enqueue(warm, subject, variants);
 
-  const [font] = state.fonts.keys();
-
-  if (font !== undefined) {
-    warm.textFont = font;
-    warm.textQueued = true;
-    const draws = textDraws(sctx, variants);
-
-    warm.queue.push(...draws);
-    warm.total += draws.length;
+    // The text right after the sprite, the place `queueText` puts it.
+    if (subject === "sprite") enqueueInstalledText(sctx, variants);
   }
 
   for (const filter of warm.filters) {
@@ -461,8 +483,8 @@ export function startWarm(sctx: SyncCtx): void {
 }
 
 /**
- * Queues the text probe once per device, when the first font is installed: a `BitmapText` in that font, ahead of the
- * filters still waiting, since the first screen draws text. Asks for a frame.
+ * Queues the text probe once per device, when the first font is installed: a `BitmapText` in that font, right after the
+ * sprite, since the first screen draws text and the rest waits for it (F281). Asks for a frame.
  *
  * @param sctx - Domain context of the sync module.
  * @param key - The font's asset key.
@@ -479,7 +501,7 @@ export function queueText(sctx: SyncCtx, key: string): void {
 
   let at = warm.head;
 
-  while (at < warm.queue.length && typeof warm.queue[at]?.subject === "string") at += 1;
+  while (warm.queue[at]?.subject === "sprite") at += 1;
 
   warm.queue.splice(at, 0, ...draws);
   warm.total += draws.length;
@@ -838,7 +860,55 @@ function ridesAlong(warm: WarmState): boolean {
 }
 
 /**
- * Tells whether a warm frame draws one more probe: one is queued, and the budget has room or it asks for none.
+ * Tells whether the warm-up still waits for the first screen (F281): on an iPhone every cold program holds the GPU queue
+ * ~0.6 s, so what the first screen does not need compiles after it. False on a renderer that cannot warm. A few field
+ * reads; allocates nothing.
+ *
+ * @param sctx - Domain context of the sync module.
+ * @returns True until the first screen stood.
+ */
+export function holdingNow(sctx: SyncCtx): boolean {
+  return !sctx.ctx.state.sync.warm.open && canWarm(sctx);
+}
+
+/**
+ * Tells whether the next draw of the queue waits for the first screen: every subject but the sprite and the text.
+ *
+ * @param warm - The warm branch of the sync state.
+ * @returns True while it waits.
+ */
+function heldBack(warm: WarmState): boolean {
+  const subject = warm.queue[warm.head]?.subject;
+
+  return !warm.open && subject !== "sprite" && subject !== "text";
+}
+
+/**
+ * Opens the rest of the queue once the first screen stood: a scene build ended, or a view is on the stage outside one,
+ * or the queue waited out its cap. Once open, one field read.
+ *
+ * @param warm - The warm branch of the sync state.
+ * @param views - The views of the stage.
+ * @param building - A scene build runs.
+ * @param sceneEnded - A scene build ended in this frame.
+ */
+function openAfterFirstScreen(
+  warm: WarmState,
+  views: number,
+  building: boolean,
+  sceneEnded: boolean
+): void {
+  if (warm.open || building) return;
+
+  // per step: the wait is counted only while a draw is held back.
+  if (warm.head < warm.queue.length && heldBack(warm)) warm.heldFrames += 1;
+
+  warm.open = sceneEnded || views > 0 || warm.heldFrames > FIRST_SCREEN_CAP;
+}
+
+/**
+ * Tells whether a warm frame draws one more probe: one is queued and none is held back, and the budget has room or it
+ * asks for none.
  *
  * @param warm - The warm branch of the sync state.
  * @param drawn - The draws of this frame so far.
@@ -846,7 +916,9 @@ function ridesAlong(warm: WarmState): boolean {
  * @returns True when it does.
  */
 function wantsDraw(warm: WarmState, drawn: number, budget: number): boolean {
-  return warm.head < warm.queue.length && (drawn < budget || ridesAlong(warm));
+  if (warm.head >= warm.queue.length || heldBack(warm)) return false;
+
+  return drawn < budget || ridesAlong(warm);
 }
 
 /**
@@ -931,7 +1003,7 @@ function drawProbes(sctx: SyncCtx): boolean {
  * probes and answers whether it drew any, so the frame is told to `time` as a probed one. No probe while world builds a
  * scene or a warm window (`left()` is finite), nor in the first frame after a scene build, the scene's own; those frames
  * ask for the next one while probes wait, so the warm-up goes on after the build under `onDemand` too. A warm window
- * that turns ready skips nothing. Whether a scene build runs is read at every step, an empty queue too, so a filter
+ * that turns ready skips nothing. Until the first screen stood only the sprite and the text are drawn (F281). Whether a scene build runs is read at every step, an empty queue too, so a filter
  * queued in the frame the build ends waits for the frame after. Sends `renderer:warm-progress` when the run's numbers
  * moved. Allocates nothing while the queue is empty or paused and the numbers stand, and nothing but Pixi's own work on
  * a warm frame: the probe tree is made once per device.
@@ -945,6 +1017,7 @@ export function warmStep(sctx: SyncCtx): boolean {
   const sceneEnded = warm.building && !building;
 
   warm.building = building;
+  openAfterFirstScreen(warm, sctx.ctx.state.sync.views.size, building, sceneEnded);
 
   if (warm.head < warm.queue.length && !sceneEnded && !buildRuns(sctx)) return drawProbes(sctx);
 
@@ -1033,5 +1106,7 @@ export function stopWarm(state: SyncState): void {
   warm.expected = 0;
   warm.generation += 1;
   warm.building = false;
+  warm.open = false;
+  warm.heldFrames = 0;
   warm.late.clear();
 }

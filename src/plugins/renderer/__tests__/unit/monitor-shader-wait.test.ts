@@ -374,6 +374,9 @@ function pipelineInFilter(agent: AgentRenderer, device: GPUDevice, label: string
 async function afterWarmUp(warm = 16): Promise<AgentRenderer> {
   const agent = await startAgent({ config: { warm } });
 
+  // The first screen stood (F281).
+  agent.mock.ctx.state.sync.warm.open = true;
+
   for (let frame = 0; frame < 8 && agent.mock.api.sync.warming(); frame += 1) {
     agent.frame({ at: frame * 8 });
   }

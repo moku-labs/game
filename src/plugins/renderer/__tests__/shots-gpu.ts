@@ -69,6 +69,8 @@ export type ShotOptions = {
   /** The canvas texture in device pixels; 1080 x 2340 when left out. */
   canvas?: { width: number; height: number };
   onDemand?: boolean;
+  /** `renderer.warm`; the mock's own when left out. */
+  warm?: number;
   kind?: "webgpu" | "webgl";
   dom?: boolean;
 };
@@ -259,7 +261,11 @@ export function createShotRenderer(options: ShotOptions = {}): ShotRenderer {
   const { canvas = { width: 1080, height: 2340 } } = options;
   const shots = "shots" in options ? options.shots : { width: 96, height: 208, blur: 22 };
   const mock = createMockRenderer({
-    config: { shots, onDemand: options.onDemand ?? false },
+    config: {
+      shots,
+      onDemand: options.onDemand ?? false,
+      ...(options.warm === undefined ? {} : { warm: options.warm })
+    },
     kind: options.kind ?? "webgpu",
     ...(options.dom === undefined ? {} : { dom: options.dom })
   });
