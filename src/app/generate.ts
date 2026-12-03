@@ -80,6 +80,8 @@ type AgentFlags = {
   editor: string;
   /** The app id, the native identifier (`.debug` in a native debug app); left out without one. */
   app?: string | undefined;
+  /** The link key, `<id>.<key>`; left out without one. */
+  linkKey?: string | undefined;
 };
 
 /** The absolute paths the dev bunfig names. */
@@ -675,8 +677,8 @@ export function devFlag(engine: string): string {
 
 /**
  * The in-memory `agent.ts` module of a debug page, imported after the startup mark: lines that
- * set the build id, the engine id, the editor address and, when the game has one, the app id, each
- * through `JSON.stringify`, the control flag of the profile, the agent flag, and the dev flag
+ * set the build id, the engine id, the editor address and, when there is one, the app id and the
+ * link key, each through `JSON.stringify`, the control flag of the profile, the agent flag, and the dev flag
  * `false`. No header: nobody opens it.
  *
  * @param page - What the page is built with.
@@ -694,6 +696,9 @@ export function agentFlag(page: AgentFlags): string {
     ...(page.app === undefined
       ? []
       : [`globalThis.__MOKU_GAME_APP__ = ${JSON.stringify(page.app)};`]),
+    ...(page.linkKey === undefined
+      ? []
+      : [`globalThis.__MOKU_GAME_LINK_KEY__ = ${JSON.stringify(page.linkKey)};`]),
     `globalThis.__MOKU_GAME_CONTROL__ = ${String(page.control)};`,
     "globalThis.__MOKU_GAME_AGENT__ = true;",
     "globalThis.__MOKU_GAME_DEV__ = false;",

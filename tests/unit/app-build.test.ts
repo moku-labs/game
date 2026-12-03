@@ -5,7 +5,15 @@
  * `--serve-plugin`, and the icon fallback for links Bun left into the game. The bundle runs
  * `Bun.build` on a copy of the mini game, so those cases need Bun.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync
+} from "node:fs";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { appIdOf, buildIdOf, definesOf, editorReadsOff } from "../../src/app/build";
@@ -41,6 +49,41 @@ function game(): string {
   copies.push(copy);
 
   return copy;
+}
+
+/**
+ * The home folder of a test build, inside the `dist` the game's own checks leave alone.
+ *
+ * @param root - The game folder.
+ * @returns The folder; made by the build that writes into it.
+ */
+function homeOf(root: string): string {
+  return path.join(root, "dist", "home");
+}
+
+/**
+ * The key files of a test build's home.
+ *
+ * @param root - The game folder.
+ * @returns The names; none when the store does not exist.
+ */
+function keyFiles(root: string): string[] {
+  const store = path.join(homeOf(root), ".moku", "link-keys");
+
+  return existsSync(store) ? readdirSync(store).toSorted() : [];
+}
+
+/**
+ * Every text of a built page.
+ *
+ * @param out - The output folder.
+ * @returns The texts, joined.
+ */
+function outputText(out: string): string {
+  return readdirSync(out, { recursive: true, withFileTypes: true })
+    .filter(entry => entry.isFile())
+    .map(entry => readFileSync(path.join(entry.parentPath, entry.name), "utf8"))
+    .join("\n");
 }
 
 /** The pack of a build that only needs a manifest. */
@@ -104,7 +147,7 @@ async function build(
     loadPage: unused,
     visual: unused,
     now: unused,
-    home: "/home/tester",
+    home: homeOf(root),
     exists: unused,
     listFiles: unused,
     interfaces: unused,
@@ -580,6 +623,117 @@ describe.skipIf(typeof Bun === "undefined")("moku-game build --debug, the bundle
       `build: a DEBUG page with the editor agent, control: every command, the state-changing ones too. Build debug-20261014T153012Z, engine ${VERSION}+src, editor 192.168.1.20:47600. Never ship it to a store.`
     ]);
     expect(bundled).toMatch(/__MOKU_GAME_EDITOR__\s*=\s*"192\.168\.1\.20:47600"/);
+  });
+
+  // Bug: the phone asks for the code again, or the key leaks into a print or the pack folder.
+  it("--debug --editor bakes one link key into the page and keeps it for 14 days, owner-only, printed nowhere", async () => {
+    const root = game();
+
+    fakeEditor(root);
+
+    const { code, seen } = await build(
+      ["--debug", "--editor", "192.168.1.20:47600"],
+      root,
+      MANIFEST_ONLY,
+      0,
+      debugSeams
+    );
+    const text = outputText(path.join(root, "dist", "web"));
+    const found = [
+      ...text.matchAll(/__MOKU_GAME_LINK_KEY__\s*=\s*"([\da-f]{16})\.([\da-f]{64})"/g)
+    ];
+    const [, id = "", key = ""] = found[0] ?? [];
+    const store = path.join(homeOf(root), ".moku", "link-keys");
+
+    expect(seen.errors).toEqual([]);
+    expect(code).toBe(0);
+    expect(found).toHaveLength(1);
+    expect(text.split(key)).toHaveLength(2);
+    expect(keyFiles(root)).toEqual([`${id}.json`]);
+    expect(JSON.parse(readFileSync(path.join(store, `${id}.json`), "utf8"))).toEqual({
+      v: 1,
+      key,
+      until: Date.UTC(2026, 9, 28, 15, 30, 12)
+    });
+    expect(statSync(path.join(store, `${id}.json`)).mode & 0o777).toBe(0o600);
+    expect(statSync(store).mode & 0o777).toBe(0o700);
+    expect(JSON.stringify(seen)).not.toContain(key);
+    expect(JSON.stringify(seen)).not.toContain(id);
+    expect(seen.info[0]).toContain("carries a link key");
+  });
+
+  it("a second build gets its own key, removes the expired one and closes a store left open; other files stay", async () => {
+    const root = game();
+    const store = path.join(homeOf(root), ".moku", "link-keys");
+
+    fakeEditor(root);
+    put(path.join(store, "00000000000000aa.json"), JSON.stringify({ v: 1, key: "a", until: 1 }));
+    put(path.join(store, "notes.txt"), '{ "until": 1 }');
+    put(path.join(store, "00000000000000bb.json"), "not json");
+    chmodSync(store, 0o755);
+
+    const argv = ["--debug", "--editor", "192.168.1.20:47600"];
+
+    await build(argv, root, MANIFEST_ONLY, 0, debugSeams);
+    await build(argv, root, MANIFEST_ONLY, 0, debugSeams);
+
+    const files = keyFiles(root);
+
+    expect(files).toHaveLength(4);
+    expect(files).toEqual(expect.arrayContaining(["00000000000000bb.json", "notes.txt"]));
+    expect(files).not.toContain("00000000000000aa.json");
+    expect(statSync(store).mode & 0o777).toBe(0o700);
+  });
+
+  it("a home that cannot hold the store builds the page without a key and warns", async () => {
+    const root = game();
+
+    fakeEditor(root);
+    put(path.join(homeOf(root), ".moku"), "a file in the way");
+
+    const { code, seen } = await build(
+      ["--debug", "--editor", "192.168.1.20:47600"],
+      root,
+      MANIFEST_ONLY,
+      0,
+      debugSeams
+    );
+
+    expect(code).toBe(0);
+    expect(outputText(path.join(root, "dist", "web"))).not.toContain("LINK_KEY");
+    expect(seen.warnings[0]).toBe(
+      "build: no link key, ~/.moku/link-keys cannot be written. The phone will ask for the code."
+    );
+  });
+
+  // Bug: a page for a store, a tester or the wire carries a key.
+  it.each([
+    ["a release page", [], {}],
+    ["a store page", [], { MOKU_NATIVE_PROFILE: "store" }],
+    ["a debug page without --editor", ["--debug"], {}],
+    ["a test app, store-signed", ["--debug"], { MOKU_NATIVE_PROFILE: "dev" }],
+    [
+      "a linked test app, store-signed",
+      ["--debug", "--editor", "192.168.1.20:47600"],
+      { MOKU_NATIVE_PROFILE: "dev" }
+    ]
+  ])("%s holds no link key and the store stays untouched", async (_name, argv, env) => {
+    const root = game();
+
+    fakeEditor(root);
+
+    const { code } = await build(argv, root, MANIFEST_ONLY, 0, seen => ({
+      ...debugSeams(seen),
+      env
+    }));
+
+    expect(code).toBe(0);
+
+    const text = outputText(path.join(root, "dist", "web"));
+
+    expect(text).not.toContain("LINK_KEY");
+    expect(text).not.toMatch(/[\da-f]{16}\.[\da-f]{64}/);
+    expect(keyFiles(root)).toEqual([]);
   });
 
   // Bug: a page for an editor that does not read "off" dials for ever on a tester's phone.

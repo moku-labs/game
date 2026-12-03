@@ -131,7 +131,7 @@ export type CliDeps = {
   visual: () => Promise<VisualRunner>;
   /** Wall-clock ms; the build id of a debug build. */
   now: () => number;
-  /** The home folder a `~/` of a keystore path starts from. */
+  /** The home folder: a `~/` of a keystore path starts there, and `.moku/link-keys` is in it. */
   home: string;
   /** Tells whether a file is there; the keystore check of `--store`. */
   exists: (path: string) => boolean;

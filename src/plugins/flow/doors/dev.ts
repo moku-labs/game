@@ -105,6 +105,19 @@ declare global {
   var __MOKU_GAME_APP__: string | undefined;
 
   /**
+   * The link key of a debug build made with `--editor`: `<id>.<key>`, 16 and 64 hex digits. The editor's page agent
+   * proves with it, without sending it, that this computer made the build, and links over the LAN without the code.
+   * Undefined on every other page: no `--editor`, a test app, a release build, the dev page. A secret: never log it.
+   *
+   * @example
+   * ```ts
+   * // moku-game build --debug --editor 192.168.1.20:47600
+   * globalThis.__MOKU_GAME_LINK_KEY__; // "3f2a7b9c41e0d255.8c1f…"
+   * ```
+   */
+  var __MOKU_GAME_LINK_KEY__: string | undefined;
+
+  /**
    * The overlay channel of the page agent: the editor's page agent sets it when it starts and deletes it when it stops.
    * `open()` shows the card; `open({ mode: "pill" })` the small pill; `toggle()` switches between hidden and the last
    * visible mode; `isOpen()` is true for the pill or the card. A game never sets it: it calls `app.debug.overlay`.
