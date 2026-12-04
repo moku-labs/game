@@ -5,7 +5,8 @@
  * (`debug.verifyFrames`), pauses the game and steps it to the start time, plays the
  * test inside the page through `globalThis.game` and `globalThis.doors` on stepped frames, and at
  * each checkpoint checks the page's state against `state.json` and its picture against
- * `screen.webp`. The WebGL leg opens the page with `?renderer=webgl` and keeps its pictures in
+ * `screen.webp`. The error-level entries of the page's log, its load included, join those of the
+ * headless leg in the result. The WebGL leg opens the page with `?renderer=webgl` and keeps its pictures in
  * `screen.webgl.webp`. The pixels are compared in the page (`page-script.ts`); the files are written by
  * `files.ts`. A failure of the page itself fails the leg; a failure of a step ends its test only.
  */
@@ -14,10 +15,12 @@ import type { RendererKind } from "../plugins/renderer/types";
 import { stableJson } from "./compare";
 import { baselineFile, compareBaseline, readScreen, writeScreen } from "./files";
 import { messageOf, reasonOf, stepFailure } from "./leg-headless";
+import { createLogCheck, type LogCheck, withPageLog } from "./log-check";
 import type { PageAnswer, PageCompared } from "./page-script";
 import {
   pageCheckpoint,
   pageCompare,
+  pageLog,
   pagePause,
   pageReady,
   pageScript,
@@ -94,8 +97,8 @@ const OTHER_BACKEND_FIX: Record<VisualRenderer, string> = {
 /** The baseline picture of a checkpoint, and the two the leg leaves beside it on a difference. */
 type ScreenFiles = { baseline: string; actual: string; diff: string };
 
-/** What one test plays on: its page, the test and the run options. */
-type Play = { page: ChromePage; test: VisualTest; run: VisualRun };
+/** What one test plays on: its page, the test, the run options and the collector of the page's log. */
+type Play = { page: ChromePage; test: VisualTest; run: VisualRun; log: LogCheck };
 
 /** A launch that worked, or the first line of why it did not. */
 type Attempt = { browser: ChromeBrowser } | { reason: string };
@@ -530,18 +533,37 @@ async function checkpoint(play: Play, entry: CheckpointEntry, where: string): Pr
 }
 
 /**
- * Plays the start and the steps of a test in the open page, the way the headless leg does: turn
- * on the check of skipped frames (unless `--no-verify-frames`), pause the game and step it to the
+ * Takes the errors the page logged since the last read, as errors of the place the collector
+ * stands at.
+ *
+ * @param play - The test being played.
+ * @param where - The step, for the message.
+ * @throws {Error} When the page broke or gave no log.
+ */
+async function drainLog(play: Play, where: string): Promise<void> {
+  const logged = await callPage(play.page, pageLog, { test: play.test.name, where });
+
+  for (const { event, data, thrown } of logged) {
+    play.log.add(event, thrown === undefined ? data : new Error(thrown));
+  }
+}
+
+/**
+ * Plays the start and the steps of a test in the open page, the way the headless leg does: take
+ * the errors the page logged while it loaded, turn on the check of skipped frames (unless `--no-verify-frames`), pause the game and step it to the
  * start time, restore the start, run each command and settle on stepped frames, and check each
- * checkpoint. A missed frame or mark the page logs fails the step it happened in.
+ * checkpoint. A missed frame or mark the page logs fails the step it happened in; the errors it
+ * logs are taken after the start and after every step.
  *
  * @param play - The test being played.
  * @param found - Where what each checkpoint found goes, as soon as it is known.
  */
 async function playSteps(play: Play, found: Map<string, PixelFound>): Promise<void> {
-  const { test, run } = play;
+  const { test, run, log } = play;
   const repro = { ...test.start, route: [] };
   const base = { test: test.name, settleFrames: run.settleFrames, readyMs: READY_MS };
+
+  await drainLog(play, "the start");
 
   if (run.verifyFrames)
     await callPage(play.page, pageVerify, { test: test.name, where: "the start" });
@@ -557,23 +579,28 @@ async function playSteps(play: Play, found: Map<string, PixelFound>): Promise<vo
     name: "restore",
     input: { repro }
   });
+  await drainLog(play, "the start");
 
   for (const [index, step] of test.steps.entries()) {
     const entry = stepEntry(test.name, step, index);
     const where = `step ${index + 1} (${entry.kind === "checkpoint" ? "checkpoint" : entry.name})`;
 
+    log.at(where);
+
     if (entry.kind === "checkpoint") {
       found.set(entry.name, await checkpoint(play, entry, where));
-      continue;
+    } else {
+      await callPage(play.page, pageStep, { ...base, where, name: entry.name, input: entry.input });
     }
 
-    await callPage(play.page, pageStep, { ...base, where, name: entry.name, input: entry.input });
+    await drainLog(play, where);
   }
 }
 
 /**
- * Plays one test in a page of its own and adds the pixel fields to its headless result. A test
- * that fails keeps what the checkpoints it reached found, and carries the error.
+ * Plays one test in a page of its own and adds the pixel fields and the page's log to its headless
+ * result. A test that fails keeps what the checkpoints it reached found and what the page logged,
+ * and carries the error.
  *
  * @param context - The browser context.
  * @param play - The test and the run options; the page is opened here.
@@ -583,23 +610,28 @@ async function playSteps(play: Play, found: Map<string, PixelFound>): Promise<vo
  * @param target.url - The URL.
  * @param target.moment - The moment, epoch milliseconds.
  * @param headless - The result of the test in the headless leg.
- * @returns The result of the test with its pixel fields.
+ * @returns The result of the test with its pixel fields and the log of both legs.
  * @throws {Error} When the page fails to open: that fails the leg.
  */
 async function browserTest(
   context: ChromeContext,
-  play: Omit<Play, "page">,
+  play: Omit<Play, "page" | "log">,
   target: { url: string; moment: number },
   headless: VisualTestResult
 ): Promise<VisualTestResult> {
   const page = await openPage(context, target.url, play.run, target.moment);
+  const log = createLogCheck(play.test.allowErrors ?? []);
+  const opened: Play = { ...play, page, log };
   const found = new Map<string, PixelFound>();
   let failed: string | undefined;
 
   try {
-    await playSteps({ ...play, page }, found);
+    await playSteps(opened, found);
   } catch (error) {
     failed = messageOf(error);
+
+    // What led to the failure; a dead page gives no log, and the error of its step stays.
+    await drainLog(opened, "the end").catch(() => {});
   } finally {
     await page.close();
   }
@@ -610,14 +642,14 @@ async function browserTest(
     return there === undefined ? result : withPixels(result, there);
   });
 
-  const result = { ...headless, checkpoints };
+  const result = withPageLog({ ...headless, checkpoints }, log.found(failed !== undefined));
 
   return failed === undefined ? result : { ...result, error: failed };
 }
 
 /**
  * Runs the browser leg over the tests the headless leg played, one page per test, and answers
- * their results with the pixel fields. The page opens with `?renderer=webgl` in the WebGL leg. A
+ * their results with the pixel fields and the log of both legs. The page opens with `?renderer=webgl` in the WebGL leg. A
  * test the headless leg failed is left as it is. The browser closes at the end, also after an
  * error.
  *

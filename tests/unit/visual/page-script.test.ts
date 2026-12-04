@@ -8,6 +8,7 @@ import {
   comparePixels,
   pageCheckpoint,
   pageCompare,
+  pageLog,
   pagePause,
   pageReady,
   pageScript,
@@ -659,6 +660,65 @@ describe("the check of skipped frames", () => {
   });
 });
 
+describe("pageLog", () => {
+  const place = { test: "open-popup", where: "the start" };
+
+  // Bug: every read adds a sink, or takes the trace again, so one error is listed once per read.
+  it("answers the errors the trace held, then each later one once, and no warning", async () => {
+    const { app } = await pageGame();
+
+    app.log.error("game:loading", { key: "a" });
+
+    expect(await pageLog(place)).toEqual({
+      ok: true,
+      value: [{ event: "game:loading", data: { key: "a" } }]
+    });
+
+    app.log.warn("game:slow");
+    app.log.error("game:late", { key: "b" });
+
+    expect(await pageLog(place)).toEqual({
+      ok: true,
+      value: [{ event: "game:late", data: { key: "b" } }]
+    });
+    expect(await pageLog(place)).toEqual({ ok: true, value: [] });
+  });
+
+  // Bug: data that does not serialise throws into the page's own log, or the whole answer is lost on its way out.
+  it("keeps an entry whose data does not serialise, with the fields that do", async () => {
+    const { app } = await pageGame();
+    const loop: Record<string, unknown> = {};
+    const { proxy, revoke } = Proxy.revocable({}, {});
+
+    loop.self = loop;
+    revoke();
+    await pageLog(place);
+    app.log.error("game:odd", { key: "c300", id: 7n, loop });
+    app.log.error("game:revoked", proxy);
+
+    const answer = await pageLog(place);
+
+    expect(answer).toEqual({
+      ok: true,
+      value: [
+        {
+          event: "game:odd",
+          data: { key: "c300", id: "7n", loop: "[not plain data]" }
+        },
+        { event: "game:revoked", data: "[not plain data]" }
+      ]
+    });
+    expect(() => JSON.stringify(answer)).not.toThrow();
+  });
+
+  it("answers the reason when the page has no game and doors", async () => {
+    expect(await pageLog(place)).toEqual({
+      ok: false,
+      reason: expect.stringContaining("The page exposes no game and doors.")
+    });
+  });
+});
+
 describe("pageCheckpoint", () => {
   // F87: the page landed every motion at every checkpoint, so a hint that fades out never showed on a snapshot.
   it("keeps the motions running with finish: false: finishAll is not called, the popup still swings", async () => {
@@ -863,7 +923,11 @@ describe("pageScript", () => {
       game: {
         flow: { state: () => ({ running: true, pending: { gate: "home" }, path: "home" }) },
         anim: {},
-        renderer: {}
+        renderer: {},
+        log: {
+          trace: () => [{ level: "error", event: "game:late", data: { keys: ["a"], id: 7n } }],
+          addSink: () => {}
+        }
       },
       doors: { read: () => ({}), run: () => Promise.resolve({}), sources: {}, commands: {} }
     });
@@ -886,5 +950,13 @@ describe("pageScript", () => {
 
     expect(await step({ ...restore, settleFrames: 3 })).toEqual({ ok: true, value: undefined });
     expect(vm.runInContext("pageReady()", context)).toBe(true);
+
+    // The log, read by its source alone, as Playwright sends it.
+    const log = vm.runInContext(`(${String(pageLog)})`, context);
+
+    expect(await log(restore)).toMatchObject({
+      ok: true,
+      value: [{ event: "game:late", data: { keys: ["a"], id: "7n" } }]
+    });
   });
 });

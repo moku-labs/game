@@ -200,6 +200,8 @@ export function enterPage(): () => void {
 export async function startPageGame(options: PageGameOptions = {}) {
   const app = createTinyGame();
 
+  // A page loads fresh: the kept log of the page before it is gone.
+  Reflect.deleteProperty(globalThis, "__mokuVisualLog");
   vi.stubGlobal("__MOKU_GAME_DEV__", true);
   app.flow.setMode("live");
   await app.start();

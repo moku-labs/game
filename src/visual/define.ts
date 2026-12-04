@@ -136,8 +136,8 @@ export function checkVisualTest(
  * popup its last node opens never mounts, so the step before a checkpoint that shows a node's
  * result is `answer` or `tap`. With `webgl: true` the test also runs in the WebGL leg
  * (`--webgl`), whose pictures go to `screen.webgl.webp`: set it on a screen with a custom filter.
- * A test fails on an error-level log entry of the headless leg; `allowErrors` lists the ones it may
- * log, each with its why, and an entry it never logs fails it too.
+ * A test fails on an error-level log entry of the headless leg or of the page of the browser leg;
+ * `allowErrors` lists the ones it may log, each with its why, and one neither leg logs fails it too.
  * The answer is a frozen copy; nothing runs here.
  *
  * @param name - The test name, also its folder: lowercase letters, digits and dashes.
