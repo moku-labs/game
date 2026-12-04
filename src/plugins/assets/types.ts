@@ -1043,7 +1043,8 @@ export type Events = {
    * The textures of a bundle were destroyed. `keys` names every asset that went with it. `reason`
    * "leave": its feature left, or a scene that named it finished its exit (release "leave"). For a `<bundle>@large`,
    * `keys` are the internal `<key>#large` of its large copies; a listener that keeps something per key ignores keys it
-   * does not know. `mb` is the manifest's RGBA size; `usage()` gives what was uploaded.
+   * does not know. `mb` is the manifest's RGBA size; `usage()` gives what was uploaded. After a lost GPU device every
+   * loaded bundle with pictures, of any tier, is unloaded with reason "request" and loaded again at once (F293).
    */
   "assets:bundle-unloaded": {
     bundle: string;

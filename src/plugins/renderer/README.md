@@ -497,7 +497,7 @@ record)`), so a loss a reload took away still reaches the log the editor shows.
 browser may never send `webglcontextrestored`: before F293 the game then stood paused on its last frame, often the dim
 of a window, until a relaunch. `LOSS_RECOVER_MS` (3000, page ms) after a loss that is still waiting, the renderer
 logs `renderer:loss-recover` (`{ kind, reloaded }`), stops waiting for the reload and builds a new application, a
-rebuild as for WebGPU. `assets` loads every loaded bundle again once the renderer draws (its freed images could not
+rebuild as for WebGPU. `assets` loads every loaded bundle with pictures again once the renderer draws (its freed images could not
 go onto the new device). A restore that landed in time, a later loss and a stop cancel the timer's work. A WebGPU loss
 with nothing freed restores at once, as before. The upload queue answers every call even when something throws past
 `initSource` in its step, and the source leaves the waiting map, so a later call queues it again.

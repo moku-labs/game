@@ -26,7 +26,7 @@ import type { AssetsCtx, FlowRest, HotSwap, KernelSlice } from "./types";
  * @param ctx - Kernel context of the assets plugin.
  * @param reload - What a refused or a broken hot swap calls. The kernel passes nothing, which
  *   means the page reload; a test passes a spy.
- * @returns The two hooks of the plugin.
+ * @returns The three hooks of the plugin.
  */
 export function createHandlers(
   ctx: KernelSlice,

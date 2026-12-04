@@ -101,30 +101,93 @@ describe("a loss with no restore (F293)", () => {
   });
 
   // Bug: the recovery fires after a restore that landed, and replaces a drawing application.
-  it.each([
-    "webgpu",
-    "webgl"
-  ] as const)("builds nothing more once a %s restore landed in time", async kind => {
-    const mock = await started(kind);
+  it("builds nothing more once a WebGL context came back in time", async () => {
+    const mock = await started("webgl");
 
-    if (kind === "webgpu") {
-      mock.pixi.last().lose("unknown");
-    } else {
-      mock.pixi.last().canvas.dispatch("webglcontextlost", { preventDefault: () => undefined });
-      mock.pixi.last().canvas.dispatch("webglcontextrestored");
-    }
-
+    mock.pixi.last().canvas.dispatch("webglcontextlost", { preventDefault: () => undefined });
+    mock.pixi.last().canvas.dispatch("webglcontextrestored");
     await tick();
-
-    const made = mock.pixi.applications.length;
 
     expect(mock.api.host.ready()).toBe(true);
 
     vi.advanceTimersByTime(LOSS_RECOVER_MS * 2);
     await tick();
 
-    expect(mock.pixi.applications).toHaveLength(made);
+    expect(mock.pixi.applications).toHaveLength(1);
     expect(mock.api.host.ready()).toBe(true);
+  });
+
+  // Bug: the timer of an earlier loss rebuilds in the middle of a later one, before that one had its own wait.
+  it("keeps the deadline of the later loss when an earlier timer is still pending", async () => {
+    const mock = await started("webgl");
+    const canvas = mock.pixi.last().canvas;
+
+    canvas.dispatch("webglcontextlost", { preventDefault: () => undefined });
+    canvas.dispatch("webglcontextrestored");
+    await tick();
+    vi.advanceTimersByTime(LOSS_RECOVER_MS / 2);
+    canvas.dispatch("webglcontextlost", { preventDefault: () => undefined });
+    await tick();
+
+    // The first loss's timer fires here: the second loss waits on.
+    vi.advanceTimersByTime(LOSS_RECOVER_MS / 2);
+    await tick();
+    expect(mock.pixi.applications).toHaveLength(1);
+    expect(pausedForDevice(mock)).toBe(true);
+
+    vi.advanceTimersByTime(LOSS_RECOVER_MS / 2);
+    await tick();
+    expect(mock.pixi.applications).toHaveLength(2);
+    expect(pausedForDevice(mock)).toBe(false);
+  });
+
+  // Bug: the old canvas gives its context back while the deadline builds the new application: the game drew with no
+  // tree on it (the rebuild of the new application never ran).
+  it("ignores a context restored on the old canvas while the deadline rebuilds", async () => {
+    const mock = await started("webgl");
+    const old = mock.pixi.last();
+
+    old.canvas.dispatch("webglcontextlost", { preventDefault: () => undefined });
+    await tick();
+    vi.advanceTimersByTime(LOSS_RECOVER_MS);
+
+    for (let turn = 0; turn < 50 && mock.pixi.applications.length < 2; turn += 1) {
+      await Promise.resolve();
+    }
+
+    old.canvas.dispatch("webglcontextrestored");
+    await tick();
+
+    expect(mock.api.host.ready()).toBe(true);
+    expect(mock.modules.sync.root()).toBeDefined();
+    expect(mock.pauses.filter(entry => entry.action === "pop")).toHaveLength(1);
+  });
+
+  // Bug: the new device of a restore was lost before the restore ended: the loss was ignored and the game drew on a
+  // dead device for good.
+  it("builds again when the new WebGPU device is lost before its restore ended", async () => {
+    const mock = await started("webgpu");
+
+    mock.pixi.last().lose("unknown");
+
+    // The new application's device exists once its `init` ran; it is lost before the restore ends.
+    const initialised = (): boolean =>
+      mock.pixi.applications.length === 2 && mock.pixi.last().renderer !== undefined;
+
+    for (let turn = 0; turn < 50 && !initialised(); turn += 1) await Promise.resolve();
+
+    mock.pixi.last().lose("unknown");
+    await tick();
+
+    expect(mock.api.host.ready()).toBe(false);
+    expect(pausedForDevice(mock)).toBe(true);
+
+    vi.advanceTimersByTime(LOSS_RECOVER_MS);
+    await tick();
+
+    expect(mock.pixi.applications).toHaveLength(3);
+    expect(mock.api.host.ready()).toBe(true);
+    expect(pausedForDevice(mock)).toBe(false);
   });
 
   // Bug: a stop during the wait leaves a timer that builds an application for a plugin that is down.

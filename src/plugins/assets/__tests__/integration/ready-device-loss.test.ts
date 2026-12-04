@@ -119,14 +119,18 @@ async function startGame(warm = 2) {
 }
 
 describe("assets integration: ready through a lost device (F293)", () => {
-  it("baseline opens", async () => {
+  // Bug: the gate never opens with no loss at all: the other cases would prove nothing.
+  it("opens the gate with no loss", async () => {
     const { app, frames } = await startGame();
     app.flow.gate.answer({ intent: "open" });
     await frames(60);
     expect(app.flow.state().path).toBe("shop");
   });
 
-  it.each([0, 1, 2, 3, 5, 8])("device lost %i frames after the tap", async at => {
+  // Bug: a loss during the load, the upload or the warm-up leaves the gate resting on a `ready` never posted.
+  it.each([
+    0, 1, 2, 3, 5, 8
+  ])("opens the gate when the WebGPU device is lost %i frames after the tap", async at => {
     const { app, frames, pixi } = await startGame();
     app.flow.gate.answer({ intent: "open" });
     await frames(at);
@@ -135,7 +139,10 @@ describe("assets integration: ready through a lost device (F293)", () => {
     expect(app.flow.state().path).toBe("shop");
   });
 
-  it.each([0, 1, 2, 3, 5])("webgl-ish: device.lost rejects %i frames after the tap", async at => {
+  // Bug: a browser that cannot say what happened (a rejected `device.lost`) leaves the gate waiting.
+  it.each([
+    0, 1, 2, 3, 5
+  ])("opens the gate when `device.lost` rejects %i frames after the tap", async at => {
     const { app, frames, pixi } = await startGame();
     app.flow.gate.answer({ intent: "open" });
     await frames(at);
@@ -144,7 +151,8 @@ describe("assets integration: ready through a lost device (F293)", () => {
     expect(app.flow.state().path).toBe("shop");
   });
 
-  it("device lost twice in a row during the wait", async () => {
+  // Bug: a second loss during the first restore drops the gate's answer.
+  it("opens the gate when the device is lost twice in a row during the wait", async () => {
     const { app, frames, pixi } = await startGame();
     app.flow.gate.answer({ intent: "open" });
     await frames(1);
@@ -155,7 +163,8 @@ describe("assets integration: ready through a lost device (F293)", () => {
     expect(app.flow.state().path).toBe("shop");
   });
 
-  it("log.warn of a failed upload throws", async () => {
+  // Bug: a texture Pixi cannot upload holds the upload's answer, and with it `ready`.
+  it("opens the gate when every texture upload throws", async () => {
     const { app, frames, pixi } = await startGame();
     const system = pixi.last().renderer.texture as { initSource(source: unknown): unknown };
     vi.spyOn(system, "initSource").mockImplementation(() => {
@@ -166,10 +175,11 @@ describe("assets integration: ready through a lost device (F293)", () => {
     expect(app.flow.state().path).toBe("shop");
   });
 
+  // Bug: a load in flight across the loss settles nothing, and the warm of the gate never ends.
   it.each([
     true,
     false
-  ])("device lost while files are in flight (release after restore: %s)", async after => {
+  ])("opens the gate when the device is lost with files in flight (files land after the restore: %s)", async after => {
     const { app, frames, pixi, io } = await startGame();
     io.control.gated = true;
     app.flow.gate.answer({ intent: "open" });
@@ -183,7 +193,8 @@ describe("assets integration: ready through a lost device (F293)", () => {
     expect(app.flow.state().path).toBe("shop");
   });
 
-  it("devtools pause during the wait, then resume", async () => {
+  // Bug: a pause during the wait swallows the post of `ready`.
+  it("opens the gate after a devtools pause during the wait", async () => {
     const { app, frames } = await startGame();
     app.flow.gate.answer({ intent: "open" });
     await frames(1);
@@ -194,7 +205,8 @@ describe("assets integration: ready through a lost device (F293)", () => {
     expect(app.flow.state().path).toBe("shop");
   });
 
-  it("device lost while paused by devtools", async () => {
+  // Bug: a loss while paused is restored without the post of `ready`.
+  it("opens the gate when the device is lost while paused by devtools", async () => {
     const { app, frames, pixi } = await startGame();
     app.flow.gate.answer({ intent: "open" });
     await frames(1);
@@ -224,7 +236,8 @@ describe("assets integration: ready through a lost device (F293)", () => {
     expect(app.assets.texture("pass/a")).not.toBe(before);
   });
 
-  it("second open after a lost device on the first", async () => {
+  // Bug: a loss poisons the bundle's warm entry, and the next open of the window hangs.
+  it("opens the gate again after a loss on the first open", async () => {
     const { app, frames, pixi } = await startGame();
     app.flow.gate.answer({ intent: "open" });
     await frames(1);
