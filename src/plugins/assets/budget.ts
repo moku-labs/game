@@ -405,7 +405,10 @@ export function releaseLeftBundles(ctx: AssetsCtx): void {
   const onStack = featuresOnStack(ctx);
 
   for (const name of state.records.keys()) {
-    if (unloadIfLeft(ctx, name, onStack) !== "drawn" || isParked(state, name)) continue;
+    const outcome = unloadIfLeft(ctx, name, onStack);
+    const isNewlyParked = outcome === "drawn" && !isParked(state, name);
+
+    if (!isNewlyParked) continue;
 
     // A bundle a view still draws waits on restDrawn and is asked again in every sync.
     state.restDrawn.push(name);
@@ -489,9 +492,12 @@ export function releaseSceneLeft(ctx: AssetsCtx): void {
 
   if (state.io === undefined) return;
 
+  // Each dropped bundle goes now, unless something holds it; one a view still draws waits on leftDrawn.
   for (const name of names) {
-    if (unloadIfLeft(ctx, name, sceneLeftStack(ctx, name)) !== "drawn" || isParked(state, name))
-      continue;
+    const outcome = unloadIfLeft(ctx, name, sceneLeftStack(ctx, name));
+    const isNewlyParked = outcome === "drawn" && !isParked(state, name);
+
+    if (!isNewlyParked) continue;
 
     state.leftDrawn.push(name);
     warnDrawn(ctx, name);
