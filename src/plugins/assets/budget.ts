@@ -326,7 +326,8 @@ export function enforceBudget(ctx: AssetsCtx, except?: string): void {
 /**
  * Lists the features with a node on the flow stack: for every frame, the outer frames of a
  * sub-flow included, the owner `flow.describe()` gives the node the frame addresses. A node with
- * no owner adds nothing. Read once per release or preload pass, into the one set of the plugin state, filled again
+ * no owner adds nothing. Read once per release or preload pass, and in every `sync` while a bundle waits on
+ * `restDrawn` (F295), into the one set of the plugin state, filled again
  * only when the stack or the graph is another (F196): the answer holds until the next call.
  *
  * @param ctx - Domain context of the plugin.
@@ -390,8 +391,9 @@ export function isHeld(
 /**
  * Unloads every loaded `"leave"` bundle nobody holds any more, with the reason `"leave"`. A
  * leaving scene's bundles stay held: `releaseSceneLeft` lets them go, after the reconcile that
- * starts their exit (F51b). A bundle a view draws stays, with a dev warning, and is asked again at the next rest
- * (F246). A running load is never aborted by it, and a `"budget"` bundle is never touched. Headless it does nothing.
+ * starts their exit (F51b). A bundle a view draws stays, with a dev warning, on `restDrawn`: the system `assets.leave`
+ * asks again in every `sync` and lets it go once nothing draws it, not at the next rest (F246, F295). A running load
+ * is never aborted by it, and a `"budget"` bundle is never touched. Headless it does nothing.
  *
  * @param ctx - Domain context of the plugin.
  */
@@ -403,8 +405,27 @@ export function releaseLeftBundles(ctx: AssetsCtx): void {
   const onStack = featuresOnStack(ctx);
 
   for (const name of state.records.keys()) {
-    if (unloadIfLeft(ctx, name, onStack) === "drawn") warnDrawn(ctx, name);
+    const outcome = unloadIfLeft(ctx, name, onStack);
+    const isNewlyParked = outcome === "drawn" && !isParked(state, name);
+
+    if (!isNewlyParked) continue;
+
+    // A bundle a view still draws waits on restDrawn and is asked again in every sync.
+    state.restDrawn.push(name);
+    warnDrawn(ctx, name);
   }
+}
+
+/**
+ * Tells whether a drawn bundle already waits on one of the two lists `assets.leave` asks again, so it is parked and
+ * warned about once.
+ *
+ * @param state - The plugin state.
+ * @param name - Name of the bundle.
+ * @returns True when `leftDrawn` or `restDrawn` holds it.
+ */
+function isParked(state: State, name: string): boolean {
+  return state.leftDrawn.includes(name) || state.restDrawn.includes(name);
 }
 
 /**
@@ -451,7 +472,7 @@ export function nameComingBundles(state: State, named: readonly string[]): void 
  * never ends before the leave begins (F51b). While a scene is built aside (the coming list is
  * set; a scene names its own bundle, so the list of a build is never empty) the leave has not
  * begun: the world holds the scene on screen as it stood until the swap, and what it draws still
- * needs its bundles. It costs two length reads while no scene leaves, and a count read while one
+ * needs its bundles. It costs three length reads while no scene leaves, and a count read while one
  * does.
  *
  * @param ctx - Domain context of the plugin.
@@ -459,8 +480,8 @@ export function nameComingBundles(state: State, named: readonly string[]): void 
 export function releaseSceneLeft(ctx: AssetsCtx): void {
   const state = ctx.state;
 
-  // A dropped bundle a view still drew: asked again in every sync until nothing draws it (F246).
-  if (state.leftDrawn.length > 0) retryLeftDrawn(ctx);
+  // A dropped bundle a view still drew: asked again in every sync until nothing draws it (F246, F295).
+  if (state.leftDrawn.length > 0 || state.restDrawn.length > 0) retryLeftDrawn(ctx);
 
   // Nothing left, its elements still play their exit, or the scene that drops it has not begun to leave.
   if (state.sceneLeaving.length === 0 || state.exiting > 0 || state.sceneComing.length > 0) return;
@@ -471,9 +492,12 @@ export function releaseSceneLeft(ctx: AssetsCtx): void {
 
   if (state.io === undefined) return;
 
+  // Each dropped bundle goes now, unless something holds it; one a view still draws waits on leftDrawn.
   for (const name of names) {
-    if (unloadIfLeft(ctx, name, sceneLeftStack(ctx, name)) !== "drawn") continue;
-    if (state.leftDrawn.includes(name)) continue;
+    const outcome = unloadIfLeft(ctx, name, sceneLeftStack(ctx, name));
+    const isNewlyParked = outcome === "drawn" && !isParked(state, name);
+
+    if (!isNewlyParked) continue;
 
     state.leftDrawn.push(name);
     warnDrawn(ctx, name);
@@ -494,9 +518,10 @@ function sceneLeftStack(ctx: AssetsCtx, name: string): ReadonlySet<string> {
 
 /**
  * Asks again for every dropped bundle a view drew at its release: one that went another way or is held again is
- * forgotten, one still drawn stays, and one nothing draws any more is unloaded with the reason `"leave"`. A bundle
- * leaves the list by a swap with the last, so nothing is built (F246). While a warm record waits under a motion
- * (`world.projection.waiting()`) nothing on the list goes: the view it builds next may draw it (F250).
+ * forgotten, one still drawn stays, and one nothing draws any more is unloaded with the reason `"leave"`. A scene's
+ * bundle (`leftDrawn`) is held as at its scene's leave, a rest's (`restDrawn`) as at a rest (F295). While a warm
+ * record waits under a motion (`world.projection.waiting()`) nothing on the lists goes: the view it builds next may
+ * draw it (F250).
  *
  * @param ctx - Domain context of the plugin.
  */
@@ -505,17 +530,36 @@ function retryLeftDrawn(ctx: AssetsCtx): void {
   // between, and a release here would make that view load them back.
   if (ctx.deps.world.projection.waiting()) return;
 
-  const list = ctx.state.leftDrawn;
+  const state = ctx.state;
+
+  if (state.leftDrawn.length > 0) retryList(ctx, state.leftDrawn, false);
+  if (state.restDrawn.length > 0) retryList(ctx, state.restDrawn, true);
+}
+
+/**
+ * Asks again for each bundle of one list of `retryLeftDrawn`. A bundle leaves the list by a swap with the last, so
+ * nothing is built (F246).
+ *
+ * @param ctx - Domain context of the plugin.
+ * @param list - `leftDrawn` or `restDrawn`.
+ * @param atRest - Whether the bundles are held as at a rest: by any feature on the stack, whatever their tier.
+ */
+function retryList(ctx: AssetsCtx, list: string[], atRest: boolean): void {
+  // A rest's bundles share one answer, read once; a scene's depends on each bundle's tier.
+  const restStack = atRest ? featuresOnStack(ctx) : undefined;
   let index = 0;
 
   while (index < list.length) {
     const name = list[index] as string;
+    const onStack = restStack ?? sceneLeftStack(ctx, name);
 
-    if (unloadIfLeft(ctx, name, sceneLeftStack(ctx, name)) === "drawn") {
+    // Still drawn: kept for the next sync.
+    if (unloadIfLeft(ctx, name, onStack) === "drawn") {
       index += 1;
       continue;
     }
 
+    // Gone or held again: dropped by a swap with the last entry, which this index reads next.
     list[index] = list.at(-1) as string;
     list.length -= 1;
   }

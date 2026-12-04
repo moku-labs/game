@@ -4,7 +4,8 @@ import {
   bytesPerCall,
   exitEndNothingLeaves,
   exitEndStillExiting,
-  leftStillDrawn
+  leftStillDrawn,
+  restStillDrawn
 } from "./fixtures";
 
 // ---------------------------------------------------------------------------
@@ -23,5 +24,9 @@ describe("the end of an exit, heap bytes per call", () => {
 
   it("while a dropped leave bundle is still drawn and asked again (F246): nothing", async () => {
     expect(bytesPerCall(await leftStillDrawn())).toBeLessThanOrEqual(BUDGET.leftStillDrawn + NOISE);
+  });
+
+  it("while a bundle a rest found drawn is still drawn and asked again (F295): nothing", async () => {
+    expect(bytesPerCall(await restStillDrawn())).toBeLessThanOrEqual(BUDGET.restStillDrawn + NOISE);
   });
 });

@@ -824,6 +824,12 @@ export type State = {
    */
   leftDrawn: string[];
   /**
+   * Bundles the release of a rest found drawn by a view (a closed sheet's pictures still playing its close): asked
+   * again in every `sync` as `leftDrawn` is, but held as at a rest, by any feature on the stack whatever its tier.
+   * Without it the next rest, the player's next tap, was the first to ask again (F295).
+   */
+  restDrawn: string[];
+  /**
    * Bundles a node rests on through the `ready` effect, to the live rests seen since: a `ready` answered `false` for a
    * list that names them (there already or not, F282), and none answered `true` since. Held from the budget and from the `"leave"` release, so the rest the node
    * waits on cannot take them before the node asks again (F190). A bundle no `ready` asked for again by its second
