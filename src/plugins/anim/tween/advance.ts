@@ -1102,8 +1102,19 @@ function landsAtStart(track: Track, options: TrackOptions): boolean {
 function holdsFirstKey(actx: AnimCtx, track: Track): boolean {
   return (
     track.repeatsLeft === Number.POSITIVE_INFINITY &&
-    (track.ms <= 0 || (actx.state.reducedMotion && !track.keep))
+    (track.ms <= 0 || isCutByReducedMotion(actx, track))
   );
+}
+
+/**
+ * Tells whether reduced motion cuts a track now: the switch is on and the author did not keep the track.
+ *
+ * @param actx - Domain context of the anim plugin.
+ * @param track - The track.
+ * @returns True when reduced motion cuts it.
+ */
+function isCutByReducedMotion(actx: AnimCtx, track: Track): boolean {
+  return actx.state.reducedMotion && !track.keep;
 }
 
 /**
@@ -1255,10 +1266,6 @@ function startWave(actx: AnimCtx, track: Track, delayMs: number): void {
  * @param track - The track with `every`.
  * @param now - The game time of the frame, in ms.
  * @returns True while the track rests and its grid point is not reached.
- * @example
- * ```ts
- * waitsForGridPoint(restingTrackWithNextPointAt3500, 3000); // true
- * ```
  */
 function waitsForGridPoint(track: Track, now: number): boolean {
   return track.resting && now + ON_GRID < (track.wave[0] ?? 0);
@@ -1278,7 +1285,7 @@ function advanceWave(actx: AnimCtx, track: Track): void {
   // per frame: not `gameTime?.elapsed`, whose merge with `undefined` boxes the double.
   const now = time === undefined ? 0 : time.elapsed;
 
-  if (actx.state.reducedMotion && !track.keep) {
+  if (isCutByReducedMotion(actx, track)) {
     standWave(actx, track);
 
     return;
@@ -1678,10 +1685,6 @@ function opens(track: Track, frame: number): boolean {
  *
  * @param track - A track of the dense list.
  * @returns True for a running wave.
- * @example
- * ```ts
- * isRunningWave(runningTrackWithEvery3500); // true
- * ```
  */
 function isRunningWave(track: Track): boolean {
   return track.every > 0 && !track.ended && !track.resting;
@@ -1707,7 +1710,9 @@ export function finishAllTracks(actx: AnimCtx, keepLoops = false): void {
 
     if (track === undefined) continue;
 
-    if (!keepLoops || track.repeatsLeft !== Number.POSITIVE_INFINITY) {
+    const finishesNow = !keepLoops || track.repeatsLeft !== Number.POSITIVE_INFINITY;
+
+    if (finishesNow) {
       finishTrack(actx, track);
 
       continue;
