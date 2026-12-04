@@ -134,14 +134,37 @@ function readJson(fnt: string): AdvanceTable | undefined {
   if (size <= 0) return undefined;
 
   const common = isRecord(data.common) ? data.common : {};
+  const field = isRecord(data.distanceField) ? data.distanceField : {};
   const lineHeight = numberOf(common.lineHeight) ?? 0;
 
   return {
     size,
     lineHeight: lineHeight > 0 ? lineHeight : size,
     base: baseOf(numberOf(common.base), size),
+    ...rangeOf(field.fieldType, numberOf(field.distanceRange)),
     advances: readChars(data.chars)
   };
+}
+
+/**
+ * The range of the distance field a file names, as the one field of a table it belongs to: none for a file without a
+ * distance field or of type `none`, which the renderer draws as a plain bitmap font too. A decimal range is cut to its
+ * whole part, as Pixi reads it (`parseInt`), so the blur limit warned of is the one drawn.
+ *
+ * @param type - The type of the distance field, as it was read.
+ * @param range - Its distance range, as it was read.
+ * @returns The field, or nothing.
+ * @example
+ * ```ts
+ * rangeOf("msdf", 6); // { range: 6 }
+ * rangeOf("none", 6); // {}
+ * rangeOf("msdf", 4.5); // { range: 4 }
+ * ```
+ */
+function rangeOf(type: unknown, range: number | undefined): { range?: number } {
+  const whole = range === undefined ? 0 : Math.trunc(range);
+
+  return type === "none" || whole <= 0 ? {} : { range: whole };
 }
 
 /**
@@ -197,6 +220,8 @@ function readXml(fnt: string): AdvanceTable | undefined {
 
   const lineHeight = attribute(fnt, /<common[^>]*\slineHeight="(-?\d+)"/) ?? 0;
   const base = attribute(fnt, /<common[^>]*\sbase="(-?\d+)"/);
+  const fieldType = /<distanceField[^>]*\sfieldType="(\w+)"/.exec(fnt)?.[1];
+  const range = attribute(fnt, /<distanceField[^>]*\sdistanceRange="(\d+(?:\.\d+)?)"/);
   const advances = emptyAdvances();
 
   // An attribute value may hold a ">" (msdf-bmfont-xml writes char=">"), so quoted values are skipped whole.
@@ -214,6 +239,7 @@ function readXml(fnt: string): AdvanceTable | undefined {
     size,
     lineHeight: lineHeight > 0 ? lineHeight : size,
     base: baseOf(base, size),
+    ...rangeOf(fieldType, range),
     advances
   };
 }
@@ -224,7 +250,8 @@ function readXml(fnt: string): AdvanceTable | undefined {
  *
  * @param fnt - The `.fnt` file as text, in BMFont XML or BMFont JSON.
  * @param key - The asset key of the font, for the error.
- * @returns The export size, the line height, the baseline and one advance per character.
+ * @returns The export size, the line height, the baseline, the distance range of a distance-field font and one advance
+ *   per character.
  * @throws {Error} When the file is in neither format.
  * @example
  * ```ts

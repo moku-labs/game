@@ -130,7 +130,10 @@ function installTextBatch(ctx: RendererCtx, pixi: PixiModule): void {
   try {
     state.uninstallSdfText = installSdfText(pixi);
   } catch (error) {
-    ctx.log.warn("renderer: distance-field text applies its alpha twice", { error });
+    ctx.log.warn("renderer: distance-field text applies its alpha twice", {
+      error,
+      lost: "text gradient and shadow blur"
+    });
   }
 }
 
