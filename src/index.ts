@@ -440,6 +440,8 @@ export type {
   TextFormatAnswer,
   TextFormatFunction,
   TextFormats,
+  TextGradient,
+  TextGradientStop,
   TextRunStyle
 } from "./plugins/text/types";
 // ui: components, styles, tokens, the popup effect and the ui-owned components

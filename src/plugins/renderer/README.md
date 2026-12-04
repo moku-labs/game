@@ -2190,12 +2190,14 @@ at stop), with the base classes' own `static extension` objects; no Pixi prototy
   one shape for every proxy: Pixi's distance at scale 1 (`range × fontSize / baseRenderedFontSize`, Pixi's own formula
   from `_updateDistanceField`), 0 for a font without a distance field. `addRenderable` and `updateRenderable` bring it
   up to date before Pixi's own; it is measured again only when the font family or size changes, so a text update
-  makes no cache key.
+  makes no cache key. A text that carries a gradient in its paint (`SDF_PAINT`) is cut after Pixi laid it out, see
+  Gradients below.
 - **The batcher** (`host/sdf-batcher.ts`), a subclass of Pixi's `Batcher` under the name `moku-sdf`: Pixi's default
   vertex (position, uv, colour, texture id and rounding) and one float more, the label's edge width; its geometry is
   Pixi's batch geometry with `aSdfDistance` after the texture id, 7 floats a vertex. Its packing is Pixi's
   `DefaultBatcher` loop with the distance written after the texture id: Pixi's distance at the label's scale in its
-  render group (its group transform) times the renderer's resolution. Its shader is Pixi's five SDF bits with the local
+  render group (its group transform) times the renderer's resolution. An upright label is spared the two square roots
+  of the scale: the root of a square is the number itself, bit for bit. Its shader is Pixi's five SDF bits with the local
   uniforms replaced by the renderer's piece, made once per batch texture limit and shared by every batcher: the vertex
   stage multiplies the distance by the scale of the render group's world transform, a global uniform, and the fragment
   step hands `calculateMSDFAlpha` the colour un-premultiplied at alpha 1,
@@ -2209,6 +2211,35 @@ at stop), with the base classes' own `static extension` objects; no Pixi prototy
   before Pixi binds its geometry, when the renderer's resolution changed since it last drew: two compares per batch
   run otherwise. The counting batch pipe of a dev or debug build extends this pipe (the plugin root hands it to
   `monitor`), and is installed after it, in its place.
+
+**Gradients (F286).** Who builds a bitmap text may put a paint on it under `SDF_PAINT` before its first draw:
+`{ soft, stops }`. `stops` are the two or three of a gradient, each a place down the em box of the line and a colour;
+`undefined` draws the label in its one colour, uncut. The text pipe copies the paint into the glyph record, next
+to the em box it measures with the edge: the font size high, in the middle of the font's line. The colours are the
+vertex colours of the batch, so there is no new program, no new pipeline, no new byte of vertex and no new draw: after
+the plain loop of the pack a painted element's colours are written over, the gradient at the vertex's height times the
+group colour channel by channel (tint and group tint), the alpha as it is. The fill is replaced, so a Pixi without
+the SDF pieces draws the label flat in it (and a blurred shadow hard), after the warning of `host/init.ts`. A plain label pays one read and one
+compare a glyph. A vertex colour is linear through its quad, so a glyph that a stop passes through is cut there, the
+ends of the em box included (descenders and the page's padding reach past it): after Pixi's layout its texture
+instruction becomes one a piece, each piece the same page with a part of the glyph's frame. Pieces are kept per glyph
+texture and cut, rounded to 1/256 of an atlas px so that labels of every size share them; a cut nearer than half an
+atlas px to the edge of the quad is not made. A retext of a label no stop cuts allocates what a plain one does, a cut
+glyph 128 B a piece more; packs, moves and still frames allocate nothing.
+
+**Soft edges (F286).** `soft` of a paint is how wide the edge of the glyphs is, px of the text's own space; 0 is the
+sharp edge of a plain label. It takes no byte of the vertex and no program: the one float of the edge carries two
+numbers for a soft glyph, `−(round(min(K, 63.75) × 32) × 8192 + round(min(D, 511) × 16))`, under 2^24 and so exact in
+a float32. `D` is the distance a plain glyph of the label carries, `K` the slope of the soft ramp,
+`max(1, perScale / soft)`: at 1 the ramp spans the font's whole distance field, and a wider `soft` draws that. The sign
+tells a soft glyph from a plain one. The vertex stage takes the two apart and hands on
+`−min(D × the render group's scale, K)`: a label scaled far down has the ordinary edge of one device px, one scaled up
+grows soft in proportion. The fragment stage draws a negative distance as the straight ramp
+`clamp(k × (median − 0.5) + 0.5, 0, 1)`, 0 under a median of 0.01, without the gamma by luma Pixi raises a text's
+coverage by: a shadow of any colour fades as a black one does. The ordinary path's arithmetic is Pixi's, unchanged. The
+number is written over the plain ones after the pack's loop, as the colours of a gradient are, so a resolution change
+packs it again too; packs, moves and still frames allocate nothing. Plain, gradient and soft labels of one page share
+one draw. Who builds the paint is `text` (its `shadow.blur`).
 
 Consecutive labels share one draw. Text never joins a batch of sprites: Pixi hands sprites to its default batcher by
 name, so draws fall where labels follow each other in the draw order. A Pixi module without the pieces draws on with

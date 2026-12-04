@@ -13,6 +13,7 @@ import { worldPlugin } from "../world";
 import { boldLookOf, builtInStyles, readStyle, Text } from "./components";
 import { closeCursor, createTextAdapter, installFonts } from "./display";
 import { isTextFormat } from "./format";
+import { warnBlurs } from "./paint";
 import {
   createTextFrame,
   createTextSystem,
@@ -133,12 +134,13 @@ function buildStyles(ctx: TextCtx): void {
 
 /**
  * Builds the bold look of every style that has `boldStyle`, and forgets the looks of styles that
- * are gone: a hot swap replaces the style objects the looks are keyed by.
+ * are gone and the paints of every look: a hot swap replaces the style objects both are keyed by.
  *
  * @param state - The plugin state, its style table filled.
  */
 function buildLooks(state: State): void {
   state.looks.clear();
+  state.paints.clear();
 
   for (const style of state.styles.values()) {
     if (style.boldStyle !== undefined) state.looks.set(style, boldLookOf(style, style.boldStyle));
@@ -255,10 +257,11 @@ function collectFonts(ctx: TextCtx): void {
 
 /**
  * Writes the styles of a saved styles file over the table: a known name keeps its owner, a new
- * name is added, and the bold looks are built again. Then the fonts of the new styles are read,
- * the layouts measured with the old styles are dropped, every label is marked and the generation
- * moves, so the next frame lays every label out again and the display adapter builds it again: a
- * label whose own style stood still may draw a span or a bold look that changed.
+ * name is added, and the bold looks are built again. Then the fonts of the new styles are read and
+ * the blurs of the new shadows checked against them, the layouts measured with the old styles are
+ * dropped, every label is marked and the generation moves, so the next frame lays every label out
+ * again and the display adapter builds it again: a label whose own style stood still may draw a
+ * span or a bold look that changed.
  *
  * @param ctx - Domain context of the text plugin.
  * @param styles - What `defineTextStyles` returned in the saved module.
@@ -278,6 +281,7 @@ export function replaceStyles(ctx: TextCtx, styles: TextStyles): void {
   buildLooks(ctx.state);
   collectFonts(ctx);
   installFonts(ctx);
+  warnBlurs(ctx);
 
   // Throw away what was measured with the old styles, and ask every label again.
   dropLayouts(ctx.state);
@@ -334,9 +338,10 @@ export function stopText(state: State): void {
 
   state.removers.length = 0;
 
-  // The tables read at start: styles, looks, formats and fonts.
+  // The tables read at start: styles, looks and their paints, formats and fonts.
   state.styles.clear();
   state.looks.clear();
+  state.paints.clear();
   state.styleOwner.clear();
   state.formats.clear();
   state.formatOwner.clear();
