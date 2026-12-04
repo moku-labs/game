@@ -13,7 +13,7 @@ import type {
   RendererKind
 } from "../types";
 import { liveDevice, liveGl, watchDevice } from "./device";
-import { createApplication, destroyApplication, resolveMount } from "./init";
+import { createApplication, destroyApplication, resolveMount, stopHost } from "./init";
 import { afterFrame, sceneChanged, trimPool, windowClosed } from "./pool";
 import { extractStage, idleTargetBytes, readPixels, textureUsage } from "./readback";
 import {
@@ -68,6 +68,13 @@ export function createHostApi(ctx: RendererCtx, deps: HostDeps): HostModule {
       await createApplication(ctx, mount, deps);
     } catch (error) {
       showUnsupported(ctx, mount, error);
+
+      return false;
+    }
+
+    // The renderer stopped while the new application was built: nothing may keep it alive (F293).
+    if (!state.restoring) {
+      stopHost(state);
 
       return false;
     }

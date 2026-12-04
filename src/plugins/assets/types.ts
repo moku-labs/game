@@ -927,6 +927,11 @@ export type State = {
    * hangs on them, until a later load of the bundle succeeds (F52).
    */
   readyFailed: Set<string>;
+  /**
+   * A GPU device was lost (F293): once the renderer draws again, every bundle loaded then is loaded again, since its
+   * textures may hold freed images the new device cannot take (F189). One field read a frame while false.
+   */
+  reloadAfterLoss: boolean;
   /** One running or finished warm per bundle, joined by a second `warm`; dropped when the bundle unloads (F60). */
   warmed: Map<string, WarmEntry>;
   /**
@@ -1044,7 +1049,8 @@ export type Events = {
    * The textures of a bundle were destroyed. `keys` names every asset that went with it. `reason`
    * "leave": its feature left, or a scene that named it finished its exit (release "leave"). For a `<bundle>@large`,
    * `keys` are the internal `<key>#large` of its large copies; a listener that keeps something per key ignores keys it
-   * does not know. `mb` is the manifest's RGBA size; `usage()` gives what was uploaded.
+   * does not know. `mb` is the manifest's RGBA size; `usage()` gives what was uploaded. After a lost GPU device every
+   * loaded bundle with pictures, of any tier, is unloaded with reason "request" and loaded again at once (F293).
    */
   "assets:bundle-unloaded": {
     bundle: string;

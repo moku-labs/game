@@ -7,8 +7,8 @@
  * call waits for its own sources and answers true after the last of them. The queue is an array read from `head` and
  * emptied when the head reaches its end, the warm-up's pattern (`warm.ts`): an empty queue costs one compare a frame.
  * A source whose upload throws is logged and counted done, so its first draw uploads it the old way; one destroyed
- * while it waits is skipped. A source unloaded after its upload is forgotten, so a call queues it again and an answer of
- * true means it is on the GPU. The device that goes (a stop, a lost WebGPU device) answers every waiting call false and
+ * while it waits is skipped. Whatever else throws in a source's step, its calls still answer and the next frame is asked for (F293). A source unloaded
+ * after its upload is forgotten, so a call queues it again and an answer of true means it is on the GPU. The device that goes (a stop, a lost WebGPU device) answers every waiting call false and
  * forgets what it had uploaded.
  */
 import type { PixiTexture, PixiTextureSource } from "../types";
@@ -105,8 +105,9 @@ function put(sctx: SyncCtx, upload: UploadState, source: PixiTextureSource): voi
     sctx.ctx.log.warn("renderer:upload-failed", { source: source.label, error });
   }
 
-  upload.done.add(source);
+  // The unload listener first: a source counted done always leaves the set when it is unloaded.
   source.once("unload", upload.forget);
+  upload.done.add(source);
 }
 
 /**
@@ -123,6 +124,37 @@ function settle(upload: UploadState, source: PixiTextureSource): void {
   for (const waiter of waiters) {
     waiter.left -= 1;
     if (waiter.left === 0) waiter.resolve(true);
+  }
+}
+
+/**
+ * Uploads one source taken off the queue, or skips it when it was destroyed while it waited, and answers its calls
+ * either way. Whatever throws past `initSource` (the warn, Pixi's `once`), the calls still answer, the source leaves
+ * the waiting map, so a later call queues it again instead of joining a dead entry, and the next frame is asked for. The
+ * throw itself goes on out of the frame (F293).
+ *
+ * @param sctx - Domain context of the sync module.
+ * @param upload - The upload branch of the sync state.
+ * @param source - The source.
+ * @returns 1 when it went to the GPU, 0 when it was skipped.
+ */
+function uploadOne(sctx: SyncCtx, upload: UploadState, source: PixiTextureSource): number {
+  let done = false;
+
+  try {
+    if (source.destroyed) {
+      done = true;
+
+      return 0;
+    }
+
+    put(sctx, upload, source);
+    done = true;
+
+    return 1;
+  } finally {
+    settle(upload, source);
+    if (!done) sctx.deps.demand.request();
   }
 }
 
@@ -151,12 +183,7 @@ export function uploadStep(sctx: SyncCtx): boolean {
 
     if (source === undefined) continue;
 
-    if (!source.destroyed) {
-      put(sctx, upload, source);
-      made += 1;
-    }
-
-    settle(upload, source);
+    made += uploadOne(sctx, upload, source);
   }
 
   // Sources still wait: ask for the next frame. Else the queue empties for the next call.

@@ -124,8 +124,15 @@ export type HostState = {
   onRestore: Array<(rebuilt: boolean) => void>;
   /** Asked at every loss whether the page leaves (F189): one that answers true stops the restore. */
   lossDeciders: Array<(info: LossInfo) => boolean>;
-  /** True once a loss decided that the page reloads: nothing is restored any more. */
+  /**
+   * True once a loss decided that the page reloads: nothing is restored, unless the page is still here at
+   * `LOSS_RECOVER_MS` (F293).
+   */
   leaving: boolean;
+  /** Counts the losses: the recovery timer of a loss (F293) acts only while no later loss began. */
+  lossRun: number;
+  /** The new device of a restore was lost before the restore ended (F293): the rebuild tries again. */
+  lostInRestore: boolean;
   /** Run before the lost application is destroyed, while its display objects are still alive. */
   onLoss: Array<() => void>;
   cleanups: Array<() => void>;

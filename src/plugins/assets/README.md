@@ -427,7 +427,10 @@ naming the five heaviest loaded entries, loose files and atlas pages together (a
 closes the decoded `ImageBitmap` as soon as the texture is on the GPU. The budget therefore counts a texture once,
 also on WebKit, which charges a page for both copies: before F189 every loaded texture cost twice its `mb` there
 (an open `ImageBitmap` is graphics memory of the page in WebKit, 4 bytes a pixel, measured). A lost device now reloads the page (see
-the renderer's "Decoded images"). Decoded sounds are not in the budget: see the `audio` plugin.
+the renderer's "Decoded images"). Every lost device is noted (`renderer:device-lost`): once the renderer draws again,
+on a restore or on the renderer's own recovery when the reload did not happen (F293), every bundle loaded at that
+moment that holds pictures is unloaded and loaded again from its files (reason `"request"`; a bundle of sounds alone is left alone), so no freed image is drawn as a transparent
+picture on the new device. Decoded sounds are not in the budget: see the `audio` plugin.
 
 **A drawn bundle is never evicted (F184).** Before a bundle becomes the victim the budget asks
 `renderer.sync.textures.used(keys)` with the bundle's keys: a bundle with a key a sprite or a
@@ -558,7 +561,7 @@ a built game and headless.
 |---|---|
 | `assets:bundle-progress` | `{ bundle, loaded, total }` |
 | `assets:bundle-loaded` | `{ bundle, tier, mb, reason: "boot" \| "enter" \| "request" \| "preload" }` |
-| `assets:bundle-unloaded` | `{ bundle, tier, mb, reason: "budget" \| "request" \| "leave", keys }`; `"leave"`: its feature left, or a scene that named it finished its exit (`release: "leave"`) |
+| `assets:bundle-unloaded` | `{ bundle, tier, mb, reason: "budget" \| "request" \| "leave", keys }`; `"leave"`: its feature left, or a scene that named it finished its exit (`release: "leave"`). After a lost GPU device every loaded bundle with pictures, of any tier, goes with `"request"` and is loaded again at once (F293) |
 | `assets:replaced` | `{ bundle, keys }`, dev builds only |
 
 No plugin event belongs to `ready`: it posts the world event `{ type: "ready" }` into `flow.inbox`,
