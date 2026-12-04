@@ -296,12 +296,14 @@ function frozenSegment(segment: { at: number; ease?: Ease; to: object }): TrackS
  *   by itself, so it comes last in a `sequence`.
  * @param options.every - With `repeat: "forever"`, the ms of game time from the start of one run
  *   to the start of the next, at least `ms`: runs start on the grid `k × every + delayMs` every
- *   track shares, and between runs the track rests and `anim.active()` does not count it.
+ *   track shares, and between runs the track rests and `anim.active()` does not count it. The
+ *   walk should end where it starts (an additive one at offset 0): the track rests on its last
+ *   pose until the next wave, so a walk that ends elsewhere jumps back then.
  * @returns The tween step; `segments`, `repeat` and `every` are in it only when given.
  * @throws {Error} When the segments are empty, an `at` is outside 0..1 or out of order, the last
  *   segment ends before 1, an additive walk names the root space, the repeat is not a whole
  *   number of 0 or more, or `every` is not a number above 0, comes without `repeat: "forever"` or
- *   is shorter than `ms`.
+ *   is shorter than `ms`, or `delayMs` is not finite with `every`.
  * @example
  * ```ts
  * // A ready chest (entity 1048576) hops 14 up and back every 2.4 s, as offsets over its pose.
@@ -360,7 +362,7 @@ export function tween<Value extends object>(
   }
 
   if (options.every !== undefined) {
-    checkEvery(erased.componentName, options.every, options.repeat, options.ms);
+    checkEvery(erased.componentName, options.every, options.repeat, options.ms, options.delayMs);
     step.every = options.every;
   }
 

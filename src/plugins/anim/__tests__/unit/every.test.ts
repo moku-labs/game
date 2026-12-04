@@ -256,6 +256,90 @@ describe("anim/tween every — the shared grid", () => {
 
     expect(mock.api.active()).toBe(1);
   });
+
+  // Bug: a negative delayMs taken as a plain number: the first run comes at -200 or never, not at 3300.
+  it("takes a negative delayMs modulo every: runs at 3300 and at 6800", () => {
+    const { mock, driver, entity } = setup();
+
+    breathe(driver, entity, { delayMs: -200 });
+    mock.frame(3200);
+
+    expect(mock.api.active()).toBe(0);
+
+    mock.frame(100);
+
+    expect(mock.api.active()).toBe(1);
+
+    mock.frame(500);
+
+    expect(xOf(mock, entity)).toBe(10);
+
+    mock.frame(500);
+    mock.frame(2400);
+
+    expect(mock.time.elapsed).toBe(6700);
+    expect(mock.api.active()).toBe(0);
+
+    mock.frame(100);
+
+    expect(mock.api.active()).toBe(1);
+  });
+
+  // Bug: a delayMs above every taken as a wait: the first run comes at 3700, not at 200.
+  it("takes a delayMs above every modulo every: 3700 of every 3500 runs at 200", () => {
+    const { mock, driver, entity } = setup();
+
+    breathe(driver, entity, { delayMs: 3700 });
+    mock.frame(100);
+
+    expect(mock.api.active()).toBe(0);
+
+    mock.frame(100);
+
+    expect(mock.api.active()).toBe(1);
+
+    mock.frame(500);
+
+    expect(xOf(mock, entity)).toBe(10);
+
+    mock.frame(2900);
+
+    // 3600: the first run ended at 1200 and the second starts at 3700.
+    expect(mock.time.elapsed).toBe(3600);
+    expect(mock.api.active()).toBe(0);
+
+    mock.frame(100);
+
+    expect(mock.api.active()).toBe(1);
+  });
+});
+
+describe("anim/tween every — every equal to ms", () => {
+  // Bug: a rest of one frame between back-to-back runs: the track drops out of active() or writes a gap.
+  it("runs back to back: it never rests, and each run starts on its grid point", () => {
+    const { mock, driver, entity } = setup();
+
+    breathe(driver, entity, { every: 1000 });
+    mock.frame(500);
+
+    expect(xOf(mock, entity)).toBe(10);
+
+    for (let frame = 0; frame < 6; frame += 1) {
+      mock.frame(500);
+
+      expect(mock.api.active()).toBe(1);
+    }
+
+    // 3500: the run of 3000 is 500 ms in.
+    expect(mock.time.elapsed).toBe(3500);
+    expect(xOf(mock, entity)).toBe(10);
+
+    mock.frame(500);
+
+    // 4000: a new run starts on its grid point, at 0.
+    expect(xOf(mock, entity)).toBe(0);
+    expect(mock.api.active()).toBe(1);
+  });
 });
 
 describe("anim/tween every — long frames", () => {
@@ -404,6 +488,25 @@ describe("anim/tween every — reduced motion", () => {
     expect(mock.api.active()).toBe(1);
   });
 
+  // Bug: a standing wave never checks that its component left: it stays filed, counted and in the maxTracks warning.
+  it("ends a standing wave whose component left", () => {
+    const { mock, driver, entity } = setup({ reducedMotion: true });
+    const handle = breathe(driver, entity, { segments: FROM_FIVE });
+
+    mock.frame(400);
+    mock.frame(400);
+
+    expect(handle.active()).toBe(true);
+    expect(mock.state.tracks.size).toBe(1);
+
+    mock.world.ecs.remove(entity, Transform);
+    mock.frame(400);
+
+    expect(handle.active()).toBe(false);
+    expect(mock.state.tracks.size).toBe(0);
+    expect(mock.state.resting).toBe(0);
+  });
+
   // Bug: a cut timeline wave writes its first key or holds a track open.
   it("starts no track for a cut timeline step with every", () => {
     const { mock, entity } = setup({ reducedMotion: true });
@@ -498,6 +601,19 @@ describe("anim/tween every — checks", () => {
     expect(mock.state.tracks.size).toBe(0);
   });
 
+  // Bug: a non-finite delayMs makes the grid offset NaN and NaN is written to the view every frame.
+  it("throws for a delayMs that is not finite and files nothing", () => {
+    const { mock, driver, entity } = setup();
+
+    expect(() => breathe(driver, entity, { delayMs: Number.POSITIVE_INFINITY })).toThrow(
+      "[game] A tween with every 3500 ms has delayMs Infinity.\n  Give delayMs a finite number of ms."
+    );
+    expect(() => breathe(driver, entity, { delayMs: Number.NaN })).toThrow(
+      "[game] A tween with every 3500 ms has delayMs NaN.\n  Give delayMs a finite number of ms."
+    );
+    expect(mock.state.tracks.size).toBe(0);
+  });
+
   // Bug: a timeline step with a bad every fails only when it plays.
   it("throws when a tween step is built with a bad every", () => {
     const options = { ms: 620, repeat: "forever", every: 500 } as const;
@@ -511,6 +627,16 @@ describe("anim/tween every — checks", () => {
     expect(() =>
       tween(1, Transform, { x: 0 }, { ms: 620, repeat: "forever", every: Number.NaN })
     ).toThrow("[game] A tween of Transform has every NaN.\n  Give every a number of ms above 0.");
+    expect(() =>
+      tween(
+        1,
+        Transform,
+        { x: 0 },
+        { ms: 620, repeat: "forever", every: 3500, delayMs: Number.POSITIVE_INFINITY }
+      )
+    ).toThrow(
+      "[game] A tween of Transform with every 3500 ms has delayMs Infinity.\n  Give delayMs a finite number of ms."
+    );
   });
 
   // Bug: a motion with a bad every fails only on a device, when the view enters.

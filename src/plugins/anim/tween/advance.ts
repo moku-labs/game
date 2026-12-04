@@ -1010,7 +1010,7 @@ export function startTrack(
   driven = false
 ): Track {
   if (options.every !== undefined) {
-    checkEvery(undefined, options.every, options.repeat, options.ms);
+    checkEvery(undefined, options.every, options.repeat, options.ms, options.delayMs);
   }
 
   const every = options.every ?? 0;
@@ -1370,7 +1370,7 @@ function restWave(actx: AnimCtx, track: Track): void {
 
 /**
  * Stands a wave on its first key under reduced motion: the first frame writes it, the frames after write nothing, and
- * the track counts as resting. A grid point it stood through is gone, so once reduced motion is off the track runs at
+ * the track counts as resting; a component that left ends it, as it ends a held loop. A grid point it stood through is gone, so once reduced motion is off the track runs at
  * the next grid point, never in the middle of a run.
  *
  * @param actx - Domain context of the anim plugin.
@@ -1391,6 +1391,8 @@ function standWave(actx: AnimCtx, track: Track): void {
     track.held = true;
     track.clock[1] = 0;
     writeFields(actx, track, false);
+  } else if (actx.deps.world.ecs.get(track.entity, track.component) === undefined) {
+    endTrack(actx, track);
   }
 
   if (!track.ended) setResting(actx, track, true);

@@ -323,7 +323,7 @@ export function createViewHandle(
     ): MotionHandle => {
       // Checked here too: the instant driver of a world without `anim` would take a wrong `every` in silence.
       if (options.every !== undefined) {
-        checkEvery(undefined, options.every, options.repeat, options.ms);
+        checkEvery(undefined, options.every, options.repeat, options.ms, options.delayMs);
       }
 
       return startTrack(pctx, view.entity, asComponent(component), numbersOf(to), {

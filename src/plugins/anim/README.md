@@ -351,6 +351,9 @@ app.time.step(2100); app.anim.active(); // 1: the second wave started at 3500
   `every`; for a wave it is its place on the grid, never a wait of its own). A track born between two
   grid points rests until the next one; one born on a grid point runs at once. So the waves of all
   views run together.
+- A wave rests on the last pose of its walk until the next run, so an `every` walk should end where it
+  starts (an additive walk at offset 0, a loop's closing key equal to its first): a walk that ends
+  elsewhere leaves the view off its pose between waves and jumps at the next one.
 - A resting track writes nothing, asks for no frame, is not advanced and `active()` does not count
   it. Its record stays: its handle is alive (`cancel()`, `finish()` work), its fields stay booked,
   `motionIdsOf` lists its label and `Animation` stays on its entity.
@@ -367,7 +370,8 @@ app.time.step(2100); app.anim.active(); // 1: the second wave started at 3500
 - Errors when the track starts or the step is built: `every` without `repeat: "forever"`
   (`[game] A tween with every 3500 ms repeats forever.`), `every` that is not a number above 0
   (`[game] A tween has every 0.`), and `every` shorter than `ms`
-  (`[game] A tween repeats every 500 ms but one run takes 620 ms.`). A step names its component.
+  (`[game] A tween repeats every 500 ms but one run takes 620 ms.`), and a `delayMs` that is not finite
+  (`[game] A tween with every 3500 ms has delayMs Infinity.`). A step names its component.
   `defineMotion` checks `loop.every` when it is called: `[game] Motion loop "breathe" has every 0.`
   and `[game] Motion loop "breathe" repeats every 500 ms but one cycle takes 1000 ms.` The print
   `printOf` reads includes `every`, and a loop without it keeps its print.
