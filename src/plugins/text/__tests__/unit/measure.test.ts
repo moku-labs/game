@@ -104,12 +104,13 @@ describe("parseAdvances", () => {
     expect(parseAdvances(xml, "f").base).toBe(32);
   });
 
-  // The bug: the range is dropped or read as a whole number, so nothing tells a font a gradient can be painted on.
-  it("reads the range of the distance field from XML and JSON, a decimal too", () => {
+  // The bug: the range is dropped, or a decimal is kept while Pixi draws its whole part, so the blur limit warned of
+  // is wider than the one drawn.
+  it("reads the range of the distance field from XML and JSON, a decimal cut as Pixi cuts it", () => {
     const decimal = miniFontMsdfXml.replace('distanceRange="6"', 'distanceRange="4.5"');
 
     expect(parseAdvances(miniFontMsdfXml, "f").range).toBe(6);
-    expect(parseAdvances(decimal, "f").range).toBe(4.5);
+    expect(parseAdvances(decimal, "f").range).toBe(4);
     expect(parseAdvances(latinFontJson, "f").range).toBe(6);
   });
 

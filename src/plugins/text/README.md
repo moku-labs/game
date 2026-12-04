@@ -71,9 +71,11 @@ numbers in a browser and in plain Bun — that is the contract `ui.layout` stand
   ```
 
   Each stop is `[at, color]`, `at` from 0 (the top) to 1 (the bottom), ascending; above the first
-  stop and below the last their colours stand. It runs down the em box of each line: `size` high,
-  in the middle of the font's line, as CSS `line-height: 1` draws it; `lineHeight` does not move
-  it, and every line of a wrapped block shows the whole gradient. A `<b>` run takes
+  stop and below the last their colours stand. It runs down the em box of each run of glyphs: its look's `size`
+  high, in the middle of its font's line, as CSS `line-height: 1` draws it; `lineHeight` does not
+  move it, and every line of a wrapped block shows the whole gradient. A run of another `size` or
+  font (a `<b>` of a bigger `boldStyle`, a `<span>`) has a box of its own, so its colours stand at
+  its own height; one box for the whole line would need a paint per line, not one per look. A `<b>` run takes
   `boldStyle.gradient`; without one, a `boldStyle.fill` draws it flat and anything else keeps the
   style's gradient. A `<span>` takes the gradient of its style, a `<color>` run draws flat over
   it. Synthetic bold and italic draw in it; outlines, shadows and icons keep their colours. Tint

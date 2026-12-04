@@ -148,7 +148,8 @@ function readJson(fnt: string): AdvanceTable | undefined {
 
 /**
  * The range of the distance field a file names, as the one field of a table it belongs to: none for a file without a
- * distance field or of type `none`, which the renderer draws as a plain bitmap font too.
+ * distance field or of type `none`, which the renderer draws as a plain bitmap font too. A decimal range is cut to its
+ * whole part, as Pixi reads it (`parseInt`), so the blur limit warned of is the one drawn.
  *
  * @param type - The type of the distance field, as it was read.
  * @param range - Its distance range, as it was read.
@@ -157,10 +158,13 @@ function readJson(fnt: string): AdvanceTable | undefined {
  * ```ts
  * rangeOf("msdf", 6); // { range: 6 }
  * rangeOf("none", 6); // {}
+ * rangeOf("msdf", 4.5); // { range: 4 }
  * ```
  */
 function rangeOf(type: unknown, range: number | undefined): { range?: number } {
-  return type === "none" || range === undefined || range <= 0 ? {} : { range };
+  const whole = range === undefined ? 0 : Math.trunc(range);
+
+  return type === "none" || whole <= 0 ? {} : { range: whole };
 }
 
 /**

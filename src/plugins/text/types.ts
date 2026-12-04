@@ -233,20 +233,22 @@ export type TextAlign = "left" | "center" | "right";
 export type TextWrap = number | "box" | "none";
 
 /**
- * One stop of a gradient: where it sits down the em box of a line, 0 the top and 1 the bottom, and its colour.
+ * One stop of a gradient: where it sits down the em box of a run, 0 the top and 1 the bottom, and its colour.
  *
  * @example
  * ```ts
- * const middle: TextGradientStop = [0.6, 0xf7c64a]; // 60 % down the line's em box
+ * const middle: TextGradientStop = [0.6, 0xf7c64a]; // 60 % down the run's em box
  * ```
  */
 export type TextGradientStop = readonly [at: number, color: number];
 
 /**
  * A gradient of a text style: two or three stops from top to bottom, every place above the one before it. The colour
- * runs linearly from stop to stop; above the first and below the last it stands. It runs down the em box of each line:
- * `size` high, in the middle of the font's line, whatever `lineHeight` the style names, so every line of a block and
- * every letter of a line shows the same colours.
+ * runs linearly from stop to stop; above the first and below the last it stands. It runs down the em box of each run of
+ * glyphs: its look's `size` high, in the middle of its font's line, whatever `lineHeight` the style names. So every line
+ * of a block shows the whole gradient, and the letters of one look in a line show the same colours; a `<b>` run whose
+ * `boldStyle` names another `size` or `font`, or a `<span>` of another look, has a box of its own and shows the colours
+ * at its own height.
  *
  * @example
  * ```ts
@@ -319,8 +321,8 @@ export type TextStyleInput = {
   fill: number;
   /**
    * Paints the glyphs in two or three colours from top to bottom instead of the flat `fill`: a list of
-   * `[at, color]`, `at` from 0 (the top of the line's em box) to 1 (its bottom), ascending. Every line of
-   * the block shows the whole gradient, also after a wrap. Only the fill takes it: outline, shadow and
+   * `[at, color]`, `at` from 0 (the top of the run's em box) to 1 (its bottom), ascending. Every line of
+   * the block shows the whole gradient, also after a wrap; a run of another size or font has a box of its own. Only the fill takes it: outline, shadow and
    * icons keep their colours, a `<color>` run draws flat. `fill` stays required: it is what a font that is not
    * loaded, or has no distance field, draws in. It never changes what `measure` answers. Anything else
    * is refused.
