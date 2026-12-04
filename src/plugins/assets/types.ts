@@ -630,14 +630,16 @@ export type LoadResult = { loaded: string[]; mb: number };
 export type LoadReason = "boot" | "enter" | "request" | "preload";
 
 /**
- * The running load of one bundle. Every caller is a waiter; the last one to leave aborts it.
- * `promise` never rejects: what broke waits in `error`, so a load nobody joined any more cannot
- * become an unhandled rejection.
+ * The running load of one bundle. Every caller that joins it is a waiter; the last one to leave aborts it. One that
+ * comes after the abort is no waiter: it lets the load roll back and looks again. `missed` is true once a texture of
+ * the bundle was asked for while it loads: an aborted load then tells `renderer`, so the sprite asks again. `promise`
+ * never rejects: what broke waits in `error`, so a load nobody joined any more cannot become an unhandled rejection.
  */
 export type Inflight = {
   promise: Promise<void>;
   controller: AbortController;
   waiters: number;
+  missed: boolean;
   error: unknown;
 };
 
@@ -700,6 +702,8 @@ export type LoadedAssets = {
 export type BundleRecord = LoadedAssets & {
   status: "idle" | "loading" | "loaded";
   inflight: Inflight | undefined;
+  /** How many times `unload` was called: a load, or a caller that waits for an aborted one, ends when it grew (F287). */
+  unloads: number;
   lastUsed: number;
   /**
    * What the last load uploaded, in MB: the manifest's `mb`, less each picture that went up as its KTX2, which counts
@@ -1065,8 +1069,8 @@ export type Events = {
 export type Api = {
   /**
    * Loads every file of a bundle and waits for its companions. An already loaded bundle resolves
-   * at once, a loading one joins the running load. Headless it resolves at once and touches
-   * nothing.
+   * at once, a loading one joins the running load; an aborted load that still rolls back is waited
+   * for, then the bundle loads again. Headless it resolves at once and touches nothing.
    *
    * @param bundle - Name of a bundle of the manifest.
    * @returns A promise that resolves when every texture of the bundle exists and every companion
@@ -1106,7 +1110,8 @@ export type Api = {
   /**
    * Destroys the textures of a bundle and tells `renderer` that its keys are gone; every
    * companion's `unload` runs. A pinned bundle and the tiers `boot` and `core` are refused with a
-   * warning. A running load is aborted.
+   * warning. A running load is aborted: its callers reject, one that asks after the unload loads
+   * the bundle again.
    *
    * @param bundle - Name of a loaded bundle.
    * @example
