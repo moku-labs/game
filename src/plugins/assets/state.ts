@@ -54,6 +54,7 @@ export function createAssetsState(): State {
     budgetUnloaded: emptySet(),
     reloadHeld: emptySet(),
     leftDrawn: [],
+    restDrawn: [],
     readyWaiting: emptyMap(),
     readyAsk: 0,
     readyPlace: "gone",

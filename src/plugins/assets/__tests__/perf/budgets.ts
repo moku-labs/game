@@ -14,6 +14,8 @@ export const BUDGET = {
   stillExiting: 0,
   // F246: a dropped leave bundle a view still draws, asked again in every sync: `used` over its keys. New.
   leftStillDrawn: 0,
+  // F295: the same for a bundle the release of a rest found drawn: the cached features on the stack and `used`. New.
+  restStillDrawn: 0,
   // A view asks for a key of a loaded bundle (F184, change 2026-11-15-f184-budget-drawn): a touch and two map reads.
   lookupHit: 0,
   // The same for a frame cut out of a page that loaded as KTX2 (`astcAtlas`, F275). New.

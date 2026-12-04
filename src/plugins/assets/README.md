@@ -480,11 +480,14 @@ nothing. A running load is never aborted by the release.
 draws now stays, so a picture still in flight after its scene stopped naming the bundle (a reward
 that flies to a button) never turns into the magenta placeholder. A dev build warns
 `assets: a "leave" bundle is drawn when it would be released; it goes once nothing draws it`
-`{ bundle }`. The one a leaving scene dropped is kept on a list that `assets.leave` asks again in
-every `sync`: it goes at the first `sync` no view draws it, or leaves the list when something holds
-it again (a scene names it) or it went another way. The list is empty in normal play and costs one
-length read; a frame with a bundle on it walks its keys and allocates nothing. One the rest found
-drawn is asked again at the next rest. The four consumers outside the view table (particles,
+`{ bundle }`, once per bundle. Either kind is kept on a list that `assets.leave` asks again in
+every `sync`, drawn frame or not: it goes at the first `sync` no view draws it, or leaves the list
+when something holds it again (a scene names it) or it went another way. The one a leaving scene
+dropped is held as at its scene's leave; the one the rest found drawn (a closed sheet's pictures
+still playing its close over a board that then stands still) is held as at a rest, by any feature on
+the stack, and goes about a frame after its close ends, not at the player's next tap (F295). The
+lists are empty in normal play and cost two length reads; a frame with a bundle on one walks its
+keys and allocates nothing; no frame is drawn for it. The four consumers outside the view table (particles,
 filter inputs, inline images in text, the leave loader) do not count, as for the budget.
 The preload fetches a `"leave"` bundle only while it is held, so entering its feature from outside
 waits for its load. `"leave"` adds a way out, never a protection: the budget may still evict the

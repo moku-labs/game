@@ -7,7 +7,7 @@
 import { alloc } from "../../../../../tests/perf/alloc";
 import type { NodeInfo } from "../../../flow/types";
 import { lookupTexture } from "../../api";
-import { pickVictim, releaseSceneLeft } from "../../budget";
+import { pickVictim, releaseLeftBundles, releaseSceneLeft } from "../../budget";
 import { blockBytes } from "../../ktx2";
 import { neighbourhood } from "../../preload";
 import { passReadyNode, stepReady } from "../../ready";
@@ -135,6 +135,37 @@ export async function leftStillDrawn(): Promise<() => void> {
   // The fixture must measure the path it names.
   if (mock.ctx.state.leftDrawn.length !== 1 || !mock.api.isLoaded("board")) {
     throw new Error("leftStillDrawn: the bundle is not kept for a retry");
+  }
+
+  return () => releaseSceneLeft(mock.assetsCtx);
+}
+
+/**
+ * The sync of a frame while a `"leave"` bundle the release of a rest found drawn is still drawn (a closed sheet's
+ * pictures in its close, F295): the retry reads the features on the stack and asks `used` again, and keeps it.
+ *
+ * @returns The call the world makes.
+ */
+export async function restStillDrawn(): Promise<() => void> {
+  const mock = createMockAssets({
+    manifest: leaving(
+      manifestOf({
+        album: { feature: "album", tier: "lazy", keys: ["album.card", "album.cover"] }
+      }),
+      "album"
+    )
+  });
+
+  await mock.start();
+  await loadBundle(mock.assetsCtx, "album", undefined, "request");
+  mock.flow.graph = graphOf({ "board.main": { board: { owner: "board" } } });
+  mock.flow.stack = [{ flow: "board.main", node: "board", input: 0 }];
+  mock.renderer.drawn.add("album.cover");
+  releaseLeftBundles(mock.assetsCtx);
+
+  // The fixture must measure the path it names.
+  if (mock.ctx.state.restDrawn.length !== 1 || !mock.api.isLoaded("album")) {
+    throw new Error("restStillDrawn: the bundle is not kept for a retry");
   }
 
   return () => releaseSceneLeft(mock.assetsCtx);
