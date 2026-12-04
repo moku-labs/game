@@ -326,7 +326,8 @@ export function enforceBudget(ctx: AssetsCtx, except?: string): void {
 /**
  * Lists the features with a node on the flow stack: for every frame, the outer frames of a
  * sub-flow included, the owner `flow.describe()` gives the node the frame addresses. A node with
- * no owner adds nothing. Read once per release or preload pass, into the one set of the plugin state, filled again
+ * no owner adds nothing. Read once per release or preload pass, and in every `sync` while a bundle waits on
+ * `restDrawn` (F295), into the one set of the plugin state, filled again
  * only when the stack or the graph is another (F196): the answer holds until the next call.
  *
  * @param ctx - Domain context of the plugin.
@@ -404,12 +405,24 @@ export function releaseLeftBundles(ctx: AssetsCtx): void {
   const onStack = featuresOnStack(ctx);
 
   for (const name of state.records.keys()) {
-    if (unloadIfLeft(ctx, name, onStack) !== "drawn") continue;
-    if (state.restDrawn.includes(name) || state.leftDrawn.includes(name)) continue;
+    if (unloadIfLeft(ctx, name, onStack) !== "drawn" || isParked(state, name)) continue;
 
+    // A bundle a view still draws waits on restDrawn and is asked again in every sync.
     state.restDrawn.push(name);
     warnDrawn(ctx, name);
   }
+}
+
+/**
+ * Tells whether a drawn bundle already waits on one of the two lists `assets.leave` asks again, so it is parked and
+ * warned about once.
+ *
+ * @param state - The plugin state.
+ * @param name - Name of the bundle.
+ * @returns True when `leftDrawn` or `restDrawn` holds it.
+ */
+function isParked(state: State, name: string): boolean {
+  return state.leftDrawn.includes(name) || state.restDrawn.includes(name);
 }
 
 /**
@@ -477,8 +490,8 @@ export function releaseSceneLeft(ctx: AssetsCtx): void {
   if (state.io === undefined) return;
 
   for (const name of names) {
-    if (unloadIfLeft(ctx, name, sceneLeftStack(ctx, name)) !== "drawn") continue;
-    if (state.leftDrawn.includes(name)) continue;
+    if (unloadIfLeft(ctx, name, sceneLeftStack(ctx, name)) !== "drawn" || isParked(state, name))
+      continue;
 
     state.leftDrawn.push(name);
     warnDrawn(ctx, name);
@@ -526,17 +539,21 @@ function retryLeftDrawn(ctx: AssetsCtx): void {
  * @param atRest - Whether the bundles are held as at a rest: by any feature on the stack, whatever their tier.
  */
 function retryList(ctx: AssetsCtx, list: string[], atRest: boolean): void {
+  // A rest's bundles share one answer, read once; a scene's depends on each bundle's tier.
+  const restStack = atRest ? featuresOnStack(ctx) : undefined;
   let index = 0;
 
   while (index < list.length) {
     const name = list[index] as string;
-    const onStack = atRest ? featuresOnStack(ctx) : sceneLeftStack(ctx, name);
+    const onStack = restStack ?? sceneLeftStack(ctx, name);
 
+    // Still drawn: kept for the next sync.
     if (unloadIfLeft(ctx, name, onStack) === "drawn") {
       index += 1;
       continue;
     }
 
+    // Gone or held again: dropped by a swap with the last entry, which this index reads next.
     list[index] = list.at(-1) as string;
     list.length -= 1;
   }

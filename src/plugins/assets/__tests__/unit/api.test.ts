@@ -902,11 +902,41 @@ describe("a leave bundle drawn when its release comes (F246)", () => {
     expect(mock.ctx.state.restDrawn).toEqual(["board.chains"]);
     expect(mock.log.warn).toHaveBeenCalledTimes(1);
 
+    // A warm record waiting under a motion holds it as it holds a scene's (F250).
     mock.renderer.drawn.clear();
+    mock.world.waiting = true;
+    mock.world.sync();
+
+    expect(mock.api.isLoaded("board.chains")).toBe(true);
+
+    mock.world.waiting = false;
     mock.world.sync();
 
     expect(mock.api.isLoaded("board.chains")).toBe(false);
     expect(mock.ctx.state.restDrawn).toEqual([]);
+  });
+
+  // Bug: a bundle a leaving scene parked and the next rest found drawn too sat on both lists and was warned twice.
+  it("parks a drawn bundle on one list only and warns once, whichever release finds it first", async () => {
+    vi.stubGlobal("__MOKU_GAME_DEV__", true);
+
+    const mock = createMockAssets({ manifest: leaving(manifest, "board.chains") });
+
+    mock.connect();
+    await mock.start();
+    await mock.api.load("board.chains");
+    mock.renderer.drawn.add("board.chain");
+    releaseLeftBundles(mock.assetsCtx);
+
+    // A scene names it and drops it while a warm record waits, so the retry forgets nothing in between.
+    mock.world.waiting = true;
+    mock.api.sceneBundles(["board.chains"]);
+    mock.api.sceneBundles([]);
+    mock.world.sync();
+
+    expect(mock.ctx.state.restDrawn).toEqual(["board.chains"]);
+    expect(mock.ctx.state.leftDrawn).toEqual([]);
+    expect(mock.log.warn).toHaveBeenCalledTimes(1);
   });
 
   // Bug: the retry held a rest's bundle as a leaving scene's, by nothing but a `feature`-tier: the sheet opened again
