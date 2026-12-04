@@ -20,6 +20,7 @@
 import { defineGameApp } from "../../../src/app";
 import type { Assets, World } from "../../../src/index";
 import {
+  Alpha,
   defineFilter,
   defineGame,
   Layer,
@@ -646,6 +647,60 @@ async function fractional(
 }
 
 /**
+ * Plays the row of a picture taken from the pool at another size (F288). A view on its shader leaves, its subtree
+ * picture and its padded output go to the pool, and the copy sprite still shows the picture. A stack of alphas takes
+ * the output by its exact size; the next view on its shader, of a size no texture has, takes the picture, which is
+ * resized. Its copy must draw the picture at its new size: at its old one the view is stretched.
+ *
+ * @param app - The app.
+ * @param spawn - Spawns a view.
+ * @param css - Reference units of a length in CSS px.
+ * @returns What it answered.
+ */
+async function pooledOfAnotherSize(
+  app: App,
+  spawn: (...components: World.AnyComponentValue[]) => World.Entity,
+  css: (length: number) => number
+): Promise<RowResult> {
+  const { ecs } = app.world;
+  // Sizes no other row draws, so the pool has no texture of them: picture 173 × 67, output 197 × 91 with `Reach`'s 12.
+  const leaving = spawn(
+    Transform({ x: css(60), y: css(60) }),
+    Shape({ w: css(173), h: css(67), fill: 0x88_ff_33 }),
+    Reach()
+  );
+
+  await shade(app, turn => ecs.set(leaving, Reach, { amount: 3 + turn }));
+  ecs.despawn(leaving);
+  await step(app, 3);
+
+  const faded = spawn(
+    Transform({ x: css(40), y: css(260) }),
+    Shape({ w: css(197), h: css(91), fill: 0xff_cc_00 }),
+    Alpha({ alpha: 0.5 })
+  );
+
+  await step(app, 3);
+
+  const coming = spawn(
+    Transform({ x: css(80), y: css(100) }),
+    Shape({ w: css(151), h: css(59), fill: 0x33_88_ff }),
+    Tone()
+  );
+
+  // A square inside: a plain fill stretched is the same fill, the square stretched is not.
+  ecs.spawn(OWNER, [
+    Parent({ entity: coming }),
+    Transform({ x: css(20), y: css(10) }),
+    Shape({ w: css(30), h: css(30), fill: 0xff_cc_00 })
+  ]);
+
+  return measure(app, "a pooled picture of another size", [coming, faded], turn =>
+    ecs.set(coming, Tone, { amount: 1 + turn })
+  );
+}
+
+/**
  * Plays the rows of the page.
  *
  * @returns The answer.
@@ -1127,6 +1182,7 @@ async function play(): Promise<KeptQuadResult> {
     })
   );
 
+  const pooled = await pooledOfAnotherSize(app, spawn, css);
   const offGrid = await fractional(app, spawn);
   const warnings = app.log
     .trace()
@@ -1136,7 +1192,7 @@ async function play(): Promise<KeptQuadResult> {
   return {
     backend: app.renderer.host.kind(),
     resolution,
-    rows: [...rows, offGrid],
+    rows: [...rows, pooled, offGrid],
     scopes,
     warmed,
     firstFrames,
