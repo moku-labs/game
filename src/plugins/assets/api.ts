@@ -79,10 +79,12 @@ export function lookupTexture(ctx: AssetsCtx, key: string): Texture | undefined 
   }
 
   // The request itself is not latched. A load that failed left the record idle, so the next miss
-  // asks again; while one is running every caller joins it instead of starting a second.
-  if (record?.status !== "loading") {
+  // asks again; a running one is left to its callers, and tells the sprite when they cancel it (F287).
+  if (record?.inflight === undefined) {
     holdAskedAgain(ctx, bundle);
     loadBundle(ctx, bundle, undefined, "request").catch(ignoreFailure);
+  } else {
+    record.inflight.missed = true;
   }
 
   return undefined;
@@ -108,7 +110,12 @@ function largeCopy(ctx: AssetsCtx, large: string): Texture | typeof LARGE_LOADIN
   const bundle = state.bundleOfKey.get(large);
   const record = bundle === undefined ? undefined : state.records.get(bundle);
 
-  if (record?.status === "loading") return LARGE_LOADING;
+  if (record?.inflight !== undefined) {
+    record.inflight.missed = true;
+
+    return LARGE_LOADING;
+  }
+
   if (record?.status !== "loaded") return NO_COPY;
 
   const texture = record.textures.get(large);
@@ -217,17 +224,28 @@ function unload(ctx: AssetsCtx, bundle: string): void {
     return;
   }
 
-  state.records.get(bundle)?.inflight?.controller.abort();
+  const record = state.records.get(bundle);
+  const inflight = record?.inflight;
 
-  const wasLoaded = state.records.get(bundle)?.status === "loaded";
+  // Who waits for an aborted load of the bundle gives up, also when its rollback just ended.
+  if (record !== undefined) record.unloads += 1;
+
+  // A running load is aborted, and a running warm is forgotten with it.
+  if (inflight !== undefined) {
+    inflight.controller.abort();
+    state.warmed.delete(bundle);
+  }
+
+  // A view may draw it: what is loaded, or a load a texture was asked for.
+  const wanted = record?.status === "loaded" || inflight?.missed === true;
 
   unloadBundle(ctx, bundle, "request");
 
-  if (wasLoaded) warnStillDrawn(ctx, bundle);
+  if (wanted) warnStillDrawn(ctx, bundle);
 }
 
 /**
- * Says once that a view still draws a bundle a caller just unloaded: those views ask for it in the next frame and it
+ * Says once that a view still draws a bundle a caller just unloaded, loaded or still loading: those views ask for it in the next frame and it
  * loads again. Its keys are latched as warned, so the asks add no "not loaded yet" line per key (F250).
  *
  * @param ctx - Domain context of the plugin.
