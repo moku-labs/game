@@ -258,9 +258,11 @@ describe("the pack of astcAtlas", () => {
     const without = await packOf(await game(""), { astc: false });
 
     expect(off.manifest).toEqual(without.manifest);
-    expect(await readdir(off.out, { recursive: true })).toEqual(
-      await readdir(without.out, { recursive: true })
-    );
+    // readdir lists in no set order: the same files may come back in another order.
+    const offFiles = await readdir(off.out, { recursive: true });
+    const withoutFiles = await readdir(without.out, { recursive: true });
+
+    expect(offFiles.toSorted()).toEqual(withoutFiles.toSorted());
   });
 
   // Bug caught: excepting a picture moves the limit of those that stay: the WebP they are compared with is laid out
