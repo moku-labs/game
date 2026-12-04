@@ -126,6 +126,163 @@ describe("unload", () => {
     expect(mock.ctx.state.records.get("board")?.status).toBe("idle");
   });
 
+  // Bug caught (F287): the caller waits for the aborted load and loads the bundle after the last word was unload.
+  it("rejects a caller that waits for an aborted load, and serves one that comes after the unload", async () => {
+    const mock = createMockAssets({ manifest });
+
+    await mock.start();
+    mock.io.control.gated = true;
+
+    const ended = (): Promise<string> =>
+      mock.api.load("board").then(
+        () => "loaded",
+        (error: Error) => error.name
+      );
+    const running = ended();
+
+    await tick();
+    mock.api.unload("board");
+
+    const waiting = ended();
+
+    mock.api.unload("board");
+
+    const after = ended();
+
+    await tick();
+    mock.io.releaseAll();
+
+    expect(await Promise.all([running, waiting, after])).toEqual([
+      "AbortError",
+      "AbortError",
+      "loaded"
+    ]);
+  });
+
+  it("keeps the bundle unloaded when nobody asks after the unload", async () => {
+    const mock = createMockAssets({ manifest });
+
+    await mock.start();
+    mock.io.control.gated = true;
+
+    const running = mock.api.load("board").catch(() => undefined);
+
+    await tick();
+    mock.api.unload("board");
+
+    const waiting = mock.api.load("board").catch(() => undefined);
+
+    mock.api.unload("board");
+    await Promise.all([running, waiting]);
+
+    expect(mock.ctx.state.records.get("board")?.status).toBe("idle");
+  });
+
+  // Bug caught (F287): the second warm joins the one the unload aborted, and fails with its abort.
+  it("warms again after it aborted the load of a running warm", async () => {
+    const mock = createMockAssets({ manifest });
+
+    await mock.start();
+    mock.io.control.gated = true;
+
+    const first = mock.api.warm("board").catch((error: unknown) => (error as Error).name);
+
+    await tick();
+    mock.api.unload("board");
+
+    const second = mock.api.warm("board").then(
+      () => "warm",
+      (error: Error) => error.name
+    );
+
+    await tick();
+    mock.io.releaseAll();
+
+    expect(await Promise.all([first, second])).toEqual(["AbortError", "warm"]);
+  });
+
+  // Bug caught (F287): the unload falls between the end of the rollback and the caller that waits for it.
+  it("ends a waiting caller also when the unload comes as the rollback ends", async () => {
+    const mock = createMockAssets({ manifest });
+
+    await mock.start();
+    mock.io.control.gated = true;
+
+    const running = mock.api.load("board").catch(() => undefined);
+
+    await tick();
+    mock.api.unload("board");
+
+    const { inflight } = mock.ctx.state.records.get("board") ?? {};
+    const rolledBack = inflight?.promise.then(() => mock.api.unload("board"));
+    const waiting = mock.api.load("board").catch((error: Error) => error.name);
+
+    await Promise.all([running, rolledBack]);
+
+    expect(await Promise.race([waiting, tick().then(() => "still loading")])).toBe("AbortError");
+  });
+
+  // Bug caught (F287): a sprite that misses while the load is cancelled starts nothing, nobody tells it when the load
+  // is gone, and it keeps its stand-in for good.
+  it.each([
+    "before the cancel",
+    "while it rolls back"
+  ])("asks a sprite that missed %s again once the cancelled load is gone", async when => {
+    const mock = createMockAssets({ manifest });
+
+    await mock.start();
+    mock.io.control.gated = true;
+
+    const preload = new AbortController();
+    const cancelled = loadBundle(mock.assetsCtx, "board", preload.signal, "preload").catch(
+      () => undefined
+    );
+
+    await tick();
+    mock.renderer.invalidated.length = 0;
+    mock.time.wake.mockClear();
+
+    if (when === "before the cancel") lookupTexture(mock.assetsCtx, "board.cell");
+    preload.abort();
+    if (when === "while it rolls back") {
+      await cancelled;
+      lookupTexture(mock.assetsCtx, "board.cell");
+    }
+
+    await tick();
+
+    expect(mock.renderer.invalidated.flat()).toContain("board.cell");
+    expect(mock.time.wake).toHaveBeenCalled();
+
+    // The renderer resolves the invalidated key again, as in the next frame.
+    lookupTexture(mock.assetsCtx, "board.cell");
+    await tick();
+    mock.io.releaseAll();
+    await tick();
+
+    expect(lookupTexture(mock.assetsCtx, "board.cell")).toBeDefined();
+  });
+
+  it("invalidates nothing when a cancelled load met no sprite", async () => {
+    const mock = createMockAssets({ manifest });
+
+    await mock.start();
+    mock.io.control.gated = true;
+
+    const preload = new AbortController();
+    const cancelled = loadBundle(mock.assetsCtx, "board", preload.signal, "preload").catch(
+      () => undefined
+    );
+
+    await tick();
+    mock.renderer.invalidated.length = 0;
+    preload.abort();
+    await cancelled;
+    await tick();
+
+    expect(mock.renderer.invalidated).toEqual([]);
+  });
+
   it("says once that a view still draws the bundle it unloads, and the views asking again add no warning per key (F250)", async () => {
     const mock = createMockAssets({ manifest });
 
@@ -144,6 +301,32 @@ describe("unload", () => {
       "assets: a view still draws the unloaded bundle; it loads again",
       { bundle: "board" }
     );
+  });
+
+  // Bug caught (F287): the unload aborts a load a view on the screen waits for, the view asks again, and nothing says so.
+  it.each([
+    [true, 1],
+    [false, 0]
+  ])("says that the load it aborts is asked for again when a view draws the bundle: %s", async (drawn, warnings) => {
+    const mock = createMockAssets({ manifest });
+
+    await mock.start();
+    mock.io.control.gated = true;
+
+    const running = mock.api.load("board").catch(() => undefined);
+
+    if (drawn) mock.renderer.drawn.add("board.cell");
+    lookupTexture(mock.assetsCtx, "board.cell");
+    mock.api.unload("board");
+    await running;
+
+    const said = vi
+      .mocked(mock.log.warn)
+      .mock.calls.filter(
+        ([event]) => event === "assets: a view still draws the unloaded bundle; it loads again"
+      );
+
+    expect(said).toHaveLength(warnings);
   });
 
   it("unloads a bundle no view draws without a word", async () => {

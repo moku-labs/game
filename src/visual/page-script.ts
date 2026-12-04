@@ -11,6 +11,7 @@
  * Two runs of a test see the same game time, so time-driven pixels are the same. The pictures
  * leave the page as lossless WebP.
  */
+import type { Log } from "@moku-labs/common/browser";
 import type { Warming } from "../plugins/assets/types";
 import type { commands } from "../plugins/flow/doors/commands";
 import type { read } from "../plugins/flow/doors/read";
@@ -68,6 +69,12 @@ export type PageCompared = { sameSize: boolean; differing: number; total: number
  * a lossless WebP data URL.
  */
 export type PageShot = { state: VisualState; screen: string | undefined };
+
+/**
+ * One error-level entry of the page's log: its event and its data as plain JSON, the `Error` the log merged into the
+ * data still under `error`. `thrown` is the message of an entry whose data was an `Error` itself.
+ */
+export type PageLogged = { event: string; data?: unknown; thrown?: string };
 
 /**
  * Tells whether the dev page exposes both handles yet. The leg waits on it after `goto`.
@@ -167,6 +174,64 @@ function pageTask(): Promise<void> {
  */
 function pageMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Copies a value into plain JSON, a bigint as its digits and an `n`. The log check of the headless
+ * leg copies with it too, so an error both legs logged has the same data in both.
+ *
+ * @param value - Anything.
+ * @returns The copy, or the stand-in for a value JSON cannot hold, such as a cycle or a function.
+ * @example
+ * ```ts
+ * pagePlain({ id: 3n }); // { id: "3n" }
+ * pagePlain(() => {}); // "[not plain data]"
+ * ```
+ */
+export function pagePlain(value: unknown): unknown {
+  if (value === undefined) return undefined;
+
+  try {
+    return JSON.parse(
+      JSON.stringify(value, (_key, held: unknown) => (typeof held === "bigint" ? `${held}n` : held))
+    );
+  } catch {
+    return "[not plain data]";
+  }
+}
+
+/**
+ * Copies an error entry of the page's log into what may leave the page, field by field, so one
+ * field JSON cannot hold keeps the others readable. It never throws into the log.
+ *
+ * @param entry - The entry.
+ * @returns The copy.
+ * @example
+ * ```ts
+ * pageEntry({ level: "error", event: "game:odd", data: { key: "c300", id: 3n }, ts: 0 });
+ * // { event: "game:odd", data: { key: "c300", id: "3n" } }
+ * ```
+ */
+function pageEntry(entry: Log.LogEntry): PageLogged {
+  const { event, data } = entry;
+
+  try {
+    if (data instanceof Error) return { event, thrown: data.message };
+    if (typeof data !== "object" || data === null || Array.isArray(data)) {
+      return { event, data: pagePlain(data) };
+    }
+
+    // JSON drops the fields of an Error: one under `error` is copied as the log merges it.
+    const fields = Object.entries(data).map(([name, value]: [string, unknown]) =>
+      name === "error" && value instanceof Error
+        ? [name, { message: value.message, stack: value.stack }]
+        : [name, pagePlain(value)]
+    );
+
+    return { event, data: Object.fromEntries(fields) };
+  } catch {
+    return { event, data: "[not plain data]" };
+  }
 }
 
 /**
@@ -535,6 +600,37 @@ function pageMissed(handles: PageHandles): string | undefined {
 }
 
 /**
+ * Reads the error-level entries of the page's log since the last read. The first read takes the
+ * ones the log holds, what the page logged while it loaded, and puts in the one sink that keeps
+ * every later one: the trace is bounded, so it is never read again.
+ *
+ * @param _argument - The test and the step, for the leg's message.
+ * @returns The entries, or why the page gave no log.
+ */
+export async function pageLog(_argument: Place): Promise<PageAnswer<PageLogged[]>> {
+  try {
+    const { game } = pageHandles();
+    const kept: unknown = Reflect.get(globalThis, "__mokuVisualLog");
+
+    if (Array.isArray(kept)) return { ok: true, value: kept.splice(0) };
+
+    const entries: PageLogged[] = [];
+    const write = (entry: Log.LogEntry): void => {
+      if (entry.level === "error") entries.push(pageEntry(entry));
+    };
+
+    for (const entry of game.log.trace()) write(entry);
+
+    game.log.addSink({ write });
+    Reflect.set(globalThis, "__mokuVisualLog", entries);
+
+    return { ok: true, value: entries.splice(0) };
+  } catch (error) {
+    return { ok: false, reason: pageMessage(error) };
+  }
+}
+
+/**
  * Runs one `/control` command through the doors of the page, the way an editor does, with frames
  * stepped while it waits for them, then settles. The leg restores the start of a test with it
  * too, as the command `restore`. With the frame check on, a missed frame or mark logged in the
@@ -818,6 +914,8 @@ const pageFunctions: ReadonlyArray<{ readonly name: string }> = [
   pageFrame,
   pageTask,
   pageMessage,
+  pagePlain,
+  pageEntry,
   pageStepFrame,
   pageTick,
   pageWarming,
@@ -831,6 +929,7 @@ const pageFunctions: ReadonlyArray<{ readonly name: string }> = [
   pageOracle,
   pageVerify,
   pageMissed,
+  pageLog,
   pageStep,
   pageCheckpoint,
   channelDelta,

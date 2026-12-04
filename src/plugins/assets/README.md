@@ -16,7 +16,7 @@ only uses the texture *type*.
 
 | Method | Behaviour |
 |---|---|
-| `load(bundle): Promise<void>` | Loads every file of the bundle and waits for its companions. Already loaded: resolves at once. Loading: joins the running load. Unknown bundle: rejects with `[game] assets: no bundle "bord" in the manifest.\n  Run "bun run assets:keys".` Headless: resolves at once, state untouched. |
+| `load(bundle): Promise<void>` | Loads every file of the bundle and waits for its companions. Already loaded: resolves at once. Loading: joins the running load; an aborted one that still rolls back is waited for, then the bundle loads again (F287). Unknown bundle: rejects with `[game] assets: no bundle "bord" in the manifest.\n  Run "bun run assets:keys".` Headless: resolves at once, state untouched. |
 | `warm(bundle): Promise<void>` | Puts the bundle's textures on the GPU before a scene shows them (F60). Loads it first when it is not loaded (`loadBundle(…, "request")`), then hands every texture and atlas page of its record to `renderer.sync.textures.upload`, which uploads `renderer.uploads` of them a drawn frame (one by default), and resolves after the upload answered. An upload answer `false` (no device, `uploads: 0`, a stop) still resolves: the first draw uploads, as before. A second call joins the running or finished warm (`state.warmed`); the unload of the bundle forgets it, so a reload warms again; a failed warm is forgotten too, so the next call tries again. Unknown bundle: rejects as `load` does. A failed load rejects. Headless: resolves at once, whatever the name, as `load` does. |
 | `unload(bundle): void` | Destroys the textures through `io.destroyTexture`, calls every companion's `unload`, calls `renderer.sync.textures.invalidate` with the keys of the bundle, emits `assets:bundle-unloaded` with reason `"request"`. A pinned bundle and the tiers `boot` and `core` are refused with a `ctx.log.warn`. A running load is aborted. |
 | `isLoaded(bundle): boolean` | `status === "loaded"`. Headless: `true` for every bundle of the manifest. |
@@ -326,7 +326,11 @@ A sub-feature without flows (a `kit`) has a `feature`-tier bundle nothing enters
 
 ## Loading one bundle
 
-One running load per bundle; every caller is a waiter. The `reason` of `assets:bundle-loaded` is
+One running load per bundle; every caller that joins it is a waiter. A caller that meets an
+aborted load waits for its rollback and looks again; an `unload` or a stop in the meantime ends it
+with an `AbortError`, also one that comes after the last fetch, while a picture is decoded or a companion
+loads. A texture asked for while a load ran starts none of its own; when that load is aborted,
+`renderer` is told its keys, so a view that still draws them asks again and the bundle loads (F287). The `reason` of `assets:bundle-loaded` is
 the reason of the caller that started the load — a later waiter changes nothing. A caller's
 `signal` rejects only that caller with an `AbortError`; when the last waiter leaves, the shared
 controller aborts the fetches and the record goes back to `idle`.

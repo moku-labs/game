@@ -1,9 +1,10 @@
 /**
  * @file visual — the log check of a visual test: collects the error-level entries a test logs, from
- * the fresh app to its stop, sets aside the ones `allowErrors` lists, and writes what is left as the
- * messages of the runner.
+ * the fresh app to its stop and in the page of the browser leg, sets aside the ones `allowErrors`
+ * lists, joins what the two legs left, and writes it as the messages of the runner.
  */
 import type { Log } from "@moku-labs/common/browser";
+import { pagePlain } from "./page-script";
 import type { AllowedError, LoggedError, VisualTestResult } from "./types";
 
 /** What the log of one test left to report. */
@@ -13,14 +14,13 @@ type FoundLog = NonNullable<VisualTestResult["log"]>;
 export type LogCheck = {
   /** Takes the errors a log already holds and every later one. */
   watch(log: Log.LogApi): void;
+  /** Takes one error: its event and its data. */
+  add(event: string, data: unknown): void;
   /** Names the place of the test the next errors belong to. */
   at(where: string): void;
   /** What is left to report; `failed` says the test ended early, so no allowed error counts as unused. */
   found(failed: boolean): FoundLog | undefined;
 };
-
-/** Stands in the data of a kept entry for a field JSON cannot hold, such as a cycle or a function. */
-const NOT_PLAIN = "[not plain data]";
 
 /**
  * Tells whether a value is an object with fields.
@@ -37,28 +37,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Copies a value into plain JSON, a bigint as its digits and an `n`.
- *
- * @param value - Anything.
- * @returns The copy, or the stand-in for a value JSON cannot hold.
- * @example
- * ```ts
- * plainOf({ id: 3n }); // { id: "3n" }
- * ```
- */
-function plainOf(value: unknown): unknown {
-  if (value === undefined) return undefined;
-
-  try {
-    return JSON.parse(
-      JSON.stringify(value, (_key, held: unknown) => (typeof held === "bigint" ? `${held}n` : held))
-    );
-  } catch {
-    return NOT_PLAIN;
-  }
-}
-
-/**
  * Splits the data of a log entry into what the engine logged and the message of its `Error`, which the log merges into
  * the data under `error`. The copy is made per field, so one field JSON cannot hold keeps the others readable.
  *
@@ -72,13 +50,13 @@ function plainOf(value: unknown): unknown {
 function partsOf(data: unknown): Pick<LoggedError, "data" | "message"> {
   if (data === undefined) return {};
   if (data instanceof Error) return { message: data.message };
-  if (!isRecord(data)) return { data: plainOf(data) };
+  if (!isRecord(data)) return { data: pagePlain(data) };
 
   // The log merged the Error of the entry into its data: take its message out.
   const { error, ...fields } = data;
   const merged = isRecord(error) && typeof error.message === "string" && "stack" in error;
   const kept = Object.entries(merged ? fields : data);
-  const plain = Object.fromEntries(kept.map(([name, value]) => [name, plainOf(value)]));
+  const plain = Object.fromEntries(kept.map(([name, value]) => [name, pagePlain(value)]));
 
   if (!merged) return { data: plain };
 
@@ -119,6 +97,20 @@ function holds(value: unknown, part: unknown): boolean {
 }
 
 /**
+ * Writes what makes two logged errors equal: the place, the event, the data and the message.
+ *
+ * @param logged - The error.
+ * @returns The key.
+ * @example
+ * ```ts
+ * keyOf({ where: "the start", event: "game:late", count: 3 }); // '["the start","game:late",null,null]'
+ * ```
+ */
+function keyOf(logged: LoggedError): string {
+  return JSON.stringify([logged.where, logged.event, logged.data, logged.message]);
+}
+
+/**
  * Creates the collector of one test. Data JSON cannot hold, a cycle or a bigint, is kept as a stand-in.
  *
  * @param allowed - The errors the test may log.
@@ -135,25 +127,26 @@ export function createLogCheck(allowed: readonly AllowedError[]): LogCheck {
   const used = new Set<AllowedError>();
   let place = "the start";
 
-  const write = (entry: Log.LogEntry): void => {
-    if (entry.level !== "error") return;
-
+  const add = (event: string, data: unknown): void => {
     // An allowed error is set aside, and counts as used.
     const matching = allowed.filter(
-      allow =>
-        allow.event === entry.event && (allow.data === undefined || holds(entry.data, allow.data))
+      allow => allow.event === event && (allow.data === undefined || holds(data, allow.data))
     );
 
     for (const allow of matching) used.add(allow);
     if (matching.length > 0) return;
 
     // Equal errors at one place are one line with a count.
-    const logged = { where: place, event: entry.event, ...partsOf(entry.data), count: 1 };
-    const key = JSON.stringify(logged);
+    const logged = { where: place, event, ...partsOf(data), count: 1 };
+    const key = keyOf(logged);
     const equal = errors.get(key);
 
     if (equal === undefined) errors.set(key, logged);
     else equal.count += 1;
+  };
+
+  const write = (entry: Log.LogEntry): void => {
+    if (entry.level === "error") add(entry.event, entry.data);
   };
 
   return {
@@ -162,6 +155,7 @@ export function createLogCheck(allowed: readonly AllowedError[]): LogCheck {
 
       log.addSink({ write });
     },
+    add,
     at: where => {
       place = where;
     },
@@ -173,6 +167,37 @@ export function createLogCheck(allowed: readonly AllowedError[]): LogCheck {
         : { errors: [...errors.values()], unused };
     }
   };
+}
+
+/**
+ * Joins what the page of the browser leg logged to the result of the headless leg. An error both
+ * legs logged stays one entry, the headless one; an error of the page only has `the page, ` before
+ * its place. An allowed error is unused when neither leg logged it.
+ *
+ * @param result - The result of the headless leg.
+ * @param page - What the page's log left to report; none when the page did not play, and no allowed error is unused then.
+ * @returns The result, with one `log` of both legs.
+ * @example
+ * ```ts
+ * const late = { where: "the start", event: "game:late", count: 1 };
+ * withPageLog({ name: "x", checkpoints: [] }, { errors: [late], unused: [] }).log?.errors[0]?.where; // "the page, the start"
+ * ```
+ */
+export function withPageLog(result: VisualTestResult, page?: FoundLog): VisualTestResult {
+  const { log: headless = { errors: [], unused: [] }, ...played } = result;
+  const { errors, unused } = page ?? { errors: [], unused: [] };
+
+  // The errors of the headless leg, then the ones only the page logged.
+  const known = new Set(headless.errors.map(logged => keyOf(logged)));
+  const added = errors
+    .filter(logged => !known.has(keyOf(logged)))
+    .map(logged => ({ ...logged, where: `the page, ${logged.where}` }));
+  const log = {
+    errors: [...headless.errors, ...added],
+    unused: headless.unused.filter(allow => unused.includes(allow))
+  };
+
+  return log.errors.length === 0 && log.unused.length === 0 ? played : { ...played, log };
 }
 
 /**

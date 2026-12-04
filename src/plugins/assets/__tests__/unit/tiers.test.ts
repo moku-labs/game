@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { releaseAll } from "../../lifecycle";
 import { bootTiers, isPermanent, loadBundle } from "../../tiers";
 import type { AssetsCtx, Manifest } from "../../types";
 import {
@@ -112,6 +113,56 @@ const soundsManifest: Manifest = {
  */
 function tick(): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, 0));
+}
+
+/**
+ * Loads the board and tells how it ended.
+ *
+ * @param mock - The mock plugin.
+ * @param signal - The caller's signal, if any.
+ * @returns `"loaded"`, or the name of the error.
+ */
+function endOf(mock: MockAssets, signal?: AbortSignal): Promise<string> {
+  return loadBundle(mock.assetsCtx, "board", signal, "enter").then(
+    () => "loaded",
+    (error: Error) => error.name
+  );
+}
+
+/**
+ * Cancels the only load of the board and asks for the bundle twice again, some microtasks after the abort.
+ *
+ * @param turns - How many microtasks pass between the abort and the two new callers.
+ * @param signal - The signal of the second caller, if any.
+ * @returns The mock, how many fetches the first load made, and what each new caller ended with.
+ */
+async function returning(turns: number, signal?: AbortSignal) {
+  const mock = createMockAssets({ manifest: boardManifest });
+
+  await mock.start();
+  mock.io.control.gated = true;
+
+  const controller = new AbortController();
+  const from = mock.io.fetched.length;
+  const first = loadBundle(mock.assetsCtx, "board", controller.signal, "enter").catch(
+    () => "aborted"
+  );
+
+  await tick();
+
+  const fetches = mock.io.fetched.length - from;
+
+  controller.abort();
+  for (let turn = 0; turn < turns; turn += 1) await Promise.resolve();
+
+  const ends = [signal, undefined].map(own =>
+    loadBundle(mock.assetsCtx, "board", own, "enter").then(
+      () => "loaded",
+      (error: Error) => error.name
+    )
+  );
+
+  return { mock, first, ends, fetches, from };
 }
 
 /**
@@ -293,6 +344,78 @@ describe("loadBundle", () => {
     expect(mock.ctx.state.records.get("board")?.status).toBe("idle");
     expect(mock.io.created).toEqual([]);
     expect(mock.log.error).not.toHaveBeenCalled();
+  });
+
+  // Bug caught (F287): a caller that comes while an aborted load rolls back joins it, and fails with an abort nobody
+  // asked it for: the node of a fast leave and return.
+  it.each([
+    0, 1, 3, 8
+  ])("loads for the callers that come %i microtasks after the last waiter left", async turns => {
+    const { mock, first, ends, fetches, from } = await returning(turns);
+
+    await tick();
+    mock.io.releaseAll();
+
+    expect(await Promise.all([first, ...ends])).toEqual(["aborted", "loaded", "loaded"]);
+    expect(mock.ctx.state.records.get("board")).toMatchObject({
+      status: "loaded",
+      inflight: undefined
+    });
+    // Nobody left yet in the same turn: they join. Later: one load for the two of them, no file twice.
+    expect(mock.io.fetched).toHaveLength(from + (turns === 0 ? 1 : 2) * fetches);
+    expect(mock.log.error).not.toHaveBeenCalled();
+  });
+
+  // Bug caught: the new load belongs to nobody, or to the caller that left: it stops under the one that stayed.
+  it("keeps the new load for the caller that stays when the other leaves", async () => {
+    const own = new AbortController();
+    const { mock, ends } = await returning(1, own.signal);
+
+    await tick();
+    own.abort();
+    await tick();
+    mock.io.releaseAll();
+
+    expect(await Promise.all(ends)).toEqual(["AbortError", "loaded"]);
+  });
+
+  // Bug caught: the new load has no owner, so it fetches on when both callers are gone.
+  it("starts nothing for a caller that leaves before the aborted load is rolled back", async () => {
+    const mock = createMockAssets({ manifest: boardManifest });
+
+    await mock.start();
+    mock.io.control.gated = true;
+
+    const controller = new AbortController();
+    const own = new AbortController();
+    const first = loadBundle(mock.assetsCtx, "board", controller.signal, "enter");
+
+    await tick();
+
+    const fetches = mock.io.fetched.length;
+
+    controller.abort();
+    await expect(first).rejects.toMatchObject({ name: "AbortError" });
+
+    const second = loadBundle(mock.assetsCtx, "board", own.signal, "enter");
+
+    own.abort();
+    await expect(second).rejects.toMatchObject({ name: "AbortError" });
+    await tick();
+
+    expect(mock.io.fetched).toHaveLength(fetches);
+    expect(mock.ctx.state.records.get("board")?.status).toBe("idle");
+  });
+
+  // Bug caught: a caller that waits for an aborted load starts a new one after `onStop`, and its textures leak.
+  it("starts nothing when the plugin stops while a caller waits for an aborted load", async () => {
+    const { mock, ends, fetches, from } = await returning(1);
+
+    releaseAll(mock.ctx.state);
+    await tick();
+
+    expect(await Promise.all(ends)).toEqual(["AbortError", "AbortError"]);
+    expect(mock.io.fetched).toHaveLength(from + fetches);
   });
 
   it("fails the bundle with the file and the status, and destroys what it had", async () => {
@@ -884,6 +1007,115 @@ function heldCompanion(): HeldCompanion {
 function eventsOf(mock: MockAssets): string[] {
   return mock.emitted.map(entry => entry.name);
 }
+
+/**
+ * Starts a load of the board and stops it where no fetch runs any more.
+ *
+ * @param held - What holds the load: the decode of a file or a companion.
+ * @returns The mock, what the first caller ends with, and the end of the hold.
+ */
+async function heldAfterFetch(held: "decode" | "companion") {
+  const mock = createMockAssets({ manifest: boardManifest });
+  const companion = heldCompanion();
+  const waiting: Array<() => void> = [];
+
+  await mock.start();
+
+  if (held === "companion") {
+    mock.api.companions.add(companion);
+  } else {
+    const { decode, createTexture } = mock.io;
+
+    // The renderer stops with the plugin: a decode that ends then finds no device.
+    mock.io.createTexture = (image, options) => {
+      if (mock.ctx.state.io === undefined) throw new Error("[game] No ready renderer.");
+
+      return createTexture(image, options);
+    };
+
+    mock.io.decode = async blob => {
+      await new Promise<void>(resolve => {
+        waiting.push(resolve);
+      });
+
+      return decode(blob);
+    };
+  }
+
+  const first = endOf(mock);
+
+  await tick();
+
+  const release = (): void => {
+    companion.resolve();
+    for (const resolve of waiting.splice(0)) resolve();
+  };
+
+  return { mock, companion, first, release };
+}
+
+// Bug caught (F287): a cancel that comes once every file is fetched is not read again, so the bundle is published.
+describe("a load that is cancelled after its last fetch", () => {
+  it.each([
+    "decode",
+    "companion"
+  ] as const)("rejects every caller and frees what it made when an unload comes during its %s", async held => {
+    const { mock, first, release } = await heldAfterFetch(held);
+
+    mock.api.unload("board");
+
+    const second = endOf(mock);
+
+    await tick();
+    release();
+    expect(await first).toBe("AbortError");
+
+    // The second caller came after the unload: it loads the bundle again.
+    await tick();
+    release();
+    expect(await second).toBe("loaded");
+    expect(mock.ctx.state.records.get("board")?.status).toBe("loaded");
+    expect(mock.io.destroyed).toHaveLength(2);
+  });
+
+  it.each([
+    "decode",
+    "companion"
+  ] as const)("publishes nothing and frees what it made when the plugin stops during its %s", async held => {
+    const { mock, companion, first, release } = await heldAfterFetch(held);
+
+    releaseAll(mock.ctx.state);
+    release();
+
+    expect(await first).toBe("AbortError");
+    expect(mock.log.error).not.toHaveBeenCalled();
+    expect(mock.ctx.state.records.size).toBe(0);
+    expect(mock.io.destroyed).toHaveLength(mock.io.created.length);
+    expect(eventsOf(mock)).not.toContain("assets:bundle-loaded");
+    // Its plugin stopped before this one.
+    expect(companion.unload).not.toHaveBeenCalled();
+  });
+
+  // The work is done and nobody called it off: the bundle stays for the next caller.
+  it("keeps the bundle when only its last waiter left", async () => {
+    const mock = createMockAssets({ manifest: boardManifest });
+    const companion = heldCompanion();
+    const own = new AbortController();
+
+    await mock.start();
+    mock.api.companions.add(companion);
+
+    const first = endOf(mock, own.signal);
+
+    await tick();
+    own.abort();
+    expect(await first).toBe("AbortError");
+    companion.resolve();
+    await tick();
+
+    expect(mock.ctx.state.records.get("board")?.status).toBe("loaded");
+  });
+});
 
 describe("loadBundle with companions", () => {
   it("calls a companion's load once with the bundle, and publishes the bundle only after it resolved", async () => {

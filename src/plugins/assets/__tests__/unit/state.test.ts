@@ -35,6 +35,7 @@ describe("createAssetsState", () => {
       audio: new Map(),
       pages: new Map(),
       inflight: undefined,
+      unloads: 0,
       lastUsed: 0,
       mb: 0
     });

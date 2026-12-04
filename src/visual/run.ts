@@ -8,7 +8,7 @@ import { createBrandConsole } from "@moku-labs/common/cli";
 import { checkVisualTest } from "./define";
 import { runBrowserLeg } from "./leg-browser";
 import { runHeadlessLeg } from "./leg-headless";
-import { logMessages } from "./log-check";
+import { logMessages, withPageLog } from "./log-check";
 import type {
   CheckpointResult,
   VisualFlags,
@@ -327,7 +327,8 @@ function printResults(
 
 /**
  * Runs the browser leg after the headless one. When the leg fails as a whole, the lines of the
- * headless leg are printed before its error is thrown, so they are not lost.
+ * headless leg are printed before its error is thrown, so they are not lost; no allowed error is
+ * unused then, since the page could have logged it.
  *
  * @param ui - Where the lines go.
  * @param setup - How to build a game, and the dev page.
@@ -347,7 +348,9 @@ async function withPixelLeg(
   try {
     return await runBrowserLeg(setup, tests, run, headless);
   } catch (error) {
-    printResults(ui, headless, run.logErrors);
+    const unplayed = headless.map(result => withPageLog(result));
+
+    printResults(ui, unplayed, run.logErrors);
 
     throw error;
   }
@@ -372,8 +375,8 @@ async function withPixelLeg(
  * `screen.diff.webp` are written beside the baseline then. A pixel difference over the same state
  * and describe is a rendering regression (`verdict: "rendering"`). One line per checkpoint goes
  * to the branded console; the script sets the exit code from `ok`. A test that logs an error-level
- * entry in the headless leg fails, also with `--update`, unless its `allowErrors` lists it; so does
- * an allowed error it never logs. `logErrors: false` (`--no-log-errors`) prints both and fails nothing.
+ * entry in the headless leg or in the page of the browser leg fails, also with `--update`, unless its
+ * `allowErrors` lists it; so does an allowed error neither leg logs. `logErrors: false` (`--no-log-errors`) prints both and fails nothing.
  *
  * @param setup - How to build a game: a fresh, unstarted app per test, and the dev page.
  * @param tests - Every visual test of the game.

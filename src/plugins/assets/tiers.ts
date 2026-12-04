@@ -262,6 +262,7 @@ function recordOf(state: State, bundle: string): BundleRecord {
     status: "idle",
     ...emptyAssets(),
     inflight: undefined,
+    unloads: 0,
     lastUsed: 0,
     mb: 0
   };
@@ -834,6 +835,21 @@ function finish(
 }
 
 /**
+ * Tells `renderer` that an aborted load is gone: a sprite that missed while it ran started no load of its own, so it
+ * asks again in the next frame, when the bundle is idle (F287). A view that went by then asks for nothing.
+ *
+ * @param ctx - Domain context of the plugin.
+ * @param bundle - Name of the bundle.
+ */
+function askAgain(ctx: AssetsCtx, bundle: string): void {
+  const { textures } = ctx.deps.renderer.sync;
+
+  textures.invalidate(bundleKeys(ctx.state, bundle));
+  invalidateStandIns(ctx.state, textures, bundle);
+  ctx.deps.time.wake();
+}
+
+/**
  * Rolls one failed or aborted load back: what was uploaded is destroyed, every companion of the
  * load drops what it brought, the record goes idle and the error waits on the inflight record for
  * every waiter.
@@ -849,16 +865,25 @@ function finish(
  */
 function fail(ctx: AssetsCtx, load: Attempt, assets: LoadedAssets, error: unknown): void {
   const { io, bundle, inflight } = load;
-  const record = recordOf(ctx.state, bundle);
 
   releaseAssets(io, assets);
+  inflight.error = error;
+
+  // A stop came first: the records are gone, and every companion's plugin stopped before this one.
+  if (ctx.state.io !== io) return;
+
+  const record = recordOf(ctx.state, bundle);
+
   unloadCompanions(ctx, load.companions, bundle);
 
   record.status = "idle";
   record.inflight = undefined;
-  inflight.error = error;
 
-  if (isAbortError(error)) return;
+  if (isAbortError(error)) {
+    if (inflight.missed) askAgain(ctx, bundle);
+
+    return;
+  }
 
   const detail = failureDetail(error);
 
@@ -905,6 +930,7 @@ async function runLoad(
     typeof __MOKU_GAME_AGENT__ !== "undefined" && __MOKU_GAME_AGENT__
       ? startTrace(ctx, bundle)
       : undefined;
+  const { unloads } = recordOf(ctx.state, bundle);
   // What the pictures loaded as KTX2 saved, read off the run once every file landed (F273).
   let astcSavedMb = 0;
 
@@ -939,6 +965,10 @@ async function runLoad(
 
     noteReady(trace);
     const companionsDone = await travelling;
+
+    // An unload or a stop is the last word, also after the last fetch, and a file that failed because of it is no
+    // failure. A load only its last waiter left is done anyway: it stays for the next caller.
+    if (ctx.state.io !== io || recordOf(ctx.state, bundle).unloads !== unloads) throw abortError();
 
     throwFirstFailure(files);
     throwFirstFailure(pages);
@@ -976,6 +1006,7 @@ function begin(
     promise: Promise.resolve(),
     controller: new AbortController(),
     waiters: 0,
+    missed: false,
     error: undefined
   };
 
@@ -1034,7 +1065,8 @@ async function waitFor(
 
 /**
  * Loads every file of one bundle. A second caller joins the running load instead of fetching
- * again; the reason of the event stays the reason of the caller that started it.
+ * again; the reason of the event stays the reason of the caller that started it. A caller that
+ * comes while an aborted load rolls back waits for that and starts the next load, or joins it.
  *
  * @param ctx - Domain context of the plugin.
  * @param bundle - Name of a bundle of the manifest.
@@ -1059,6 +1091,16 @@ export async function loadBundle(
   if (entry === undefined) throw unknownBundle(bundle);
 
   const record = recordOf(state, bundle);
+
+  // An aborted load is nobody's to join. Wait until it is over, then look again (F287): a stop or an unload that came
+  // in the meantime is the last word.
+  while (record.inflight?.controller.signal.aborted === true) {
+    const { unloads } = record;
+
+    await race(record.inflight.promise, signal);
+
+    if (state.io !== io || record.unloads !== unloads) throw abortError();
+  }
 
   if (record.status === "loaded") {
     touch(state, record);
