@@ -1514,7 +1514,9 @@ A record fits when it is on WebGPU with exactly one enabled filter, of `effects`
 `resolution: "inherit"`, and does not draw direct. An `Alpha` beside the filter does not fit: stage 3 draws `F(A·x)` in stack
 order, the mesh would draw `A·F(x)`, and a body that is not alpha-linear would pop at every entry. `s3` then holds the padded
 picture, the subtree picture copied at `translate(Ps, Ps)` with no filter: one pass, only when the picture, the padding or the
-resolution changed, so a retake on the mesh costs stage 1 and that copy. The mesh stands on one unit square of the run,
+resolution changed, so a retake on the mesh costs stage 1 and that copy. The one sprite of the run that copies lets the
+picture go after each copy (F288): a picture pooled and taken again at another size is the same texture, which the sprite
+still holding it would draw at its old size, stretched. The mesh stands on one unit square of the run,
 scaled by the output's CSS size, and `uOutputFrame.xy` holds the picture's canvas place, so `keptOrigin` is 0 in the mode and
 `canvasPixel` answers what it answers live.
 
