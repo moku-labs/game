@@ -427,7 +427,10 @@ naming the five heaviest loaded entries, loose files and atlas pages together (a
 closes the decoded `ImageBitmap` as soon as the texture is on the GPU. The budget therefore counts a texture once,
 also on WebKit, which charges a page for both copies: before F189 every loaded texture cost twice its `mb` there
 (an open `ImageBitmap` is graphics memory of the page in WebKit, 4 bytes a pixel, measured). A lost device now reloads the page (see
-the renderer's "Decoded images"). Decoded sounds are not in the budget: see the `audio` plugin.
+the renderer's "Decoded images"). Every lost device is noted (`renderer:device-lost`): once the renderer draws again,
+on a restore or on the renderer's own recovery when the reload did not happen (F293), every bundle loaded at that
+moment is unloaded and loaded again from its files (reason `"request"`), so no freed image is drawn as a transparent
+picture on the new device. Decoded sounds are not in the budget: see the `audio` plugin.
 
 **A drawn bundle is never evicted (F184).** Before a bundle becomes the victim the budget asks
 `renderer.sync.textures.used(keys)` with the bundle's keys: a bundle with a key a sprite or a

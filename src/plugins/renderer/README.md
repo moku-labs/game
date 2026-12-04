@@ -493,6 +493,15 @@ path, `textureMb` what the lost application held, `heapMb` the JS heap where the
 WebKit). The next start logs each record no start reported yet, once (`ctx.log.warn("renderer:gpu-lost-before",
 record)`), so a loss a reload took away still reaches the log the editor shows.
 
+**A loss always ends in a drawing game (F293).** The reload may not happen (an iOS webview kept the page) and the
+browser may never send `webglcontextrestored`: before F293 the game then stood paused on its last frame, often the dim
+of a window, until a relaunch. `LOSS_RECOVER_MS` (3000, page ms) after a loss that is still waiting, the renderer
+logs `renderer:loss-recover` (`{ kind, reloaded }`), stops waiting for the reload and builds a new application, a
+rebuild as for WebGPU. `assets` loads every loaded bundle again once the renderer draws (its freed images could not
+go onto the new device). A restore that landed in time, a later loss and a stop cancel the timer's work. A WebGPU loss
+with nothing freed restores at once, as before. The upload queue answers every call even when something throws past
+`initSource` in its step, and the source leaves the waiting map, so a later call queues it again.
+
 Measured headless in Chromium on the A Memory Missing DEV build from a cold boot: decoded bitmaps still open after 30 s
 159 MB (WebGL) and 166 MB (WebGPU) before, 22 MB and 21 MB after; after 90 s on WebGPU 235 MB (83 bitmaps) before,
 66 MB (21) after: the images of bundles loaded ahead and not drawn yet. The JS heap is flat and the same, ~42 MB.

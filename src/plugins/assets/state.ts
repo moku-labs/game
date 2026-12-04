@@ -58,6 +58,7 @@ export function createAssetsState(): State {
     readyAsk: 0,
     readyPlace: "gone",
     readyHeld: false,
+    reloadAfterLoss: false,
     thrashWarned: emptySet(),
     scenes: emptyMap(),
     featureOfFlow: emptyMap(),

@@ -1,3 +1,10 @@
+/**
+ * @file assets integration — `ready` and a lost GPU device (F293). On an iPhone late in a long play-through, opening the
+ * pass or a card pack froze the game under the dim: the gate rests on `ready` alone. The real renderer on the fake Pixi
+ * loses its device at every moment of the open (before the load, during the upload, at rest during the warm-up, with
+ * files in flight, twice, while paused) and every upload throwing: the gate always opens. After a loss a loaded bundle
+ * comes back with new textures (its freed images cannot go onto the new device, F189).
+ */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp, defineGame, ready, type } from "../../../../index";
 import { rendererPlugin } from "../../../renderer";
@@ -111,7 +118,7 @@ async function startGame(warm = 2) {
   return { app, frames, pixi, io };
 }
 
-describe("F293 probe", () => {
+describe("assets integration: ready through a lost device (F293)", () => {
   it("baseline opens", async () => {
     const { app, frames } = await startGame();
     app.flow.gate.answer({ intent: "open" });
@@ -197,6 +204,24 @@ describe("F293 probe", () => {
     app.lifecycle.pop("devtools");
     await frames(120);
     expect(app.flow.state().path).toBe("shop");
+  });
+
+  // Bug (F293, F189): after a loss the textures whose decoded image was freed draw as transparent pictures on the new
+  // device; a loaded bundle must come back with textures made from its files again.
+  it("loads every loaded bundle again once the device draws again", async () => {
+    const { app, frames, pixi } = await startGame();
+
+    await app.assets.load("pass");
+    await frames(4);
+
+    const before = app.assets.texture("pass/a");
+
+    pixi.last().lose("unknown");
+    await frames(10);
+
+    expect(app.renderer.host.ready()).toBe(true);
+    expect(app.assets.isLoaded("pass")).toBe(true);
+    expect(app.assets.texture("pass/a")).not.toBe(before);
   });
 
   it("second open after a lost device on the first", async () => {

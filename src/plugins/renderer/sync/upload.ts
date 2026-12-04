@@ -7,7 +7,7 @@
  * call waits for its own sources and answers true after the last of them. The queue is an array read from `head` and
  * emptied when the head reaches its end, the warm-up's pattern (`warm.ts`): an empty queue costs one compare a frame.
  * A source whose upload throws is logged and counted done, so its first draw uploads it the old way; one destroyed
- * while it waits is skipped. A source unloaded after its upload is forgotten, so a call queues it again and an answer of
+ * while it waits is skipped. Whatever else throws in a source's step, its calls still answer (F293). A source unloaded after its upload is forgotten, so a call queues it again and an answer of
  * true means it is on the GPU. The device that goes (a stop, a lost WebGPU device) answers every waiting call false and
  * forgets what it had uploaded.
  */
@@ -151,12 +151,22 @@ export function uploadStep(sctx: SyncCtx): boolean {
 
     if (source === undefined) continue;
 
-    if (!source.destroyed) {
-      put(sctx, upload, source);
-      made += 1;
-    }
+    // F293: whatever throws past `initSource` (the warn, Pixi's `once`), the calls of the source still answer, it leaves
+    // the waiting map, so a later call queues it again instead of joining a dead entry, and the rest of the queue gets
+    // its next frame.
+    let settled = false;
 
-    settle(upload, source);
+    try {
+      if (!source.destroyed) {
+        made += 1;
+        put(sctx, upload, source);
+      }
+
+      settled = true;
+    } finally {
+      settle(upload, source);
+      if (!settled) sctx.deps.demand.request();
+    }
   }
 
   // Sources still wait: ask for the next frame. Else the queue empties for the next call.

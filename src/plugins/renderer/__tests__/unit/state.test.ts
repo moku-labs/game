@@ -39,6 +39,7 @@ describe("renderer state", () => {
       onRestore: [],
       lossDeciders: [],
       leaving: false,
+      lossRun: 0,
       onLoss: [],
       cleanups: [],
       unsupported: undefined,

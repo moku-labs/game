@@ -7,6 +7,7 @@ import { enforceBudget } from "./budget";
 import { withDeps } from "./lifecycle";
 import { startPreload } from "./preload";
 import { ageReadyWaiting } from "./ready";
+import { noteLoss } from "./restore";
 import { createSwap } from "./swap";
 import type { AssetsCtx, FlowRest, HotSwap, KernelSlice } from "./types";
 
@@ -33,6 +34,7 @@ export function createHandlers(
 ): {
   "flow:rest": (payload: FlowRest) => void;
   "ui:hot-swap": (payload: HotSwap) => void;
+  "renderer:device-lost": () => void;
 } {
   let assets: AssetsCtx | undefined;
   let swap: ((payload: HotSwap) => void) | undefined;
@@ -66,6 +68,14 @@ export function createHandlers(
       if (!live) return;
 
       startPreload(assets);
+    },
+
+    /**
+     * Notes a lost GPU device: once the renderer draws again, the loaded bundles are loaded again (F293).
+     */
+    "renderer:device-lost": (): void => {
+      assets ??= withDeps(ctx);
+      noteLoss(assets.state);
     },
 
     /**

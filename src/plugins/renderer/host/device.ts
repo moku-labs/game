@@ -60,6 +60,7 @@ function beginLoss(ctx: RendererCtx, kind: "webgpu" | "webgl", reason: string): 
 
   state.ready = false;
   state.restoring = true;
+  state.lossRun += 1;
   ctx.deps.lifecycle.push("device-lost");
 
   ctx.emit("renderer:device-lost", { kind, reason });
@@ -95,6 +96,39 @@ export function finishRestore(ctx: RendererCtx, rebuild: boolean): void {
 }
 
 /**
+ * How long a loss waits for its own way back before the renderer builds a new application itself (F293), page ms: the
+ * browser's `webglcontextrestored`, or the reload of F189. A WebGL context usually comes back within a second and a
+ * reload takes the page away sooner; past this, the iOS webview kept the page and the game stood on its last frame.
+ */
+export const LOSS_RECOVER_MS = 3000;
+
+/**
+ * Builds a new application when the loss of this run is still waiting at the deadline (F293): the browser never gave
+ * the WebGL context back, or the page the loss reloaded is still here. The page is no longer leaving, so the restore
+ * runs, and it counts as a rebuild: `assets` loads its bundles again, since freed images cannot be uploaded (F189). A
+ * restore that landed, a later loss and a stop make the timer do nothing.
+ *
+ * @param ctx - Domain context of the renderer plugin.
+ * @param restart - Destroys the application and builds a new one; false when that failed.
+ */
+function armRecovery(ctx: RendererCtx, restart: () => Promise<boolean>): void {
+  const state = ctx.state.host;
+  const run = state.lossRun;
+
+  globalThis.setTimeout(() => {
+    if (!state.restoring || state.lossRun !== run) return;
+
+    ctx.log.warn("renderer:loss-recover", { kind: state.kind, reloaded: state.leaving });
+    state.leaving = false;
+    restart()
+      .then(rebuilt => {
+        if (rebuilt && state.lossRun === run) finishRestore(ctx, true);
+      })
+      .catch((error: unknown) => ctx.log.error("renderer: restore failed", { error }));
+  }, LOSS_RECOVER_MS);
+}
+
+/**
  * Watches the device of the current application. Called again after every restore, because a
  * new application carries a new device and a new canvas.
  *
@@ -111,8 +145,12 @@ export function watchDevice(ctx: RendererCtx, restart: () => Promise<boolean>): 
     const onLost = async (info: { reason: string }): Promise<void> => {
       if (ctx.state.host.app !== app) return;
       if (!beginLoss(ctx, "webgpu", info.reason)) return;
-      // The page reloads: no new application is made.
-      if (ctx.state.host.leaving) return;
+      // The page reloads: no new application is made, unless the page is still here at the deadline.
+      if (ctx.state.host.leaving) {
+        armRecovery(ctx, restart);
+
+        return;
+      }
       if (await restart()) finishRestore(ctx, true);
     };
 
@@ -129,7 +167,8 @@ export function watchDevice(ctx: RendererCtx, restart: () => Promise<boolean>): 
 
   const onContextLost = (event: Event): void => {
     event.preventDefault();
-    beginLoss(ctx, "webgl", "webglcontextlost");
+    // The browser may never give the context back: the deadline builds a new application then.
+    if (beginLoss(ctx, "webgl", "webglcontextlost")) armRecovery(ctx, restart);
   };
   const onContextRestored = (): void => finishRestore(ctx, false);
 

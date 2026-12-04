@@ -126,6 +126,8 @@ export type HostState = {
   lossDeciders: Array<(info: LossInfo) => boolean>;
   /** True once a loss decided that the page reloads: nothing is restored any more. */
   leaving: boolean;
+  /** Counts the losses: the recovery timer of a loss (F293) acts only while no later loss began. */
+  lossRun: number;
   /** Run before the lost application is destroyed, while its display objects are still alive. */
   onLoss: Array<() => void>;
   cleanups: Array<() => void>;

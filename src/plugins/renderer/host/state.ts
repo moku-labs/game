@@ -59,6 +59,7 @@ export function createHostState(): HostState {
     onRestore: [],
     lossDeciders: [],
     leaving: false,
+    lossRun: 0,
     onLoss: [],
     cleanups: [],
     unsupported: undefined,
