@@ -1,3 +1,4 @@
+import * as pixi from "pixi.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Shape, Transform } from "../../components";
 import { type Drawn, startDrawn } from "../demand-harness";
@@ -90,5 +91,41 @@ describe("a shaded view and a lost device", () => {
     expect(kept.quadGeometry).toBeDefined();
     expect(kept.quadGeometry).not.toBe(geometry);
     expect(taken?.shade?.mesh.geometry).toBe(kept.quadGeometry);
+  });
+});
+
+describe("the copy of a shaded picture", () => {
+  // Bug (F288): the one copy sprite kept the picture after its copy. Pooled, the picture loses the sprite's `update`
+  // listener; taken again at another size it is the same texture, which Pixi's setter skips, so the copy drew it at
+  // its old size, stretched. Held between copies, the sprite is never told of a resize.
+  it("hands the picture over for the copy and holds none after it", async () => {
+    const drawn = await startDrawn({ onDemand: false, config: { warm: 8 } });
+
+    running.push(drawn);
+
+    const card = drawn.spawn(Transform({ x: 100, y: 100 }), Shape({ w: 40, h: 40 }));
+    const slot = shadedSlot();
+    const { kept } = drawn.mock.ctx.state;
+
+    drawn.frame();
+    drawn.mock.api.sync.filters.set(card, [slot]);
+
+    const warmed = drawn.mock.api.sync.filters.warm(slot.filter, slot.quad);
+
+    drawn.frames(12);
+    await expect(warmed).resolves.toBe(true);
+
+    for (let turn = 0; turn < 3; turn += 1) {
+      drawn.mock.api.invalidate(card);
+      drawn.frame();
+    }
+
+    const record = kept.byEntity.get(card);
+    const copy = kept.quadCopy;
+    const copies = drawn.stage.targets().filter(call => call.container === copy);
+
+    expect(record?.shaded).toBe(true);
+    expect(copies.at(-1)?.target).toBe(record?.s3);
+    expect(copy?.texture).toBe(pixi.Texture.EMPTY);
   });
 });
