@@ -7,7 +7,7 @@
  * call waits for its own sources and answers true after the last of them. The queue is an array read from `head` and
  * emptied when the head reaches its end, the warm-up's pattern (`warm.ts`): an empty queue costs one compare a frame.
  * A source whose upload throws is logged and counted done, so its first draw uploads it the old way; one destroyed
- * while it waits is skipped. Whatever else throws in a source's step, its calls still answer (F293). A source unloaded
+ * while it waits is skipped. Whatever else throws in a source's step, its calls still answer and the next frame is asked for (F293). A source unloaded
  * after its upload is forgotten, so a call queues it again and an answer of true means it is on the GPU. The device that goes (a stop, a lost WebGPU device) answers every waiting call false and
  * forgets what it had uploaded.
  */
@@ -105,8 +105,9 @@ function put(sctx: SyncCtx, upload: UploadState, source: PixiTextureSource): voi
     sctx.ctx.log.warn("renderer:upload-failed", { source: source.label, error });
   }
 
-  upload.done.add(source);
+  // The unload listener first: a source counted done always leaves the set when it is unloaded.
   source.once("unload", upload.forget);
+  upload.done.add(source);
 }
 
 /**
@@ -129,8 +130,8 @@ function settle(upload: UploadState, source: PixiTextureSource): void {
 /**
  * Uploads one source taken off the queue, or skips it when it was destroyed while it waited, and answers its calls
  * either way. Whatever throws past `initSource` (the warn, Pixi's `once`), the calls still answer, the source leaves
- * the waiting map, so a later call queues it again instead of joining a dead entry, and the rest of the queue gets its
- * next frame (F293).
+ * the waiting map, so a later call queues it again instead of joining a dead entry, and the next frame is asked for. The
+ * throw itself goes on out of the frame (F293).
  *
  * @param sctx - Domain context of the sync module.
  * @param upload - The upload branch of the sync state.

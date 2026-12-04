@@ -307,6 +307,38 @@ describe("sync.textures.upload", () => {
     expect(again.answer).toBe(true);
   });
 
+  // Bug: the source was counted done before its unload listener was on: when that listener threw, an unloaded source
+  // stayed "on the GPU" and every later call answered true at once without uploading it.
+  it("counts a source done only once its unload listener is on", async () => {
+    const mock = await uploading({ uploads: 1 });
+    const [texture] = loose(1);
+    const source = sourceOf(texture) as unknown as { once: (...args: unknown[]) => unknown };
+    const once = source.once.bind(source);
+    let throws = 1;
+
+    source.once = (...args: unknown[]) => {
+      if (throws > 0) {
+        throws -= 1;
+        throw new Error("fake pixi: no listener");
+      }
+
+      return once(...args);
+    };
+
+    const init = vi.spyOn(system(mock), "initSource");
+
+    watch(mock.api.sync.textures.upload([texture] as PixiTexture[]));
+    expect(() => frame(mock)).toThrow("fake pixi: no listener");
+
+    const again = watch(mock.api.sync.textures.upload([texture] as PixiTexture[]));
+
+    frame(mock);
+    await tick();
+
+    expect(init).toHaveBeenCalledTimes(2);
+    expect(again.answer).toBe(true);
+  });
+
   // Bug: a texture `assets` destroyed while it waited goes to Pixi (which throws on it), or costs a frame's budget.
   it("skips a source destroyed while it waits, at no cost of the frame's budget", async () => {
     const mock = await uploading({ uploads: 1 });

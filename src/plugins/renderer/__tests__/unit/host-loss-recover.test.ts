@@ -190,6 +190,68 @@ describe("a loss with no restore (F293)", () => {
     expect(pausedForDevice(mock)).toBe(false);
   });
 
+  // Bug: the game was torn down while the deadline built the new application: it stayed alive, with its canvas and
+  // device, for a plugin that is down.
+  it("destroys the application the deadline built when the renderer stopped meanwhile", async () => {
+    const mock = await started("webgl");
+
+    mock.pixi.last().canvas.dispatch("webglcontextlost", { preventDefault: () => undefined });
+    await tick();
+    vi.advanceTimersByTime(LOSS_RECOVER_MS);
+    await mock.stop();
+    await tick();
+
+    expect(mock.pixi.applications).toHaveLength(2);
+    expect(mock.pixi.last().destroyed).toBe(true);
+    expect(mock.api.host.ready()).toBe(false);
+  });
+
+  // Bug: the build at the deadline threw (the browser refused the device while its GPU process recovered): the error
+  // was logged and the game stayed paused for good.
+  it("tries the build again at the next deadline when it threw", async () => {
+    const mock = await started("webgl");
+    let throws = 1;
+
+    mock.ctx.state.host.onLoss.push(() => {
+      if (throws > 0) {
+        throws -= 1;
+        throw new Error("fake: no device yet");
+      }
+    });
+    mock.pixi.last().canvas.dispatch("webglcontextlost", { preventDefault: () => undefined });
+    await tick();
+
+    vi.advanceTimersByTime(LOSS_RECOVER_MS);
+    await tick();
+    expect(mock.pixi.applications).toHaveLength(1);
+    expect(pausedForDevice(mock)).toBe(true);
+
+    vi.advanceTimersByTime(LOSS_RECOVER_MS);
+    await tick();
+    expect(mock.pixi.applications).toHaveLength(2);
+    expect(mock.api.host.ready()).toBe(true);
+    expect(pausedForDevice(mock)).toBe(false);
+  });
+
+  // Bug: a build that always throws is tried at every deadline for as long as the page lives.
+  it("gives up after a bounded number of builds that threw", async () => {
+    const mock = await started("webgl");
+    const onLoss = vi.fn(() => {
+      throw new Error("fake: no device");
+    });
+
+    mock.ctx.state.host.onLoss.push(onLoss);
+    mock.pixi.last().canvas.dispatch("webglcontextlost", { preventDefault: () => undefined });
+    await tick();
+
+    for (let turn = 0; turn < 6; turn += 1) {
+      vi.advanceTimersByTime(LOSS_RECOVER_MS);
+      await tick();
+    }
+
+    expect(onLoss).toHaveBeenCalledTimes(3);
+  });
+
   // Bug: a stop during the wait leaves a timer that builds an application for a plugin that is down.
   it("builds nothing after the renderer stopped", async () => {
     const mock = await started("webgl");

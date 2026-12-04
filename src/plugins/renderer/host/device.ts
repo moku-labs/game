@@ -102,21 +102,44 @@ export function finishRestore(ctx: RendererCtx, rebuild: boolean): void {
  */
 export const LOSS_RECOVER_MS = 3000;
 
+/** How many more times a rebuild that threw is tried at the deadline before the renderer gives up (F293). */
+const LOSS_RETRIES = 2;
+
 /**
  * Builds the new application of a loss and ends the restore (F293). A loss of the new device before the restore
  * ended (`lostInRestore`: its `device.lost` came while this loss still ran) ends nothing: it counts as a loss of its
- * own, the game stays paused and the deadline builds again. A later loss, a stop or a failed build end nothing either.
+ * own, the game stays paused and the deadline builds again. A later loss, a stop or a failed build end nothing either; a build that threw is tried again at the deadline,
+ * `LOSS_RETRIES` times at most.
  *
  * @param ctx - Domain context of the renderer plugin.
  * @param restart - Destroys the application and builds a new one; false when that failed.
+ * @param attempt - How many builds of this loss threw before this one.
  */
-async function rebuildAfterLoss(ctx: RendererCtx, restart: () => Promise<boolean>): Promise<void> {
+async function rebuildAfterLoss(
+  ctx: RendererCtx,
+  restart: () => Promise<boolean>,
+  attempt = 0
+): Promise<void> {
   const state = ctx.state.host;
   const run = state.lossRun;
 
   state.lostInRestore = false;
 
-  const rebuilt = await restart();
+  let rebuilt: boolean;
+
+  try {
+    rebuilt = await restart();
+  } catch (error) {
+    ctx.log.error("renderer: restore failed", { error, attempt });
+
+    // A build that threw leaves the game paused: try again at the deadline, a bounded number of times.
+    if (!state.restoring || state.lossRun !== run || attempt >= LOSS_RETRIES) return;
+
+    state.lossRun += 1;
+    armRecovery(ctx, restart, attempt + 1);
+
+    return;
+  }
 
   if (!rebuilt || state.lossRun !== run || !state.restoring) return;
 
@@ -140,8 +163,9 @@ async function rebuildAfterLoss(ctx: RendererCtx, restart: () => Promise<boolean
  *
  * @param ctx - Domain context of the renderer plugin.
  * @param restart - Destroys the application and builds a new one; false when that failed.
+ * @param attempt - How many builds of this loss threw before this one.
  */
-function armRecovery(ctx: RendererCtx, restart: () => Promise<boolean>): void {
+function armRecovery(ctx: RendererCtx, restart: () => Promise<boolean>, attempt = 0): void {
   const state = ctx.state.host;
   const run = state.lossRun;
 
@@ -149,12 +173,10 @@ function armRecovery(ctx: RendererCtx, restart: () => Promise<boolean>): void {
     if (!state.restoring || state.lossRun !== run) return;
 
     // The deadline passed with no restore: the page did not leave, or the context never came back.
-    ctx.log.warn("renderer:loss-recover", { kind: state.kind, reloaded: state.leaving });
+    ctx.log.warn("renderer:loss-recover", { kind: state.kind, reloaded: state.leaving, attempt });
     state.leaving = false;
 
-    rebuildAfterLoss(ctx, restart).catch((error: unknown) =>
-      ctx.log.error("renderer: restore failed", { error })
-    );
+    void rebuildAfterLoss(ctx, restart, attempt);
   }, LOSS_RECOVER_MS);
 }
 
@@ -209,6 +231,14 @@ export function watchDevice(ctx: RendererCtx, restart: () => Promise<boolean>): 
     event.preventDefault();
     // The canvas of an application the deadline replaced (F293) speaks for nothing any more.
     if (ctx.state.host.app !== app) return;
+
+    // The new context of a rebuild went before the restore ended: the rebuild tries again (F293).
+    if (ctx.state.host.restoring) {
+      ctx.state.host.lostInRestore = true;
+
+      return;
+    }
+
     // The browser may never give the context back: the deadline builds a new application then.
     if (beginLoss(ctx, "webgl", "webglcontextlost")) armRecovery(ctx, restart);
   };
