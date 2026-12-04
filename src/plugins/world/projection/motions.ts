@@ -14,6 +14,7 @@ import {
   startRestTrack,
   startTrack
 } from "./driver";
+import { checkEvery } from "./every";
 import { restValue } from "./rests";
 import type {
   AnyProjectionSpec,
@@ -319,8 +320,13 @@ export function createViewHandle(
       component: ComponentType<Value>,
       to: Partial<NumericFields<Value>>,
       options: TweenOptions
-    ): MotionHandle =>
-      startTrack(pctx, view.entity, asComponent(component), numbersOf(to), {
+    ): MotionHandle => {
+      // Checked here too: the instant driver of a world without `anim` would take a wrong `every` in silence.
+      if (options.every !== undefined) {
+        checkEvery(undefined, options.every, options.repeat, options.ms);
+      }
+
+      return startTrack(pctx, view.entity, asComponent(component), numbersOf(to), {
         ms: options.ms,
         ease: options.ease ?? "out",
         delayMs: options.delayMs ?? 0,
@@ -330,7 +336,8 @@ export function createViewHandle(
         ...(options.every === undefined ? {} : { every: options.every }),
         ...(options.reduced === undefined ? {} : { reduced: options.reduced }),
         ...(options.label === undefined ? {} : { label: options.label })
-      }),
+      });
+    },
 
     toRest: <Value extends object>(
       component: ComponentType<Value>,

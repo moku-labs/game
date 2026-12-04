@@ -9,9 +9,9 @@ import { NineSlice, Shape, Sprite, Transform } from "../../renderer/components";
 import { neutralOf } from "../../world/ecs/define";
 import type { AnyComponent } from "../../world/ecs/types";
 import { easeCell } from "../../world/projection/easing";
+import { checkEvery } from "../../world/projection/every";
 import type { Entity, TrackOptions, TrackSegment } from "../../world/types";
 import { Animation, countPlaying } from "../components";
-import { checkEvery } from "../every";
 import type { AnimCtx } from "../types";
 import {
   baseOf,
@@ -992,7 +992,8 @@ function repeatsOf(repeat: number | "forever" | undefined): number {
  * @param entity - The entity to animate.
  * @param component - The component to animate.
  * @param to - The numeric target fields.
- * @param options - Duration, easing, delay, the additive flag and the keyframe segments.
+ * @param options - Duration (`ms`), easing (`ease`), `delayMs`, the `additive` flag, the keyframe `segments`, `repeat`,
+ *   `every` (the period of a wave), the `reduced` rule and the `label`.
  * @param muted - The fields another writer owns, read at every write.
  * @param driven - True when a timeline step advances the track itself.
  * @returns The track, already ended when there was nothing to drive.
@@ -1249,6 +1250,21 @@ function startWave(actx: AnimCtx, track: Track, delayMs: number): void {
 }
 
 /**
+ * Tells whether a resting wave still waits for its next grid point at the game time given.
+ *
+ * @param track - The track with `every`.
+ * @param now - The game time of the frame, in ms.
+ * @returns True while the track rests and its grid point is not reached.
+ * @example
+ * ```ts
+ * waitsForGridPoint(restingTrackWithNextPointAt3500, 3000); // true
+ * ```
+ */
+function waitsForGridPoint(track: Track, now: number): boolean {
+  return track.resting && now + ON_GRID < (track.wave[0] ?? 0);
+}
+
+/**
  * Advances a track with `every` to the game time of the frame; the delta of the caller is not read, so no error of
  * the deltas adds up run by run. A resting track waits for its grid point; a running one walks its run from the grid
  * point it started on, writes the end of its walk once when the run is over and rests. Reduced motion stands it on
@@ -1269,7 +1285,7 @@ function advanceWave(actx: AnimCtx, track: Track): void {
   }
 
   // per frame: a resting track costs one comparison until its grid point.
-  if (track.resting && now + ON_GRID < (track.wave[0] ?? 0)) return;
+  if (waitsForGridPoint(track, now)) return;
   if (track.resting && !openWave(actx, track)) return;
 
   if (now - (track.wave[1] ?? 0) >= track.ms) {
@@ -1658,6 +1674,20 @@ function opens(track: Track, frame: number): boolean {
 }
 
 /**
+ * Tells whether a track is a wave in the middle of a run: it has `every`, it has not ended and it does not rest.
+ *
+ * @param track - A track of the dense list.
+ * @returns True for a running wave.
+ * @example
+ * ```ts
+ * isRunningWave(runningTrackWithEvery3500); // true
+ * ```
+ */
+function isRunningWave(track: Track): boolean {
+  return track.every > 0 && !track.ended && !track.resting;
+}
+
+/**
  * Finishes every track of the table, in table order. With `keepLoops` a loop is left alone: it
  * has no end to finish on, so it stays in the table and stands where it is; a running wave of
  * `every` lands on the end of its walk and rests until its next grid point. The frame step of a
@@ -1677,14 +1707,14 @@ export function finishAllTracks(actx: AnimCtx, keepLoops = false): void {
 
     if (track === undefined) continue;
 
-    if (keepLoops && track.repeatsLeft === Number.POSITIVE_INFINITY) {
-      // A running wave lands on the end of its walk and rests: nothing stands mid-wave through a fast walk.
-      if (track.every > 0 && !track.ended && !track.resting) restWave(actx, track);
+    if (!keepLoops || track.repeatsLeft !== Number.POSITIVE_INFINITY) {
+      finishTrack(actx, track);
 
       continue;
     }
 
-    finishTrack(actx, track);
+    // A running wave lands on the end of its walk and rests: nothing stands mid-wave through a fast walk.
+    if (isRunningWave(track)) restWave(actx, track);
   }
 
   dropEndedTracks(actx, list);

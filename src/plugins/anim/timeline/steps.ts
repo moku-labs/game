@@ -5,6 +5,7 @@
  */
 import type { Json } from "../../model/types";
 import type { AnyComponentValue } from "../../world/ecs/types";
+import { checkEvery } from "../../world/projection/every";
 import type {
   ComponentHandle,
   Ease,
@@ -13,7 +14,6 @@ import type {
   TrackSegment
 } from "../../world/types";
 import { asComponent } from "../components";
-import { checkEvery } from "../every";
 import type {
   AnimationDefinition,
   AnimationSpec,

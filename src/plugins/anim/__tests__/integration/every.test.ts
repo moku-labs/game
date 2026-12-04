@@ -25,13 +25,27 @@ const { defineNode, defineFlow, defineFeature } = defineGame<{
 
 const Label = component("Label", { id: "" });
 
-const home = defineNode({ outcomes: { quit: type() }, rest: true });
+const home = defineNode({ outcomes: { quit: type(), leave: type() }, rest: true });
+/** Leaving home adds a second badge to the model: the state a restore of the bookmark of home has to undo. */
+const grow = defineNode({
+  outcomes: { done: type() },
+  run: ({ player, out }) => {
+    player.items = [{ id: "a" }, { id: "b" }];
+
+    return out.done();
+  }
+});
+const away = defineNode({ outcomes: { back: type() }, rest: true });
 
 const main = defineFlow("main", {
-  nodes: { home },
+  nodes: { home, grow, away },
   start: "home",
   outcomes: { over: type() },
-  edges: { home: { quit: exit("over") } }
+  edges: {
+    home: { quit: exit("over"), leave: "grow" },
+    grow: { done: "away" },
+    away: { back: "home" }
+  }
 });
 
 /** The breath of the badge: 0.1 rad to one side and back, as offsets. */
@@ -144,7 +158,7 @@ describe("anim — a defineMotion loop with every on a projection", () => {
     await app.stop();
   });
 
-  // Bug: the grid moves while game time stands: a scaled-out or paused clock still starts runs.
+  // Bug: the grid moves while game time stands: a scaled-out clock still starts runs.
   it("starts no run while game time stands, and one run on its grid point after", async () => {
     const app = await startBadge();
 
@@ -155,8 +169,6 @@ describe("anim — a defineMotion loop with every on a projection", () => {
     expect(app.anim.active()).toBe(0);
 
     app.time.setScale(1);
-    app.time.pause();
-    app.time.resume();
     app.time.step(3000);
 
     expect(app.anim.active()).toBe(0);
@@ -167,8 +179,44 @@ describe("anim — a defineMotion loop with every on a projection", () => {
 
     app.time.step(1100);
 
-    // 4600: one run, no catch-up run after the scaled and paused time.
+    // 4600: one run, no catch-up run after the scaled time.
     expect(app.anim.active()).toBe(0);
+
+    await app.stop();
+  });
+
+  // Bug: a paused world still runs a wave at a due grid point, or catches the run it missed up when it is live again.
+  it("starts no run while the world is paused past a grid point, and no catch-up run after", async () => {
+    const app = await startBadge();
+    const rotations: Array<number | undefined> = [];
+
+    app.world.ecs.setMode("paused");
+
+    // Frames go on while the world is paused: game time passes 3500 and the whole run of 3500 to 4500.
+    for (let frame = 0; frame < 20; frame += 1) {
+      app.time.step(250);
+      rotations.push(rotationOf(app));
+    }
+
+    expect(app.time.snapshot().elapsed).toBe(5016);
+    expect(rotations.every(rotation => rotation === 0)).toBe(true);
+    expect(app.anim.active()).toBe(0);
+
+    app.world.ecs.setMode("live");
+
+    // From 5032 to 8532 in steps of 500: exactly one run starts, on the grid point 7000 and in its own slot.
+    const active: number[] = [];
+
+    app.time.step(16);
+    active.push(app.anim.active());
+
+    for (let frame = 0; frame < 7; frame += 1) {
+      app.time.step(500);
+      active.push(app.anim.active());
+    }
+
+    // Elapsed after each frame: 5032 5532 6032 6532 7032 7532 8032 8532.
+    expect(active).toEqual([0, 0, 0, 0, 1, 1, 0, 0]);
 
     await app.stop();
   });
@@ -196,6 +244,41 @@ describe("anim — a defineMotion loop with every on a projection", () => {
     app.time.step(3400);
 
     expect(app.time.snapshot().elapsed).toBe(7016);
+    expect(app.anim.active()).toBe(1);
+
+    await app.stop();
+  });
+
+  // Bug: a restore ends the loop of the view and nothing starts it again, or it starts off the grid.
+  it("gets its loop back on the next live frame after a restore and its first run on the next grid point", async () => {
+    const app = await startBadge();
+    const bookmark = app.flow.bookmark();
+
+    app.time.step(3568);
+
+    expect(app.time.snapshot().elapsed).toBe(3584);
+    expect(app.anim.active()).toBe(1);
+
+    // The player leaves the node and the restore brings it back.
+    expect(app.flow.gate.answer({ intent: "leave" })).toBe(true);
+    await tick();
+    expect(app.flow.state().path).toBe("away");
+
+    await app.flow.restore(bookmark);
+    app.time.step(16);
+
+    // The flush of the restore ended the loop and the live frame owes it again: it is born at 3600, between two grid
+    // points, and rests, though 3600 stands inside the run of 3500. The old run does not go on.
+    expect(
+      app.world.projection.motionIdsOf(app.world.projection.entityOf("board.badges", "b") ?? 0)
+    ).toEqual([]);
+    expect(app.world.projection.motionIdsOf(badgeOf(app))).toEqual(["board.badge.loop"]);
+    expect(app.anim.active()).toBe(0);
+    expect(rotationOf(app)).toBe(0);
+
+    app.time.step(3400);
+
+    expect(app.time.snapshot().elapsed).toBe(7000);
     expect(app.anim.active()).toBe(1);
 
     await app.stop();

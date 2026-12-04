@@ -1,13 +1,13 @@
 /**
- * @file anim plugin — the check of `every` on an endless repeat (F294), shared by the track table, which checks it when
- * a track starts, and the `tween` step builder, which checks it when the step is built. Pure: it reads plain data and
- * throws in the `[game]` two-line form.
+ * @file world/projection — the check of `every` on an endless repeat (F294), shared by the `view.tween` of a hook (so
+ * the instant driver of a world without `anim` refuses a wrong one too), the track table of `anim`, which checks it
+ * when a track starts, and the `tween` step builder of `anim`, which checks it when the step is built. Pure: it reads
+ * plain data and throws in the `[game]` two-line form.
  */
 
 /**
  * Checks the `every` of a tween: a finite number of ms above 0, on a track that repeats forever, no
- * shorter than one run. The track table and the `tween` step builder throw the same sentences; the
- * step names its component.
+ * shorter than one run. Every caller throws the same sentences; the step names its component.
  *
  * @param component - Name of the component, or `undefined` for a sentence that names none.
  * @param every - The `every` the author gave.
