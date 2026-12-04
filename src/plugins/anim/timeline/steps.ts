@@ -13,6 +13,7 @@ import type {
   TrackSegment
 } from "../../world/types";
 import { asComponent } from "../components";
+import { checkEvery } from "../every";
 import type {
   AnimationDefinition,
   AnimationSpec,
@@ -293,10 +294,14 @@ function frozenSegment(segment: { at: number; ease?: Ease; to: object }): TrackS
  *   additive walk names offsets. The same as `TweenOptions` of `ViewHandle.tween`.
  * @param options.repeat - How many more times the walk runs, or `"forever"`: the step never ends
  *   by itself, so it comes last in a `sequence`.
- * @returns The tween step; `segments` and `repeat` are in it only when given.
+ * @param options.every - With `repeat: "forever"`, the ms of game time from the start of one run
+ *   to the start of the next, at least `ms`: runs start on the grid `k × every + delayMs` every
+ *   track shares, and between runs the track rests and `anim.active()` does not count it.
+ * @returns The tween step; `segments`, `repeat` and `every` are in it only when given.
  * @throws {Error} When the segments are empty, an `at` is outside 0..1 or out of order, the last
- *   segment ends before 1, an additive walk names the root space, or the repeat is not a whole
- *   number of 0 or more.
+ *   segment ends before 1, an additive walk names the root space, the repeat is not a whole
+ *   number of 0 or more, or `every` is not a number above 0, comes without `repeat: "forever"` or
+ *   is shorter than `ms`.
  * @example
  * ```ts
  * // A ready chest (entity 1048576) hops 14 up and back every 2.4 s, as offsets over its pose.
@@ -307,6 +312,10 @@ function frozenSegment(segment: { at: number; ease?: Ease; to: object }): TrackS
  * const bounce = res(AnimPlayer).play(chestBounce, { chest: 1_048_576 });
  * // 192 ms later the chest stands 14 higher, its scale 0.06 larger; it bounces until cancelled
  * bounce.cancel(); // it stands on its own pose again
+ * // A spark rises 620 ms in a wave every 3500 ms of game time, 200 ms after the wave's grid point.
+ * const spark = tween(1_048_577, Transform, { y: 0 }, { ms: 620, additive: true, repeat: "forever",
+ *   every: 3500, delayMs: 200, segments: [{ at: 0.5, to: { y: -40 } }, { at: 1, to: { y: 0 } }] });
+ * // in an animation played before game time 200: it rises from 200 to 820, rests, and rises again from 3700
  * ```
  */
 export function tween<Value extends object>(
@@ -322,6 +331,7 @@ export function tween<Value extends object>(
     reduced?: ReducedMotion;
     segments?: readonly { at: number; ease?: Ease; to: Partial<NumericFields<Value>> }[];
     repeat?: number | "forever";
+    every?: number;
   }
 ): Step {
   const erased = asComponent(component);
@@ -347,6 +357,11 @@ export function tween<Value extends object>(
   if (options.repeat !== undefined) {
     checkRepeat(erased.componentName, options.repeat);
     step.repeat = options.repeat;
+  }
+
+  if (options.every !== undefined) {
+    checkEvery(erased.componentName, options.every, options.repeat, options.ms);
+    step.every = options.every;
   }
 
   return Object.freeze(step);

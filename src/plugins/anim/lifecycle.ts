@@ -186,13 +186,18 @@ export function finishAllAnim(actx: AnimCtx, rt: TimelineRuntime): void {
  * A paused world moves nothing. A fast world ends every timeline and every track that has an
  * end; a loop, which has none, stays and stands where it is, so it runs on when the world is live
  * again. That matters for a fast walk of the flow that commits nothing: no view is flushed then,
- * so no view would get its loop back.
+ * so no view would get its loop back. A track with `every` that runs lands on the end of its walk
+ * there and rests; it runs again at its next grid point once the world is live. The frame's
+ * `Time` is kept in every mode, so a track started later in the frame reads its elapsed time.
  *
  * @param actx - Domain context of the anim plugin.
  * @param rt - The timeline runtime.
- * @param time - The frame's `Time`.
+ * @param time - The frame's `Time`, the live object `time` writes in place.
  */
 export function stepAnim(actx: AnimCtx, rt: TimelineRuntime, time: Readonly<Time>): void {
+  // The grid of the waves reads game time off the live object; a track started after the step reads this frame's.
+  actx.state.gameTime = time;
+
   const mode = actx.deps.world.ecs.mode();
 
   if (mode === "paused") return;
@@ -495,6 +500,8 @@ export function stopAnim(state: State): void {
   state.markListeners.clear();
   state.overMaxTracks = false;
   state.bornFrom = 0;
+  state.gameTime = undefined;
+  state.resting = 0;
   state.freeTracks.length = 0;
   state.freeCells.length = 0;
   state.absent.fill(0);

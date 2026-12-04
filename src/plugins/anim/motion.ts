@@ -99,7 +99,8 @@ export type MotionTransition = {
  * `loop.track` names a keyframe track that plays from the moment the element enters, forever,
  * added over whatever else moves it: one cycle is `loop.ms` (default `transition.ms`), every
  * Transform key is an offset from rest, and the last key repeats the first one. It is not part of
- * the motion `enter` returns.
+ * the motion `enter` returns. With `loop.every` a cycle starts every `every` ms of game time, on
+ * the grid every loop shares, and the element rests between two cycles.
  *
  * `when` says when `enter` and `exit` play: `"always"` (the default) or only for a commit
  * (`"change"`). `transition.reduced` and `loop.reduced` say what reduced motion does to their
@@ -124,6 +125,12 @@ export type MotionTransition = {
  *   transition: { ms: 250 },
  *   loop: { track: "sway", ms: 2400 },
  *   on: { enter: "small" }
+ * };
+ * // A badge that breathes 1000 ms of every 3500 ms and rests between two breaths.
+ * const badge: MotionSpec = {
+ *   keyframes: { breathe: [{ at: 0, Transform: { scale: 0 } }, { at: 0.4, ease: "out", Transform: { scale: 0.08 } }, { at: 1, Transform: { scale: 0 } }] },
+ *   loop: { track: "breathe", ms: 1000, every: 3500 },
+ *   on: {}
  * };
  * // A card that stands at rest when its board mounts and fades in when a commit adds it, also
  * // under reduced motion.
@@ -151,6 +158,8 @@ export type MotionSpec = {
     readonly track: string;
     readonly ms?: number;
     readonly reduced?: ReducedMotion;
+    /** The ms of game time from the start of one cycle to the start of the next, at least one cycle long. */
+    readonly every?: number;
   };
   readonly on: {
     readonly enter?: string;
@@ -235,13 +244,14 @@ function ownEntry<Value>(
 }
 
 /**
- * The resolved loop of a motion: the keys of its track, the length of one cycle and what reduced
- * motion does to it.
+ * The resolved loop of a motion: the keys of its track, the length of one cycle, what reduced
+ * motion does to it and, when given, the time from the start of one cycle to the next.
  */
 type MotionLoop = {
   readonly keys: readonly MotionKeyframe[];
   readonly ms: number;
   readonly reduced: ReducedMotion;
+  readonly every: number | undefined;
 };
 
 /**
@@ -251,7 +261,8 @@ type MotionLoop = {
  * @param transitionMs - The resolved `transition.ms`, one cycle when `loop.ms` is left out.
  * @returns The keys and the cycle length, or `undefined` when the motion has no loop.
  * @throws {Error} When `loop.track` names no keyframe track, `loop.ms` is not a finite number
- *   above 0, or the track does not close on itself.
+ *   above 0, the track does not close on itself, or `loop.every` is not a finite number above 0
+ *   or is shorter than one cycle.
  */
 function loopOf(spec: MotionSpec, transitionMs: number): MotionLoop | undefined {
   if (spec.loop === undefined) return undefined;
@@ -272,8 +283,37 @@ function loopOf(spec: MotionSpec, transitionMs: number): MotionLoop | undefined 
   }
 
   checkLoop(track, keys);
+  checkLoopEvery(track, ms, spec.loop.every);
 
-  return { keys, ms, reduced: spec.loop.reduced ?? "cut" };
+  return { keys, ms, reduced: spec.loop.reduced ?? "cut", every: spec.loop.every };
+}
+
+/**
+ * Checks the `every` of a loop, when given: a finite number of ms above 0, no shorter than one cycle.
+ *
+ * @param track - The name of the loop's track, for the error.
+ * @param ms - The length of one cycle.
+ * @param every - The `loop.every` the author gave, if any.
+ * @throws {Error} When `every` is not a finite number above 0, or is shorter than one cycle.
+ * @example
+ * ```ts
+ * checkLoopEvery("breathe", 1000, 3500); // returns; checkLoopEvery("breathe", 1000, 500) throws
+ * ```
+ */
+function checkLoopEvery(track: string, ms: number, every: number | undefined): void {
+  if (every === undefined) return;
+
+  if (!Number.isFinite(every) || every <= 0) {
+    throw new Error(
+      `[game] Motion loop "${track}" has every ${every}.\n  Give every a number of ms above 0.`
+    );
+  }
+
+  if (every < ms) {
+    throw new Error(
+      `[game] Motion loop "${track}" repeats every ${every} ms but one cycle takes ${ms} ms.\n  Give every at least the length of one cycle.`
+    );
+  }
 }
 
 /**
@@ -510,8 +550,9 @@ function recordJson(record: object): string | undefined {
 
 /**
  * The loop hook: it starts the loop on a view and answers its motion, which never ends on its own.
- * The hook carries the fingerprint of its keys, cycle and reduced-motion rule, under a symbol, so
- * `printOf` reads it; a loop whose keys hold a function ease carries none.
+ * The hook carries the fingerprint of its keys, cycle, reduced-motion rule and `every` (left out
+ * when not given, so the print of a loop without it is as before), under a symbol, so `printOf`
+ * reads it; a loop whose keys hold a function ease carries none.
  *
  * @param loop - The resolved loop, if any.
  * @param label - The label of the loop's tracks, when the motion has an id. It is not part of the
@@ -525,8 +566,13 @@ function loopHook(
   if (loop === undefined) return undefined;
 
   const hook = (view: ViewHandle<unknown>): Motion =>
-    playLoop(view, loop.keys, loop.ms, loop.reduced, label);
-  const print = stableJson({ keys: loop.keys, ms: loop.ms, reduced: loop.reduced });
+    playLoop(view, loop.keys, loop.ms, loop.reduced, label, loop.every);
+  const print = stableJson({
+    keys: loop.keys,
+    ms: loop.ms,
+    reduced: loop.reduced,
+    every: loop.every
+  });
 
   if (print !== undefined) Object.defineProperty(hook, PRINT, { value: print });
 
@@ -535,8 +581,8 @@ function loopHook(
 
 /**
  * The fingerprint `defineMotion` stamped on a loop hook: equal for two motions whose loop plays the same keys over the
- * same length with the same reduced-motion rule, absent on a hand-written hook and on a loop whose keys hold a
- * function ease.
+ * same length with the same reduced-motion rule and the same `every`, absent on a hand-written hook and on a loop whose
+ * keys hold a function ease.
  *
  * @param hook - A `loop` hook, or anything else.
  * @returns The fingerprint, or `undefined`.
@@ -678,7 +724,8 @@ function changeHooks(
  *   `world` applies.
  * @throws {Error} When a track is invalid, a name is both a state and a track, `on` names
  *   neither, `loop.track` names no track, `loop.ms` is not a finite number above 0, the loop
- *   ends somewhere else than it starts, `id` is given and is not a non-empty string, or `when` or a
+ *   ends somewhere else than it starts, `loop.every` is not a finite number above 0 or is
+ *   shorter than one cycle, `id` is given and is not a non-empty string, or `when` or a
  *   `reduced` is not one of its words.
  * @example
  * ```ts

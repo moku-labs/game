@@ -36,6 +36,21 @@ export type Track = {
    * an object field is a new heap number.
    */
   readonly clock: Float64Array;
+  /**
+   * The time between the starts of two runs of a track with `every`, in ms of game time; `0` for a track without. Its
+   * runs start on the shared grid `k × every + offset`, the offset its `delayMs` taken modulo `every`.
+   */
+  every: number;
+  /**
+   * True while a track with `every` waits for its next run: it writes nothing and `active()` does not count it. Only
+   * `setResting` (`advance.ts`) changes it, so the count of the state follows every change.
+   */
+  resting: boolean;
+  /**
+   * `[0]`: the game time the next run of a track with `every` starts at; `[1]`: the game time the running run
+   * started at. A view of the record's shared buffer, like `clock`.
+   */
+  readonly wave: Float64Array;
   /** True once the start values are read, when the delay ends, never earlier. */
   begun: boolean;
   /** The target fields in slot order: every field `to` held when the track started. */

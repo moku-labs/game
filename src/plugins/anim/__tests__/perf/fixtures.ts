@@ -5,6 +5,7 @@
  */
 import { type } from "../../../flow/runner/define";
 import { Sprite, Transform } from "../../../renderer/components";
+import type { Time } from "../../../time/types";
 import { cubicBezier } from "../../../world/projection/bezier";
 import { easeCell } from "../../../world/projection/easing";
 import { AnimPlayer } from "../../components";
@@ -585,5 +586,74 @@ export function bezierFixture(points: readonly [number, number, number, number])
     cells[1] = time >= 1 ? time - 1 : time;
     cells[0] = cells[1] ?? 0;
     easeCell(ease, cells, 0);
+  });
+}
+
+/** How many tracks the wave fixtures run (F294). */
+const WAVES = 40;
+
+/** A breath of `y` as offsets, the walk of one run of a wave. */
+const WAVE_WALK = [
+  { at: 0.5, to: { y: -7.5 } },
+  { at: 1, to: { y: 0 } }
+];
+
+/** A length no window reaches the end of, for the run and the rest of a wave. */
+const WAVE_FOREVER_MS = 1e9;
+
+/** What the frame of a wave fixture is: between two runs, a run starting, or a run walking. */
+type WaveFrame = "rest" | "start" | "run";
+
+/**
+ * The length of one run, the time between two runs and the frame delta of a wave fixture. Rest: a run of 1000 ms that
+ * the warm-up leaves behind, the next one out of reach. Start: a run of 500 every 1000 ms, frames of 1000 ms 250 ms
+ * past a grid point, so each frame ends a run and starts the next 250 ms in. Run: a run no window walks to its end.
+ *
+ * @param frame - What the frame of the fixture is.
+ * @returns The run length, the period and the delta, in ms.
+ */
+function waveTiming(frame: WaveFrame): { ms: number; every: number; delta: number } {
+  if (frame === "rest") return { ms: 1000, every: WAVE_FOREVER_MS, delta: FRAME_MS };
+  if (frame === "start") return { ms: 500, every: 1000, delta: 1000 };
+
+  return { ms: WAVE_FOREVER_MS, every: WAVE_FOREVER_MS, delta: FRAME_MS };
+}
+
+/**
+ * The track table with 40 tracks of `every` (F294) on 40 entities, the game time of the grid in a live `Time` object
+ * the fixture writes in place, as `time` does. The tracks are born at game time 0 on a grid point, so they run at once.
+ *
+ * @param frame - What every measured frame is: between runs, a run starting, or a run walking.
+ * @param held - True when the renderer holds every view: a walking run writes nothing.
+ * @returns One frame step of the track table.
+ */
+export function wavesFixture(frame: WaveFrame, held: boolean): () => void {
+  const mock = createMockAnim();
+  const driver = createDriver(mock.actx);
+  const time: Time = { delta: 0, elapsed: 0, scale: 1, frame: 0, idle: false };
+  const { ms, every, delta } = waveTiming(frame);
+
+  mock.state.gameTime = time;
+  mock.state.loopsHeld = held ? unseen : seen;
+
+  for (let index = 0; index < WAVES; index++) {
+    const entity = spawnTestEntity(mock, [Transform({ x: index, y: index })]);
+
+    driver.track(
+      entity,
+      Transform,
+      { y: 0 },
+      { ms, ease: "inOut", additive: true, repeat: "forever", every, segments: WAVE_WALK },
+      nothingMuted
+    );
+  }
+
+  // The frames of the start fixture land 250 ms past each grid point.
+  if (frame === "start") time.elapsed = 250;
+
+  return warmed((): void => {
+    time.elapsed += delta;
+    beginFrame(mock.actx);
+    advanceTracks(mock.actx, delta);
   });
 }

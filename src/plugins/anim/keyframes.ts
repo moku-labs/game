@@ -445,6 +445,7 @@ function loopLanesOf(view: ViewHandle<unknown>): Lane[] {
  * @param ms - The length of one cycle.
  * @param reduced - Whether reduced motion holds the loop on its first key or lets it walk.
  * @param label - The label of the track, when the motion has an id.
+ * @param every - The ms of game time from the start of one cycle to the next, if the loop rests between cycles.
  * @returns The handle of the walk, or `undefined` when the lane moves nothing.
  */
 function loopLane(
@@ -453,7 +454,8 @@ function loopLane(
   keys: readonly MotionKeyframe[],
   ms: number,
   reduced: ReducedMotion,
-  label: string | undefined
+  label: string | undefined,
+  every: number | undefined
 ): MotionHandle | undefined {
   const segments = segmentsOf(lane, keys);
   const target = lastValues(segments);
@@ -467,6 +469,7 @@ function loopLane(
     ease: KEY_EASE,
     additive: true,
     repeat: "forever",
+    ...(every === undefined ? {} : { every }),
     segments,
     ...reducedOption(reduced),
     ...labelOption(label)
@@ -484,6 +487,8 @@ function loopLane(
  * @param reduced - `loop.reduced`: `"cut"` holds the loop on its first key under reduced motion,
  *   `"keep"` lets it walk.
  * @param label - The label every walk carries (`<id>.loop`), when the motion has an id.
+ * @param every - `loop.every`: a cycle starts every `every` ms of game time on the shared grid and
+ *   the walks rest between two cycles; left out, the cycles run back to back.
  * @returns One motion over every walk; it never ends on its own.
  */
 export function playLoop(
@@ -491,12 +496,13 @@ export function playLoop(
   keys: readonly MotionKeyframe[],
   ms: number,
   reduced: ReducedMotion,
-  label?: string
+  label?: string,
+  every?: number
 ): Motion {
   const walks: MotionHandle[] = [];
 
   for (const lane of loopLanesOf(view)) {
-    const walk = loopLane(view, lane, keys, ms, reduced, label);
+    const walk = loopLane(view, lane, keys, ms, reduced, label, every);
 
     if (walk !== undefined) walks.push(walk);
   }

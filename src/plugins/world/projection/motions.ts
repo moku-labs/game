@@ -327,6 +327,7 @@ export function createViewHandle(
         additive: options.additive ?? false,
         ...(options.segments === undefined ? {} : { segments: options.segments }),
         ...(options.repeat === undefined ? {} : { repeat: options.repeat }),
+        ...(options.every === undefined ? {} : { every: options.every }),
         ...(options.reduced === undefined ? {} : { reduced: options.reduced }),
         ...(options.label === undefined ? {} : { label: options.label })
       }),

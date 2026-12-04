@@ -7,7 +7,7 @@ import type { PluginCtx } from "@moku-labs/core";
 import type { Require } from "../../config";
 import type { Api as FlowApi, TypeTag } from "../flow/types";
 import type { SyncApi } from "../renderer/sync/types";
-import type { Api as TimeApi } from "../time/types";
+import type { Time, Api as TimeApi } from "../time/types";
 import type { Ease, Entity, MotionHandle, Api as WorldApi } from "../world/types";
 import type { EndedRecord, RunningTimeline, Step } from "./timeline/types";
 import type { TrackTable } from "./tween/table";
@@ -452,6 +452,14 @@ export type State = {
   absent: Int32Array;
   /** The live reduced-motion switch. The frozen `Config.reducedMotion` only seeds it. */
   reducedMotion: boolean;
+  /**
+   * The live `Time` object `time` hands the frame step, one object written in place every frame: the grid of the tracks
+   * with `every` reads `elapsed` off it, a number read with no allocation. `undefined` before the first frame step and
+   * after the stop, when the grid reads game time 0.
+   */
+  gameTime: Readonly<Time> | undefined;
+  /** How many filed tracks rest between two runs of their `every` now; `active()` leaves them out. */
+  resting: number;
   /** Remover of `world.projection.setDriver`. */
   removeDriver: (() => void) | undefined;
   /** Remover of `time.onFrame("animate")`. */
@@ -545,7 +553,8 @@ export type AnimApi = {
   /**
    * How many tracks are in the table, the delayed ones and the running loops included. A loop
    * never ends by itself, so a screen at rest counts one track per loop lane it shows. A `Frames`
-   * component is not a track: a spinning coin counts nothing.
+   * component is not a track: a spinning coin counts nothing. A track with `every` that rests
+   * between its runs is not counted.
    *
    * @returns The number of running tracks.
    * @example

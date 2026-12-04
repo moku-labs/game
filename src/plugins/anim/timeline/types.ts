@@ -176,6 +176,11 @@ export type Step =
        * a step built with it.
        */
       readonly repeat?: number | "forever";
+      /**
+       * With `repeat: "forever"`, the ms of game time from the start of one run to the start of
+       * the next, on the grid every track shares; only on a step built with it.
+       */
+      readonly every?: number;
     }
   | {
       readonly kind: "set";

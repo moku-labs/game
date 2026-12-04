@@ -152,8 +152,8 @@ function startTween(
 }
 
 /**
- * The options a `tween` step starts its track with. The keyframe segments and the repeat are
- * passed only when the step has them, the segment targets turned like `to` in the root space.
+ * The options a `tween` step starts its track with. The keyframe segments, the repeat and `every`
+ * are passed only when the step has them, the segment targets turned like `to` in the root space.
  *
  * @param cctx - What the cursor carries down the tree.
  * @param entity - The entity the step moves.
@@ -182,6 +182,7 @@ function trackOptionsOf(
   }
 
   if (step.repeat !== undefined) options.repeat = step.repeat;
+  if (step.every !== undefined) options.every = step.every;
 
   return options;
 }
