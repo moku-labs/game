@@ -116,6 +116,20 @@ function tick(): Promise<void> {
 }
 
 /**
+ * Loads the board and tells how it ended.
+ *
+ * @param mock - The mock plugin.
+ * @param signal - The caller's signal, if any.
+ * @returns `"loaded"`, or the name of the error.
+ */
+function endOf(mock: MockAssets, signal?: AbortSignal): Promise<string> {
+  return loadBundle(mock.assetsCtx, "board", signal, "enter").then(
+    () => "loaded",
+    (error: Error) => error.name
+  );
+}
+
+/**
  * Cancels the only load of the board and asks for the bundle twice again, some microtasks after the abort.
  *
  * @param turns - How many microtasks pass between the abort and the two new callers.
@@ -993,6 +1007,107 @@ function heldCompanion(): HeldCompanion {
 function eventsOf(mock: MockAssets): string[] {
   return mock.emitted.map(entry => entry.name);
 }
+
+/**
+ * Starts a load of the board and stops it where no fetch runs any more.
+ *
+ * @param held - What holds the load: the decode of a file or a companion.
+ * @returns The mock, what the first caller ends with, and the end of the hold.
+ */
+async function heldAfterFetch(held: "decode" | "companion") {
+  const mock = createMockAssets({ manifest: boardManifest });
+  const companion = heldCompanion();
+  const waiting: Array<() => void> = [];
+
+  await mock.start();
+
+  if (held === "companion") {
+    mock.api.companions.add(companion);
+  } else {
+    const { decode } = mock.io;
+
+    mock.io.decode = async blob => {
+      await new Promise<void>(resolve => {
+        waiting.push(resolve);
+      });
+
+      return decode(blob);
+    };
+  }
+
+  const first = endOf(mock);
+
+  await tick();
+
+  const release = (): void => {
+    companion.resolve();
+    for (const resolve of waiting.splice(0)) resolve();
+  };
+
+  return { mock, companion, first, release };
+}
+
+// Bug caught (F287): a cancel that comes once every file is fetched is not read again, so the bundle is published.
+describe("a load that is cancelled after its last fetch", () => {
+  it.each([
+    "decode",
+    "companion"
+  ] as const)("rejects every caller and frees what it made when an unload comes during its %s", async held => {
+    const { mock, first, release } = await heldAfterFetch(held);
+
+    mock.api.unload("board");
+
+    const second = endOf(mock);
+
+    await tick();
+    release();
+    expect(await first).toBe("AbortError");
+
+    // The second caller came after the unload: it loads the bundle again.
+    await tick();
+    release();
+    expect(await second).toBe("loaded");
+    expect(mock.ctx.state.records.get("board")?.status).toBe("loaded");
+    expect(mock.io.destroyed).toHaveLength(2);
+  });
+
+  it.each([
+    "decode",
+    "companion"
+  ] as const)("publishes nothing and frees what it made when the plugin stops during its %s", async held => {
+    const { mock, companion, first, release } = await heldAfterFetch(held);
+
+    releaseAll(mock.ctx.state);
+    release();
+
+    expect(await first).toBe("AbortError");
+    expect(mock.ctx.state.records.size).toBe(0);
+    expect(mock.io.destroyed).toHaveLength(mock.io.created.length);
+    expect(eventsOf(mock)).not.toContain("assets:bundle-loaded");
+    // Its plugin stopped before this one.
+    expect(companion.unload).not.toHaveBeenCalled();
+  });
+
+  // The work is done and nobody called it off: the bundle stays for the next caller.
+  it("keeps the bundle when only its last waiter left", async () => {
+    const mock = createMockAssets({ manifest: boardManifest });
+    const companion = heldCompanion();
+    const own = new AbortController();
+
+    await mock.start();
+    mock.api.companions.add(companion);
+
+    const first = endOf(mock, own.signal);
+
+    await tick();
+    own.abort();
+    expect(await first).toBe("AbortError");
+    companion.resolve();
+    await tick();
+
+    expect(mock.ctx.state.records.get("board")?.status).toBe("loaded");
+  });
+});
 
 describe("loadBundle with companions", () => {
   it("calls a companion's load once with the bundle, and publishes the bundle only after it resolved", async () => {

@@ -79,10 +79,12 @@ export function lookupTexture(ctx: AssetsCtx, key: string): Texture | undefined 
   }
 
   // The request itself is not latched. A load that failed left the record idle, so the next miss
-  // asks again; while one is running every caller joins it instead of starting a second.
-  if (record?.status !== "loading") {
+  // asks again; a running one is left to its callers, and tells the sprite when they cancel it (F287).
+  if (record?.inflight === undefined) {
     holdAskedAgain(ctx, bundle);
     loadBundle(ctx, bundle, undefined, "request").catch(ignoreFailure);
+  } else {
+    record.inflight.missed = true;
   }
 
   return undefined;
@@ -108,7 +110,12 @@ function largeCopy(ctx: AssetsCtx, large: string): Texture | typeof LARGE_LOADIN
   const bundle = state.bundleOfKey.get(large);
   const record = bundle === undefined ? undefined : state.records.get(bundle);
 
-  if (record?.status === "loading") return LARGE_LOADING;
+  if (record?.inflight !== undefined) {
+    record.inflight.missed = true;
+
+    return LARGE_LOADING;
+  }
+
   if (record?.status !== "loaded") return NO_COPY;
 
   const texture = record.textures.get(large);
@@ -217,16 +224,19 @@ function unload(ctx: AssetsCtx, bundle: string): void {
     return;
   }
 
-  const inflight = state.records.get(bundle)?.inflight;
+  const record = state.records.get(bundle);
+  const inflight = record?.inflight;
 
-  // A running load is aborted: the callers that wait for it give up, and a running warm is forgotten with it.
+  // Who waits for an aborted load of the bundle gives up, also when its rollback just ended.
+  if (record !== undefined) record.unloads += 1;
+
+  // A running load is aborted, and a running warm is forgotten with it.
   if (inflight !== undefined) {
-    inflight.unloads += 1;
     inflight.controller.abort();
     state.warmed.delete(bundle);
   }
 
-  const wasLoaded = state.records.get(bundle)?.status === "loaded";
+  const wasLoaded = record?.status === "loaded";
 
   unloadBundle(ctx, bundle, "request");
 

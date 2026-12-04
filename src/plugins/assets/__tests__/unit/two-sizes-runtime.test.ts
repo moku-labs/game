@@ -204,6 +204,28 @@ describe("F262: a key whose base bundle is not loaded answers its large copy", (
     await loading;
   });
 
+  // Bug caught (F287): the load of board@large is cancelled, nobody tells the view that waited for it, and it neither
+  // gets its large copy nor asks for its base bundle.
+  it("asks the key again once a cancelled board@large is gone, and loads the base bundle then", async () => {
+    const mock = await startPackedLarge();
+
+    mock.io.control.gated = true;
+
+    const loading = mock.api.load("board@large").catch(() => undefined);
+
+    expect(lookupTexture(mock.assetsCtx, "board.items.bow")).toBeUndefined();
+
+    mock.renderer.invalidated.length = 0;
+    mock.api.unload("board@large");
+    await loading;
+
+    expect(mock.renderer.invalidated).toContainEqual(["board.items.bow", "board.items.cup"]);
+
+    lookupTexture(mock.assetsCtx, "board.items.bow");
+
+    expect(mock.ctx.state.records.get("board")?.status).toBe("loading");
+  });
+
   // Bug caught: a dev board@large, which holds no texture, keeps a key from ever loading its base bundle.
   it("loads the base bundle when board@large holds no texture of the key", async () => {
     const mock = await startDev();

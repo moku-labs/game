@@ -631,15 +631,15 @@ export type LoadReason = "boot" | "enter" | "request" | "preload";
 
 /**
  * The running load of one bundle. Every caller that joins it is a waiter; the last one to leave aborts it. One that
- * comes after the abort is no waiter: it lets the load roll back and looks again. `unloads` counts the `unload` calls
- * the load met: such a caller gives up when one came after it. `promise` never rejects: what broke waits in `error`, so a load nobody joined any more cannot
- * become an unhandled rejection.
+ * comes after the abort is no waiter: it lets the load roll back and looks again. `missed` is true once a texture of
+ * the bundle was asked for while it loads: an aborted load then tells `renderer`, so the sprite asks again. `promise`
+ * never rejects: what broke waits in `error`, so a load nobody joined any more cannot become an unhandled rejection.
  */
 export type Inflight = {
   promise: Promise<void>;
   controller: AbortController;
   waiters: number;
-  unloads: number;
+  missed: boolean;
   error: unknown;
 };
 
@@ -702,6 +702,8 @@ export type LoadedAssets = {
 export type BundleRecord = LoadedAssets & {
   status: "idle" | "loading" | "loaded";
   inflight: Inflight | undefined;
+  /** How many times `unload` was called: a load, or a caller that waits for an aborted one, ends when it grew (F287). */
+  unloads: number;
   lastUsed: number;
   /**
    * What the last load uploaded, in MB: the manifest's `mb`, less each picture that went up as its KTX2, which counts
