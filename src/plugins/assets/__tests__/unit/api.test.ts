@@ -3,7 +3,7 @@ import { lookupTexture } from "../../api";
 import { releaseLeftBundles, releaseSceneLeft } from "../../budget";
 import { loadBundle } from "../../tiers";
 import type { Manifest } from "../../types";
-import { createMockAssets, leaving, manifestOf, packedManifest } from "./mock-assets";
+import { createMockAssets, graphOf, leaving, manifestOf, packedManifest } from "./mock-assets";
 
 const manifest = manifestOf({
   ui: { feature: "ui", tier: "core", keys: ["ui.panel"] },
@@ -881,6 +881,52 @@ describe("a leave bundle drawn when its release comes (F246)", () => {
     releaseLeftBundles(mock.assetsCtx);
 
     expect(mock.api.isLoaded("board.chains")).toBe(false);
+  });
+
+  // Bug (F295, A Memory Missing's album): the rest the closed sheet led to found its pictures drawn by the close, and
+  // nothing asked again until the player's next tap: the still board kept 13–19 MB the next pack loaded on top of.
+  it("asks again for a bundle a rest found drawn at every sync, warns once, and lets it go with no other rest", async () => {
+    vi.stubGlobal("__MOKU_GAME_DEV__", true);
+
+    const mock = createMockAssets({ manifest: leaving(manifest, "board.chains") });
+
+    mock.connect();
+    await mock.start();
+    await mock.api.load("board.chains");
+    mock.renderer.drawn.add("board.chain");
+    releaseLeftBundles(mock.assetsCtx);
+    releaseLeftBundles(mock.assetsCtx);
+    mock.world.sync();
+
+    expect(mock.api.isLoaded("board.chains")).toBe(true);
+    expect(mock.ctx.state.restDrawn).toEqual(["board.chains"]);
+    expect(mock.log.warn).toHaveBeenCalledTimes(1);
+
+    mock.renderer.drawn.clear();
+    mock.world.sync();
+
+    expect(mock.api.isLoaded("board.chains")).toBe(false);
+    expect(mock.ctx.state.restDrawn).toEqual([]);
+  });
+
+  // Bug: the retry held a rest's bundle as a leaving scene's, by nothing but a `feature`-tier: the sheet opened again
+  // before its close ended, and its lazy pictures went under it once the old view was gone.
+  it("holds a bundle a rest found drawn by its feature back on the stack, whatever its tier", async () => {
+    const mock = createMockAssets({ manifest: leaving(manifest, "board.chains") });
+
+    mock.connect();
+    await mock.start();
+    await mock.api.load("board.chains");
+    mock.flow.graph = graphOf({ "board.main": { cells: { owner: "board" } } });
+    mock.renderer.drawn.add("board.chain");
+    releaseLeftBundles(mock.assetsCtx);
+
+    mock.flow.stack = [{ flow: "board.main", node: "cells", input: 0 }];
+    mock.renderer.drawn.clear();
+    mock.world.sync();
+
+    expect(mock.api.isLoaded("board.chains")).toBe(true);
+    expect(mock.ctx.state.restDrawn).toEqual([]);
   });
 });
 
