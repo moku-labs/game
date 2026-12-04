@@ -33,7 +33,8 @@ export type Time = {
 };
 
 /**
- * Callback run once per frame in its phase.
+ * Callback run once per frame in its phase. The argument is the same `Time` object every frame, written in place: it
+ * may be kept to read later, and its `elapsed` never decreases.
  *
  * @example
  * ```ts

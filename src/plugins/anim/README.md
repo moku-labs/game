@@ -28,7 +28,7 @@ Durations live in the steps and in `defineMotion` (`{ ms: 250, ease: "out" }`), 
 |---|---|
 | `play(animation, slots)` | Builds the step tree now and starts it. Returns a `PlayHandle`: the `MotionHandle` contract over the whole tree plus `done` and `marks()`. |
 | `finishAll()` | Every timeline ends at its own end, every track writes its exact target and every spawned entity is despawned. Called by the frame step in world mode `"fast"`. |
-| `active()` | Tracks in the table, the delayed ones and the running loops included. `0` when nothing moves; a screen at rest with loops counts one track per loop lane. A `Frames` component counts nothing. |
+| `active()` | Tracks in the table, the delayed ones and the running loops included. `0` when nothing moves; a screen at rest with loops counts one track per loop lane. A `Frames` component counts nothing, nor does a track with `every` that rests between its runs. |
 | `timelines()` | What plays now and what ended last, as new plain objects: `{ running, ended }`. `running` lists every running timeline in start order with its `timeline` number, `animation`, `startFrame`, `slots` (the very object `play` got, not a copy: do not mutate it), `entities` and `marks` (copies). `ended` is the ring of the last 16 ends, oldest first, each with `timeline`, `animation`, `startFrame`, `endFrame` and `reason`. See "Timelines and their events". |
 | `onMark(fn)` | Direct subscription next to the event. Returns the remover. |
 | `reducedMotion()` | Whether reduced motion is on. |
@@ -320,6 +320,62 @@ when a run ends: a number counts the extra runs, `"forever"` never ends and its 
 until it is cancelled or finished. Time past the end of a run carries into the next run; a counted
 track hands the time past its last run back like any other track.
 
+### Waves: `every`
+
+A track with `repeat: "forever"` may take `every` (ms of game time): it walks one run of `ms`, then
+rests until the next point of a grid every track shares (F294). A generator badge breathes 1000 ms of
+every 3500 ms, and the board rests between two breaths:
+
+```ts
+const badge = defineMotion({
+  id: "board.badge",
+  keyframes: { breathe: [
+    { at: 0, Transform: { scale: 0 } },
+    { at: 0.4, ease: "out", Transform: { scale: 0.08 } },
+    { at: 1, Transform: { scale: 0 } }
+  ] },
+  loop: { track: "breathe", ms: 1000, every: 3500 },
+  on: {}
+});
+// The view entered at game time 0:
+app.time.step(500);  app.anim.active(); // 1: the first wave runs
+app.time.step(1000); app.anim.active(); // 0: rest
+app.time.step(2100); app.anim.active(); // 1: the second wave started at 3500
+```
+
+- The same option on `ViewHandle.tween` and on a timeline `tween` step:
+  `view.tween(Transform, start, { ms: 620, repeat: "forever", every: 3500, delayMs: 200, segments })`.
+- `every` is the time from the start of one run to the start of the next, in ms of game time: the
+  time the frame step consumes (`time.step`, live frames), not `clock`.
+- One grid for every view: runs start at game time `k × every + delayMs` (`delayMs` taken modulo
+  `every`; for a wave it is its place on the grid, never a wait of its own). A track born between two
+  grid points rests until the next one; one born on a grid point runs at once. So the waves of all
+  views run together.
+- A wave rests on the last pose of its walk until the next run, so an `every` walk should end where it
+  starts (an additive walk at offset 0, a loop's closing key equal to its first): a walk that ends
+  elsewhere leaves the view off its pose between waves and jumps at the next one.
+- A resting track writes nothing, asks for no frame, is not advanced and `active()` does not count
+  it. Its record stays: its handle is alive (`cancel()`, `finish()` work), its fields stay booked,
+  `motionIdsOf` lists its label and `Animation` stays on its entity.
+- When a run ends the track writes the end of its walk once (the closing key, the first key of a
+  loop), also for a view nobody sees, then rests. While the player cannot see the view
+  (`loopsHeld`), a running wave writes nothing, its time running on.
+- A wave does not `wake()` the clock: like a loop it runs at `time.idleFps` when nothing else woke
+  the screen.
+- Game time that does not move (a pause, `setScale(0)`) moves no grid point, and no run is caught
+  up: a long frame or a frame after a pause plays only the run it lands in.
+- A fast world lands a running wave on the end of its walk and rests it; back live, it runs at the
+  next grid point. A finish (`finish()`, `finishAll()`, a node's abort) ends it as any loop; a view
+  whose loop a flush or `finishAll` ended gets it back from the next live frame and joins the grid.
+- Errors when the track starts or the step is built: `every` without `repeat: "forever"`
+  (`[game] A tween with every 3500 ms repeats forever.`), `every` that is not a number above 0
+  (`[game] A tween has every 0.`), and `every` shorter than `ms`
+  (`[game] A tween repeats every 500 ms but one run takes 620 ms.`), and a `delayMs` that is not finite
+  (`[game] A tween with every 3500 ms has delayMs Infinity.`). A step names its component.
+  `defineMotion` checks `loop.every` when it is called: `[game] Motion loop "breathe" has every 0.`
+  and `[game] Motion loop "breathe" repeats every 500 ms but one cycle takes 1000 ms.` The print
+  `printOf` reads includes `every`, and a loop without it keeps its print.
+
 ## Keyframes and repeat in a timeline
 
 A `tween` step takes the two options `ViewHandle.tween` has, with the same names and meaning (F75):
@@ -328,7 +384,8 @@ A `tween` step takes the two options `ViewHandle.tween` has, with the same names
 tween(target, Component, to, {
   ms, ease?, delayMs?, additive?, space?, reduced?,
   segments?: [{ at: 0.5, ease?: "out", to: { y: -14 } }, { at: 1, to: { y: 0 } }],
-  repeat?: 2 // or "forever"
+  repeat?: 2, // or "forever"
+  every?: 3500 // with "forever": a run every 3500 ms of game time (see "Waves: `every`")
 });
 ```
 
@@ -380,7 +437,8 @@ settle motions, drag returns and timeline tweens land on their target at the nex
 sounds and `wait` steps of a timeline are untouched. Every loop stands on its first key, a running
 one at once, and walks on from its first key when the switch goes off. A timeline's forever `tween`
 step started under reduced motion does not play at all: it writes nothing and its step ends at once.
-A loop that stands writes its first key once, not every frame. Tracks already running keep their length. A `Frames` loop stops on
+A loop that stands writes its first key once, not every frame. A wave of `every` stands on its first key and counts as
+resting; switched off, it runs at its next grid point. Tracks already running keep their length. A `Frames` loop stops on
 the frame it shows and walks on from that frame when the switch goes off.
 
 The renderer knows the switch too: `anim` calls `renderer.sync.leave.setReducedMotion(on)` with the start value
@@ -569,20 +627,21 @@ const popIn = system({ name: "popIn", phase: "input", query: [Fresh], run: (item
 - Play from phase `input`: the tree moves in `animate` of the same frame. From a later phase it
   moves from the next frame. Phase `sync` runs in fast mode too, where the next step finishes it.
 - An endless animation is played once and held by its handle. A chest that is ready bounces until it
-  is taken, from one system and one play, with no wake per cycle:
+  is taken, from one system and one play, with no wake per cycle. The hop runs 520 ms of every
+  2400 ms (`every`); between two hops the chest rests: nothing is written and `active()` does not
+  count it:
 
 ```ts
-// features/board/motion/animations.ts: one hop of 14 up, then a pause, every 2.4 s, as offsets.
+// features/board/motion/animations.ts: one hop of 14 up every 2.4 s of game time, as offsets.
 export const chestBounce = defineAnimation("board.chestBounce", {
   slots: { chest: type<Target>() },
   build: ({ chest }) =>
     tween(chest, Transform, { y: 0, scale: 0 }, {
-      ms: 2400, additive: true, repeat: "forever",
+      ms: 520, additive: true, repeat: "forever", every: 2400,
       segments: [
-        { at: 0.08, ease: "out", to: { y: -14, scale: 0.06 } },
-        { at: 0.16, ease: "in", to: { y: 0, scale: -0.03 } },
-        { at: 0.22, ease: "out", to: { y: 0, scale: 0 } },
-        { at: 1, to: { y: 0, scale: 0 } } // the pause until the next hop
+        { at: 0.37, ease: "out", to: { y: -14, scale: 0.06 } },
+        { at: 0.74, ease: "in", to: { y: 0, scale: -0.03 } },
+        { at: 1, ease: "out", to: { y: 0, scale: 0 } }
       ]
     })
 });
@@ -608,7 +667,7 @@ const bounceChests = system({ name: "bounceChests", phase: "input", query: [Ches
 
 - The offsets of an additive walk are on the field named by the component: `y` and `scale` of
   `Transform`; `Transform` has no `dy`. Under an opaque sheet the chest stands still and hops on at
-  the phase of the time when the sheet closes (F76). Under reduced motion and in a fast world the play
+  its next grid point after the sheet closes (F76, F294). Under reduced motion and in a fast world the play
   ends at once; the system keeps the handle all the same, so it does not play again every frame.
 - Before `anim` started, and after the world stopped, `play` throws
   `[game] AnimPlayer is not ready: anim has not started.` A system that plays in an app without

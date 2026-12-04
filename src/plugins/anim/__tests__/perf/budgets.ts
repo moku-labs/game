@@ -89,6 +89,28 @@ export const BUDGET = {
   foreverBouncesResting: 20 * STILL_FIELD,
   /** The same 10 bounces of views nobody sees (F76): each asks the renderer, none writes. New: 0. */
   foreverBouncesHeld: 0,
+  /** 40 tracks of `every` between two runs (F294): one comparison each, nothing written. New: measured 0. */
+  wavesResting: 0,
+  /**
+   * 40 tracks of `every` whose run walks, 40 fields moved per frame (F294). New: measured 40 × 16 = 640 B, all of it
+   * the numbers handed to world (`MOVED_FIELD`); the grid and the wave cells add nothing.
+   */
+  wavesRunning: 40 * MOVED_FIELD,
+  /** The same 40 runs of views nobody sees (F294): each asks the renderer, none writes. New: measured 0. */
+  wavesRunningHeld: 0,
+  /**
+   * 40 tracks of `every` on the frame a run starts (F294): each ends its run on the end of its walk and starts the next
+   * 250 ms in, two writes of one field. The end of the walk is a whole number, which crosses into world unboxed, so
+   * only the start of the run costs a number. New: measured 40 × 16 = 640 B, all of it the numbers handed to world
+   * (`MOVED_FIELD`); the grid, the rest and the count of the resting tracks add nothing.
+   */
+  wavesStarting: 40 * MOVED_FIELD,
+  /**
+   * The same frames of views nobody sees: the run's walk writes nothing; the end of the run is written also for a
+   * hidden view and finds the field where it stands, so it reads it back (`STILL_FIELD`). New: measured 0, at most
+   * 40 × 16 = 640 B by what the process wrote into the field before.
+   */
+  wavesStartingHeld: 40 * STILL_FIELD,
   /**
    * One eased time on a curve of `cubicBezier`, a design curve and one that leaves vertically (E6).
    * Before, the game's own `cubicBezier` solved the curve by Newton at every call: 48 B. Now 0.

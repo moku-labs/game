@@ -201,6 +201,32 @@ describe("ViewHandle", () => {
     expect(world.driver.started.map(track => track.options.reduced)).toEqual(["keep", "cut"]);
   });
 
+  // Bug: every is checked only inside anim, so the instant driver of a world without anim takes a wrong one in silence.
+  it("refuses an every shorter than one run with the instant driver, and takes a right one", () => {
+    const world = createMockWorld();
+    const probe = mountProbe(world);
+    const outcomes: Array<string> = [];
+
+    world.offDriver();
+    probe.onChange(view => {
+      for (const every of [500, 3500]) {
+        try {
+          view.tween(Transform, { y: 9 }, { ms: 620, repeat: "forever", every });
+          outcomes.push("started");
+        } catch (error) {
+          outcomes.push((error as Error).message);
+        }
+      }
+    });
+    probe.commit(40);
+    world.frame(16);
+
+    expect(outcomes).toEqual([
+      "[game] A tween repeats every 500 ms but one run takes 620 ms.\n  Give every at least ms.",
+      "started"
+    ]);
+  });
+
   it("leaves the reduced rule out of the driver options when the hook did", () => {
     const world = createMockWorld();
     const probe = mountProbe(world);

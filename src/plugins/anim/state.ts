@@ -75,6 +75,8 @@ export function createAnimState(ctx: { readonly config: Readonly<Config> }): Sta
     bornFrom: 0,
     overMaxTracks: false,
     reducedMotion: ctx.config.reducedMotion,
+    gameTime: undefined,
+    resting: 0,
     removeDriver: undefined,
     offFrame: undefined,
     offSample: undefined,

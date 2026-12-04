@@ -930,6 +930,12 @@ walk again from its first segment when it ends, a number counting the extra runs
 passes it on like `segments`, and names no `repeat` when the tween has none. The instant default
 ignores it and writes the end pose once, so a world without `anim` never loops.
 
+`TweenOptions.every` (and `TrackOptions.every`) is a number of ms, with `repeat: "forever"`: the time
+from the start of one run to the start of the next, in game time. Runs start on a grid every track
+shares (`k × every + delayMs`), and between runs the track rests: it writes nothing and
+`anim.active()` does not count it (F294). `motions.ts` passes it on like `repeat`, and names no
+`every` when the tween has none. The instant default ignores it like `repeat`.
+
 ## Events
 
 | Event | Payload | When |

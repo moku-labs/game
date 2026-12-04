@@ -1,13 +1,15 @@
 /**
  * @file anim/tween — the one track table: starting a track, the retarget policy per field, the
- * offsets accumulator of the additive tracks, the per-frame advance with its repeats, reduced
- * motion and the two ways out. Deterministic: the only clock is the `delta` a caller hands in.
+ * offsets accumulator of the additive tracks, the per-frame advance with its repeats and its waves
+ * (`every`), reduced motion and the two ways out. Deterministic: a track's clock is the `delta` a
+ * caller hands in; the grid of the waves is the game time of the frame (`state.gameTime`).
  */
 import { isColorField, mixColor } from "../../renderer/color";
 import { NineSlice, Shape, Sprite, Transform } from "../../renderer/components";
 import { neutralOf } from "../../world/ecs/define";
 import type { AnyComponent } from "../../world/ecs/types";
 import { easeCell } from "../../world/projection/easing";
+import { checkEvery } from "../../world/projection/every";
 import type { Entity, TrackOptions, TrackSegment } from "../../world/types";
 import { Animation, countPlaying } from "../components";
 import type { AnimCtx } from "../types";
@@ -597,6 +599,7 @@ function endTrack(actx: AnimCtx, track: Track): void {
   if (track.ended) return;
 
   track.ended = true;
+  setResting(actx, track, false);
   actx.state.tracks.ended();
   if (track.additive) unfileAdditive(actx, track);
 
@@ -786,6 +789,8 @@ function blankTrack(component: AnyComponent, target: Readonly<Record<string, num
     ease: "out",
     delayMs: 0,
     ...slotCellsOf(names.length),
+    every: 0,
+    resting: false,
     begun: false,
     names,
     kept: names.length,
@@ -869,6 +874,7 @@ function fitSlots(track: Track, entity: Entity, target: Readonly<Record<string, 
   }
 
   track.clock.fill(0);
+  track.wave.fill(0);
   track.starts.fill(0);
   track.values.fill(0);
   track.seen.fill(Number.NaN);
@@ -980,15 +986,19 @@ function repeatsOf(repeat: number | "forever" | undefined): number {
  * delay and its repeats dropped: it lands on its target at its first frame step. A track started
  * with `reduced: "keep"` keeps its length, its delay and its repeats. A timeline's loop under
  * reduced motion does not play at all: it is born ended, writes nothing, and its step goes on.
+ * A track with `every` joins the shared grid of game time (`startWave`) and wakes no clock.
  *
  * @param actx - Domain context of the anim plugin.
  * @param entity - The entity to animate.
  * @param component - The component to animate.
  * @param to - The numeric target fields.
- * @param options - Duration, easing, delay, the additive flag and the keyframe segments.
+ * @param options - Duration (`ms`), easing (`ease`), `delayMs`, the `additive` flag, the keyframe `segments`, `repeat`,
+ *   `every` (the period of a wave), the `reduced` rule and the `label`.
  * @param muted - The fields another writer owns, read at every write.
  * @param driven - True when a timeline step advances the track itself.
  * @returns The track, already ended when there was nothing to drive.
+ * @throws {Error} When `every` is not a number of ms above 0, the track does not repeat forever,
+ *   or one run is longer than `every`; nothing is filed then.
  */
 export function startTrack(
   actx: AnimCtx,
@@ -999,6 +1009,12 @@ export function startTrack(
   muted: () => ReadonlySet<string>,
   driven = false
 ): Track {
+  if (options.every !== undefined) {
+    checkEvery(undefined, options.every, options.repeat, options.ms, options.delayMs);
+  }
+
+  const every = options.every ?? 0;
+  const delayMs = options.delayMs ?? 0;
   const segments = options.segments;
   // A keyframe walk books every field its segments name: its target is built once, here.
   const target = segments === undefined ? to : targetOf(to, segments);
@@ -1014,7 +1030,9 @@ export function startTrack(
   track.entity = entity;
   track.ms = instant ? 0 : options.ms;
   track.ease = options.ease ?? "out";
-  track.delayMs = instant ? 0 : (options.delayMs ?? 0);
+  // A wave's delay is its place on the grid (`startWave`), never a wait of its own.
+  track.delayMs = instant || every > 0 ? 0 : delayMs;
+  track.every = every;
   track.begun = false;
   track.kept = count;
   track.muted = muted;
@@ -1042,7 +1060,9 @@ export function startTrack(
   actx.state.trackList.push(track);
   actx.state.tracks.filed();
   countPlaying(actx.deps.world.ecs, entity, 1);
-  actx.deps.time.wake();
+  // A wave runs at the idle rate like a loop: it wakes no clock (F294, pick 3).
+  if (every > 0) startWave(actx, track, delayMs);
+  else actx.deps.time.wake();
   warnIfCrowded(actx);
   if (lands) writeFields(actx, track, true);
 
@@ -1082,8 +1102,19 @@ function landsAtStart(track: Track, options: TrackOptions): boolean {
 function holdsFirstKey(actx: AnimCtx, track: Track): boolean {
   return (
     track.repeatsLeft === Number.POSITIVE_INFINITY &&
-    (track.ms <= 0 || (actx.state.reducedMotion && !track.keep))
+    (track.ms <= 0 || isCutByReducedMotion(actx, track))
   );
+}
+
+/**
+ * Tells whether reduced motion cuts a track now: the switch is on and the author did not keep the track.
+ *
+ * @param actx - Domain context of the anim plugin.
+ * @param track - The track.
+ * @returns True when reduced motion cuts it.
+ */
+function isCutByReducedMotion(actx: AnimCtx, track: Track): boolean {
+  return actx.state.reducedMotion && !track.keep;
 }
 
 /**
@@ -1130,7 +1161,8 @@ function holdFirstKey(actx: AnimCtx, track: Track): void {
 /**
  * Advances one track by one delta. A repeating track walks again from its first segment when a
  * run ends and ends after its last run; a loop never ends and, while it holds, stands on its
- * first key with its clock kept at the start, so it walks on from there once released.
+ * first key with its clock kept at the start, so it walks on from there once released. A track
+ * with `every` moves on the grid of game time instead (`advanceWave`) and does not read the delta.
  *
  * @param actx - Domain context of the anim plugin.
  * @param track - The track to advance.
@@ -1139,6 +1171,12 @@ function holdFirstKey(actx: AnimCtx, track: Track): void {
  */
 export function advanceTrack(actx: AnimCtx, track: Track, deltaMs: number): number {
   if (track.ended) return deltaMs;
+  if (track.every > 0) {
+    advanceWave(actx, track);
+
+    // A wave never ends by itself: nothing is left over.
+    return 0;
+  }
 
   const clock = track.clock;
 
@@ -1170,6 +1208,194 @@ export function advanceTrack(actx: AnimCtx, track: Track, deltaMs: number): numb
   endTrack(actx, track);
 
   return Math.max(0, run - track.ms);
+}
+
+/**
+ * How far below a grid point game time may stand and count as on it: the error a sum of frame deltas carries. 210
+ * frames of 1000/60 ms add up to 3499.99999999999, and the run of 3500 starts on that frame.
+ */
+const ON_GRID = 1e-6;
+
+/**
+ * Changes whether a track rests between two runs, and the count of the resting tracks with it: the one place both
+ * change, so `active()` never counts a track twice or leaks one. A flag that does not change leaves the count alone.
+ *
+ * @param actx - Domain context of the anim plugin.
+ * @param track - The track.
+ * @param on - True when it rests from now on.
+ */
+function setResting(actx: AnimCtx, track: Track, on: boolean): void {
+  if (track.resting === on) return;
+
+  track.resting = on;
+  actx.state.resting += on ? 1 : -1;
+}
+
+/**
+ * Places a track with `every` that starts on the shared grid of game time: its first run starts at the first grid
+ * point `offset + k × every` at or after now, the offset its delay taken modulo `every`. Born between two grid points
+ * it rests until the next one; born on one it runs at once.
+ *
+ * @param actx - Domain context of the anim plugin.
+ * @param track - The filed track, its `every` set.
+ * @param delayMs - The delay the caller gave: the track's place on the grid.
+ */
+function startWave(actx: AnimCtx, track: Track, delayMs: number): void {
+  const every = track.every;
+  const wave = track.wave;
+  const time = actx.state.gameTime;
+  // per frame: not `gameTime?.elapsed`, whose merge with `undefined` boxes the double.
+  const now = time === undefined ? 0 : time.elapsed;
+  const offset = ((delayMs % every) + every) % every;
+  const first = offset + Math.ceil((now - ON_GRID - offset) / every) * every;
+
+  if (first > now + ON_GRID) {
+    wave[0] = first;
+    setResting(actx, track, true);
+
+    return;
+  }
+
+  wave[1] = first;
+  wave[0] = first + every;
+}
+
+/**
+ * Tells whether a resting wave still waits for its next grid point at the game time given.
+ *
+ * @param track - The track with `every`.
+ * @param now - The game time of the frame, in ms.
+ * @returns True while the track rests and its grid point is not reached.
+ */
+function waitsForGridPoint(track: Track, now: number): boolean {
+  return track.resting && now + ON_GRID < (track.wave[0] ?? 0);
+}
+
+/**
+ * Advances a track with `every` to the game time of the frame; the delta of the caller is not read, so no error of
+ * the deltas adds up run by run. A resting track waits for its grid point; a running one walks its run from the grid
+ * point it started on, writes the end of its walk once when the run is over and rests. Reduced motion stands it on
+ * its first key. It never ends by itself.
+ *
+ * @param actx - Domain context of the anim plugin.
+ * @param track - The track, not ended.
+ */
+function advanceWave(actx: AnimCtx, track: Track): void {
+  const time = actx.state.gameTime;
+  // per frame: not `gameTime?.elapsed`, whose merge with `undefined` boxes the double.
+  const now = time === undefined ? 0 : time.elapsed;
+
+  if (isCutByReducedMotion(actx, track)) {
+    standWave(actx, track);
+
+    return;
+  }
+
+  // per frame: a resting track costs one comparison until its grid point.
+  if (waitsForGridPoint(track, now)) return;
+  if (track.resting && !openWave(actx, track)) return;
+
+  if (now - (track.wave[1] ?? 0) >= track.ms) {
+    restWave(actx, track);
+
+    // A frame longer than the rest: the next run starts in the same call.
+    if (track.ended || !openWave(actx, track)) return;
+  }
+
+  writeWave(actx, track);
+}
+
+/**
+ * Starts the run of a resting track that holds game time now: the run of the last grid point at or before now. A run
+ * a long frame or a pause jumped over never plays. When the run that holds now is already over, the track rests on
+ * until the next grid point.
+ *
+ * @param actx - Domain context of the anim plugin.
+ * @param track - The resting track.
+ * @returns True when a run started.
+ */
+function openWave(actx: AnimCtx, track: Track): boolean {
+  const wave = track.wave;
+  const time = actx.state.gameTime;
+  // per frame: not `gameTime?.elapsed`, whose merge with `undefined` boxes the double.
+  const now = time === undefined ? 0 : time.elapsed;
+  const next = wave[0] ?? 0;
+
+  if (now + ON_GRID < next) return false;
+
+  wave[1] = next + Math.floor((now + ON_GRID - next) / track.every) * track.every;
+  wave[0] = (wave[1] ?? 0) + track.every;
+
+  if (now - (wave[1] ?? 0) >= track.ms) return false;
+
+  track.held = false;
+  setResting(actx, track, false);
+
+  return true;
+}
+
+/**
+ * Writes one frame of a running wave at its time since its grid point. A view the player cannot see writes nothing;
+ * the time runs on all the same.
+ *
+ * @param actx - Domain context of the anim plugin.
+ * @param track - The running track.
+ */
+function writeWave(actx: AnimCtx, track: Track): void {
+  const time = actx.state.gameTime;
+  // per frame: not `gameTime?.elapsed`, whose merge with `undefined` boxes the double.
+  const now = time === undefined ? 0 : time.elapsed;
+
+  track.clock[1] = Math.max(0, now - (track.wave[1] ?? 0)) / track.ms;
+
+  if (isHeldLoop(actx, track, false)) return;
+
+  writeFields(actx, track, false);
+}
+
+/**
+ * Ends the run of a wave: it writes the end of its walk once, the closing key of a loop, also for a view the player
+ * cannot see, so a view hidden mid-run rests on the end and not on a mid-walk pose, and the track rests. A fast world
+ * rests a running wave so too. The track stays filed; a component that left ends it.
+ *
+ * @param actx - Domain context of the anim plugin.
+ * @param track - The running track.
+ */
+function restWave(actx: AnimCtx, track: Track): void {
+  track.clock[1] = 1;
+  writeFields(actx, track, false);
+
+  if (!track.ended) setResting(actx, track, true);
+}
+
+/**
+ * Stands a wave on its first key under reduced motion: the first frame writes it, the frames after write nothing, and
+ * the track counts as resting; a component that left ends it, as it ends a held loop. A grid point it stood through is gone, so once reduced motion is off the track runs at
+ * the next grid point, never in the middle of a run.
+ *
+ * @param actx - Domain context of the anim plugin.
+ * @param track - The track, cut by reduced motion.
+ */
+function standWave(actx: AnimCtx, track: Track): void {
+  const wave = track.wave;
+  const time = actx.state.gameTime;
+  // per frame: not `gameTime?.elapsed`, whose merge with `undefined` boxes the double.
+  const now = time === undefined ? 0 : time.elapsed;
+  const next = wave[0] ?? 0;
+
+  if (now + ON_GRID >= next) {
+    wave[0] = next + (Math.floor((now + ON_GRID - next) / track.every) + 1) * track.every;
+  }
+
+  if (!track.held) {
+    track.held = true;
+    track.clock[1] = 0;
+    writeFields(actx, track, false);
+  } else if (actx.deps.world.ecs.get(track.entity, track.component) === undefined) {
+    endTrack(actx, track);
+  }
+
+  if (!track.ended) setResting(actx, track, true);
 }
 
 /**
@@ -1457,8 +1683,19 @@ function opens(track: Track, frame: number): boolean {
 }
 
 /**
+ * Tells whether a track is a wave in the middle of a run: it has `every`, it has not ended and it does not rest.
+ *
+ * @param track - A track of the dense list.
+ * @returns True for a running wave.
+ */
+function isRunningWave(track: Track): boolean {
+  return track.every > 0 && !track.ended && !track.resting;
+}
+
+/**
  * Finishes every track of the table, in table order. With `keepLoops` a loop is left alone: it
- * has no end to finish on, so it stays in the table and stands where it is. The frame step of a
+ * has no end to finish on, so it stays in the table and stands where it is; a running wave of
+ * `every` lands on the end of its walk and rests until its next grid point. The frame step of a
  * fast world asks for that, because nothing would start the loop again: a fast walk of the flow
  * that commits nothing flushes no view, so no view would owe its loop.
  *
@@ -1473,11 +1710,18 @@ export function finishAllTracks(actx: AnimCtx, keepLoops = false): void {
   for (let index = 0; index < count; index++) {
     const track = list[index];
 
-    if (track === undefined || (keepLoops && track.repeatsLeft === Number.POSITIVE_INFINITY)) {
+    if (track === undefined) continue;
+
+    const finishesNow = !keepLoops || track.repeatsLeft !== Number.POSITIVE_INFINITY;
+
+    if (finishesNow) {
+      finishTrack(actx, track);
+
       continue;
     }
 
-    finishTrack(actx, track);
+    // A running wave lands on the end of its walk and rests: nothing stands mid-wave through a fast walk.
+    if (isRunningWave(track)) restWave(actx, track);
   }
 
   dropEndedTracks(actx, list);

@@ -157,6 +157,7 @@ export type TrackSegment = { at: number; ease?: Ease; to: Record<string, number>
  * const fade: TweenOptions = { ms: 250, reduced: "keep" }; // still fades under reduced motion
  * const walk: TweenOptions = { ms: 1000, segments: [{ at: 0.42, to: { y: 974 } }, { at: 1, to: { y: 960 } }] };
  * const sway: TweenOptions = { ms: 2400, additive: true, repeat: "forever", segments: [{ at: 0.5, to: { rotation: 0.05 } }, { at: 1, to: { rotation: 0 } }] };
+ * const spark: TweenOptions = { ms: 620, additive: true, repeat: "forever", every: 3500, delayMs: 200, segments: [{ at: 0.5, to: { y: -40 } }, { at: 1, to: { y: 0 } }] }; // a wave at 200, 3700, 7200, …; the walk ends where it starts
  * ```
  */
 export type TweenOptions = {
@@ -166,6 +167,14 @@ export type TweenOptions = {
   additive?: boolean;
   segments?: readonly TrackSegment[];
   repeat?: number | "forever";
+  /**
+   * With `repeat: "forever"`, the time from the start of one run to the start of the next, in ms of game time; runs
+   * start on a grid shared by every track (`k × every + delayMs`), and between runs the track rests: it writes
+   * nothing and `anim.active()` does not count it. At least `ms`. `delayMs` is a finite number, taken modulo `every`.
+   * Let the walk end where it starts (an additive one at offset 0): between two runs the track rests on its last
+   * pose, so a walk that ends elsewhere leaves the view off its pose and jumps at the next wave.
+   */
+  every?: number;
   reduced?: ReducedMotion;
   /** A name for the track, shown by inspection (`motionIdsOf`, `game.explain`). `defineMotion` sets it from its `id`. */
   label?: string;
@@ -209,6 +218,7 @@ export type RestOptions = {
  * const walk: TrackOptions = { ms: 1000, segments: [{ at: 0.42, to: { y: 974 } }, { at: 1, to: { y: 960 } }] };
  * const twice: TrackOptions = { ms: 400, ease: "inOut", delayMs: 0, additive: true, repeat: 1 };
  * const named: TrackOptions = { ms: 250, label: "hud.card.enter" };
+ * const breath: TrackOptions = { ms: 1000, additive: true, repeat: "forever", every: 3500 }; // runs at 0, 3500, 7000, …
  * ```
  */
 export type TrackOptions = {
@@ -218,6 +228,14 @@ export type TrackOptions = {
   additive?: boolean;
   segments?: readonly TrackSegment[];
   repeat?: number | "forever";
+  /**
+   * With `repeat: "forever"`, the time from the start of one run to the start of the next, in ms of game time; runs
+   * start on a grid shared by every track (`k × every + delayMs`), and between runs the track rests: it writes
+   * nothing and `anim.active()` does not count it. The instant driver ignores it, like `repeat`. Let the walk end
+   * where it starts (an additive one at offset 0): between two runs the track rests on its last pose, so a walk
+   * that ends elsewhere leaves the view off its pose and jumps at the next wave.
+   */
+  every?: number;
   reduced?: ReducedMotion;
   /** A name for the track, shown by inspection (`motionIdsOf`, `game.explain`). `defineMotion` sets it from its `id`. */
   label?: string;

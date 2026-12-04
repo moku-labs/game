@@ -38,7 +38,7 @@ export function createAnimApi(ctx: KernelSlice): AnimApi {
 
     finishAll: (): void => finishAllAnim(actx, rt),
 
-    active: (): number => actx.state.tracks.size,
+    active: (): number => actx.state.tracks.size - actx.state.resting,
 
     timelines: (): TimelinesSnapshot => snapshotOf(actx.state),
 

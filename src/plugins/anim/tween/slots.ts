@@ -1,12 +1,14 @@
 /**
  * @file anim/tween — the typed arrays one track keeps per slot, cut as views of ONE buffer, so
- * starting a track makes one `ArrayBuffer` and not nine.
+ * starting a track makes one `ArrayBuffer` and not ten.
  */
 
-/** The nine typed arrays of a track, by name; every one is a view of the same buffer. */
+/** The ten typed arrays of a track, by name; every one is a view of the same buffer. */
 export type SlotCells = {
   /** `[0]`: the milliseconds the track ran; `[1]`: the normalised time of the write that runs. */
   clock: Float64Array;
+  /** `[0]`: the game time the next run of a track with `every` starts at; `[1]`: the one the running run started at. */
+  wave: Float64Array;
   /** The target of each slot. */
   targets: Float64Array;
   /** The start value of each slot. */
@@ -31,6 +33,9 @@ const DOUBLE = 8;
 /** The cells of the clock: running time and normalised time. */
 const CLOCK_CELLS = 2;
 
+/** The cells of the wave grid: the start of the next run and of the running one. */
+const WAVE_CELLS = 2;
+
 /** How many arrays of doubles follow the clock (`targets`, `starts`, `values`, `seen`). */
 const DOUBLE_ARRAYS = 4;
 
@@ -38,12 +43,12 @@ const DOUBLE_ARRAYS = 4;
 const BYTE_ARRAYS = 4;
 
 /**
- * Cuts the nine typed arrays of a track out of one buffer: the arrays of doubles first, so each
+ * Cuts the ten typed arrays of a track out of one buffer: the arrays of doubles first, so each
  * starts on an aligned offset, then the arrays of bytes. `live` starts at 1 and `seen` at `NaN`,
  * the rest at 0.
  *
  * @param count - How many slots the track has.
- * @returns The nine views, all over the same `ArrayBuffer`.
+ * @returns The ten views, all over the same `ArrayBuffer`.
  * @example
  * ```ts
  * const cells = slotCellsOf(2);
@@ -52,11 +57,11 @@ const BYTE_ARRAYS = 4;
  * ```
  */
 export function slotCellsOf(count: number): SlotCells {
-  const doubleBytes = (CLOCK_CELLS + DOUBLE_ARRAYS * count) * DOUBLE;
+  const doubleBytes = (CLOCK_CELLS + WAVE_CELLS + DOUBLE_ARRAYS * count) * DOUBLE;
   const buffer = new ArrayBuffer(doubleBytes + BYTE_ARRAYS * count);
   const step = count * DOUBLE;
   const live = new Uint8Array(buffer, doubleBytes, count).fill(1);
-  const targetsAt = CLOCK_CELLS * DOUBLE;
+  const targetsAt = (CLOCK_CELLS + WAVE_CELLS) * DOUBLE;
   const startsAt = targetsAt + step;
   const valuesAt = startsAt + step;
   const seenAt = valuesAt + step;
@@ -67,6 +72,7 @@ export function slotCellsOf(count: number): SlotCells {
 
   return {
     clock: new Float64Array(buffer, 0, CLOCK_CELLS),
+    wave: new Float64Array(buffer, CLOCK_CELLS * DOUBLE, WAVE_CELLS),
     targets: new Float64Array(buffer, targetsAt, count),
     starts: new Float64Array(buffer, startsAt, count),
     values: new Float64Array(buffer, valuesAt, count),

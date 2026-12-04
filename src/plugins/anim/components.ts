@@ -37,7 +37,8 @@ function notStarted(): AnimPlayerValue {
 
 /**
  * How many tracks and running timelines name this entity. Written by `anim` while something
- * moves and removed at zero; the inspector and `ui.lint` read it, `anim` itself never does.
+ * moves and removed at zero; the inspector and `ui.lint` read it, `anim` itself never does. A track with `every` that
+ * rests between two runs still counts in `playing` (it stays filed), while `app.anim.active()` leaves it out.
  */
 export const Animation = /*#__PURE__*/ component("Animation", { playing: 0 });
 
