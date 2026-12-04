@@ -236,15 +236,16 @@ function unload(ctx: AssetsCtx, bundle: string): void {
     state.warmed.delete(bundle);
   }
 
-  const wasLoaded = record?.status === "loaded";
+  // A view may draw it: what is loaded, or a load a texture was asked for.
+  const wanted = record?.status === "loaded" || inflight?.missed === true;
 
   unloadBundle(ctx, bundle, "request");
 
-  if (wasLoaded) warnStillDrawn(ctx, bundle);
+  if (wanted) warnStillDrawn(ctx, bundle);
 }
 
 /**
- * Says once that a view still draws a bundle a caller just unloaded: those views ask for it in the next frame and it
+ * Says once that a view still draws a bundle a caller just unloaded, loaded or still loading: those views ask for it in the next frame and it
  * loads again. Its keys are latched as warned, so the asks add no "not loaded yet" line per key (F250).
  *
  * @param ctx - Domain context of the plugin.

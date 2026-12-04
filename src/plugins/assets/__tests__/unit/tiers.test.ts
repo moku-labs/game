@@ -1024,7 +1024,14 @@ async function heldAfterFetch(held: "decode" | "companion") {
   if (held === "companion") {
     mock.api.companions.add(companion);
   } else {
-    const { decode } = mock.io;
+    const { decode, createTexture } = mock.io;
+
+    // The renderer stops with the plugin: a decode that ends then finds no device.
+    mock.io.createTexture = (image, options) => {
+      if (mock.ctx.state.io === undefined) throw new Error("[game] No ready renderer.");
+
+      return createTexture(image, options);
+    };
 
     mock.io.decode = async blob => {
       await new Promise<void>(resolve => {
@@ -1081,6 +1088,7 @@ describe("a load that is cancelled after its last fetch", () => {
     release();
 
     expect(await first).toBe("AbortError");
+    expect(mock.log.error).not.toHaveBeenCalled();
     expect(mock.ctx.state.records.size).toBe(0);
     expect(mock.io.destroyed).toHaveLength(mock.io.created.length);
     expect(eventsOf(mock)).not.toContain("assets:bundle-loaded");

@@ -303,6 +303,32 @@ describe("unload", () => {
     );
   });
 
+  // Bug caught (F287): the unload aborts a load a view on the screen waits for, the view asks again, and nothing says so.
+  it.each([
+    [true, 1],
+    [false, 0]
+  ])("says that the load it aborts is asked for again when a view draws the bundle: %s", async (drawn, warnings) => {
+    const mock = createMockAssets({ manifest });
+
+    await mock.start();
+    mock.io.control.gated = true;
+
+    const running = mock.api.load("board").catch(() => undefined);
+
+    if (drawn) mock.renderer.drawn.add("board.cell");
+    lookupTexture(mock.assetsCtx, "board.cell");
+    mock.api.unload("board");
+    await running;
+
+    const said = vi
+      .mocked(mock.log.warn)
+      .mock.calls.filter(
+        ([event]) => event === "assets: a view still draws the unloaded bundle; it loads again"
+      );
+
+    expect(said).toHaveLength(warnings);
+  });
+
   it("unloads a bundle no view draws without a word", async () => {
     const mock = createMockAssets({ manifest });
 

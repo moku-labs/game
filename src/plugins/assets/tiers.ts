@@ -966,14 +966,13 @@ async function runLoad(
     noteReady(trace);
     const companionsDone = await travelling;
 
+    // An unload or a stop is the last word, also after the last fetch, and a file that failed because of it is no
+    // failure. A load only its last waiter left is done anyway: it stays for the next caller.
+    if (ctx.state.io !== io || recordOf(ctx.state, bundle).unloads !== unloads) throw abortError();
+
     throwFirstFailure(files);
     throwFirstFailure(pages);
     throwFirstFailure(companionsDone);
-
-    // An unload or a stop that came after the last fetch stopped nothing above, and it is the last word. A load only
-    // its last waiter left is done anyway: it stays for the next caller.
-    if (ctx.state.io !== io || recordOf(ctx.state, bundle).unloads !== unloads) throw abortError();
-
     // The pages land on `loading`, the files on its copy `run`.
     astcSavedMb = run.astcSavedMb + loading.astcSavedMb;
   } catch (error) {
