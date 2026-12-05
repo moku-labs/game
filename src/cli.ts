@@ -227,7 +227,18 @@ function processDeps(): CliDeps {
     exists: existsSync,
     listFiles,
     interfaces: () => networkInterfaces(),
-    readPackageVersion: packageVersionOf
+    readPackageVersion: packageVersionOf,
+    platform: process.platform,
+    capture: async (command, options) => {
+      const child = Bun.spawn(command, { ...options, stdout: "pipe", stderr: "pipe" });
+      const [stdout, stderr, exitCode] = await Promise.all([
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+        child.exited
+      ]);
+
+      return { exitCode, stdout, stderr };
+    }
   };
 }
 

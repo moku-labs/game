@@ -487,6 +487,20 @@ the prefix, or none, answers by the probes as before. The monitor's `renderer:la
 adds `recorded`: whether both shader modules of the late pipeline are in the file (`null` with no file). The held
 warm step and `warming()` allocate nothing in each run state (`__tests__/perf/warm-step.perf.ts`).
 
+**The recording** (`pipelines/record.ts`, `pipelines/recording.ts`, PR 1b). `moku-game pipelines` opens the game's
+dev page with `?record-pipelines` in WebKit on a Mac. On such a page of an agent build the runner stays `"none"` and the
+state is `"recording"`: `initTimed` puts own-property wraps on the engine's own device before `app.init`
+(`createShaderModule`, `createBindGroupLayout`, `createPipelineLayout`, `createRenderPipeline(Async)`,
+`createComputePipeline(Async)`); each object becomes an index, each record is kept once, in call order. The monitor's
+compile count wraps the same device: each remover puts back the own property it found, so both live in either order.
+The warm step holds every probe until the mark, 600 drawn frames after the first scene build that ends after a
+`ready` went through (`warming()` answered false), asking for each of those frames; the pipelines recorded by then are
+the prefix. Without such a build in 120 s the first take sets the mark and answers `tap: true`. Then the probes go,
+and the run is complete once every probe was drawn and no hand-over token is open, after the first screen stood. The
+door command `pipelinesTake` answers `{ state: "recording" | "ready", file, tap }`; the file puts Pixi's `batch` and the
+engine's `moku-sdf-batch` pipelines first (they draw the splash). No device: `"ready"` with no file. Nothing of it
+runs in a release build: every call sits behind the agent guard, and the late-pipeline warning is off while recording.
+
 ### Uploading textures before they show
 
 A texture reaches the GPU at its first draw: Pixi makes its GPU texture and uploads the pixels inside
