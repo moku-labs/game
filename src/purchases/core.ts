@@ -195,10 +195,9 @@ export async function readRecords(core: PurchasesCore): Promise<ShellRecord[]> {
   for (const { store, state, transactionId, since } of records) {
     const id = gameIdOf(core, store, transactionId);
 
-    if (id !== undefined) {
-      if (transactionId !== null) core.storeIds.set(transactionId, store);
-      if (state === "purchased") notePaid(core, id, since);
-    }
+    if (id === undefined) continue;
+    if (transactionId !== null) core.storeIds.set(transactionId, store);
+    if (state === "purchased") notePaid(core, id, since);
   }
 
   return records;

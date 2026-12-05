@@ -60,19 +60,20 @@ export function deliver(
   transactionId: string,
   at: number
 ): void {
+  // A store id the table lacks is told to `warn` and dropped.
   const product = gameIdOf(core, store, transactionId);
 
   if (product === undefined) return;
 
   notePaid(core, product, at);
 
-  if (
+  // A transaction already delivered, finished or waiting in the queue is dropped.
+  const isKnown =
     core.delivered.has(transactionId) ||
     core.finished.has(transactionId) ||
-    core.queue.some(queued => queued.transactionId === transactionId)
-  ) {
-    return;
-  }
+    core.queue.some(queued => queued.transactionId === transactionId);
+
+  if (isKnown) return;
 
   const delivery: Delivery = { transactionId, product };
 
