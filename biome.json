@@ -15,7 +15,8 @@
       "!bench/filters/dist",
       "!bench/stress/dist",
       "!bench/stress/out*",
-      "!**/.moku"
+      "!**/.moku",
+      "!src/plugins/renderer/pipelines/worker-source.generated.ts"
     ]
   },
   "formatter": {

@@ -441,6 +441,52 @@ hooks: ctx => ({
 })
 ```
 
+#### Compiled in a Worker (F258)
+
+A game that ships a `pipelines.json` next to its page (the file of the GPU programs a recorded run made) gets them
+compiled in a Worker during the start, on a device of its own: WebKit caches WebGPU programs by their code, so the
+page's later compile of the same program finds it. Measured:
+
+| Where | Run | Result |
+| --- | --- | --- |
+| iPhone 13 Pro Max (spike D) | Worker, 119 programs | 22.3 s at 60 fps; the page then 0–4 ms a program, 0 errors |
+| iPhone (spike D) | no Worker | 21.5 s at 4.9 fps |
+| Mac WKWebView (S1, the real game) | today | promo 29.2 s |
+| Mac (S1) | Worker and the probes as before | promo 27.7 s: the probes overtake the Worker |
+| Mac (S1) | Worker, the probes held | promo 11.5 s |
+| A26 Chrome (S2) | no Worker | all 119 cold in 481 ms: no Worker needed |
+| A26 (S2) | the Mac file | 9 of 119 invalid: 22 samplers a stage in the file, 16 on the A26 |
+
+**The file** (`pipelines/format.ts`): `{ version: 1, stamp, prefix, modules, bindGroupLayouts, pipelineLayouts,
+pipelines }`. The stamp holds the engine id, Pixi's version, the sampler limit, the canvas format and an FNV-1a hash
+of the module codes; `prefix` counts the pipelines the first screen needs. Every index is checked; a file that fails
+any check is dropped whole, never thrown on.
+
+**The runner** (`pipelines/runner.ts`) starts with `renderer`'s start, before Pixi's init. It tries only on a WebGPU
+preference with a DOM, `navigator.gpu`, `Worker`, a mount, `warm > 0`, the engine id and no `?record-pipelines` in
+the URL; else its state is `"none"`. It fetches `new URL("pipelines.json", document.baseURI)` (a game under a sub-path
+finds its own) within 5 s. A missing, broken or stale file (another engine id, another canvas format) ends `"none"`;
+another Pixi version, or a host that came up on WebGL, ends `"failed"`. The Worker is made from a Blob URL of
+`worker-source.generated.ts` (`bun scripts/build-pipelines-worker.ts`, run by `bun run build`) and gets the file once.
+It compiles the pipelines in file order, one at a time, and posts `{ prefix: true }` once the first `prefix` settled;
+a compile WebKit refuses is counted and the run goes on. It skips an adapter whose sampler limit is not the file's
+(the A26 case) and a canvas format that is not the file's. States: `"starting"` (fetch), `"compiling"`, `"prefix"`,
+then `"done"` or `"failed"`. No prefix within 30 s or no end within 120 s of visible time ends `"failed"`: a hidden
+page pauses both caps. A run ends once, terminates the Worker, revokes the URL, logs
+`renderer:pipelines { state, reason?, total, failed, prefixMs, endMs }` (info; warn when `"failed"`) and asks for one
+frame. A start that throws or a host that stays inert ends `"none"`; the stop ends the run with no log.
+
+**The hold.** While the state is `"starting"`, `"compiling"` or `"prefix"` the warm step draws no probe and asks for
+no frame (S1: the probes overtook the Worker). At the end the probes go on as before: after `"done"` they find the
+programs cached, after `"failed"` or `"none"` they are the fallback.
+
+**`warming()` and the prefix.** While the run is starting or compiling `warming()` is true. Once the Worker posted
+the prefix (or ended `"done"`) it waits only for the `filters.expect` tokens, also after a failure that comes later:
+`ready` posts with the probes still queued, and the first screen's programs are cached. A run that failed before
+the prefix, or none, answers by the probes as before. The monitor's `renderer:late-pipeline` uses the same rule and
+adds `recorded`: whether both shader modules of the late pipeline are in the file (`null` with no file). The held
+warm step and `warming()` allocate nothing in each run state (`__tests__/perf/warm-step.perf.ts`).
+
 ### Uploading textures before they show
 
 A texture reaches the GPU at its first draw: Pixi makes its GPU texture and uploads the pixels inside
@@ -824,9 +870,11 @@ stop at the first record still waiting, until its answer lands; one that waited 
 detach, a restore and the stop, takes the call's time. A spike line written while its record waits carries the
 call's time. **The records of one frame share one wait: never sum the `ms` of one frame's records.**
 
-`renderer:late-pipeline` (a warning, `{ label, filter }`): a WebGPU pipeline made inside a frame whose warm-up step
-drew no probe, while the warm-up is not `warming()`: one the warm-up missed, compiled in play. `filter` is the kind
-of the filter applying then, or `null`. Once per `label|filter`, forgotten at the stop; never with `warm: 0` or on a
+`renderer:late-pipeline` (a warning, `{ label, filter, recorded }`): a WebGPU pipeline made inside a frame whose
+warm-up step drew no probe, while the warm-up is not warming (the rule of `warming()`, the pipeline Worker's run
+included): one the warm-up missed, compiled in play. `filter` is the kind of the filter applying then, or `null`.
+`recorded` says whether both its shader modules are in the game's `pipelines.json` (`null` with no file; see
+"Compiled in a Worker"). Once per `label|filter`, forgotten at the stop; never with `warm: 0` or on a
 renderer that cannot warm. Agent builds only.
 
 #### Upload events

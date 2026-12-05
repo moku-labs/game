@@ -6,9 +6,9 @@
  * `--debug` the page is a debug page instead: the editor's page agent, the game's `.dev` modules,
  * the agent and control flags, a marked title, a build id and the app id. The output works from any
  * http sub-path and from the Tauri protocol: every link starts with `./`, and the page reads
- * `manifest.json` next to itself. Under `MOKU_NATIVE_PROFILE=dev`, a test app's web build, the page
- * must be a debug page with control, with no link to the editor unless `--editor` gives one. Node
- * and Bun only: the bin bundles it.
+ * `manifest.json` next to itself, and `pipelines.json` when the game has one. Under
+ * `MOKU_NATIVE_PROFILE=dev`, a test app's web build, the page must be a debug page with control,
+ * with no link to the editor unless `--editor` gives one. Node and Bun only: the bin bundles it.
  */
 import {
   constants,
@@ -42,7 +42,7 @@ import {
   scriptMark
 } from "./generate";
 import { makeLinkKey } from "./link-key";
-import { DEV_MANIFEST, devModulesOf, hotPluginOf, loadGame } from "./serve";
+import { DEV_MANIFEST, devModulesOf, hotPluginOf, loadGame, PIPELINES_FILE } from "./serve";
 import type { ResolvedGameConfig } from "./types";
 
 /**
@@ -389,28 +389,41 @@ export function editorReadsOff(version: string | undefined): boolean {
 }
 
 /**
- * The `define` map of a page: a release page defines the three flags `false`; a debug page the
+ * The `define` map of a page: every page defines whether it ships the pipeline file
+ * (`__MOKU_GAME_PIPELINES__`); a release page defines the three flags `false`, and the engine id
+ * (`__MOKU_GAME_ENGINE__`) as a string when the build could fingerprint the engine; a debug page the
  * dev flag `false`, the agent flag `true`, the control flag of its profile, and the build id, the
  * engine id, the editor address and, when the game has one, the app id (`__MOKU_GAME_APP__`) as
  * strings.
  *
  * @param page - What a debug page is built with; `undefined` for a release page.
+ * @param engine - The engine id of a release page; `undefined` leaves the define out. A debug page
+ *   carries its own.
+ * @param pipelines - The game has `generated/pipelines.json`, which the build copies beside the page.
  * @returns The defines for `Bun.build`.
  * @example
  * ```ts
- * definesOf(undefined).__MOKU_GAME_AGENT__; // "false"
+ * definesOf(undefined, "0.14.12+9c41e0").__MOKU_GAME_ENGINE__; // '"0.14.12+9c41e0"'
+ * definesOf(undefined, "0.14.12+9c41e0").__MOKU_GAME_PIPELINES__; // "false"
  * ```
  */
-export function definesOf(page: DebugPage | undefined): Record<string, string> {
+export function definesOf(
+  page: DebugPage | undefined,
+  engine?: string | undefined,
+  pipelines = false
+): Record<string, string> {
   if (page === undefined) {
     return {
+      __MOKU_GAME_PIPELINES__: String(pipelines),
       __MOKU_GAME_DEV__: "false",
       __MOKU_GAME_AGENT__: "false",
-      __MOKU_GAME_CONTROL__: "false"
+      __MOKU_GAME_CONTROL__: "false",
+      ...(engine === undefined ? {} : { __MOKU_GAME_ENGINE__: JSON.stringify(engine) })
     };
   }
 
   return {
+    __MOKU_GAME_PIPELINES__: String(pipelines),
     __MOKU_GAME_DEV__: "false",
     __MOKU_GAME_AGENT__: "true",
     __MOKU_GAME_CONTROL__: page.level === "full" ? "true" : "false",
@@ -473,13 +486,17 @@ function pageFiles(
  * @param run - The flags of the run.
  * @param settings - The resolved config.
  * @param page - What a debug page is built with; `undefined` for a release page.
+ * @param engine - The engine id of a release page, when it could be read.
+ * @param pipelines - The game ships `generated/pipelines.json` (`__MOKU_GAME_PIPELINES__`).
  * @returns Resolves when the page is written.
  * @throws {Error} With one Bun log per line when the page did not bundle.
  */
 async function bundlePage(
   run: BuildRun,
   settings: ResolvedGameConfig,
-  page: DebugPage | undefined
+  page: DebugPage | undefined,
+  engine: string | undefined,
+  pipelines: boolean
 ): Promise<void> {
   const result = await Bun.build({
     entrypoints: [path.join(run.root, ".moku", "build", "index.html")],
@@ -488,7 +505,7 @@ async function bundlePage(
     publicPath: "./",
     minify: true,
     target: "browser",
-    define: definesOf(page),
+    define: definesOf(page, engine, pipelines),
     naming: {
       entry: "[name].[ext]",
       chunk: "page/[name]-[hash].[ext]",
@@ -640,6 +657,33 @@ function copyPack(run: BuildRun): void {
 }
 
 /**
+ * Copies the pipeline file of the game beside the page as `pipelines.json`, when the game has one
+ * (`generated/pipelines.json`). A game with none builds as before. Run before `copyPack`, so a packed
+ * file of that name is refused as a clash.
+ *
+ * @param run - The flags of the run.
+ */
+function copyPipelines(run: BuildRun): void {
+  if (!hasPipelines(run.root)) return;
+
+  copyFileSync(
+    path.join(run.root, PIPELINES_FILE),
+    path.join(run.out, "pipelines.json"),
+    constants.COPYFILE_EXCL
+  );
+}
+
+/**
+ * Tells whether the game has its pipeline file, `generated/pipelines.json`.
+ *
+ * @param root - The game folder.
+ * @returns True when the file is there.
+ */
+export function hasPipelines(root: string): boolean {
+  return statSync(path.join(root, PIPELINES_FILE), { throwIfNoEntry: false })?.isFile() === true;
+}
+
+/**
  * Runs a step with a folder as the working directory, then returns to the one before.
  *
  * @param folder - The folder the step runs in.
@@ -783,6 +827,28 @@ function debugPageOf(
 }
 
 /**
+ * The engine id a release page defines: the fingerprint of the engine the game resolves, as a debug
+ * page takes it. An engine that cannot be fingerprinted (the hot plugin does not resolve, an
+ * unreadable `dist/`) does not stop the build: the page goes without the define, and one warning
+ * line says why.
+ *
+ * @param run - The flags of the run.
+ * @param deps - The resolver and the console.
+ * @returns The id, or `undefined` when the engine could not be fingerprinted.
+ */
+function releaseEngineOf(run: BuildRun, deps: CliDeps): string | undefined {
+  try {
+    return engineFingerprint(run.root, hotPluginOf(run.root, deps.resolve)).id;
+  } catch (error) {
+    const reason = error instanceof Error ? (error.message.split("\n")[0] ?? "") : String(error);
+
+    deps.ui.warn(`build: no engine id for the page (${reason}). The page is built without it.`);
+
+    return undefined;
+  }
+}
+
+/**
  * The warning a debug build prints before its size line: the profile, the build id, the engine and
  * the editor address, and what the page is for: never a store, or a test app's track, with or
  * without its link to the editor.
@@ -840,7 +906,9 @@ function linkKeyOf(run: BuildRun, testApp: boolean, deps: CliDeps): string | und
 
 /**
  * Builds the page of a game: packs the assets, replaces the output folder with the bundled page,
- * refuses a release page that carries the editor's agent, and copies the pack beside it. A debug
+ * refuses a release page that carries the editor's agent, and copies the pack and the game's
+ * `generated/pipelines.json`, when it has one, beside it. Every page defines the engine id: a release
+ * page without one (the engine could not be fingerprinted) gets one warning line. A debug
  * run first checks that the game resolves the editor's agent and fingerprints the engine, makes the
  * link key under `--editor`, and prints one warning before the size line.
  *
@@ -872,13 +940,19 @@ export async function runBuild(run: BuildRun, deps: CliDeps): Promise<number> {
   const linkKey = debug === undefined ? undefined : linkKeyOf(run, debug.testApp, deps);
   const page = debug === undefined ? undefined : { ...debug.page, linkKey };
 
+  // Every page defines the engine id: a debug page took it above, a release page reads it now.
+  const releaseEngine = debug === undefined ? releaseEngineOf(run, deps) : undefined;
+
   // The page bundles in the game folder, as the dev child serves from it: a `--serve-plugin` such
   // as the tree recipe resolves the game's packages from the working directory.
-  await inFolder(run.root, () => bundlePage(run, settings, page));
+  await inFolder(run.root, () =>
+    bundlePage(run, settings, page, releaseEngine, hasPipelines(run.root))
+  );
   relinkIcons(run, settings);
 
   if (debug === undefined) refuseAgent(run.out);
 
+  copyPipelines(run);
   copyPack(run);
 
   const files = filesUnder(run.out);

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { warmStep } from "../../sync/warm";
 import { BUDGET, NOISE } from "./budgets";
 import { bytesPerCall } from "./fixtures";
-import { warmStage } from "./warm-step.fixture";
+import { heldStage, warmStage } from "./warm-step.fixture";
 
 // ---------------------------------------------------------------------------
 // Perf: the warm-up step of every drawn frame (F258) and the read `ready` makes every frame while it waits. The step
@@ -31,6 +31,20 @@ describe("the warm-up step", () => {
     const sent = mock.emitted.length;
 
     expect(bytesPerCall(() => warmStep(sctx))).toBeLessThanOrEqual(BUDGET.warmStepEnded + NOISE);
+    expect(mock.emitted).toHaveLength(sent);
+  });
+
+  // Bug: the hold of the pipeline Worker (F258) pays per frame: a payload sent again, a read that allocates.
+  it.each([
+    "starting",
+    "compiling",
+    "prefix"
+  ] as const)("allocates nothing while the Worker holds the probes (%s)", async state => {
+    const { mock, sctx } = await heldStage(state);
+    const sent = mock.emitted.length;
+
+    expect(bytesPerCall(() => warmStep(sctx))).toBeLessThanOrEqual(BUDGET.warmStepHeld + NOISE);
+    expect(bytesPerCall(() => mock.api.sync.warming())).toBeLessThanOrEqual(BUDGET.warming + NOISE);
     expect(mock.emitted).toHaveLength(sent);
   });
 

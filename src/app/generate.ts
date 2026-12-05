@@ -654,23 +654,25 @@ export function scriptMark(): string {
 /**
  * The `dev.ts` module the dev `main.ts` imports after the startup mark: it sets on `globalThis`,
  * for code that reads the globals, the build id `"dev"`, the engine id, the control flag, the
- * agent flag and, last, the dev flag. The bunfig `define` already makes the three bare flags true
- * in the bundle.
+ * agent flag, whether the game has its pipeline file and, last, the dev flag. The bunfig `define`
+ * already makes the three bare flags true in the bundle.
  *
  * @param engine - The id of the engine fingerprint the page was written for.
+ * @param pipelines - The game has `generated/pipelines.json` (the dev server serves it as `pipelines.json`).
  * @returns The text of `.moku/dev.ts`.
  * @example
  * ```ts
  * devFlag("0.0.0+src").endsWith("globalThis.__MOKU_GAME_DEV__ = true;\n"); // true
  * ```
  */
-export function devFlag(engine: string): string {
+export function devFlag(engine: string, pipelines = false): string {
   return [
     WRITTEN,
     'globalThis.__MOKU_GAME_BUILD__ = "dev";',
     `globalThis.__MOKU_GAME_ENGINE__ = ${JSON.stringify(engine)};`,
     "globalThis.__MOKU_GAME_CONTROL__ = true;",
     "globalThis.__MOKU_GAME_AGENT__ = true;",
+    `globalThis.__MOKU_GAME_PIPELINES__ = ${String(pipelines)};`,
     "globalThis.__MOKU_GAME_DEV__ = true;",
     ""
   ].join("\n");

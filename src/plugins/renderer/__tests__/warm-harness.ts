@@ -49,12 +49,14 @@ function subjectOf(root: PixiContainer): string {
  * @param config - Config overrides of the renderer.
  * @param without - A class the module lacks, as a trimmed Pixi does.
  * @param firstScreen - The first screen stood already (F281): nothing is held back for it.
+ * @param beforeStart - Runs on the made renderer before its start: the page of a pipeline Worker (F258).
  * @returns The running renderer.
  */
 export async function startWarmRun(
   config: Partial<Config> = {},
   without?: string,
-  firstScreen = true
+  firstScreen = true,
+  beforeStart?: (mock: MockRenderer) => void
 ): Promise<WarmRun> {
   const stage = stagePixi({});
   const module =
@@ -66,6 +68,7 @@ export async function startWarmRun(
   });
   const probes: string[] = [];
 
+  beforeStart?.(mock);
   await mock.start();
   mock.ctx.state.sync.warm.open = firstScreen;
   mock.world.projection.setLayers([{ name: "items", sort: "order" }]);
