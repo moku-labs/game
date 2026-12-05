@@ -112,7 +112,7 @@ Cleaning keeps strings only, drops empty ones and drops a tag already listed in 
 ctx.require(platformPlugin).languages(); // ["ru-UA", "uk-UA", "en-US"]
 
 // A headless test names the list itself.
-createApp({ plugins: [...screen, platformPlugin], pluginConfigs: { platform: { languages: ["ru-UA", "ru-ua", "en-US"] } } });
+const app = createApp({ plugins: [...screen, platformPlugin], pluginConfigs: { platform: { languages: ["ru-UA", "ru-ua", "en-US"] } } });
 app.platform.languages(); // ["ru-UA", "en-US"]
 ```
 

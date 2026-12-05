@@ -23,24 +23,28 @@ describe("app.platform.languages()", () => {
 
   // Bug: `onStart` drops the promise of the wait, so the first node reads an empty list.
   it("has the shell's list on the first read after start", async () => {
-    const shell: { version: 1; languages: string[] | null; ready: Promise<void> | undefined } = {
+    const answer = Promise.withResolvers<void>();
+    const shell: { version: 1; languages: string[] | null; ready: Promise<void> } = {
       version: 1,
       languages: null,
-      ready: undefined
+      ready: answer.promise
     };
 
-    // The shell answers a macrotask after the page started, as a native bridge does.
-    shell.ready = new Promise(resolve => {
-      setTimeout(() => {
-        shell.languages = ["uk-UA", "en-US"];
-        resolve();
-      }, 5);
-    });
     vi.stubGlobal("__MOKU_NATIVE__", shell);
 
     const app = createApp({ plugins: [...screen, platformPlugin] });
+    let started = false;
+    const starting = app.start().then(() => {
+      started = true;
+    });
 
-    await app.start();
+    // A macrotask passes before the shell answers, as with a native bridge.
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(started).toBe(false);
+
+    shell.languages = ["uk-UA", "en-US"];
+    answer.resolve();
+    await starting;
 
     expect(app.platform.languages()).toEqual(["uk-UA", "en-US"]);
 

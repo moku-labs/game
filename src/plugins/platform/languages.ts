@@ -103,9 +103,9 @@ export function unlistedShell(config: Config): Pick<NativeShell, "ready"> | unde
   const shell = shellOfVersionOne();
   const ready = field(shell, "ready");
 
-  if (!(ready instanceof Promise) || cleaned(field(shell, "languages")).length > 0) {
-    return undefined;
-  }
+  if (!(ready instanceof Promise)) return undefined;
+
+  if (cleaned(field(shell, "languages")).length > 0) return undefined;
 
   return { ready };
 }

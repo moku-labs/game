@@ -178,6 +178,34 @@ describe("startPlatform and the shell's languages", () => {
     expect(seen.settled).toBe(true);
   });
 
+  // Bug: the config check turns into `config.languages !== undefined`.
+  it("waits when the config list is empty", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("__MOKU_NATIVE__", { version: 1, languages: null, ready: silent() });
+
+    const seen = follow(createMockPlatform({ config: { languages: [] } }).start());
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seen.settled).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(500);
+  });
+
+  // Bug: `whenShellReady` drops the rejection handler.
+  it("ends the wait at once when ready rejects", async () => {
+    vi.useFakeTimers();
+
+    const answer = Promise.withResolvers<void>();
+
+    vi.stubGlobal("__MOKU_NATIVE__", { version: 1, languages: null, ready: answer.promise });
+
+    const seen = follow(createMockPlatform().start());
+
+    answer.reject(new Error("no bridge"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seen.settled).toBe(true);
+  });
+
   it("subscribes to the provider before the wait ends", async () => {
     vi.useFakeTimers();
     vi.stubGlobal("__MOKU_NATIVE__", { version: 1, languages: null, ready: silent() });

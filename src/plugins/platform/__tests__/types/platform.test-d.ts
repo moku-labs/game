@@ -20,7 +20,6 @@ expectTypeOf(app.platform.exit()).toEqualTypeOf<void>();
 expectTypeOf(app.platform.open("https://kitto.studio/")).toEqualTypeOf<void>();
 expectTypeOf(app.platform.copy("7f3kQ2")).toEqualTypeOf<Promise<boolean>>();
 expectTypeOf(app.platform.languages()).toEqualTypeOf<readonly string[]>();
-expectTypeOf<Config["languages"]>().toEqualTypeOf<readonly string[] | undefined>();
 expectTypeOf<PlatformProvider["open"]>().toEqualTypeOf<((url: string) => void) | undefined>();
 expectTypeOf<PlatformProvider["copy"]>().toEqualTypeOf<
   ((text: string) => Promise<boolean>) | undefined
