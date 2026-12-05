@@ -315,14 +315,20 @@ describe("settlePipelines off a Mac", () => {
     expect(seen.info).toEqual([]);
     expect(seen.spawns).toEqual([]);
   });
+});
 
-  // Bug: every Linux build of a game that never used the Worker gets a warning.
+describe("settlePipelines for a game with no file", () => {
+  // Bug: every build of a game that never used the Worker warns, or on a Mac starts the WebKit host unasked.
   it.each([
     "linux",
-    "win32"
-  ])("a game with no file builds as before on %s: nothing said, nothing recorded", async platform => {
+    "win32",
+    "darwin"
+  ])("builds as before on %s: nothing said, nothing recorded", async platform => {
     const root = makeGame();
-    const { deps, seen } = fakeDeps(root, { platform });
+    const { deps, seen } = fakeDeps(root, {
+      platform,
+      child: { writes: freshRoot => writeFile(freshRoot) }
+    });
 
     expect(await settlePipelines({ root, servePlugins: [] }, deps, ENGINE)).toBe(false);
     expect(seen).toEqual({ info: [], warnings: [], errors: [], spawns: [] });
@@ -331,15 +337,9 @@ describe("settlePipelines off a Mac", () => {
 
 describe("settlePipelines on a Mac", () => {
   // Bug: a Mac build ships a stale file, or skips the recording it promised.
-  it.each([
-    {
-      name: "missing",
-      setUp: (_root: string): void => {
-        // No file.
-      }
-    },
-    ...STALE_CASES
-  ])("a $name file is recorded again first, and shipped when the recording wrote a fresh one", async ({
+  it.each(
+    STALE_CASES
+  )("a $name file is recorded again first, and shipped when the recording wrote a fresh one", async ({
     setUp
   }) => {
     const root = makeGame();
@@ -377,6 +377,7 @@ describe("settlePipelines on a Mac", () => {
 
     put(preload, "");
     put(plugin, "");
+    writeFile(root, { engine: "0.15.227+aaaaaa" });
 
     expect(
       await settlePipelines({ root, preload: [preload], servePlugins: [plugin] }, deps, ENGINE)

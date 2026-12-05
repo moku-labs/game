@@ -1,6 +1,6 @@
 /**
  * @file The stale check of `moku-game build` (F258, R15): the build ships `generated/pipelines.json` beside the page only
- * when the file belongs to the build. It is stale when it is missing, does not parse (`parsePipelineFile`), or was
+ * when the file belongs to the build. A missing file is not stale: the build goes on without it and records nothing. It is stale when it does not parse (`parsePipelineFile`), or was
  * recorded by another engine (`stamp.engine`) or another Pixi (`stamp.pixi`) than the ones the page bundles. On macOS a
  * stale file is recorded again first by `moku-game pipelines` (`runPipelines`, through the same process seams), and a
  * recording that fails never fails the build: it prints why and builds without the file. Elsewhere the build says the
@@ -139,9 +139,10 @@ async function recordAgain(run: PipelinesBuildRun, deps: CliDeps): Promise<strin
 
 /**
  * Decides whether the page of a build ships the pipeline file, recording it again first where a Mac can. A file that is
- * fresh is shipped. A stale one is recorded again on macOS (`↻ pipelines: recording again (WebKit)…`) and checked once
- * more; elsewhere a file that is stale or does not parse is named in a warning, and a game that has no file at all builds
- * as before, since a game that never recorded one does not use the Worker. A build with no engine id ships nothing: the
+ * fresh is shipped. A game that has no file at all builds as before on every OS and records nothing, since a game that
+ * never recorded one does not use the Worker. A stale one is recorded again on macOS
+ * (`↻ pipelines: recording again (WebKit)…`) and checked once more; elsewhere a file that is stale or does not parse is
+ * named in a warning. A build with no engine id ships nothing: the
  * page never runs the Worker without it. The build never fails here.
  *
  * @param run - The game and the flags of the build.
@@ -161,6 +162,9 @@ export async function settlePipelines(
 
   if (reason === undefined) return true;
 
+  // A game with no file never recorded one and does not use the Worker: no recording, nothing to say.
+  if (reason === MISSING) return false;
+
   if (deps.platform === "darwin") {
     deps.ui.info("↻ pipelines: recording again (WebKit)…");
 
@@ -175,9 +179,6 @@ export async function settlePipelines(
     reason = staleReason(run.root, engine, pixi);
 
     if (reason === undefined) return true;
-  } else if (reason === MISSING) {
-    // Off a Mac a game with no file never recorded one and does not use the Worker: nothing to say.
-    return false;
   }
 
   deps.ui.warn(`${PIPELINES_FILE} ${reason}: building without it`);
