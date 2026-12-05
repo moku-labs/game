@@ -671,6 +671,7 @@ function letGo(state: LayoutState, container: Element, motion: ScrollMotion, own
  * @param window - Its soft window, 0 when its ends are hard.
  */
 function fling(motion: ScrollMotion, time: Readonly<Time>, window: number): void {
+  // Move by the frame; a fling that stays inside the range just slows down.
   const delta = time.delta;
   const velocity = motion.velocity;
   const next = motion.offset + velocity * delta;
@@ -796,9 +797,9 @@ function stepMode(motion: ScrollMotion, time: Readonly<Time>, window: number): v
 
 /**
  * Moves the content to a whole offset on the scroll's axis, from where the solve put it, the pull
- * past a soft end added: one `Transform` write, none when it stands there already. The rects of the solve are whole numbers
- * that Yoga hands out as doubles; rounded, the pose is a small integer, which `Object.assign`
- * copies into the world without a box.
+ * past a soft end added: one `Transform` write, none when it stands there already. The rects of the
+ * solve are whole numbers that Yoga hands out as doubles; rounded, the pose is a small integer,
+ * which `Object.assign` copies into the world without a box.
  *
  * @param ctx - Domain context of the ui plugin.
  * @param state - The layout state, which keeps the patches.
@@ -943,9 +944,9 @@ function isIdle(motion: ScrollMotion, pressed: boolean): boolean {
 /**
  * Moves one scroll by the frame: the finger while it is pressed, the release when it lets go,
  * then a fling, a glide or a spring, and writes what changed. A scroll whose ends a render made
- * hard drops its pull first. `Pressed` on a locked scroll counts as no
- * finger: `input` drops that press at its next step, and the settle of the lock already let a held
- * scroll go. A still scroll no finger is on costs a tag check, a locked one a flag check more.
+ * hard drops its pull first. `Pressed` on a locked scroll counts as no finger: `input` drops that
+ * press at its next step, and the settle of the lock already let a held scroll go. A still scroll no
+ * finger is on costs a tag check, a locked one a flag check more.
  *
  * @param ctx - Domain context of the ui plugin.
  * @param state - The layout state.
@@ -1205,8 +1206,9 @@ function standAtTarget(
  * re-render do nothing, `jump` ends a glide to the prop at its target, and a scroll the finger
  * holds only remembers the prop and the aim; a render that locks it lets the finger go first. A
  * scroll nobody sees yet (`stands`: a root built aside or held warm) stands at its target at once
- * instead of gliding, and at its end instead of springing, so neither plays hidden or at its open. A scroll left moving wakes the loop
- * the way `stepScroll` does: not at a time scale of 0, where it stands.
+ * instead of gliding, and at its end instead of springing, so neither plays hidden or at its open.
+ * A scroll left moving wakes the loop the way `stepScroll` does: not at a time scale of 0, where it
+ * stands.
  *
  * @param ctx - Domain context of the ui plugin.
  * @param state - The layout state, which keeps the patches.
