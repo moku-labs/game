@@ -447,6 +447,7 @@ export type {
 // ui: components, styles, tokens, the popup effect and the ui-owned components
 export { Box, DebugTrigger, LocalWrite, popup, ScrollState } from "./plugins/ui/components";
 export { defineComponent } from "./plugins/ui/jsx/component";
+export type { ScrollEdges } from "./plugins/ui/jsx/intrinsics";
 export { defineStyle } from "./plugins/ui/styles/define";
 export type { TextTagStyle } from "./plugins/ui/styles/types";
 export { resolve } from "./plugins/ui/styles/resolve";

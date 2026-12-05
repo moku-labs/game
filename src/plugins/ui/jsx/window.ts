@@ -191,6 +191,7 @@ export function scrollMotionOf(node: DescriptionNode): ScrollMotion {
     axis: axisOf(node),
     mode: "still",
     offset: 0,
+    over: 0,
     max: 0,
     velocity: 0,
     from: 0,

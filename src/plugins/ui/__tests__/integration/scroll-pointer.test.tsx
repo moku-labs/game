@@ -68,8 +68,18 @@ describe("a finger on a shelf inside a page", () => {
     await drag(app, pixi, { x: 150, y: 200 }, { x: -1500, y: 220 });
     await settle(app, 60);
 
-    expect(app.world.ecs.get(shelf, ScrollState)).toEqual({ offset: 600, max: 600, moving: false });
-    expect(app.world.ecs.get(page, ScrollState)).toEqual({ offset: 0, max: 600, moving: false });
+    expect(app.world.ecs.get(shelf, ScrollState)).toEqual({
+      offset: 600,
+      max: 600,
+      moving: false,
+      over: 0
+    });
+    expect(app.world.ecs.get(page, ScrollState)).toEqual({
+      offset: 0,
+      max: 600,
+      moving: false,
+      over: 0
+    });
     expect(app.world.ecs.has(page, Pressed)).toBe(false);
     expect(app.ui.find("shopPanel")).toBeUndefined();
 
@@ -286,7 +296,7 @@ describe("a locked scroll under the finger (F177)", () => {
     steps(app, 20);
     await settle(app, 1);
 
-    expect(shown(app, "lockStrip")).toEqual({ offset: 390, max: 390, moving: false });
+    expect(shown(app, "lockStrip")).toEqual({ offset: 390, max: 390, moving: false, over: 0 });
     expect(app.ui.find("shopPanel")).toBeDefined();
   });
 
@@ -325,7 +335,7 @@ describe("a locked scroll under the finger (F177)", () => {
 
     steps(app, 6);
 
-    expect(shown(app, "lockStrip")).toEqual({ offset: 390, max: 390, moving: false });
+    expect(shown(app, "lockStrip")).toEqual({ offset: 390, max: 390, moving: false, over: 0 });
   });
 
   it("L3b: a new aim with the same offset glides a strip the finger left at 390 back to 0", async () => {
@@ -346,7 +356,7 @@ describe("a locked scroll under the finger (F177)", () => {
     relock(app, { offset: 0, locked: true, aim: "order-7" });
     steps(app, 40);
 
-    expect(shown(app, "lockStrip")).toEqual({ offset: 0, max: 390, moving: false });
+    expect(shown(app, "lockStrip")).toEqual({ offset: 0, max: 390, moving: false, over: 0 });
   });
 
   it("L3c: jump with a new offset stands there in that settle", async () => {
@@ -355,7 +365,7 @@ describe("a locked scroll under the finger (F177)", () => {
 
     relock(app, { offset: 318, jump: true, locked: true });
 
-    expect(shown(app, "lockStrip")).toEqual({ offset: 318, max: 390, moving: false });
+    expect(shown(app, "lockStrip")).toEqual({ offset: 318, max: 390, moving: false, over: 0 });
   });
 
   it("L4: a tap on a card answers at the lift's own event, as on an unlocked strip", async () => {
@@ -415,7 +425,7 @@ describe("a locked scroll under the finger (F177)", () => {
     steps(app, 40);
 
     expect(Math.max(...offsets)).toBeLessThanOrEqual(60);
-    expect(shown(app, "lockStrip")).toEqual({ offset: to, max: 390, moving: false });
+    expect(shown(app, "lockStrip")).toEqual({ offset: to, max: 390, moving: false, over: 0 });
     expect(tapped).toEqual([]);
 
     // A new press after the lift drags again.
@@ -436,7 +446,7 @@ describe("a locked scroll under the finger (F177)", () => {
     relock(app, { offset: 0, locked: true });
     steps(app, 50);
 
-    expect(shown(app, "lockStrip")).toEqual({ offset: 0, max: 390, moving: false });
+    expect(shown(app, "lockStrip")).toEqual({ offset: 0, max: 390, moving: false, over: 0 });
   });
 
   it("L6b: an offset only remembered while held is not followed when a later render locks", async () => {
@@ -451,7 +461,7 @@ describe("a locked scroll under the finger (F177)", () => {
     relock(app, { offset: 0, locked: true });
     steps(app, 50);
 
-    expect(shown(app, "lockStrip")).toEqual({ offset: 318, max: 390, moving: false });
+    expect(shown(app, "lockStrip")).toEqual({ offset: 318, max: 390, moving: false, over: 0 });
   });
 
   it("L7: a drag along x on a locked strip inside an unlocked x scroll moves neither", async () => {

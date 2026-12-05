@@ -6,7 +6,8 @@
  * windowed list on the x axis, a scroll whose axis changes, a strip opened on 318 whose track
  * starts too short for it and grows, a strip whose track and offset shift in one render, and the
  * glide strip and windowed glide list a test renders again with any `offset`, `glideMs`, `aim`
- * and `jump` (change 2026-11-12-scroll-glide-control). The finger lands the way `input` lands it: `Pressed` on the
+ * and `jump` (change 2026-11-12-scroll-glide-control), and the free strip and the nested pair with
+ * `edges="hard"` (F299). The finger lands the way `input` lands it: `Pressed` on the
  * scroll and the `Pointer` resource. Real flow runner, plain Bun, inert
  * renderer, real Yoga.
  */
@@ -188,8 +189,8 @@ export const GrowScreen = defineComponent("GrowScreen", {
 
 /**
  * What a render tells the glide strip (change 2026-11-12-scroll-glide-control): its `offset`, and
- * any value of `glideMs`, `aim`, `jump`, `snap` and `locked` (F177), the way a game may hand
- * them; the track may grow.
+ * any value of `glideMs`, `aim`, `jump`, `snap`, `locked` (F177) and `edges` (F299), the way a game
+ * may hand them; the track may grow or shrink.
  */
 export type GlideTold = {
   at: number;
@@ -199,6 +200,7 @@ export type GlideTold = {
   snap?: readonly number[];
   track?: number;
   locked?: unknown;
+  edges?: unknown;
 };
 
 /**
@@ -225,6 +227,7 @@ export function glideNode(told: GlideTold): DescriptionNode {
           jump: told.jump,
           snap: told.snap,
           locked: told.locked,
+          edges: told.edges,
           style: { width: PINNED, height: 120 }
         },
         children: [
@@ -341,6 +344,13 @@ export const scrollScreens = [
       </scroll>
     </column>
   )),
+  screenOf("hardFree", () => (
+    <column key="hardFreeRoot" style={rootStyle}>
+      <scroll key="hardFree" axis="x" edges="hard" style={{ width: PINNED, height: 120 }}>
+        <row key="hardFreeTrack" style={{ width: FREE_TRACK, height: 120 }} />
+      </scroll>
+    </column>
+  )),
   screenOf("list", () => (
     <column key="listRoot" style={rootStyle}>
       <scroll key="list" style={{ width: 400, height: 200 }}>
@@ -378,6 +388,18 @@ export const scrollScreens = [
             <row key="shelfTrack" style={{ width: TRACK, height: 120 }} />
           </scroll>
           {rowsOf("p", 20)}
+        </column>
+      </scroll>
+    </column>
+  )),
+  screenOf("hardNested", () => (
+    <column key="hardNestedRoot" style={rootStyle}>
+      <scroll key="hardPage" edges="hard" style={{ width: 1080, height: 600 }}>
+        <column key="hardPageBody" style={{ width: 1080 }}>
+          <scroll key="hardShelf" axis="x" edges="hard" style={{ width: PINNED, height: 120 }}>
+            <row key="hardShelfTrack" style={{ width: TRACK, height: 120 }} />
+          </scroll>
+          {rowsOf("h", 20)}
         </column>
       </scroll>
     </column>

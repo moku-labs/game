@@ -12,6 +12,7 @@ import {
   glideFrame,
   glideMsSettle,
   heldFrame,
+  heldPastEndFrame,
   jumpEndsGlideSettle,
   jumpFrame,
   lockDropSettle,
@@ -20,6 +21,7 @@ import {
   numberAimSettle,
   resizeReaimSettle,
   type ScrollCall,
+  springFrame,
   startScrollPerf,
   stillFrame
 } from "./fixtures";
@@ -159,6 +161,26 @@ describe("scroll step: heap per frame of one x strip", () => {
     // The window measured the re-aim: the range of the strip, a glide of 150 ms from 950.
     expect(scroll.motion).toMatchObject({ mode: "glide", from: 950, duration: 150 });
     expect(scroll.motion.max).not.toBe(5000);
+  });
+
+  it("E8: a springing frame stays within budget", async ({ annotate }) => {
+    const spring = bytesPerCall(springFrame(scroll));
+
+    await annotate(`stepScroll, spring: ${spring} B a frame`);
+    expect(spring).toBeLessThanOrEqual(BUDGET.scrollSpring + NOISE_BYTES);
+    // The window measured a spring: it still springs back from its last pull.
+    expect(scroll.motion.mode).toBe("spring");
+    expect(scroll.motion.over).not.toBe(0);
+  });
+
+  it("E8: a frame held past the end stays within budget", async ({ annotate }) => {
+    const held = bytesPerCall(heldPastEndFrame(scroll));
+
+    await annotate(`stepScroll, held past the end: ${held} B a frame`);
+    expect(held).toBeLessThanOrEqual(BUDGET.scrollHeldPastEnd + NOISE_BYTES);
+    // The window measured the rubber band: the strip on its end, pulled past it.
+    expect(scroll.motion.offset).toBe(scroll.motion.max);
+    expect(scroll.motion.over).toBeGreaterThan(0);
   });
 
   // The lock tests run last: they leave the strip locked.

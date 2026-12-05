@@ -2,13 +2,17 @@
  * @file ui/layout — scroll. A scroll container moves its content on its axis: with the finger,
  * then in a fling that slows down, or in a glide to a `snap` stop; it starts at its `offset`
  * prop, glides there again when the prop or its `aim` changes (in `glideMs` when it gives one),
- * stands there at once with `jump`, and stays inside the range every solve gives it, with hard
- * edges. While its `locked` prop is true (F177) the finger neither moves nor stops it: a finger on
- * it counts as none, a finger that holds it when the lock comes is let go with no velocity, and the
- * props still move it. The content moves by one `Transform` write on the axis: no solve, no motion,
- * the children keep their rects. `Scroll` holds the offset the way the windowed range is cut with
- * (0 and below), `ScrollState` the way a game reads it (0 to `max`), `Scrollable` whether it moves
- * and whether it is locked, for `input`.
+ * stands there at once with `jump`, and keeps its offset inside the range every solve gives it.
+ * A scroll with `snap`, with `edges="hard"` or with nothing to scroll stops hard at its ends. Any
+ * other has soft ends, a phone's (F299): the finger pulls the content past an end through a rubber
+ * band, and a release there, or a fling that reaches an end, springs back on a critically damped
+ * spring; how far it is pulled past is `over`, beside the offset. While its `locked` prop is true
+ * (F177) the finger neither moves nor stops it: a finger on it counts as none, a finger that holds
+ * it when the lock comes is let go with no velocity, and the props still move it. The content
+ * moves by one `Transform` write on the axis: no solve, no motion, the children keep their rects.
+ * `Scroll` holds the offset the way the windowed range is cut with (0 and below), `ScrollState`
+ * the way a game reads it (0 to `max`, and `over`), `Scrollable` whether it moves and whether it
+ * is locked, for `input`.
  * The exact numbers live on the element's `scroll` record and the samples of the press in the
  * layout state, written in place; the components get whole reference units. A frame allocates
  * nothing.
@@ -50,6 +54,89 @@ const SAMPLE_STRIDE = 2;
 
 /** The fewest samples a release velocity is read from. */
 const MIN_SAMPLES = 2;
+
+/** How much a soft end gives to the finger: the constant of the rubber band (F299). */
+const RUBBER = 0.55;
+
+/** How fast a soft end springs back: ω of the critically damped spring, per ms. */
+const SPRING_PER_MS = 0.018;
+
+/** The pull past an end under which a slow spring comes to rest, in reference units. */
+const REST_OVER = 0.5;
+
+/** The share of the window a fling runs past an end at most. */
+const OVERSHOOT_SHARE = 1 / 8;
+
+/**
+ * How far the content shows past an end for a finger that went `distance` past it: the rubber
+ * band of a phone, which gives less the farther it is pulled and never reaches the window.
+ *
+ * @param distance - How far the finger went past the end, 0 or more.
+ * @param window - The length of the scroll's window on its axis.
+ * @returns How far the content shows past the end.
+ * @example
+ * ```ts
+ * rubber(100, 306); // 46.62…
+ * ```
+ */
+export function rubber(distance: number, window: number): number {
+  return (1 - 1 / ((distance * RUBBER) / window + 1)) * window;
+}
+
+/**
+ * How far the finger has to be past an end for the content to show `shown` past it: the rubber
+ * band backwards, `shown` kept at most one unit under the window.
+ *
+ * @param shown - How far the content shows past the end, 0 or more.
+ * @param window - The length of the scroll's window on its axis.
+ * @returns How far the finger is past the end.
+ * @example
+ * ```ts
+ * unrubber(153, 306); // 556.36…: half the window shows for a finger 556 past the end
+ * ```
+ */
+export function unrubber(shown: number, window: number): number {
+  const kept = Math.min(shown, window - 1);
+
+  return (kept * window) / (RUBBER * (window - kept));
+}
+
+/**
+ * How much the content moves past an end for each unit the finger moves, `distance` past it: the
+ * slope of the rubber band.
+ *
+ * @param distance - How far the finger is past the end, 0 or more.
+ * @param window - The length of the scroll's window on its axis.
+ * @returns The slope, 0.55 at the end and less past it.
+ * @example
+ * ```ts
+ * rubberSlope(0, 306); // 0.55
+ * ```
+ */
+function rubberSlope(distance: number, window: number): number {
+  const grown = (distance * RUBBER) / window + 1;
+
+  return RUBBER / (grown * grown);
+}
+
+/**
+ * How far a held scroll is pulled past its ends for the offset the finger asks: the rubber band of
+ * the part past 0, negative, or past `max`, positive; 0 inside.
+ *
+ * @param raw - The offset the finger asks, which may run past the range.
+ * @param max - The largest offset.
+ * @param window - The length of the scroll's window on its axis.
+ * @returns The pull, signed.
+ * @example
+ * ```ts
+ * pulledPast(490, 390, 306); // 46.62…
+ * ```
+ */
+function pulledPast(raw: number, max: number, window: number): number {
+  if (raw < 0) return -rubber(-raw, window);
+
+  return raw > max ? rubber(raw - max, window) : 0;
+}
 
 /**
  * Keeps an offset inside the scrollable range: never below the end of the content, never above
@@ -244,6 +331,37 @@ function snapOf(container: Element): readonly unknown[] | undefined {
 }
 
 /**
+ * The length of a scroll's window on its axis: its own rect's width for x, its height for y.
+ *
+ * @param container - The scroll element, with a solved rect.
+ * @param axis - The axis it moves on.
+ * @returns The length.
+ */
+function windowOf(container: Element, axis: ScrollMotion["axis"]): number {
+  return axis === "x" ? container.rect.w : container.rect.h;
+}
+
+/**
+ * The window of a scroll whose ends are soft (F299), 0 for one whose ends stop hard: a scroll with
+ * `snap`, with `edges="hard"`, with nothing to scroll (`max` 0), or with a window under one unit.
+ * Any other `edges` value counts as left out.
+ *
+ * @param container - The scroll element, with a solved rect.
+ * @param motion - Its motion, its range the one of the last solve.
+ * @returns The length of its window on its axis, or 0.
+ */
+function softWindow(container: Element, motion: ScrollMotion): number {
+  const window = windowOf(container, motion.axis);
+  const soft =
+    motion.max > 0 &&
+    window >= 1 &&
+    container.node.props.edges !== "hard" &&
+    snapOf(container) === undefined;
+
+  return soft ? window : 0;
+}
+
+/**
  * The stop nearest to an offset, each stop kept inside 0 to `max`; the first of two as near.
  *
  * @param snap - The stops the scroll names.
@@ -348,6 +466,31 @@ function glideTo(motion: ScrollMotion, target: number, length: number): void {
 }
 
 /**
+ * Drops the pull of a scroll whose ends are no longer soft (F299): a render gave it `snap` or
+ * `edges="hard"`, or its range shrank to 0. A spring stops where the offset stands, then, with
+ * `snap`, glides to the nearest stop as a release does; a held scroll stays held, and the finger
+ * pulls it past no end from then on. A scroll with no pull and no spring is left as it is.
+ *
+ * @param container - The scroll element.
+ * @param motion - Its motion.
+ */
+function harden(container: Element, motion: ScrollMotion): void {
+  if (motion.over === 0 && motion.mode !== "spring") return;
+
+  motion.over = 0;
+
+  if (motion.mode === "held") return;
+
+  stop(motion);
+
+  const snap = snapOf(container);
+
+  if (snap !== undefined) {
+    glideTo(motion, nearestStop(snap, motion.offset, motion.max, motion.offset), Number.NaN);
+  }
+}
+
+/**
  * Where a sample of the press starts in the ring: `back` samples before the newest one, 0 being
  * the newest. The position is at the index, the time right after it.
  *
@@ -362,43 +505,70 @@ function slotBefore(state: LayoutState, back: number): number {
 }
 
 /**
+ * Where the finger stands for a scroll pulled past an end, as an offset that may run past the
+ * range: from where the content is drawn, `offset + over`, the part past an end taken back through
+ * the rubber band, so a press that catches a spring keeps the content under the finger. A spring a
+ * new range left inside it (the content grew under it) is caught where it is drawn. The offset
+ * itself when nothing is pulled.
+ *
+ * @param motion - The motion of the scroll.
+ * @param window - Its soft window, 0 when its ends are hard.
+ * @returns The offset the finger asks.
+ */
+function caughtAt(motion: ScrollMotion, window: number): number {
+  if (motion.over === 0 || window === 0) return motion.offset;
+
+  const seen = motion.offset + motion.over;
+
+  if (seen > motion.max) return motion.max + unrubber(seen - motion.max, window);
+
+  return seen < 0 ? -unrubber(-seen, window) : seen;
+}
+
+/**
  * Follows the finger on a held scroll. The first frame of a press, a hand-off included, takes the
- * finger where it is as the start, stops a fling or a glide where it stands, and ends the scroll's
- * standing at its `offset` prop; the offset then moves against the finger, inside 0 to `max`.
- * Every frame adds the finger's sample to the ring.
+ * finger where it is as the start, stops a fling, a glide or a spring where it is seen, and ends
+ * the scroll's standing at its `offset` prop; the offset then moves against the finger, inside 0
+ * to `max`, and a soft end follows the finger past it through the rubber band, in `over`. Every
+ * frame adds the finger's sample to the ring.
  *
  * @param state - The layout state, which keeps the samples of the press.
  * @param container - The held scroll.
  * @param motion - Its motion.
  * @param pointer - The `Pointer` resource of this frame.
+ * @param window - Its soft window, 0 when its ends are hard.
  */
 function hold(
   state: LayoutState,
   container: Element,
   motion: ScrollMotion,
-  pointer: Readonly<PointerValue>
+  pointer: Readonly<PointerValue>,
+  window: number
 ): void {
   const at = motion.axis === "x" ? pointer.x : pointer.y;
   const ring = state.scrollRing;
   const slots = ring.length / SAMPLE_STRIDE;
 
-  // A new press starts here: the finger where it is, the offset where the scroll stands, an empty
-  // ring. The player moves the scroll now, so it no longer follows its `offset` prop.
+  // A new press starts here: the finger where it is, the scroll where it is seen, an empty ring.
+  // The player moves the scroll now, so it no longer follows its `offset` prop.
   const startsNewPress = motion.mode !== "held" || state.scrolling !== container.entity;
 
   if (startsNewPress) {
     motion.mode = "held";
     motion.velocity = 0;
     motion.pointer = at;
-    motion.start = motion.offset;
+    motion.start = caughtAt(motion, window);
     motion.atProp = false;
     state.scrolling = container.entity;
     state.scrollSamples = 0;
     state.scrollMoved = state.scrollClock;
   }
 
-  // The offset moves against the finger, inside the range.
-  motion.offset = within(motion.start - (at - motion.pointer), motion.max);
+  // The offset moves against the finger, inside the range; a soft end gives past it.
+  const raw = motion.start - (at - motion.pointer);
+
+  motion.offset = within(raw, motion.max);
+  motion.over = window > 0 ? pulledPast(raw, motion.max, window) : 0;
 
   // Per frame: the sample goes into the ring in place; the finger moved when it left the last one.
   if (state.scrollSamples > 0 && ring[slotBefore(state, 0)] !== at) {
@@ -446,8 +616,10 @@ function releaseVelocity(state: LayoutState): number {
 
 /**
  * Lets go of a scroll the finger held. With `snap` it glides to the stop nearest to where its
- * velocity carries in 260 ms; without, it flings, or stands when it was let go too slowly. A
- * press whose samples a later press took, and a press a lock let go, let go with no velocity.
+ * velocity carries in 260 ms; pulled past a soft end, it springs back from where it is seen, the
+ * velocity scaled by the slope of the rubber band there; else it flings, or stands when it was let
+ * go too slowly. A press whose samples a later press took, and a press a lock let go, let go with
+ * no velocity.
  *
  * @param state - The layout state, which keeps the samples of the press.
  * @param container - The scroll that was held.
@@ -467,6 +639,17 @@ function letGo(state: LayoutState, container: Element, motion: ScrollMotion, own
     return;
   }
 
+  // Only a soft end is pulled past: the finger's velocity carries as far as the band gives there.
+  if (motion.over !== 0) {
+    const window = windowOf(container, motion.axis);
+    const slope = rubberSlope(unrubber(Math.abs(motion.over), window), window);
+
+    motion.mode = "spring";
+    motion.velocity = velocity * slope;
+
+    return;
+  }
+
   if (Math.abs(velocity) < STOP_SPEED) {
     stop(motion);
 
@@ -479,20 +662,85 @@ function letGo(state: LayoutState, container: Element, motion: ScrollMotion, own
 
 /**
  * Moves a flinging scroll by the frame: the offset by its velocity, the velocity down by 0.998 a
- * ms. It stops under 0.02 units a ms, or on an edge: the edges are hard and nothing passes the
- * rest of the fling to a parent.
+ * ms. It stops under 0.02 units a ms. On a hard end it stops there; on a soft end it stands there
+ * and springs on past it with the velocity it came with, kept under what carries it `w/8` past.
+ * Nothing passes the rest of the fling to a parent.
  *
  * @param motion - Its motion.
  * @param time - The frame's `Time`.
+ * @param window - Its soft window, 0 when its ends are hard.
  */
-function fling(motion: ScrollMotion, time: Readonly<Time>): void {
+function fling(motion: ScrollMotion, time: Readonly<Time>, window: number): void {
+  // Move by the frame; a fling that stays inside the range just slows down.
   const delta = time.delta;
-  const next = motion.offset + motion.velocity * delta;
+  const velocity = motion.velocity;
+  const next = motion.offset + velocity * delta;
 
   motion.offset = within(next, motion.max);
   motion.velocity *= DECAY_PER_MS ** delta;
 
-  if (motion.offset !== next || Math.abs(motion.velocity) < STOP_SPEED) stop(motion);
+  if (motion.offset === next) {
+    if (Math.abs(motion.velocity) < STOP_SPEED) stop(motion);
+
+    return;
+  }
+
+  if (window === 0) {
+    stop(motion);
+
+    return;
+  }
+
+  // A spring from 0 at speed v peaks at v / (ω·e): this speed peaks at w/8.
+  const fastest = window * OVERSHOOT_SHARE * SPRING_PER_MS * Math.E;
+
+  motion.mode = "spring";
+  motion.over = 0;
+  motion.velocity = Math.sign(velocity) * Math.min(Math.abs(velocity), fastest);
+}
+
+/**
+ * Moves a springing scroll by the frame: `over` and its velocity by the exact step of a critically
+ * damped spring of ω 0.018 a ms over the frame's scaled time, so a long frame lands where many short
+ * ones would. A spring that crosses its end flings on inside the range with the velocity it has,
+ * or stops when that is under 0.02 units a ms; one that comes within half a unit of its end that
+ * slowly rests there. A frame of no time moves nothing.
+ *
+ * @param motion - Its motion.
+ * @param time - The frame's `Time`.
+ */
+function spring(motion: ScrollMotion, time: Readonly<Time>): void {
+  const delta = time.delta;
+
+  if (delta === 0) return;
+
+  const pulled = motion.over;
+  const decay = Math.exp(-SPRING_PER_MS * delta);
+  const carried = motion.velocity + SPRING_PER_MS * pulled;
+  const next = (pulled + carried * delta) * decay;
+  const velocity = (motion.velocity - SPRING_PER_MS * carried * delta) * decay;
+
+  // Across the end: the pull is gone, and what is left of the velocity flings inside the range.
+  if (pulled !== 0 && Math.sign(next) !== Math.sign(pulled)) {
+    motion.over = 0;
+
+    if (Math.abs(velocity) > STOP_SPEED) {
+      motion.mode = "fling";
+      motion.velocity = velocity;
+    } else {
+      stop(motion);
+    }
+
+    return;
+  }
+
+  motion.over = next;
+  motion.velocity = velocity;
+
+  if (Math.abs(next) < REST_OVER && Math.abs(velocity) < STOP_SPEED) {
+    motion.over = 0;
+    stop(motion);
+  }
 }
 
 /**
@@ -519,10 +767,39 @@ function glide(motion: ScrollMotion, time: Readonly<Time>): void {
 }
 
 /**
- * Moves the content to a whole offset on the scroll's axis, from where the solve put it: one
- * `Transform` write, none when it stands there already. The rects of the solve are whole numbers
- * that Yoga hands out as doubles; rounded, the pose is a small integer, which `Object.assign`
- * copies into the world without a box.
+ * Runs one step of the mode a scroll is in after the finger's part of the frame: a fling, a glide
+ * or a spring; nothing for a held or a still scroll. A mode the step turns to waits for the next
+ * frame, so a fling that reaches a soft end springs from the next frame on.
+ *
+ * @param motion - Its motion.
+ * @param time - The frame's `Time`.
+ * @param window - Its soft window, 0 when its ends are hard.
+ */
+function stepMode(motion: ScrollMotion, time: Readonly<Time>, window: number): void {
+  switch (motion.mode) {
+    case "fling": {
+      fling(motion, time, window);
+      break;
+    }
+    case "glide": {
+      glide(motion, time);
+      break;
+    }
+    case "spring": {
+      spring(motion, time);
+      break;
+    }
+    default: {
+      break;
+    }
+  }
+}
+
+/**
+ * Moves the content to a whole offset on the scroll's axis, from where the solve put it, the pull
+ * past a soft end added: one `Transform` write, none when it stands there already. The rects of the
+ * solve are whole numbers that Yoga hands out as doubles; rounded, the pose is a small integer,
+ * which `Object.assign` copies into the world without a box.
  *
  * @param ctx - Domain context of the ui plugin.
  * @param state - The layout state, which keeps the patches.
@@ -539,7 +816,7 @@ function moveContent(
 ): void {
   const ecs = ctx.deps.world.ecs;
   const pose = ecs.get(content.entity, Transform);
-  const offset = Math.round(motion.offset);
+  const offset = Math.round(motion.offset + motion.over);
 
   if (pose === undefined) return;
 
@@ -597,8 +874,8 @@ function writeScrollable(
 
 /**
  * Writes what changed of a scroll, in whole units: `Scroll` when its offset or range moved,
- * `ScrollState` when the offset, `max` or `moving` changed, `Scrollable` when `moving` or `locked`
- * did, and the content's pose. A frame where nothing changed writes nothing.
+ * `ScrollState` when the offset, `max`, `moving` or `over` changed, `Scrollable` when `moving` or
+ * `locked` did, and the content's pose. A frame where nothing changed writes nothing.
  *
  * @param ctx - Domain context of the ui plugin.
  * @param state - The layout state, which keeps the patches.
@@ -616,6 +893,8 @@ function show(
   const ecs = ctx.deps.world.ecs;
   const patches = state.scrollPatches;
   const offset = Math.round(motion.offset);
+  // A pull of less than half a unit before the start rounds to -0: + 0 makes it 0.
+  const over = Math.round(motion.over) + 0;
   const moving = motion.mode !== "still";
   const scroll = ecs.get(container.entity, Scroll);
   const shown = ecs.get(container.entity, ScrollState);
@@ -623,7 +902,10 @@ function show(
     scroll !== undefined && (scroll.offset !== 0 - offset || scroll.min !== 0 - motion.max);
   const stateMoved =
     shown !== undefined &&
-    (shown.offset !== offset || shown.max !== motion.max || shown.moving !== moving);
+    (shown.offset !== offset ||
+      shown.max !== motion.max ||
+      shown.moving !== moving ||
+      (shown.over ?? 0) !== over);
 
   // The windowed range is cut from `Scroll`, in offsets of 0 and below.
   if (rangeMoved) {
@@ -637,6 +919,7 @@ function show(
     patches.state.offset = offset;
     patches.state.max = motion.max;
     patches.state.moving = moving;
+    patches.state.over = over;
     ecs.set(container.entity, ScrollState, patches.state);
   }
 
@@ -660,9 +943,10 @@ function isIdle(motion: ScrollMotion, pressed: boolean): boolean {
 
 /**
  * Moves one scroll by the frame: the finger while it is pressed, the release when it lets go,
- * then a fling or a glide, and writes what changed. `Pressed` on a locked scroll counts as no
- * finger: `input` drops that press at its next step, and the settle of the lock already let a held
- * scroll go. A still scroll no finger is on costs a tag check, a locked one a flag check more.
+ * then a fling, a glide or a spring, and writes what changed. A scroll whose ends a render made
+ * hard drops its pull first. `Pressed` on a locked scroll counts as no finger: `input` drops that
+ * press at its next step, and the settle of the lock already let a held scroll go. A still scroll no
+ * finger is on costs a tag check, a locked one a flag check more.
  *
  * @param ctx - Domain context of the ui plugin.
  * @param state - The layout state.
@@ -694,12 +978,14 @@ function stepOne(
 
   if (content === undefined || !ecs.has(container.entity, Scroll)) return false;
 
-  if (pressed) hold(state, container, motion, pointer);
+  const window = softWindow(container, motion);
+
+  if (window === 0) harden(container, motion);
+
+  if (pressed) hold(state, container, motion, pointer, window);
   else if (motion.mode === "held") letGo(state, container, motion, released);
 
-  if (motion.mode === "fling") fling(motion, time);
-  else if (motion.mode === "glide") glide(motion, time);
-
+  stepMode(motion, time, window);
   show(ctx, state, container, content, motion);
 
   return motion.mode !== "still";
@@ -707,9 +993,9 @@ function stepOne(
 
 /**
  * Moves every scroll container by the frame: with the finger while it is pressed, then in a
- * fling or a glide after it lets go. Time is the frame's `delta`, so a time scale and a pause
- * apply. While a scroll moves, `time.wake()` keeps the frames coming; at a time scale of 0 no
- * frame is asked for: a fling or a glide stands where it is and goes on once time runs again,
+ * fling, a glide or a spring after it lets go. Time is the frame's `delta`, so a time scale and a
+ * pause apply. While a scroll moves, `time.wake()` keeps the frames coming; at a time scale of 0 no
+ * frame is asked for: a fling, a glide or a spring stands where it is and goes on once time runs again,
  * and a finger's samples wake the loop themselves.
  *
  * @param ctx - Domain context of the ui plugin.
@@ -797,15 +1083,16 @@ function place(ctx: UiCtx, container: Element, content: Element, motion: ScrollM
       : { ...rest, y: content.rect.y - container.rect.y - offset };
 
   ecs.add(container.entity, Scroll({ axis: motion.axis, offset: 0 - offset, min: 0 - motion.max }));
-  ecs.add(container.entity, ScrollState({ offset, max: motion.max, moving: false }));
+  ecs.add(container.entity, ScrollState({ offset, max: motion.max, moving: false, over: 0 }));
   ecs.add(content.entity, Transform(pose));
 }
 
 /**
  * Follows the `offset` prop again, after a new prop or a new `aim`: with `jump` the scroll stands
  * at it at once and stops, without it glides there from where it stands, over `glideMs`, even out
- * of a running glide, fling or snap glide; either way it follows the prop from then on. A scroll
- * the finger holds only remembers it.
+ * of a running glide, fling, spring or snap glide; a pull past a soft end is dropped at once.
+ * Either way it follows the prop from then on. A scroll the finger holds only remembers it, and
+ * keeps its pull.
  *
  * @param motion - The motion of the scroll, its range and `glideMs` already the ones of this solve.
  * @param container - The scroll element.
@@ -813,6 +1100,8 @@ function place(ctx: UiCtx, container: Element, content: Element, motion: ScrollM
  */
 function followOffset(motion: ScrollMotion, container: Element, asked: number): void {
   if (motion.mode === "held") return;
+
+  motion.over = 0;
 
   // After the resize: a jump wins over the glide a new range re-aimed at the earlier prop.
   if (jumpsOf(container)) {
@@ -851,8 +1140,12 @@ function settle(
   motion.locked = lockedOf(container);
   resize(motion, maxOf(container, content, motion.axis));
 
+  // Ends this render made hard drop their pull, before a lock lets the finger go.
+  if (softWindow(container, motion) === 0) harden(container, motion);
+
   // A lock lets go of the finger before the prop is followed: the press's samples are no longer
-  // the scroll's, so it stands, or glides to the stop nearest to where it stands.
+  // the scroll's, so it stands, springs back from past a soft end with no velocity, or glides to
+  // the stop nearest to where it stands.
   if (motion.locked && motion.mode === "held") {
     if (state.scrolling === container.entity) state.scrolling = undefined;
     letGo(state, container, motion, false);
@@ -882,13 +1175,14 @@ function settle(
 }
 
 /**
- * Ends a glide at its target at once: the scroll stands where its `offset` prop puts it.
+ * Ends a glide at its target at once, where its `offset` prop puts it, or a spring at its end,
+ * its pull dropped.
  *
  * @param ctx - Domain context of the ui plugin.
  * @param state - The layout state, which keeps the patches.
  * @param container - The scroll element.
  * @param content - Its content element.
- * @param motion - Its motion, gliding.
+ * @param motion - Its motion, gliding or springing.
  */
 function standAtTarget(
   ctx: UiCtx,
@@ -897,7 +1191,9 @@ function standAtTarget(
   content: Element,
   motion: ScrollMotion
 ): void {
-  motion.offset = motion.to;
+  if (motion.mode === "glide") motion.offset = motion.to;
+
+  motion.over = 0;
   stop(motion);
   show(ctx, state, container, content, motion);
 }
@@ -910,8 +1206,9 @@ function standAtTarget(
  * re-render do nothing, `jump` ends a glide to the prop at its target, and a scroll the finger
  * holds only remembers the prop and the aim; a render that locks it lets the finger go first. A
  * scroll nobody sees yet (`stands`: a root built aside or held warm) stands at its target at once
- * instead of gliding, so no glide plays hidden or at its open. A scroll left moving wakes the loop
- * the way `stepScroll` does: not at a time scale of 0, where it stands.
+ * instead of gliding, and at its end instead of springing, so neither plays hidden or at its open.
+ * A scroll left moving wakes the loop the way `stepScroll` does: not at a time scale of 0, where it
+ * stands.
  *
  * @param ctx - Domain context of the ui plugin.
  * @param state - The layout state, which keeps the patches.
@@ -942,7 +1239,9 @@ export function settleScroll(
     if (motion.placed) settle(ctx, state, container, content, motion);
     else place(ctx, container, content, motion);
 
-    if (motion.mode === "glide" && stands?.(container) === true) {
+    const playsHidden = motion.mode === "glide" || motion.mode === "spring";
+
+    if (playsHidden && stands?.(container) === true) {
       standAtTarget(ctx, state, container, content, motion);
     }
 
@@ -981,14 +1280,19 @@ export function clampScroll(
   // The glideMs of this render, which settle reads only after this: a glide re-aimed here takes it.
   motion.glideMs = glideMsOf(container);
   resize(motion, extent(scrolledLength(container, content, "y", contentHeight), container.rect.h));
+
+  // A list whose rows no longer run past its window has hard ends: its pull is dropped now.
+  if (softWindow(container, motion) === 0) harden(container, motion);
+
   show(ctx, state, container, content, motion);
 
   return 0 - Math.round(motion.offset);
 }
 
 /**
- * Puts a placed scroll at an offset at once, inside its range: a fling or a glide stops, the
- * scroll no longer follows its `offset` prop, and `ScrollState` says it stands. A finger that
+ * Puts a placed scroll at an offset at once, inside its range: a fling, a glide or a spring stops,
+ * a pull past a soft end is dropped, the scroll no longer follows its `offset` prop, and
+ * `ScrollState` says it stands. A finger that
  * holds it goes on from there.
  *
  * @param ctx - Domain context of the ui plugin.
@@ -1011,6 +1315,7 @@ export function scrollTo(
   if (motion === undefined || !motion.placed || content === undefined) return false;
 
   motion.offset = within(Number.isNaN(to) ? motion.offset : to, motion.max);
+  motion.over = 0;
   motion.atProp = false;
   stop(motion);
   show(ctx, state, container, content, motion);

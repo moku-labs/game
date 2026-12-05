@@ -97,6 +97,14 @@ export const BUDGET = {
    */
   scrollLockDrop: 0,
   /**
+   * F299 (change 2026-12-04-f299-soft-scroll-edges): a frame of the strip springing back from 30 u
+   * past an end: the exact step of the spring, numbers on the motion record, and `ScrollState` and
+   * the content's pose written through the kept patches. 0 B.
+   */
+  scrollSpring: 0,
+  /** F299: a frame of the strip the finger holds 100 to 103.7 u past its end: the rubber band. 0 B. */
+  scrollHeldPastEnd: 0,
+  /**
    * F42 (change 2026-10-21-exit-restore-fixes): `still` of one leaving element per frame, three motions held, one of
    * them endless (a hot pulse). Was an `every` with an arrow; now an array `for…of` and a set lookup. 0 B.
    */
