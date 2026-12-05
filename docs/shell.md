@@ -72,12 +72,12 @@ export default defineGameApp({
 |---|---|---|
 | `flow` | required | The main flow |
 | `safeNode` | the start of the main flow | The checkpoint entered after a failed retry |
-| `player` | required | The player a new save starts from |
+| `player` | required | The player a new save starts from, or `id => player`: called with the new player's id at the first launch and at `save.reset()`, never for a stored save |
 | `session` | required | The session at every start |
 | `orientation` | `"portrait"` | The orientation the layout is designed for; not `page.orientation` of `config.ts`, which locks the native build |
 | `referenceSide` | `1080` | The short side of the design frame, in reference units |
 | `referenceLong` | `1920` | The long side the layout needs, in reference units |
-| `seed` | `42` | The rng seed of a new save |
+| `seed` | `42` headless and in tests; the real page draws one | The rng seed of a new save, pinned everywhere when set |
 | `shared` | none | The shared layer, composed first among the features |
 | `features` | `[]` | The features of the screen app, in order, after `shared`. The top-level features only: a parent brings the sub-features it declares, and the shell composes the tree depth first, a parent before its children |
 | `plugins` | `[]` | The game's own plugins, after the features. Their APIs land on `screen().app` |
@@ -174,7 +174,7 @@ app.platform.back(); // "none": no platform seam
 
 | Seam | `headless` | `screen` | Default |
 |---|---|---|---|
-| `seed` | yes | yes | the definition's `seed`, else `42` |
+| `seed` | yes | yes | the definition's `seed`, else `42`. `screen` also takes `"from-save"`: a new player draws its seed and a random id from `crypto` unless the definition pins `seed`; the page passes it with no `?player=` scenario on the device clock |
 | `clock` | yes | yes | `fakeClock(startMoment)`; the page passes the device clock |
 | `provider` | yes | yes | a fresh `memory()` |
 | `player`, `session` | yes | yes | the definition's |

@@ -286,6 +286,26 @@ describe("headless", () => {
       initialSession: { opened: 2 }
     });
   });
+
+  it("a player function builds the new player with the pinned id; the seam's player wins over it", async () => {
+    const game = defineGameApp({
+      flow: mainFlow,
+      player: (id: string) => ({ count: 0, id }),
+      session
+    });
+    const { app } = game.headless();
+
+    await app.start();
+    await app.model.store.load();
+    expect(app.model.store.snapshot().player).toEqual({
+      count: 0,
+      id: "00000000-0000-4000-8000-0000002a0000"
+    });
+    await app.stop();
+
+    game.headless({ player: { count: 3, id: "pinned" } });
+    expect(lastConfigs().model?.initialPlayer).toEqual({ count: 3, id: "pinned" });
+  });
 });
 
 describe("screen", () => {
@@ -375,6 +395,18 @@ describe("screen", () => {
     expect(configs.audio).toEqual({ musicFadeMs: 400, journal: 200 });
     expect(configs.ui).toEqual({ tapTargetPt: 48 });
     expect(configs.score).toEqual({ start: 5 });
+  });
+
+  it("screen's from-save seed reaches the model unless the definition pins one; headless stays 42", () => {
+    const game = defineGameApp({ flow: mainFlow, player, session });
+    const pinned = defineGameApp({ flow: mainFlow, player, session, seed: 7 });
+
+    game.screen({ seed: "from-save" });
+    expect(lastConfigs().model?.seed).toBe("from-save");
+    pinned.screen({ seed: "from-save" });
+    expect(lastConfigs().model?.seed).toBe(7);
+    game.headless();
+    expect(lastConfigs().model?.seed).toBe(42);
   });
 
   it("a seam left undefined never erases a game value", () => {

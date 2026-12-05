@@ -261,6 +261,8 @@ export type StoreState = {
   transaction: Transaction | undefined;
   loaded: boolean;
   provider: PlayerStateProvider;
+  /** New players this app made: `load()` of a new player and each `fresh()`. Pins the next id. */
+  freshCount: number;
 };
 
 /**
@@ -278,8 +280,9 @@ export type StoreState = {
  */
 export type StoreApi = {
   /**
-   * Loads the save. A new player gets the initial player and a seed; a stored save runs through
-   * the migration chain. Nothing is written until the document is complete, so a failure leaves
+   * Loads the save. A new player gets the initial player and a seed, through the path of
+   * `fresh()`: a function `initialPlayer` is called with the first id; a stored save runs through
+   * the migration chain and never calls it. Nothing is written until the document is complete, so a failure leaves
    * the state exactly as it was and the app can show a clear screen. A document the provider has
    * no base for, a new player or a migrated save, is handed over at once: a player who leaves on
    * the first screen is a saved player. Marks the first rest point and emits `model:committed`
@@ -405,6 +408,28 @@ export type StoreApi = {
    * ```
    */
   restore(input: { player: Json; session?: Json; rng?: RngState; version?: number }): void;
+
+  /**
+   * Builds the trees of a new player and applies them nowhere: snapshot, pending patches and the
+   * rest point stay as they were. The player comes from `input.player(id)`, else from
+   * `initialPlayer` (called with the id when it is a function), and is cloned; the session is a
+   * clone of `initialSession`; the rng is `{ seed, streams: {} }`. A number `seed` is that seed,
+   * and pins the id: `00000000-0000-4000-8000-` with the seed in 8 hex digits and the count of new
+   * players this app made before in 4. `"from-save"` draws the seed and a random UUID v4 from
+   * `crypto.getRandomValues`. Every call is one more new player. Deep-frozen.
+   *
+   * @param input - How to build the player. Left out: `initialPlayer`.
+   * @param input.player - Builds the player from its id. Its result is cloned.
+   * @returns The frozen player, session and rng of the new player.
+   * @example
+   * ```ts
+   * // save.reset() builds the bookmark of a new player. In a game on seed 42, after a first launch:
+   * const trees = ctx.require(modelPlugin).store.fresh({ player: id => ({ count: 0, analyticsId: id }) });
+   * trees.player; // { count: 0, analyticsId: "00000000-0000-4000-8000-0000002a0001" }
+   * trees.rng; // { seed: 42, streams: {} }
+   * ```
+   */
+  fresh(input?: { player?: (id: string) => Json }): Snapshot;
 
   /**
    * The schema version this build writes, `config.schemaVersion`: the version of the trees

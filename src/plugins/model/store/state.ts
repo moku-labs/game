@@ -14,7 +14,8 @@ const preloadSeed = 0;
  * the configured provider, or the in-memory provider when none is configured.
  *
  * The document here is a placeholder for the time between `createApp` and `load()`: a snapshot
- * taken that early shows the initial player, never a half-read save.
+ * taken that early shows the initial player, never a half-read save. A function `initialPlayer` is
+ * not called here: the placeholder player is `{}`.
  *
  * @param config - Resolved model plugin config.
  * @returns The store branch of the plugin state.
@@ -24,10 +25,12 @@ export function createStoreState(config: Readonly<Config>): StoreState {
   enableDraftPatches();
 
   const seed = typeof config.seed === "number" ? config.seed : preloadSeed;
+  // A player function needs an id, and only a new player gets one: the placeholder is empty.
+  const player = typeof config.initialPlayer === "function" ? {} : config.initialPlayer;
 
   return {
     doc: deepFreeze({
-      player: structuredClone(config.initialPlayer),
+      player: structuredClone(player),
       rng: { seed, streams: {} }
     }),
     session: deepFreeze(structuredClone(config.initialSession)),
@@ -35,6 +38,7 @@ export function createStoreState(config: Readonly<Config>): StoreState {
     pending: [],
     transaction: undefined,
     loaded: false,
-    provider: config.playerProvider ?? memory()
+    provider: config.playerProvider ?? memory(),
+    freshCount: 0
   };
 }

@@ -14,7 +14,7 @@ import type { FlowKit } from "./types";
 type MaybeFeature = Partial<Pick<FeaturePlugin, "features" | "logicOnly">> | undefined;
 
 /**
- * Names a feature may not take. A feature shares the namespace with plugins: the 18 engine
+ * Names a feature may not take. A feature shares the namespace with plugins: the 19 engine
  * plugins, the core plugins `log` and `env`, and the kernel's reserved app methods.
  *
  * @returns The set of names `defineFeature` refuses.
@@ -32,6 +32,7 @@ function takenNames(): ReadonlySet<string> {
     "clock",
     "debug",
     "flow",
+    "save",
     "world",
     "renderer",
     "input",

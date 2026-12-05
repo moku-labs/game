@@ -7,7 +7,7 @@
  * the dev guard, so a production build drops them; a debug build keeps the door and the agents.
  */
 import { read, sources, watch } from "../inspect";
-import { fakeClock, VISUAL_CLOCK } from "../plugins/clock/fake";
+import { fakeClock, isFakeClock, VISUAL_CLOCK } from "../plugins/clock/fake";
 import { systemSource } from "../plugins/clock/system";
 import type { ClockSource } from "../plugins/clock/types";
 import { isControl } from "../plugins/flow/doors/dev";
@@ -155,6 +155,7 @@ function scenarioStart(
 /**
  * Makes the screen app of the page: the canvas on `#game`, the manifest next to the page, the
  * shell's platform, the save, the device clock, and the scenario's start when one is named.
+ * Without a scenario, on the device clock, a new player's seed is drawn (`seed: "from-save"`).
  *
  * @param game - The game.
  * @param runtime - What the app runs on.
@@ -172,6 +173,8 @@ function screenOf(game: AnyGameApp, runtime: PageRuntime): PageApp {
     ...(shell === undefined ? {} : { platform: shell.platform }),
     keepAwake: settings.system.includes("keepAwake"),
     provider: runtime.provider,
+    // A new player draws its seed and id from `crypto`; a scenario and the visual leg stay pinned.
+    ...(start === undefined && !isFakeClock(runtime.clock) ? { seed: "from-save" as const } : {}),
     ...(start === undefined ? {} : { player: start.player }),
     ...(start?.session === undefined ? {} : { session: start.session }),
     clock: runtime.clock,

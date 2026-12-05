@@ -51,8 +51,12 @@ export type Events = {
 export type Config = {
   /** The save seam. `undefined`: an in-memory provider, nothing is persisted. */
   playerProvider: PlayerStateProvider | undefined;
-  /** Player state of a new player. Deep-cloned. */
-  initialPlayer: Json;
+  /**
+   * Player state of a new player. An object is deep-cloned. A function is called with the new
+   * player's id each time a new player is made (the first launch, `save.reset()`); its result is
+   * cloned. A stored save never calls it.
+   */
+  initialPlayer: Json | ((id: string) => Json);
   /** Session state at every start. Deep-cloned. */
   initialSession: Json;
   /** "from-save": a new player gets a random seed once; a number fixes it (tests). */

@@ -1,0 +1,70 @@
+# save
+
+> Standard plugin — the save as a whole: `reset` starts the game over on a new player, with a fresh seed and a fresh id, on every platform, with no cloud.
+
+Every app has it, headless and screen: it is one of the core plugins of `createCore`, after `flow`.
+The first slice of cloud save (E15). Later slices add the cloud, the reset mark and the merge to
+this plugin.
+
+## API
+
+| Method | Behaviour |
+|---|---|
+| `reset(input?: { player?: (id: string) => Json }): Promise<"handed" \| "waiting">` | Starts the game over on a new player. Before `flow.run()`, or after the loop ended, it rejects with `save.reset() needs a running game` and builds nothing. Otherwise: `model.store.fresh(input)` builds the trees of a new player (the player of `input.player(id)`, else the game's `player`; a fresh seed and id; the initial session), and `flow.restore` enters the start of the main flow with them. The running node is aborted with reason `"restore"` and nothing it wrote commits, also what it writes after an effect whose handler called `reset`. The loop hands the whole new document to the provider as it enters; a transit start plays to its first gate or rest point first. When the loop ended instead of entering (a stop, a fatal error) it rejects with `save.reset() did not finish` and emits nothing. Then `model.store.flush()`, `save:replaced { cause: "reset" }`, and the answer `"handed"`. This slice has no cloud: the answer is always `"handed"`; `"waiting"` is for a cloud save that waits for the network. |
+
+```ts
+// A game plugin, depends: [savePlugin]. The effect handler of the «Reset progress» popup keeps
+// the music switch and starts over.
+const answer = await ctx.require(savePlugin).reset({
+  player: id => ({ ...startingPlayer, music: current.music, analyticsId: id })
+}); // "handed"
+```
+
+`reset` does not preload the bundles the mounted scene names for the new state, as the dev door
+`game.saveImport` does: a mounted scene that draws player data from bundles it never loaded could
+draw one frame without them, until the start node's own scene stage. A settings screen that shows
+settings only is not affected.
+
+Whether the loop entered the start is read from the `model:committed` commits of cause
+`"restore"` the plugin counts, not from `flow.state().running`: that stays true until the stop of
+the app has finished, after the loop already ended.
+
+## The new player's seed and id
+
+| Where | Seed | Id |
+|---|---|---|
+| Headless, tests, `?player=` scenario pages, the visual leg | 42, or the game's or the seam's number | `00000000-0000-4000-8000-` + the seed in 8 hex digits + the count of new players this app made in 4 (`…-0000002a0000`, then `…-0000002a0001`) |
+| The real page (`startPage` passes `seed: "from-save"`) | drawn from `crypto.getRandomValues` | a random UUID v4 from `crypto.getRandomValues` |
+
+A game that pins `seed` in `defineGameApp` keeps it everywhere. `crypto.randomUUID` is never used:
+it is missing outside a secure context, and the dev page on a phone over the LAN is plain http.
+
+A game passes `player` to `defineGameApp` as an object, or as `id => player` to put the id into
+the player (an analytics id, a support code). A stored save never calls the function.
+
+## Configuration
+
+None.
+
+## Events
+
+| Event | Payload | Emitted when |
+|---|---|---|
+| `save:replaced` | `{ cause: "reset" }` | after a reset entered the start and the store flushed |
+
+## Hooks
+
+| Event | What |
+|---|---|
+| `model:committed` | Counts the commits of cause `"restore"`, so `reset` knows the loop entered its start. |
+
+## Dependencies
+
+`depends: [modelPlugin, flowPlugin]`: `model.store.fresh`, `flush`, `schemaVersion`; `flow.state`,
+`describe`, `restore`. The pure `graphHash` comes from `flow/runner/registry`.
+
+## Testing
+
+`__tests__/unit/api.test.ts` covers the refusal before `flow.run()`. `__tests__/integration/save.test.ts`
+resets the mini game headless: a played save replaced and handed over, the argument's player, a stop
+before the start was entered, and a reset from the effect handler of a transit node that waits.

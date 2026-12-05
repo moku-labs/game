@@ -192,6 +192,7 @@ const createStoreFake = (calls: string[], barrier: () => Promise<void>) => {
         calls.push("restore");
         restored.push(input);
       },
+      fresh: vi.fn(),
       schemaVersion: () => 1,
       flush: async (): Promise<void> => {
         calls.push("flush");
