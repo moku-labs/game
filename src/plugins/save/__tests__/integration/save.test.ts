@@ -134,6 +134,93 @@ describe("save.reset on the mini game", () => {
     );
     expect(replaced).toEqual([]);
   });
+
+  it("rejects a second reset while the first runs, without building its player", async () => {
+    const { game, replaced } = miniGame();
+    const { app } = game.headless();
+    const headless = await createHeadless(app);
+    const second = vi.fn((id: string) => ({ count: 2, id }));
+
+    const first = app.save.reset({ player: id => ({ count: 1, id }) });
+
+    await expect(app.save.reset({ player: second })).rejects.toThrow(
+      "[game] save.reset() is already running.\n  Await the first reset."
+    );
+    expect(await first).toBe("handed");
+    expect(second).not.toHaveBeenCalled();
+    expect(app.model.store.snapshot().player).toEqual({
+      count: 1,
+      id: "00000000-0000-4000-8000-0000002a0001"
+    });
+    expect(replaced).toEqual([{ cause: "reset" }]);
+
+    // The first reset finished: the next one runs.
+    expect(await app.save.reset()).toBe("handed");
+
+    await headless.stop();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A reset whose new document never reaches the provider
+// ---------------------------------------------------------------------------
+
+/**
+ * A memory provider that throws on a whole-document commit once armed: the disk is full.
+ *
+ * @returns The provider and the switch that arms it.
+ */
+function fullDisk() {
+  const provider = memory();
+  const disk = { full: false };
+
+  return {
+    disk,
+    provider: {
+      ...provider,
+      commit: (patches: Model.Patch[], version: number): void => {
+        if (disk.full && patches[0]?.path.length === 0) throw new Error("disk full");
+
+        provider.commit(patches, version);
+      }
+    }
+  };
+}
+
+describe("save.reset when the loop never enters the start", () => {
+  it("rejects when the provider throws on the new document, and announces nothing", async () => {
+    const { game, replaced } = miniGame();
+    const { disk, provider } = fullDisk();
+    const { app } = game.headless({ provider });
+    const headless = await createHeadless(app);
+
+    disk.full = true;
+
+    await expect(app.save.reset()).rejects.toThrow(
+      "[game] save.reset() did not finish: the game stopped.\n  The save was not replaced."
+    );
+    expect(replaced).toEqual([]);
+    await expect(headless.stop()).rejects.toThrow("disk full");
+  });
+
+  it("rejects after a fatal loop error while the app still runs, and announces nothing", async () => {
+    const { game, replaced } = miniGame();
+    const { disk, provider } = fullDisk();
+    const { app } = game.headless({ provider });
+    const headless = await createHeadless(app);
+
+    // The first reset ends the loop with a fatal error; the app is not stopped.
+    disk.full = true;
+    await expect(app.save.reset()).rejects.toThrow("did not finish");
+    disk.full = false;
+    expect(app.flow.state().running).toBe(true);
+
+    await expect(app.save.reset()).rejects.toThrow(
+      "[game] save.reset() did not finish: the game stopped.\n  The save was not replaced."
+    );
+    expect(replaced).toEqual([]);
+    await expect(headless.stop()).rejects.toThrow("disk full");
+  });
 });
 
 // ---------------------------------------------------------------------------

@@ -1,8 +1,8 @@
 /**
- * @file save plugin — hooks: counts the restores of the store, so `reset` knows whether the loop
- * entered its start.
+ * @file save plugin — hooks: counts the nodes the loop entered and announced, so `reset` knows
+ * whether the loop entered its start.
  */
-import type { Events as ModelEvents } from "../model/types";
+import type { Events as FlowEvents } from "../flow/types";
 import type { State } from "./types";
 
 /**
@@ -10,19 +10,22 @@ import type { State } from "./types";
  *
  * @param ctx - Context of the save plugin: its state.
  * @param ctx.state - The plugin state.
- * @returns The `model:committed` hook.
+ * @returns The `flow:rest` hook.
  */
 export function createHandlers(ctx: { readonly state: State }): {
-  "model:committed": (payload: ModelEvents["model:committed"]) => void;
+  "flow:rest": (payload: FlowEvents["flow:rest"]) => void;
 } {
   return {
     /**
-     * Counts a commit of restored trees: the loop entered a bookmark.
-     *
-     * @param payload - The roots and the cause of the commit.
+     * Counts an entry: the loop entered a bookmark, or reached a rest node. The loop emits
+     * `flow:rest` for a bookmark only after the provider took the restored document, so a provider
+     * that throws leaves the count still. No plugin before `save` in the `createCore` list (time,
+     * lifecycle, model, clock, debug, flow) hooks `flow:rest`, and core runs the hooks one after
+     * the other: this one runs first, synchronously inside the emit, before `flow.restore`
+     * resolves.
      */
-    "model:committed": (payload: ModelEvents["model:committed"]): void => {
-      if (payload.cause === "restore") ctx.state.restores += 1;
+    "flow:rest": (): void => {
+      ctx.state.entries += 1;
     }
   };
 }

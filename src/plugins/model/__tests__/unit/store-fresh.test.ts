@@ -152,11 +152,29 @@ describe("store.fresh", () => {
 describe("load and a function initialPlayer", () => {
   it("stores a new player built with the count-0 id, and the next fresh player gets count 1", async () => {
     const initialPlayer = vi.fn((id: string): Json => ({ id }));
-    const { api } = setup({ initialPlayer });
+    const { api, provider } = setup({ initialPlayer });
 
     await api.load();
 
     expect(api.snapshot().player).toEqual({ id: "00000000-0000-4000-8000-0000002a0000" });
+    // The provider holds the new player's whole document from the load on.
+    expect(provider.calls).toEqual([
+      { method: "load" },
+      {
+        method: "commit",
+        patches: [
+          {
+            op: "replace",
+            path: [],
+            value: {
+              player: { id: "00000000-0000-4000-8000-0000002a0000" },
+              rng: { seed: 42, streams: {} }
+            }
+          }
+        ],
+        version: 1
+      }
+    ]);
     expect(api.fresh().player).toEqual({ id: "00000000-0000-4000-8000-0000002a0001" });
   });
 

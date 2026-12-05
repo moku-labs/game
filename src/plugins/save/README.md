@@ -10,7 +10,7 @@ this plugin.
 
 | Method | Behaviour |
 |---|---|
-| `reset(input?: { player?: (id: string) => Json }): Promise<"handed" \| "waiting">` | Starts the game over on a new player. Before `flow.run()`, or after the loop ended, it rejects with `save.reset() needs a running game` and builds nothing. Otherwise: `model.store.fresh(input)` builds the trees of a new player (the player of `input.player(id)`, else the game's `player`; a fresh seed and id; the initial session), and `flow.restore` enters the start of the main flow with them. The running node is aborted with reason `"restore"` and nothing it wrote commits, also what it writes after an effect whose handler called `reset`. The loop hands the whole new document to the provider as it enters; a transit start plays to its first gate or rest point first. When the loop ended instead of entering (a stop, a fatal error) it rejects with `save.reset() did not finish` and emits nothing. Then `model.store.flush()`, `save:replaced { cause: "reset" }`, and the answer `"handed"`. This slice has no cloud: the answer is always `"handed"`; `"waiting"` is for a cloud save that waits for the network. |
+| `reset(input?: { player?: (id: string) => Json }): Promise<"handed" \| "waiting">` | Starts the game over on a new player. Before `flow.run()`, or after `app.stop()` finished, it rejects with `save.reset() needs a running game` and builds nothing. While another reset runs it rejects at once with `save.reset() is already running` and builds nothing. Otherwise: `model.store.fresh(input)` builds the trees of a new player (the player of `input.player(id)`, else the game's `player`; a fresh seed and id; the initial session), and `flow.restore` enters the start of the main flow with them. The running node is aborted with reason `"restore"` and nothing it wrote commits, also what it writes after an effect whose handler called `reset`. The loop hands the whole new document to the provider as it enters; a transit start plays to its first gate or rest point first. When the loop ended instead of entering, by a stop or a fatal error during the reset or before it (a provider that threw on the new document too), it rejects with `save.reset() did not finish` and emits nothing; the new player was built by then. Then `model.store.flush()`, `save:replaced { cause: "reset" }`, and the answer `"handed"`. This slice has no cloud: the answer is always `"handed"`; `"waiting"` is for a cloud save that waits for the network. |
 
 ```ts
 // A game plugin, depends: [savePlugin]. The effect handler of the «Reset progress» popup keeps
@@ -25,9 +25,10 @@ const answer = await ctx.require(savePlugin).reset({
 draw one frame without them, until the start node's own scene stage. A settings screen that shows
 settings only is not affected.
 
-Whether the loop entered the start is read from the `model:committed` commits of cause
-`"restore"` the plugin counts, not from `flow.state().running`: that stays true until the stop of
-the app has finished, after the loop already ended.
+Whether the loop entered the start is read from the `flow:rest` announcements the plugin counts,
+not from `flow.state().running`: that stays true until the stop of the app has finished, after the
+loop already ended. The loop announces the start only after the provider took the new document, so
+a provider that throws on it leaves the count still and the reset rejects.
 
 ## The new player's seed and id
 
@@ -56,7 +57,7 @@ None.
 
 | Event | What |
 |---|---|
-| `model:committed` | Counts the commits of cause `"restore"`, so `reset` knows the loop entered its start. |
+| `flow:rest` | Counts the nodes the loop entered and announced, so `reset` knows the loop entered its start. No plugin before `save` hooks it, so the count moves before `flow.restore` resolves. |
 
 ## Dependencies
 
@@ -67,4 +68,6 @@ None.
 
 `__tests__/unit/api.test.ts` covers the refusal before `flow.run()`. `__tests__/integration/save.test.ts`
 resets the mini game headless: a played save replaced and handed over, the argument's player, a stop
-before the start was entered, and a reset from the effect handler of a transit node that waits.
+before the start was entered, a second reset while the first runs, a provider that throws on the new
+document, a reset after a fatal loop error, and a reset from the effect handler of a transit node
+that waits.

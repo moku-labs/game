@@ -1,7 +1,7 @@
 /**
  * Standard tier — the save as a whole: `reset` starts the game over on a new player with a fresh
  * seed and a fresh id, on every platform, with no cloud. Emits `save:replaced`; listens to
- * `model:committed` to know that the loop entered the start.
+ * `flow:rest` to know that the loop entered the start.
  *
  * @see README.md
  */
@@ -33,7 +33,7 @@ export const savePlugin = /*#__PURE__*/ createPlugin("save", {
     register.map<Events>({
       "save:replaced": "The save was replaced: the game started over on it"
     }),
-  createState: (): State => ({ restores: 0 }),
+  createState: (): State => ({ entries: 0, resetting: false }),
   api: ctx => createSaveApi(ctx),
   hooks: createHandlers
 });

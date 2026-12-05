@@ -49,7 +49,7 @@ export type ResetInput = { player?: (id: string) => Json };
  * @example
  * ```ts
  * // A game plugin answers the «Reset progress» intent of its settings screen.
- * await ctx.require(savePlugin).reset(); // "handed": the game rests at its start on a new player
+ * await ctx.require(savePlugin).reset(); // "handed": the game is back at the start of the main flow
  * ```
  */
 export type SaveApi = {
@@ -64,9 +64,11 @@ export type SaveApi = {
    * @param input - How to build the new player. Left out: the game's own `player`.
    * @param input.player - Builds the new player from its id. Its result is cloned.
    * @returns `"handed"` once the new save is handed over and flushed.
-   * @throws {Error} Before `flow.run()` or after the loop ended: `save.reset() needs a running
-   *   game`, and nothing is built. When the loop ended before it entered the start (the app
-   *   stopped, or a fatal error): `save.reset() did not finish`, and nothing is emitted.
+   * @throws {Error} Before `flow.run()`, or after `app.stop()` finished: `save.reset() needs a
+   *   running game`, and nothing is built. While another reset runs: `save.reset() is already
+   *   running`, and nothing is built. When the loop ended before it entered the start, by a stop
+   *   or a fatal error during the reset or before it (a provider that threw on the new document
+   *   too): `save.reset() did not finish`, and nothing is emitted; the player was built then.
    * @example
    * ```ts
    * // plugins/settings/index.ts of a game, depends: [savePlugin, flowPlugin]. The effect handler
@@ -82,11 +84,12 @@ export type SaveApi = {
 };
 
 /**
- * save plugin state: how many times the store took restored trees. `reset` reads it to tell a
- * start that was entered from a loop that ended first; `flow.state().running` cannot tell, it
- * stays true until the stop of the app has finished.
+ * save plugin state. `entries`: how many `flow:rest` the loop announced. `reset` reads it to tell
+ * a start that was entered from a loop that ended first; `flow.state().running` cannot tell, it
+ * stays true until the stop of the app has finished. `resetting`: a reset runs, so a second one
+ * is refused.
  */
-export type State = { restores: number };
+export type State = { entries: number; resetting: boolean };
 
 /**
  * Context of the API factory: the plugin's own state, `emit`, and `require` for `model` and `flow`.
