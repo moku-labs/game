@@ -456,8 +456,11 @@ export type GameDefinition<
   strings?: Flow.TypeTag<Strings>;
   /** The checkpoint entered after a failed retry. Default: the start of the main flow. */
   safeNode?: string;
-  /** The player a new save starts from. */
-  player: Player;
+  /**
+   * The player a new save starts from. A function is called with the new player's id each time a
+   * new player is made: the first launch and `save.reset()`; a stored save never calls it.
+   */
+  player: Player | ((id: string) => Player);
   /** The session at every start. */
   session: Session;
   /** The orientation the layout is designed for. Default `"portrait"`. Not `page.orientation` of `config.ts`, which locks the native build. */
@@ -466,7 +469,10 @@ export type GameDefinition<
   referenceSide?: number;
   /** The long side the layout needs, in reference units. Default 1920. */
   referenceLong?: number;
-  /** The rng seed of a new save. Default 42. */
+  /**
+   * The rng seed of a new save, pinned everywhere. Left out: 42 headless and in tests; the real
+   * page draws a seed and an id from `crypto` for each new player.
+   */
   seed?: number;
   /** The shared layer: composed first among the features. */
   shared?: Flow.FeaturePlugin;
@@ -595,7 +601,8 @@ export type GameHandle<App, Source, Provider> = {
  */
 export type HeadlessSeams<Player, Session, Source, Provider> = {
   /**
-   * The rng seed of a new save. Default: the definition's seed, else 42.
+   * The rng seed of a new save. Default: the definition's seed, else 42 (the real page passes
+   * `"from-save"` to `screen()` and draws from `crypto`).
    *
    * @example
    * ```ts
@@ -650,12 +657,21 @@ export type HeadlessSeams<Player, Session, Source, Provider> = {
  * game.screen({ manifest: "/manifest.json", renderer: { mount: "#game" } });
  * ```
  */
-export type ScreenSeams<Player, Session, Source, Provider> = HeadlessSeams<
-  Player,
-  Session,
-  Source,
-  Provider
+export type ScreenSeams<Player, Session, Source, Provider> = Omit<
+  HeadlessSeams<Player, Session, Source, Provider>,
+  "seed"
 > & {
+  /**
+   * The rng seed of a new save. Default: the definition's seed, else 42. `"from-save"`: a new
+   * player draws its seed and a random id from `crypto`, as the real page does; a definition that
+   * pins its `seed` keeps it.
+   *
+   * @example
+   * ```ts
+   * game.screen({ seed: "from-save" }); // the page with no ?player= scenario
+   * ```
+   */
+  seed?: number | "from-save";
   /**
    * The manifest the assets plugin reads: a URL on the page, the parsed file in a test.
    *

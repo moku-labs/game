@@ -123,7 +123,7 @@ describe("root index", () => {
     const plugins = [...barrel.matchAll(/export \{ (\w+Plugin) \} from/g)].map(([, name]) => name);
     const named = namedFromPlugins(readFileSync(new URL("index.ts", SRC), "utf8"));
 
-    expect(plugins).toHaveLength(18);
+    expect(plugins).toHaveLength(19);
     expect(plugins.filter(name => name !== undefined && !named.includes(name))).toEqual([]);
   });
 });

@@ -20,7 +20,7 @@ const noPayload: Json = null;
  * a bookmark the plugin's `restore` would refuse.
  */
 type WalkStart = {
-  restore: (bookmark: Bookmark) => Promise<void>;
+  restore: (bookmark: Bookmark) => Promise<boolean>;
   from: Bookmark;
   /**
    * True when `restore` enters a transit node: the walk then switches to fast mode before the

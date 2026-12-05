@@ -132,11 +132,13 @@ function makeBookmark(ctx: FlowCtx, modules: Modules): Bookmark {
  * @param ctx - Domain context of the flow plugin.
  * @param modules - Injected sibling APIs.
  * @param bookmark - The accepted bookmark.
- * @returns A promise that resolves once the loop entered the node, or ended first.
+ * @returns A promise of `true` once the loop entered the node, of `false` when it ended first.
  */
-async function enterAccepted(ctx: FlowCtx, modules: Modules, bookmark: Bookmark): Promise<void> {
+async function enterAccepted(ctx: FlowCtx, modules: Modules, bookmark: Bookmark): Promise<boolean> {
   // Not a plain `return`: this await is the turn in which the loop starts a rest node's stages.
-  await restorePosition(ctx, modules, bookmark);
+  const entered = await restorePosition(ctx, modules, bookmark);
+
+  return entered;
 }
 
 /**
@@ -165,9 +167,9 @@ async function walkFrom(
      * of its own route.
      *
      * @param bookmark - The bookmark to enter.
-     * @returns A promise that resolves once the loop entered its node.
+     * @returns A promise of whether the loop entered its node.
      */
-    restore: (bookmark: Bookmark): Promise<void> => enterAccepted(ctx, modules, bookmark),
+    restore: (bookmark: Bookmark): Promise<boolean> => enterAccepted(ctx, modules, bookmark),
     from: accepted.bookmark,
     transit: !accepted.rest
   });
@@ -179,21 +181,26 @@ async function walkFrom(
  * waits on: for the gate the node opens, or the rest point or the end of the loop it reaches
  * without one. The wait starts only after the loop entered the node, so a gate the aborted old
  * node still opened is not taken for the new one. A loop that ends before it entered the node
- * ends both waits: nothing is entered, and the wait for the gate returns at once.
+ * ends the wait: nothing is entered, and no wait for a gate starts.
  *
  * @param ctx - Domain context of the flow plugin.
  * @param modules - Injected sibling APIs.
  * @param bookmark - The bookmark to enter.
- * @returns A promise that resolves once a rest node is entered, or a transit node waits, or the
- *   loop ended first.
+ * @returns A promise of `true` once a rest node is entered or a transit node waits, of `false`
+ *   when the loop ended before it entered the node.
  * @throws {Error} When the bookmark may not be entered, and before `run()`.
  */
-async function restoreBookmark(ctx: FlowCtx, modules: Modules, bookmark: Bookmark): Promise<void> {
+async function restoreBookmark(
+  ctx: FlowCtx,
+  modules: Modules,
+  bookmark: Bookmark
+): Promise<boolean> {
   const accepted = acceptBookmark(ctx, modules, bookmark);
+  const entered = await restorePosition(ctx, modules, accepted.bookmark);
 
-  await restorePosition(ctx, modules, accepted.bookmark);
+  if (entered && !accepted.rest) await reachGateOrRest(ctx);
 
-  if (!accepted.rest) await reachGateOrRest(ctx);
+  return entered;
 }
 
 /**
@@ -245,7 +252,7 @@ export function createRunnerApi(ctx: FlowCtx, modules: Modules): RunnerApi {
 
     bookmark: (): Bookmark => makeBookmark(ctx, modules),
 
-    restore: (bookmark: Bookmark): Promise<void> => restoreBookmark(ctx, modules, bookmark),
+    restore: (bookmark: Bookmark): Promise<boolean> => restoreBookmark(ctx, modules, bookmark),
 
     describe: (): FlowGraph => graphOf(ctx, modules.features),
 

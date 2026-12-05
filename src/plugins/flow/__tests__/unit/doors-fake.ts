@@ -167,9 +167,11 @@ export function createDoorsFake(): DoorsFake {
         return live.state;
       },
       bookmark: (): Bookmark => bookmark,
-      restore: async (entered: Bookmark): Promise<void> => {
+      restore: async (entered: Bookmark): Promise<boolean> => {
         restored.push(entered);
         live.state = stateAt(entered.path);
+
+        return true;
       },
       describe: (): FlowGraph => graph,
       state: (): FlowState => live.state,

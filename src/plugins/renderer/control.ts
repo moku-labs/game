@@ -190,7 +190,7 @@ function nextFrame(app: HeadlessApp): Promise<void> {
  * A restore in flight: the promise of `flow.restore`, and how far it got. `entered` once it
  * resolved, `failed` once it rejected.
  */
-type Entry = { readonly restore: Promise<void>; state: "pending" | "entered" | "failed" };
+type Entry = { readonly restore: Promise<boolean>; state: "pending" | "entered" | "failed" };
 
 /**
  * Starts the restore of a bookmark and does not wait for it. Both ways it can end are marked on

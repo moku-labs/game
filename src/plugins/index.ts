@@ -17,6 +17,7 @@ export { lifecyclePlugin } from "./lifecycle";
 export { modelPlugin } from "./model";
 export { platformPlugin } from "./platform";
 export { rendererPlugin } from "./renderer";
+export { savePlugin } from "./save";
 export { scenesPlugin } from "./scenes";
 export { textPlugin } from "./text";
 export { timePlugin } from "./time";
@@ -37,6 +38,7 @@ export * as Lifecycle from "./lifecycle/types";
 export * as Model from "./model/types";
 export * as Platform from "./platform/types";
 export * as Renderer from "./renderer/types";
+export * as Save from "./save/types";
 export * as Scenes from "./scenes/types";
 // `Text` is the component exported from the root, so the type namespace takes a longer name.
 export * as TextTypes from "./text/types";

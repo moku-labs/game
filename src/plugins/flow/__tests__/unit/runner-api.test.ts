@@ -209,6 +209,7 @@ const setup = (main: AnyFlow | undefined, overrides: Partial<Config> = {}) => {
         restore: vi.fn(() => {
           calls.push("restore");
         }),
+        fresh: vi.fn(),
         schemaVersion: () => 1,
         flush: () => Promise.resolve()
       },
