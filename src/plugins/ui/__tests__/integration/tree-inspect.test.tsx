@@ -73,6 +73,7 @@ describe("ui.tree() scroll", () => {
       offset: 318,
       max: 390,
       moving: false,
+      over: 0,
       snap: [0, 318, 390]
     });
     expect(nodeOf(app.ui.tree(), "stripRoot")?.scroll).toBeUndefined();
@@ -120,7 +121,7 @@ describe("ui.tree() scroll", () => {
     const app = await start("free");
     const free = nodeOf(read(app, sources.ui), "free");
 
-    expect(free?.scroll).toEqual({ axis: "x", offset: 0, max: 2694, moving: false });
+    expect(free?.scroll).toEqual({ axis: "x", offset: 0, max: 2694, moving: false, over: 0 });
     expect(Object.hasOwn(free?.scroll ?? {}, "snap")).toBe(false);
   });
 

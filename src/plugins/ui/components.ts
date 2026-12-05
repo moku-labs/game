@@ -42,16 +42,37 @@ export type ScrollValue = { axis: string; offset: number; min: number };
 
 /**
  * Where a scroll container stands, as a game reads it: how far it is scrolled from the start,
- * the largest offset it can reach, both in whole reference units, and whether it moves now (the
- * finger holds it, or it flings or glides). `offset` runs from 0 to `max`.
+ * the largest offset it can reach, both in whole reference units, whether it moves now (the
+ * finger holds it, or it flings, glides or springs back), and how far a soft end is pulled past
+ * (`over`, F299). `offset` runs from 0 to `max`.
  *
  * @example
  * ```ts
  * // The order strip of the board, 306 u wide over a 696 u track, resting on the orders.
- * const value: ScrollStateValue = { offset: 318, max: 390, moving: false };
+ * const value: ScrollStateValue = { offset: 318, max: 390, moving: false, over: 0 };
  * ```
  */
-export type ScrollStateValue = { offset: number; max: number; moving: boolean };
+export type ScrollStateValue = {
+  offset: number;
+  max: number;
+  moving: boolean;
+  /**
+   * How far the content is pulled past a soft end, in whole reference units: negative before the
+   * start, positive past the end, 0 inside the range and at rest, never `-0`. Only a scroll
+   * without `snap`, with `max` above 0 and without `edges="hard"` has soft ends; any other stays 0.
+   * While the finger holds it past an end it follows the rubber band `(1 − 1/(d·0.55/w + 1))·w` of
+   * the finger's distance `d` past it, `w` the window; let go, it springs back to 0.
+   *
+   * @example
+   * ```ts
+   * // The order strip without snap: a 306 u window over a 696 u track, the finger 100 u past the end.
+   * app.world.ecs.get(app.ui.find("strip") ?? 0, ScrollState);
+   * // { offset: 390, max: 390, moving: true, over: 47 }
+   * // about 360 ms after a still release: { offset: 390, max: 390, moving: false, over: 0 }
+   * ```
+   */
+  over: number;
+};
 
 /**
  * Who owns every entity `ui` spawns. The projection module checks it before it hands out a view
@@ -81,7 +102,7 @@ export const Scroll = /*#__PURE__*/ component("Scroll", { axis: "y", offset: 0, 
 
 /**
  * On every scroll container: where it stands and whether it moves, for a game system and the
- * read door. `ui` writes it in a frame where the offset or `max` changed, and once more with
+ * read door. `ui` writes it in a frame where the offset, `max` or `over` changed, and once more with
  * `moving: false` when it stops; a game reads it and never writes it.
  *
  * @example
@@ -93,7 +114,7 @@ export const Scroll = /*#__PURE__*/ component("Scroll", { axis: "y", offset: 0, 
  *   query: [ScrollState, OrderStrip],
  *   run: entities => {
  *     for (const [entity, scroll] of entities) {
- *       // scroll: { offset: 318, max: 390, moving: false }
+ *       // scroll: { offset: 318, max: 390, moving: false, over: 0 }
  *     }
  *   }
  * });
@@ -102,7 +123,8 @@ export const Scroll = /*#__PURE__*/ component("Scroll", { axis: "y", offset: 0, 
 export const ScrollState = /*#__PURE__*/ component("ScrollState", {
   offset: 0,
   max: 0,
-  moving: false
+  moving: false,
+  over: 0
 });
 
 /**

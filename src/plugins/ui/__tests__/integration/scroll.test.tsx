@@ -105,25 +105,26 @@ function glidedTo(from: number, to: number, ms: number): number {
 
 describe("S1: the finger", () => {
   it("moves an x scroll with the finger along x, ignores y, and stops at 0 and at the end", async () => {
-    // Bug caught: the strip follows the finger's y, or runs past one of its edges.
-    const app = await start("free");
+    // Bug caught: the strip follows the finger's y, or a strip with `edges="hard"` runs past one
+    // of its edges.
+    const app = await start("hardFree");
     const max = FREE_TRACK - PINNED;
 
-    press(app, "free", 500, 900);
+    press(app, "hardFree", 500, 900);
     moveTo(app, 400, 1300);
 
-    expect(stateOf(app, "free")).toEqual({ offset: 100, max, moving: true });
-    expect(poseOf(app, "free")).toMatchObject({ x: -100, y: 0 });
+    expect(stateOf(app, "hardFree")).toEqual({ offset: 100, max, moving: true, over: 0 });
+    expect(poseOf(app, "hardFree")).toMatchObject({ x: -100, y: 0 });
 
     moveTo(app, 900, 900);
 
-    expect(stateOf(app, "free")?.offset).toBe(0);
+    expect(stateOf(app, "hardFree")?.offset).toBe(0);
 
     moveTo(app, -5000, 900);
 
-    expect(stateOf(app, "free")?.offset).toBe(max);
-    expect(poseOf(app, "free")?.x).toBe(-max);
-    expect(app.world.ecs.get(find(app, "free"), Scroll)).toEqual({
+    expect(stateOf(app, "hardFree")?.offset).toBe(max);
+    expect(poseOf(app, "hardFree")?.x).toBe(-max);
+    expect(app.world.ecs.get(find(app, "hardFree"), Scroll)).toEqual({
       axis: "x",
       offset: -max,
       min: -max
@@ -202,7 +203,12 @@ describe("S2, S3: the release", () => {
     rest(app);
     release(app, "free");
 
-    expect(stateOf(app, "free")).toEqual({ offset: 100, max: FREE_TRACK - PINNED, moving: false });
+    expect(stateOf(app, "free")).toEqual({
+      offset: 100,
+      max: FREE_TRACK - PINNED,
+      moving: false,
+      over: 0
+    });
 
     frames(app, 10);
 
@@ -210,19 +216,20 @@ describe("S2, S3: the release", () => {
   });
 
   it("ends a fling on the edge it reaches", async () => {
-    // Bug caught: the fling runs past the end, or goes on pushing against it.
-    const app = await start("free");
+    // Bug caught: on a strip with `edges="hard"` the fling runs past the end, or goes on pushing
+    // against it.
+    const app = await start("hardFree");
     const max = FREE_TRACK - PINNED;
 
-    expect(app.ui.scroll("free", 2600)).toBe(true);
+    expect(app.ui.scroll("hardFree", 2600)).toBe(true);
 
-    press(app, "free", 500, 900);
+    press(app, "hardFree", 500, 900);
     moveTo(app, 460, 900);
     moveTo(app, 420, 900);
-    release(app, "free");
+    release(app, "hardFree");
 
-    expect(stateOf(app, "free")).toEqual({ offset: max, max, moving: false });
-    expect(poseOf(app, "free")?.x).toBe(-max);
+    expect(stateOf(app, "hardFree")).toEqual({ offset: max, max, moving: false, over: 0 });
+    expect(poseOf(app, "hardFree")?.x).toBe(-max);
   });
 
   it("moves a fling by the frame's scaled time: a time scale of 0 holds it", async () => {
@@ -304,7 +311,12 @@ describe("S4: snap", () => {
 
     release(app, "strip");
 
-    expect(stateOf(app, "strip")).toEqual({ offset: glidedTo(278, 0, 16), max: 390, moving: true });
+    expect(stateOf(app, "strip")).toEqual({
+      offset: glidedTo(278, 0, 16),
+      max: 390,
+      moving: true,
+      over: 0
+    });
 
     frames(app, 9);
 
@@ -312,7 +324,7 @@ describe("S4: snap", () => {
 
     frames(app, 30);
 
-    expect(stateOf(app, "strip")).toEqual({ offset: 0, max: 390, moving: false });
+    expect(stateOf(app, "strip")).toEqual({ offset: 0, max: 390, moving: false, over: 0 });
     expect(poseOf(app, "strip")?.x).toBe(0);
   });
 
@@ -331,7 +343,7 @@ describe("S4: snap", () => {
 
     press(app, "strip", 500, 900);
 
-    expect(stateOf(app, "strip")).toEqual({ offset: caught, max: 390, moving: true });
+    expect(stateOf(app, "strip")).toEqual({ offset: caught, max: 390, moving: true, over: 0 });
 
     frames(app, 5);
 
@@ -365,7 +377,7 @@ describe("S5: the offset prop", () => {
     frames(app, 3);
 
     expect(drawn[0]).toBe(-318);
-    expect(stateOf(app, "strip")).toEqual({ offset: 318, max: 390, moving: false });
+    expect(stateOf(app, "strip")).toEqual({ offset: 318, max: 390, moving: false, over: 0 });
   });
 
   it("glides to a new offset prop", async () => {
@@ -374,7 +386,7 @@ describe("S5: the offset prop", () => {
 
     tapLocal(app, "toEvents");
 
-    expect(stateOf(app, "strip")).toEqual({ offset: 318, max: 390, moving: true });
+    expect(stateOf(app, "strip")).toEqual({ offset: 318, max: 390, moving: true, over: 0 });
 
     frames(app, 1);
 
@@ -382,7 +394,7 @@ describe("S5: the offset prop", () => {
 
     frames(app, 40);
 
-    expect(stateOf(app, "strip")).toEqual({ offset: 0, max: 390, moving: false });
+    expect(stateOf(app, "strip")).toEqual({ offset: 0, max: 390, moving: false, over: 0 });
   });
 
   it("reaches an offset prop the first range was too short for once the content grows, until the player moves it", async () => {
@@ -390,11 +402,16 @@ describe("S5: the offset prop", () => {
     // on 318 whose track runs short until its font arrives stays on 200 for good.
     const app = await start("grow");
 
-    expect(stateOf(app, "growing")).toEqual({ offset: 200, max: 200, moving: false });
+    expect(stateOf(app, "growing")).toEqual({ offset: 200, max: 200, moving: false, over: 0 });
 
     tapLocal(app, "grow");
 
-    expect(stateOf(app, "growing")).toEqual({ offset: 318, max: TRACK - PINNED, moving: false });
+    expect(stateOf(app, "growing")).toEqual({
+      offset: 318,
+      max: TRACK - PINNED,
+      moving: false,
+      over: 0
+    });
     expect(poseOf(app, "growing")?.x).toBe(-318);
 
     // The player drags it to 100 and lets go still: from then on a new range leaves it there.
@@ -407,7 +424,8 @@ describe("S5: the offset prop", () => {
     expect(stateOf(app, "growing")).toEqual({
       offset: 100,
       max: LONG_TRACK - PINNED,
-      moving: false
+      moving: false,
+      over: 0
     });
   });
 
@@ -427,7 +445,8 @@ describe("S5: the offset prop", () => {
     expect(stateOf(app, "growing")).toEqual({
       offset: 600,
       max: LONG_TRACK - PINNED,
-      moving: false
+      moving: false,
+      over: 0
     });
   });
 
@@ -438,7 +457,7 @@ describe("S5: the offset prop", () => {
     press(app, "strip", 500, 900);
     tapLocal(app, "toEvents");
 
-    expect(stateOf(app, "strip")).toEqual({ offset: 318, max: 390, moving: true });
+    expect(stateOf(app, "strip")).toEqual({ offset: 318, max: 390, moving: true, over: 0 });
 
     moveTo(app, 480, 900);
 
@@ -456,13 +475,13 @@ describe("S5: the offset prop", () => {
     release(app, "strip");
     frames(app, 30);
 
-    expect(stateOf(app, "strip")).toEqual({ offset: 390, max: 390, moving: false });
+    expect(stateOf(app, "strip")).toEqual({ offset: 390, max: 390, moving: false, over: 0 });
 
     tapLocal(app, "restyle");
     frames(app, 2);
 
     expect(app.world.ecs.get(find(app, "strip"), Box)?.h).toBe(140);
-    expect(stateOf(app, "strip")).toEqual({ offset: 390, max: 390, moving: false });
+    expect(stateOf(app, "strip")).toEqual({ offset: 390, max: 390, moving: false, over: 0 });
     expect(app.world.ecs.get(find(app, "strip"), Scrollable)).toEqual({ axis: "x", moving: false });
     expect(poseOf(app, "strip")?.x).toBe(-390);
   });
@@ -476,12 +495,12 @@ describe("S6: the range", () => {
     tapLocal(app, "unpin");
 
     expect(app.world.ecs.get(find(app, "strip"), Box)?.w).toBe(OPEN);
-    expect(stateOf(app, "strip")).toEqual({ offset: 306, max: 306, moving: false });
+    expect(stateOf(app, "strip")).toEqual({ offset: 306, max: 306, moving: false, over: 0 });
     expect(poseOf(app, "strip")?.x).toBe(-306);
 
     frames(app, 40);
 
-    expect(stateOf(app, "strip")).toEqual({ offset: 306, max: 306, moving: false });
+    expect(stateOf(app, "strip")).toEqual({ offset: 306, max: 306, moving: false, over: 0 });
   });
 
   it("clamps an offset past a new end in the frame the range shrinks", async () => {
@@ -491,7 +510,7 @@ describe("S6: the range", () => {
     app.ui.scroll("strip", 390);
     tapLocal(app, "widen");
 
-    expect(stateOf(app, "strip")).toEqual({ offset: 306, max: 306, moving: false });
+    expect(stateOf(app, "strip")).toEqual({ offset: 306, max: 306, moving: false, over: 0 });
     expect(poseOf(app, "strip")?.x).toBe(-306);
   });
 
@@ -515,7 +534,7 @@ describe("S6: the range", () => {
       expect(stateOf(app, "strip")?.offset).toBeLessThanOrEqual(306);
     }
 
-    expect(stateOf(app, "strip")).toEqual({ offset: 306, max: 306, moving: false });
+    expect(stateOf(app, "strip")).toEqual({ offset: 306, max: 306, moving: false, over: 0 });
   });
 
   it("counts its own padding in its range, and a column lays its rows inside its padding (F271)", async () => {
@@ -540,17 +559,23 @@ describe("S6: the range", () => {
 
 describe("S7: hard edges", () => {
   it("moves only the x scroll a finger drags along x past its end inside a y scroll", async () => {
-    // Bug caught: the move a scroll at its edge cannot take passes on to the list around it.
-    const app = await start("nested");
+    // Bug caught: the move a scroll with `edges="hard"` at its edge cannot take passes on to the
+    // list around it.
+    const app = await start("hardNested");
 
-    press(app, "shelf", 200, 60);
+    press(app, "hardShelf", 200, 60);
     moveTo(app, -600, 90);
     moveTo(app, -900, 140);
 
-    expect(stateOf(app, "shelf")?.offset).toBe(TRACK - PINNED);
-    expect(stateOf(app, "page")).toEqual({ offset: 0, max: 120 + 20 * ROW - 600, moving: false });
-    expect(poseOf(app, "page")?.y).toBe(0);
-    expect(app.world.ecs.has(find(app, "page"), Pressed)).toBe(false);
+    expect(stateOf(app, "hardShelf")?.offset).toBe(TRACK - PINNED);
+    expect(stateOf(app, "hardPage")).toEqual({
+      offset: 0,
+      max: 120 + 20 * ROW - 600,
+      moving: false,
+      over: 0
+    });
+    expect(poseOf(app, "hardPage")?.y).toBe(0);
+    expect(app.world.ecs.has(find(app, "hardPage"), Pressed)).toBe(false);
   });
 });
 
@@ -598,7 +623,12 @@ describe("S8: ScrollState", () => {
     const app = await start("strip");
     const explained = read(app, sources.explain, { entity: find(app, "strip") });
 
-    expect(explained?.components.ScrollState).toEqual({ offset: 318, max: 390, moving: false });
+    expect(explained?.components.ScrollState).toEqual({
+      offset: 318,
+      max: 390,
+      moving: false,
+      over: 0
+    });
   });
 });
 
@@ -674,17 +704,17 @@ describe("app.ui.scroll and game.scroll", () => {
 
     expect(stateOf(app, "strip")?.moving).toBe(true);
     expect(app.ui.scroll("strip", 999)).toBe(true);
-    expect(stateOf(app, "strip")).toEqual({ offset: 390, max: 390, moving: false });
+    expect(stateOf(app, "strip")).toEqual({ offset: 390, max: 390, moving: false, over: 0 });
     expect(poseOf(app, "strip")?.x).toBe(-390);
 
     frames(app, 5);
 
-    expect(stateOf(app, "strip")).toEqual({ offset: 390, max: 390, moving: false });
+    expect(stateOf(app, "strip")).toEqual({ offset: 390, max: 390, moving: false, over: 0 });
     expect(app.ui.scroll("strip", 0)).toBe(true);
-    expect(stateOf(app, "strip")).toEqual({ offset: 0, max: 390, moving: false });
+    expect(stateOf(app, "strip")).toEqual({ offset: 0, max: 390, moving: false, over: 0 });
     // NaN is no offset: the strip stays where it stands.
     expect(app.ui.scroll("strip", Number.NaN)).toBe(true);
-    expect(stateOf(app, "strip")).toEqual({ offset: 0, max: 390, moving: false });
+    expect(stateOf(app, "strip")).toEqual({ offset: 0, max: 390, moving: false, over: 0 });
   });
 
   it("answers false with one warning for a key that names no live scroll", async () => {
@@ -710,7 +740,7 @@ describe("app.ui.scroll and game.scroll", () => {
 
     expect(ran.value).toBe(true);
     expect(ran.state.tainted).toBe(false);
-    expect(stateOf(app, "strip")).toEqual({ offset: 0, max: 390, moving: false });
+    expect(stateOf(app, "strip")).toEqual({ offset: 0, max: 390, moving: false, over: 0 });
   });
 });
 
@@ -754,14 +784,20 @@ describe("F141: jump on scroll", () => {
 
     frames(app, 1);
 
-    expect(stateOf(app, "jumping")).toEqual({ offset: 0, max: TRACK - PINNED, moving: false });
+    expect(stateOf(app, "jumping")).toEqual({
+      offset: 0,
+      max: TRACK - PINNED,
+      moving: false,
+      over: 0
+    });
 
     tapLocal(app, "shift");
 
     expect(stateOf(app, "jumping")).toEqual({
       offset: EARLY_TILE,
       max: TRACK + EARLY_TILE - PINNED,
-      moving: false
+      moving: false,
+      over: 0
     });
     expect(poseOf(app, "jumping")?.x).toBe(-EARLY_TILE);
     expect(app.world.ecs.get(find(app, "jumping"), Scrollable)).toEqual({
@@ -808,7 +844,8 @@ describe("F141: jump on scroll", () => {
     expect(stateOf(app, "jumping")).toEqual({
       offset: EARLY_TILE,
       max: TRACK + EARLY_TILE - PINNED,
-      moving: false
+      moving: false,
+      over: 0
     });
 
     frames(app, 40);
@@ -825,7 +862,8 @@ describe("F141: jump on scroll", () => {
     expect(stateOf(app, "jumping")).toEqual({
       offset: 0,
       max: TRACK + EARLY_TILE - PINNED,
-      moving: true
+      moving: true,
+      over: 0
     });
 
     frames(app, 1);
@@ -863,7 +901,8 @@ function tell(app: ScrollApp, told: GlideTold, screen = "glide"): void {
  */
 function dragToEnd(app: ScrollApp): void {
   press(app, "glider", 500, 900);
-  moveTo(app, -500, 900);
+  // Exactly to the end: a finger past it would pull the soft end (F299) and spring back.
+  moveTo(app, 110, 900);
   rest(app);
   release(app, "glider");
 }
@@ -886,7 +925,7 @@ describe("glideMs", () => {
 
     tell(app, { at: 390, glideMs: 150 });
 
-    expect(stateOf(app, "glider")).toEqual({ offset: 318, max: 390, moving: true });
+    expect(stateOf(app, "glider")).toEqual({ offset: 318, max: 390, moving: true, over: 0 });
 
     app.time.step(75);
 
@@ -898,7 +937,7 @@ describe("glideMs", () => {
 
     app.time.step(1);
 
-    expect(stateOf(app, "glider")).toEqual({ offset: 390, max: 390, moving: false });
+    expect(stateOf(app, "glider")).toEqual({ offset: 390, max: 390, moving: false, over: 0 });
   });
 
   it.each([
@@ -919,7 +958,7 @@ describe("glideMs", () => {
 
     app.time.step(1);
 
-    expect(stateOf(app, "glider")).toEqual({ offset: 390, max: 390, moving: false });
+    expect(stateOf(app, "glider")).toEqual({ offset: 390, max: 390, moving: false, over: 0 });
   });
 
   it("G3: stands at a new offset prop at once with glideMs 0", async () => {
@@ -928,7 +967,7 @@ describe("glideMs", () => {
 
     tell(app, { at: 390, glideMs: 0 });
 
-    expect(stateOf(app, "glider")).toEqual({ offset: 390, max: 390, moving: false });
+    expect(stateOf(app, "glider")).toEqual({ offset: 390, max: 390, moving: false, over: 0 });
     expect(poseOf(app, "glider")?.x).toBe(-390);
   });
 
@@ -952,7 +991,8 @@ describe("glideMs", () => {
     expect(stateOf(app, "glider")).toEqual({
       offset: 600,
       max: LONG_TRACK - PINNED,
-      moving: false
+      moving: false,
+      over: 0
     });
   });
 
@@ -976,7 +1016,7 @@ describe("glideMs", () => {
 
     app.time.step(1);
 
-    expect(stateOf(app, "glideRows")).toEqual({ offset: 1200, max: 1200, moving: false });
+    expect(stateOf(app, "glideRows")).toEqual({ offset: 1200, max: 1200, moving: false, over: 0 });
   });
 
   it("G4: re-aims a glide of a windowed list with the glideMs of the render that also changes its rows", async () => {
@@ -999,7 +1039,7 @@ describe("glideMs", () => {
 
     app.time.step(1);
 
-    expect(stateOf(app, "glideRows")).toEqual({ offset: 1200, max: 1200, moving: false });
+    expect(stateOf(app, "glideRows")).toEqual({ offset: 1200, max: 1200, moving: false, over: 0 });
   });
 
   it("G4: re-aims a glide of a scroll with children with the glideMs of the render that also changes its range", async () => {
@@ -1022,7 +1062,8 @@ describe("glideMs", () => {
     expect(stateOf(app, "glider")).toEqual({
       offset: 600,
       max: LONG_TRACK - PINNED,
-      moving: false
+      moving: false,
+      over: 0
     });
   });
 
@@ -1047,7 +1088,7 @@ describe("glideMs", () => {
 
     app.time.step(1);
 
-    expect(stateOf(app, "glider")).toEqual({ offset: 390, max: 390, moving: false });
+    expect(stateOf(app, "glider")).toEqual({ offset: 390, max: 390, moving: false, over: 0 });
   });
 
   it("G6: starts no glide of distance 0: a new aim at the prop it stands on stops it", async () => {
@@ -1056,7 +1097,7 @@ describe("glideMs", () => {
 
     tell(app, { at: 318, aim: "order-7", glideMs: 150 });
 
-    expect(stateOf(app, "glider")).toEqual({ offset: 318, max: 390, moving: false });
+    expect(stateOf(app, "glider")).toEqual({ offset: 318, max: 390, moving: false, over: 0 });
   });
 
   it("G7: leaves a running glide as it is when a render brings a new glideMs alone", async () => {
@@ -1071,7 +1112,8 @@ describe("glideMs", () => {
     expect(stateOf(app, "glider")).toEqual({
       offset: glidedTo(318, 390, 266),
       max: 390,
-      moving: true
+      moving: true,
+      over: 0
     });
 
     app.time.step(73);
@@ -1080,7 +1122,7 @@ describe("glideMs", () => {
 
     app.time.step(1);
 
-    expect(stateOf(app, "glider")).toEqual({ offset: 390, max: 390, moving: false });
+    expect(stateOf(app, "glider")).toEqual({ offset: 390, max: 390, moving: false, over: 0 });
   });
 });
 
@@ -1090,13 +1132,13 @@ describe("aim", () => {
     // and pulls the strip the player dragged back to its offset.
     const app = await start("aimed");
 
-    expect(stateOf(app, "glider")).toEqual({ offset: 0, max: 390, moving: false });
+    expect(stateOf(app, "glider")).toEqual({ offset: 0, max: 390, moving: false, over: 0 });
 
     dragToEnd(app);
     tell(app, { at: 0, aim: "order-6" }, "aimed");
     frames(app, 20);
 
-    expect(stateOf(app, "glider")).toEqual({ offset: 390, max: 390, moving: false });
+    expect(stateOf(app, "glider")).toEqual({ offset: 390, max: 390, moving: false, over: 0 });
   });
 
   it("A2: glides from where the finger left it to the same offset prop when the aim changes", async () => {
@@ -1107,7 +1149,7 @@ describe("aim", () => {
     dragToEnd(app);
     tell(app, { at: 0, aim: "order-7" }, "aimed");
 
-    expect(stateOf(app, "glider")).toEqual({ offset: 390, max: 390, moving: true });
+    expect(stateOf(app, "glider")).toEqual({ offset: 390, max: 390, moving: true, over: 0 });
 
     frames(app, 1);
 
@@ -1115,7 +1157,7 @@ describe("aim", () => {
 
     frames(app, 40);
 
-    expect(stateOf(app, "glider")).toEqual({ offset: 0, max: 390, moving: false });
+    expect(stateOf(app, "glider")).toEqual({ offset: 0, max: 390, moving: false, over: 0 });
   });
 
   it("A3: stands at the offset prop at once on a new aim with jump", async () => {
@@ -1125,7 +1167,7 @@ describe("aim", () => {
     dragToEnd(app);
     tell(app, { at: 0, aim: "order-7", jump: true }, "aimed");
 
-    expect(stateOf(app, "glider")).toEqual({ offset: 0, max: 390, moving: false });
+    expect(stateOf(app, "glider")).toEqual({ offset: 0, max: 390, moving: false, over: 0 });
     expect(poseOf(app, "glider")?.x).toBe(0);
   });
 
@@ -1142,7 +1184,8 @@ describe("aim", () => {
     expect(stateOf(app, "glider")).toEqual({
       offset: glidedTo(318, 390, 266),
       max: 390,
-      moving: true
+      moving: true,
+      over: 0
     });
 
     app.time.step(73);
@@ -1151,7 +1194,7 @@ describe("aim", () => {
 
     app.time.step(1);
 
-    expect(stateOf(app, "glider")).toEqual({ offset: 390, max: 390, moving: false });
+    expect(stateOf(app, "glider")).toEqual({ offset: 390, max: 390, moving: false, over: 0 });
   });
 
   it("A5: runs one glide for a new offset and a new aim in one render, and takes the aim", async () => {
@@ -1162,7 +1205,7 @@ describe("aim", () => {
     dragToEnd(app);
     tell(app, { at: 100, aim: "order-7" }, "aimed");
 
-    expect(stateOf(app, "glider")).toEqual({ offset: 390, max: 390, moving: true });
+    expect(stateOf(app, "glider")).toEqual({ offset: 390, max: 390, moving: true, over: 0 });
 
     frames(app, 1);
 
@@ -1179,7 +1222,7 @@ describe("aim", () => {
 
     app.time.step(2);
 
-    expect(stateOf(app, "glider")).toEqual({ offset: 100, max: 390, moving: false });
+    expect(stateOf(app, "glider")).toEqual({ offset: 100, max: 390, moving: false, over: 0 });
   });
 
   it("A6: only remembers a new aim while the finger holds the strip, and lets go as before", async () => {
@@ -1197,12 +1240,12 @@ describe("aim", () => {
     rest(app);
     release(app, "glider");
 
-    expect(stateOf(app, "glider")).toEqual({ offset: 70, max: 390, moving: false });
+    expect(stateOf(app, "glider")).toEqual({ offset: 70, max: 390, moving: false, over: 0 });
 
     tell(app, { at: 0, aim: "order-7" }, "aimed");
     frames(app, 10);
 
-    expect(stateOf(app, "glider")).toEqual({ offset: 70, max: 390, moving: false });
+    expect(stateOf(app, "glider")).toEqual({ offset: 70, max: 390, moving: false, over: 0 });
   });
 
   it("A8: follows once when the aim is removed and once when it comes back, never for undefined twice", async () => {
@@ -1214,12 +1257,12 @@ describe("aim", () => {
     tell(app, { at: 0 }, "aimed");
     frames(app, 50);
 
-    expect(stateOf(app, "glider")).toEqual({ offset: 0, max: 390, moving: false });
+    expect(stateOf(app, "glider")).toEqual({ offset: 0, max: 390, moving: false, over: 0 });
 
     dragToEnd(app);
     tell(app, { at: 0 }, "aimed");
 
-    expect(stateOf(app, "glider")).toEqual({ offset: 390, max: 390, moving: false });
+    expect(stateOf(app, "glider")).toEqual({ offset: 390, max: 390, moving: false, over: 0 });
 
     tell(app, { at: 0, aim: "order-6" }, "aimed");
 
@@ -1240,7 +1283,7 @@ describe("aim", () => {
     dragToEnd(app);
     tell(app, { at: 0, aim: 7 }, "aimed");
 
-    expect(stateOf(app, "glider")).toEqual({ offset: 390, max: 390, moving: false });
+    expect(stateOf(app, "glider")).toEqual({ offset: 390, max: 390, moving: false, over: 0 });
   });
 
   it("A9: takes NaN for no aim, a change from a number and none twice", async () => {
@@ -1264,7 +1307,7 @@ describe("aim", () => {
     dragToEnd(app);
     tell(app, { at: 0, aim: Number.NaN }, "aimed");
 
-    expect(stateOf(app, "glider")).toEqual({ offset: 390, max: 390, moving: false });
+    expect(stateOf(app, "glider")).toEqual({ offset: 390, max: 390, moving: false, over: 0 });
   });
 
   it("A9: takes Infinity, an object and a boolean for no aim", async () => {
@@ -1281,7 +1324,7 @@ describe("aim", () => {
     for (const aim of [Number.POSITIVE_INFINITY, { order: 7 }, { order: 7 }, true]) {
       tell(app, { at: 0, aim }, "aimed");
 
-      expect(stateOf(app, "glider")).toEqual({ offset: 390, max: 390, moving: false });
+      expect(stateOf(app, "glider")).toEqual({ offset: 390, max: 390, moving: false, over: 0 });
     }
   });
 
@@ -1323,7 +1366,7 @@ describe("aim", () => {
 
     app.time.step(1);
 
-    expect(stateOf(app, "glider")).toEqual({ offset: at, max: 390, moving: false });
+    expect(stateOf(app, "glider")).toEqual({ offset: at, max: 390, moving: false, over: 0 });
   });
 });
 
@@ -1376,12 +1419,12 @@ describe("jump ends a glide to the prop (F171)", () => {
 
     tell(app, { at: 390, aim: "order-6", jump: true }, "aimed");
 
-    expect(stateOf(app, "glider")).toEqual({ offset: 390, max: 390, moving: false });
+    expect(stateOf(app, "glider")).toEqual({ offset: 390, max: 390, moving: false, over: 0 });
     expect(poseOf(app, "glider")?.x).toBe(-390);
 
     frames(app, 5);
 
-    expect(stateOf(app, "glider")).toEqual({ offset: 390, max: 390, moving: false });
+    expect(stateOf(app, "glider")).toEqual({ offset: 390, max: 390, moving: false, over: 0 });
   });
 
   it("J5: stands a windowed list at its glide's target in the render that turns jump on", async () => {
@@ -1399,7 +1442,7 @@ describe("jump ends a glide to the prop (F171)", () => {
 
     renderRoot(app, "glideRows", glideRowsNode(1500, GLIDE_ROWS, 150, true));
 
-    expect(stateOf(app, "glideRows")).toEqual({ offset: 1500, max: 1600, moving: false });
+    expect(stateOf(app, "glideRows")).toEqual({ offset: 1500, max: 1600, moving: false, over: 0 });
   });
 
   it("J6: lets a snap glide after a release glide on under jump", async () => {
@@ -1419,7 +1462,7 @@ describe("jump ends a glide to the prop (F171)", () => {
 
     frames(app, 30);
 
-    expect(stateOf(app, "glider")).toEqual({ offset: 390, max: 390, moving: false });
+    expect(stateOf(app, "glider")).toEqual({ offset: 390, max: 390, moving: false, over: 0 });
   });
 
   it("J7: changes nothing on a still strip with the same offset and aim", async () => {
@@ -1432,7 +1475,7 @@ describe("jump ends a glide to the prop (F171)", () => {
     release(app, "glider");
     tell(app, { at: 318, jump: true });
 
-    expect(stateOf(app, "glider")).toEqual({ offset: 218, max: 390, moving: false });
+    expect(stateOf(app, "glider")).toEqual({ offset: 218, max: 390, moving: false, over: 0 });
   });
 
   it("J7: leaves a fling exactly as it goes without jump, the offset and aim the same", async () => {
@@ -1459,11 +1502,11 @@ describe("locked (F177)", () => {
     moveTo(app, 400, 900);
     moveTo(app, 300, 900);
 
-    expect(stateOf(app, "glider")).toEqual({ offset: 318, max: 390, moving: false });
+    expect(stateOf(app, "glider")).toEqual({ offset: 318, max: 390, moving: false, over: 0 });
 
     release(app, "glider");
     frames(app, 30);
 
-    expect(stateOf(app, "glider")).toEqual({ offset: 318, max: 390, moving: false });
+    expect(stateOf(app, "glider")).toEqual({ offset: 318, max: 390, moving: false, over: 0 });
   });
 });

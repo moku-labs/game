@@ -706,6 +706,54 @@ export function stillFrame(scroll: ScrollPerf): Step {
 }
 
 /**
+ * A frame of a springing strip (F299): the spring is set going again 30 u past the end, then 30 u
+ * before the start, with no velocity, so every frame steps the spring and writes `ScrollState`
+ * and the content's pose. The strip has soft ends: no snap, a 306 u window, a long range.
+ *
+ * @param scroll - The started scroll perf app.
+ * @returns One frame.
+ */
+export function springFrame(scroll: ScrollPerf): Step {
+  const pull = new Float64Array(1);
+
+  scroll.ui.app.world.ecs.untag(scroll.strip, Pressed);
+
+  return (): void => {
+    pull[0] = (pull[0] ?? 0) > 0 ? -30 : 30;
+    scroll.motion.mode = "spring";
+    scroll.motion.over = pull[0] ?? 0;
+    scroll.motion.velocity = 0;
+    scroll.frame();
+  };
+}
+
+/**
+ * A frame of a strip the finger holds past its end (F299): the strip stands on its end, and the
+ * finger moves between 100 and 103.7 u past it, so every frame runs the rubber band and writes
+ * `ScrollState` and the content's pose.
+ *
+ * @param scroll - The started scroll perf app.
+ * @returns One frame.
+ */
+export function heldPastEndFrame(scroll: ScrollPerf): Step {
+  const pointer = scroll.ui.app.world.ecs.resource(Pointer);
+  const shift = new Float64Array(1);
+
+  scroll.ui.app.world.ecs.untag(scroll.strip, Pressed);
+  scroll.ui.app.ui.scroll("perfStrip", scroll.motion.max);
+  scroll.ui.app.world.ecs.tag(scroll.strip, Pressed);
+  pointer.x = 500;
+  // The press frame: the finger lands where the window moves it from.
+  scroll.frame();
+
+  return (): void => {
+    shift[0] = shift[0] === 100 ? 103.7 : 100;
+    pointer.x = 500 - (shift[0] ?? 0);
+    scroll.frame();
+  };
+}
+
+/**
  * Locks the strip the way a render with `locked={true}` and a settle leave it (F177): the prop,
  * the motion's flag, and the world's `Scrollable`, written once here, outside any window.
  *

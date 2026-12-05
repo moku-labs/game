@@ -212,9 +212,11 @@ export type ScrollWindow = {
 /**
  * How a scroll container moves, kept on its element: the axis it spawned with, what moves it now
  * (the finger `"held"`, a `"fling"` after a release, a `"glide"` to a stop or to a new `offset`
- * prop, or nothing, `"still"`), and the numbers of that motion in offsets from the start, 0 to
- * `max`. `offset` is exact: the components get it in whole units. `velocity` is in units a ms,
- * positive toward `max`. A glide runs from `from` to `to` over `duration` ms, `elapsed` of them
+ * prop, a `"spring"` back to the end it was pulled past, or nothing, `"still"`), and the numbers of
+ * that motion in offsets from the start, 0 to `max`. `offset` is exact: the components get it in
+ * whole units. `over` is how far a soft end (F299) is pulled past, exact and signed: negative
+ * before the start, positive past the end, 0 inside. `velocity` is in units a ms, positive toward
+ * `max`: of the offset in a fling, of `over` in a spring. A glide runs from `from` to `to` over `duration` ms, `elapsed` of them
  * gone. `pointer` and `start` are the finger on the axis and the offset where the press began.
  * `seen` is the `offset` prop of the last render, 0 when it is left out; `placed` turns true when
  * the first solve put the scroll at it. `aim` is the `aim` prop of the last render, a string or a
@@ -229,8 +231,9 @@ export type ScrollWindow = {
  */
 export type ScrollMotion = {
   axis: "x" | "y";
-  mode: "still" | "held" | "fling" | "glide";
+  mode: "still" | "held" | "fling" | "glide" | "spring";
   offset: number;
+  over: number;
   max: number;
   velocity: number;
   from: number;
@@ -880,17 +883,17 @@ export type UiNode = {
    */
   motion?: string;
   /**
-   * Where a scroll stands and how it rests: its axis, offset and max (as `ScrollState` has them),
-   * whether it moves, and its snap stops as a release uses them: numbers only, each kept inside
+   * Where a scroll stands and how it rests: its axis, offset, max and `over` (as `ScrollState` has
+   * them), whether it moves, and its snap stops as a release uses them: numbers only, each kept inside
    * 0 to `max` (`Infinity` reads as `max`), in prop order, `NaN` and non-numbers left out. `snap` is absent when the scroll names no stops. Absent on any
-   * other tag; offset, max and `moving` are 0 and false until the first solve placed the scroll.
+   * other tag; offset, max, `over` and `moving` are 0 and false until the first solve placed the scroll.
    *
    * @example
    * ```ts
    * // The board's order strip: `<scroll key="strip" axis="x" snap={[0, 318, 390]} offset={318} />`,
    * // a 306 u window over a 696 u track.
    * const strip = app.ui.tree().children.find(node => node.key === "strip");
-   * strip?.scroll; // { axis: "x", offset: 318, max: 390, moving: false, snap: [0, 318, 390] }
+   * strip?.scroll; // { axis: "x", offset: 318, max: 390, moving: false, over: 0, snap: [0, 318, 390] }
    * ```
    */
   scroll?: {
@@ -898,6 +901,17 @@ export type UiNode = {
     offset: number;
     max: number;
     moving: boolean;
+    /**
+     * How far a soft end is pulled past, in whole reference units (F299): negative before the
+     * start, positive past the end, 0 inside the range and at rest; never `-0`.
+     *
+     * @example
+     * ```ts
+     * // The order strip without snap, a 306 u window: the finger holds it 100 u past its end.
+     * app.ui.tree().children.find(node => node.key === "strip")?.scroll?.over; // 47
+     * ```
+     */
+    over: number;
     snap?: number[];
   };
   children: UiNode[];

@@ -79,13 +79,14 @@ describe("aim on a scroll that stands", () => {
     const app = running;
 
     press(app, "glider", 500, 900);
-    moveTo(app, -500, 900);
+    // Exactly to the end: a finger past it would pull the soft end (F299) and spring back.
+    moveTo(app, 110, 900);
     app.time.step(16);
     app.time.step(16);
     app.time.step(16);
     release(app, "glider");
 
-    expect(stateOf(app, "glider")).toEqual({ offset: 390, max: 390, moving: false });
+    expect(stateOf(app, "glider")).toEqual({ offset: 390, max: 390, moving: false, over: 0 });
 
     const { settle, ctx, state, containers, lookup, time } = call;
     const strip = containers?.find(container => container.entity === find(app, "glider"));
@@ -105,6 +106,6 @@ describe("aim on a scroll that stands", () => {
     strip.node.props.aim = "order-7";
     settle(ctx, state, [strip], lookup, time, () => true);
 
-    expect(stateOf(app, "glider")).toEqual({ offset: 0, max: 390, moving: false });
+    expect(stateOf(app, "glider")).toEqual({ offset: 0, max: 390, moving: false, over: 0 });
   });
 });
