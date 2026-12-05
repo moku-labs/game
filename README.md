@@ -176,7 +176,7 @@ The engine bin `moku-game` serves, builds and packs a game folder. A game writes
 
 Every command takes `--root <dir>`, `--preload <path>` and `--serve-plugin <path>`.
 
-`config.ts` names the system plugins the page wires, `system: ["lifecycle", "back", "haptics", "keepAwake"]`, and the save, `save: "memory" | "local" | "store"`. A `system` list and the `"store"` save need the optional peer `@moku-labs/system`; `moku-game native` needs `@moku-labs/native`. The game imports neither. The `native` keys are `name`, `identifier`, `icon`, `targets`, `signing` (`android`, `apple`: env var names and identifiers, never a secret), `ios` (`minimumVersion`, `"26.0"` by default, `infoPlist`, `privacyManifest`) and `dev` (`identifier`, ending in `.dev`, `name`, `icon`: the test app of `--store --dev`). The whole shell is in [docs/shell.md](./docs/shell.md).
+`config.ts` names the system plugins the page wires, `system: ["lifecycle", "back", "haptics", "keepAwake"]` (and `"purchases"`, which turns on store purchases through Google Play Billing in the native Android build: no page module, the game builds the provider with `storePurchases(table)`), and the save, `save: "memory" | "local" | "store"`. A `system` list and the `"store"` save need the optional peer `@moku-labs/system`; `moku-game native` needs `@moku-labs/native`. The game imports neither. The `native` keys are `name`, `identifier`, `icon`, `targets`, `signing` (`android`, `apple`: env var names and identifiers, never a secret), `ios` (`minimumVersion`, `"26.0"` by default, `infoPlist`, `privacyManifest`) and `dev` (`identifier`, ending in `.dev`, `name`, `icon`: the test app of `--store --dev`). The whole shell is in [docs/shell.md](./docs/shell.md).
 
 ## How it works
 

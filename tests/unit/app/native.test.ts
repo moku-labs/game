@@ -338,6 +338,19 @@ describe("nativeConfigOf", () => {
     expect(nativeConfigOf(settingsOf(), where, "ios").system).toEqual([]);
   });
 
+  it("purchases in config.system reaches the system rows of an android build, after the shell (bug: Play Billing never compiled in, the shop dead on the phone)", () => {
+    const shop = settingsOf({ system: ["back", "purchases"] });
+
+    expect(nativeConfigOf(shop, where, "android").system).toEqual([
+      { name: "shell" },
+      { name: "back" },
+      { name: "purchases" }
+    ]);
+    expect(nativeConfigOf(settingsOf({ system: ["purchases"] }), where, "ios").system).toEqual([
+      { name: "purchases" }
+    ]);
+  });
+
   it("targets come from config.ts, else the verb's target", () => {
     const named = settingsOf({
       native: { name: "T", identifier: "com.acme.t", targets: ["ios", "macos"] }

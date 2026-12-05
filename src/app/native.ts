@@ -557,7 +557,8 @@ export function storeProblems(input: StoreInput): readonly string[] {
 
 /**
  * The system rows native packages: one per system plugin that needs a Tauri capability. The
- * webview's own events and wake lock serve `lifecycle` and `keepAwake`, so they need no row. A
+ * webview's own events and wake lock serve `lifecycle` and `keepAwake`, so they need no row.
+ * `purchases` is a row like `back`: it is how native compiles Play Billing into the Android app. A
  * `"store"` save needs the store row even when `system` leaves it out.
  *
  * @param settings - The resolved `config.ts` of the game.

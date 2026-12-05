@@ -317,6 +317,22 @@ describe("createSystemApp — the system app of the named plugins", () => {
     expect(modules.store).not.toHaveBeenCalled();
   });
 
+  it("naming purchases loads no module and composes no plugin for it (bug: an import of a @moku-labs/system module that does not exist)", async () => {
+    const modules = fakeModules();
+
+    await createSystemApp(["purchases", "haptics"], "moku-game", modules);
+
+    expect(composed()).toEqual(["haptics"]);
+    expect(modules.haptics).toHaveBeenCalledOnce();
+    expect(modules.lifecycle).not.toHaveBeenCalled();
+    expect(modules.store).not.toHaveBeenCalled();
+    expect(Object.keys(modules)).not.toContain("purchases");
+
+    await createSystemApp(["purchases"], "moku-game", { system: modules.system });
+
+    expect(composed()).toEqual([]);
+  });
+
   it("createSystemApp names the store after the identifier", async () => {
     await createSystemApp(["store"], "com.mokulabs.timber", fakeModules());
 

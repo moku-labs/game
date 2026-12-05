@@ -381,6 +381,7 @@ export function scenarioFiles(files: readonly string[]): string[] {
 
 /**
  * Whether the page needs the system shell: a system plugin is named, or the save is the store.
+ * `"purchases"` is no system plugin: it loads nothing in the page, so it alone needs no shell.
  *
  * @param settings - The resolved `config.ts`.
  * @returns True when `main.ts` imports `systemShellOf`.
@@ -390,7 +391,7 @@ export function scenarioFiles(files: readonly string[]): string[] {
  * ```
  */
 function needsShell(settings: ResolvedGameConfig): boolean {
-  return settings.system.length > 0 || settings.save === "store";
+  return settings.system.some(name => name !== "purchases") || settings.save === "store";
 }
 
 /**
