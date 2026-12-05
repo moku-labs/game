@@ -276,7 +276,7 @@ describe("deliveries: one provider per shell", () => {
     stubShell();
     const renamed = {
       ...table,
-      noAds: { store: "no_ads", kind: "once", formerly: ["ads.a", "ads.b"] }
+      noAds: { store: "no_ads", kind: "once", deprecated: ["ads.a", "ads.b"] }
     } satisfies PurchasesTable;
     const provider = storePurchases(renamed);
     const error = new Error(
@@ -284,7 +284,7 @@ describe("deliveries: one provider per shell", () => {
     );
 
     expect(
-      storePurchases({ ...renamed, noAds: { ...renamed.noAds, formerly: ["ads.b", "ads.a"] } })
+      storePurchases({ ...renamed, noAds: { ...renamed.noAds, deprecated: ["ads.b", "ads.a"] } })
     ).toBe(provider);
     expect(() =>
       storePurchases({ ...renamed, c100: { store: "crystals.100", kind: "once" } })
@@ -292,7 +292,7 @@ describe("deliveries: one provider per shell", () => {
     expect(() =>
       storePurchases({
         ...renamed,
-        noAds: { store: "no_ads", kind: "once", formerly: ["ads.a", "ads.c"] }
+        noAds: { store: "no_ads", kind: "once", deprecated: ["ads.a", "ads.c"] }
       })
     ).toThrow(error);
     expect(() => storePurchases(table)).toThrow(error);

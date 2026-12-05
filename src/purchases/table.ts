@@ -34,7 +34,7 @@ function isKind(kind: unknown): boolean {
  * Why a store id fails `STORE_ID_PATTERN`: the first reason that applies, in a fixed order.
  *
  * @param store - The store id.
- * @param noun - What the line calls it: `"store id"`, or `"former store id"` for one of `formerly`.
+ * @param noun - What the line calls it: `"store id"`, or `"deprecated store id"` for one of `deprecated`.
  * @returns The reason, or `undefined` for a good id.
  * @example
  * ```ts
@@ -75,13 +75,13 @@ function fieldOf(row: unknown, key: string): unknown {
 type Check = { readonly problems: string[]; readonly owners: Map<string, string> };
 
 /**
- * Checks one store id of a row, its own or a former one: the pattern, and that no row, this one
+ * Checks one store id of a row, its own or a deprecated one: the pattern, and that no row, this one
  * included, used it before.
  *
  * @param check - The problems so far and the owner of each store id.
  * @param id - The game id of the row.
  * @param store - The store id.
- * @param noun - What the line calls it: `"store id"` or `"former store id"`.
+ * @param noun - What the line calls it: `"store id"` or `"deprecated store id"`.
  */
 function checkStoreId(check: Check, id: string, store: string, noun: string): void {
   const problem = storeIdProblem(store, noun);
@@ -101,28 +101,28 @@ function checkStoreId(check: Check, id: string, store: string, noun: string): vo
 }
 
 /**
- * Checks the former store ids of a row: a list of store ids, each checked like a store id.
+ * Checks the deprecated store ids of a row: a list of store ids, each checked like a store id.
  *
  * @param check - The problems so far and the owner of each store id.
  * @param id - The game id of the row.
- * @param formerly - The row's `formerly`, whatever it is at run time.
+ * @param deprecated - The row's `deprecated`, whatever it is at run time.
  */
-function checkFormerly(check: Check, id: string, formerly: unknown): void {
-  if (formerly === undefined) return;
-  if (!Array.isArray(formerly)) {
-    check.problems.push(`${id}: formerly is not a list of store ids (${typeof formerly}).`);
+function checkDeprecated(check: Check, id: string, deprecated: unknown): void {
+  if (deprecated === undefined) return;
+  if (!Array.isArray(deprecated)) {
+    check.problems.push(`${id}: deprecated is not a list of store ids (${typeof deprecated}).`);
 
     return;
   }
 
-  for (const former of formerly as unknown[]) {
-    if (typeof former === "string") checkStoreId(check, id, former, "former store id");
-    else check.problems.push(`${id}: a former store id is not a string (${typeof former}).`);
+  for (const store of deprecated as unknown[]) {
+    if (typeof store === "string") checkStoreId(check, id, store, "deprecated store id");
+    else check.problems.push(`${id}: a deprecated store id is not a string (${typeof store}).`);
   }
 }
 
 /**
- * Checks a products table: each store id and each former store id against `STORE_ID_PATTERN`, each
+ * Checks a products table: each store id and each deprecated store id against `STORE_ID_PATTERN`, each
  * of them used once across the table, each kind `"consumable"` or `"once"`. A store id that is not a
  * string is a problem too: the table may come from JSON. `storePurchases` runs it first and throws
  * on any problem.
@@ -133,7 +133,7 @@ function checkFormerly(check: Check, id: string, formerly: unknown): void {
  * ```ts
  * validatePurchasesTable({ vip: { store: "passVip", kind: "once" } });
  * // ['vip: the store id "passVip" has an uppercase letter; store ids are lowercase.']
- * validatePurchasesTable({ c100: { store: "crystals.100", kind: "consumable", formerly: ["crystals_100"] } }); // []
+ * validatePurchasesTable({ c100: { store: "crystals.100", kind: "consumable", deprecated: ["crystals_100"] } }); // []
  * ```
  */
 export function validatePurchasesTable(table: PurchasesTable): readonly string[] {
@@ -146,7 +146,7 @@ export function validatePurchasesTable(table: PurchasesTable): readonly string[]
     if (typeof store === "string") checkStoreId(check, id, store, "store id");
     else check.problems.push(`${id}: store is not a string (${typeof store}).`);
 
-    checkFormerly(check, id, fieldOf(row, "formerly"));
+    checkDeprecated(check, id, fieldOf(row, "deprecated"));
 
     if (!isKind(kind)) {
       check.problems.push(
@@ -160,7 +160,7 @@ export function validatePurchasesTable(table: PurchasesTable): readonly string[]
 
 /**
  * Whether two valid tables describe the same products: the same game ids, each with the same store
- * id, kind and former store ids (in any order).
+ * id, kind and deprecated store ids (in any order).
  *
  * @param table - One table.
  * @param other - The other table.
@@ -178,15 +178,15 @@ export function sameTable(table: PurchasesTable, other: PurchasesTable): boolean
     entries.length === Object.keys(other).length &&
     entries.every(([id, row]) => {
       const twin = Object.hasOwn(other, id) ? other[id] : undefined;
-      const formerly = row.formerly ?? [];
-      const twinFormerly = twin?.formerly ?? [];
+      const deprecated = row.deprecated ?? [];
+      const twinDeprecated = twin?.deprecated ?? [];
 
       return (
         twin !== undefined &&
         twin.store === row.store &&
         twin.kind === row.kind &&
-        twinFormerly.length === formerly.length &&
-        formerly.every(store => twinFormerly.includes(store))
+        twinDeprecated.length === deprecated.length &&
+        deprecated.every(store => twinDeprecated.includes(store))
       );
     })
   );

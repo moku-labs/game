@@ -50,13 +50,9 @@ function hand(
  * (told to `warn`), a transaction already delivered, finished or waiting in the queue is dropped.
  *
  * @param core - The state of the provider.
- * @param store - The store id of the purchase, or a former one of its row.
+ * @param store - The store id of the purchase, or a deprecated one of its row.
  * @param transactionId - The transaction.
  * @param at - When it was seen paid: the arrival of the event, the `since` of a record.
- * @example
- * ```ts
- * deliver(core, "no_ads", "GPA.0001", core.now()); // every listener gets { transactionId: "GPA.0001", product: "noAds" }
- * ```
  */
 export function deliver(
   core: PurchasesCore,
@@ -90,10 +86,6 @@ export function deliver(
  *
  * @param core - The state of the provider.
  * @param records - The records of `records()`.
- * @example
- * ```ts
- * deliverRecords(core, await readRecords(core)); // each paid transaction once
- * ```
  */
 export function deliverRecords(core: PurchasesCore, records: readonly ShellRecord[]): void {
   for (const { store, state, transactionId, since } of records) {
@@ -132,11 +124,6 @@ async function readFirst(core: PurchasesCore): Promise<void> {
  * @param core - The state of the provider.
  * @param listener - Called once per paid transaction.
  * @returns The remover of this subscription only.
- * @example
- * ```ts
- * const stop = subscribe(core, delivery => grant(delivery.product));
- * stop(); // the other listeners still get every delivery
- * ```
  */
 export function subscribe(core: PurchasesCore, listener: (delivery: Delivery) => void): () => void {
   const subscription: Subscription = { listener };
@@ -163,10 +150,6 @@ export function subscribe(core: PurchasesCore, listener: (delivery: Delivery) =>
  * listen on, events are not heard; `records()` still delivers.
  *
  * @param core - The state of the provider.
- * @example
- * ```ts
- * listenToShell(core); // once per shell: storePurchases keeps one provider per shell
- * ```
  */
 export function listenToShell(core: PurchasesCore): void {
   if (typeof globalThis.addEventListener !== "function") return;

@@ -194,11 +194,6 @@ function finish(core: PurchasesCore, transactionId: string): Promise<void> {
  *
  * @param core - The state of the provider.
  * @returns The provider the game's `purchases` plugin takes.
- * @example
- * ```ts
- * const provider = providerOf(createCore(table, shell, settings));
- * await provider.pending(); // the game ids in flight or paid and not finished
- * ```
  */
 export function providerOf(core: PurchasesCore): PurchasesProvider {
   return {

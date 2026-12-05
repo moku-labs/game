@@ -171,10 +171,6 @@ function recordOf(entry: unknown): ShellRecord | undefined {
  * @param answer - What `records` resolved to.
  * @returns The records.
  * @throws {TypeError} When the answer is no list: nothing can be read from it.
- * @example
- * ```ts
- * recordsOf([record, "garbage"]); // [record]
- * ```
  */
 export function recordsOf(answer: unknown): ShellRecord[] {
   if (!Array.isArray(answer)) {

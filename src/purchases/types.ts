@@ -64,8 +64,8 @@ export type ProductKind = "consumable" | "once";
 
 /**
  * The products table of a game: game id → the store id (the same in both stores), the kind, and
- * the store ids the product had before (`formerly`). A product whose store id changed keeps the old
- * one in `formerly` instead of losing it: a purchase made under the old id still reaches the game
+ * the store ids the product had before (`deprecated`). A product whose store id changed keeps the old
+ * one in `deprecated` instead of losing it: a purchase made under the old id still reaches the game
  * under its game id and is finished with the row's kind. Checked by `validatePurchasesTable`;
  * `storePurchases` refuses an invalid one.
  *
@@ -73,12 +73,12 @@ export type ProductKind = "consumable" | "once";
  * ```ts
  * const table = {
  *   c100: { store: "crystals.100", kind: "consumable" },
- *   starter: { store: "offer.starter.v2", kind: "once", formerly: ["offer.starter"] }
+ *   starter: { store: "offer.starter.v2", kind: "once", deprecated: ["offer.starter"] }
  * } satisfies PurchasesTable;
  * ```
  */
 export type PurchasesTable = Readonly<
-  Record<ProductId, { store: string; kind: ProductKind; formerly?: readonly string[] }>
+  Record<ProductId, { store: string; kind: ProductKind; deprecated?: readonly string[] }>
 >;
 
 /**
@@ -146,8 +146,10 @@ export type PurchasesProvider = {
   pending(): Promise<readonly ProductId[]>;
   /**
    * Subscribes to paid purchases. Deliveries that came while nobody listened go to the next
-   * listener, in order; each transaction is delivered at most once. A listener that throws does not
-   * stop the others; a delivery every listener threw on waits for the next listener.
+   * listener, in order. Delivery is at least once: a delivery comes again when every listener threw
+   * on it (it stays queued for the next listener) and after a relaunch (the delivered set lives in
+   * memory only), so the game grants by `transactionId` and keeps the ids it granted in its save. A
+   * listener that throws does not stop the others.
    *
    * @param listener - Called once per paid transaction.
    * @returns The remover of this listener.

@@ -29,7 +29,7 @@ export type CoreSettings = {
 export type PurchasesCore = CoreSettings & {
   /** The products table, valid. */
   readonly table: PurchasesTable;
-  /** The game id of each store id of the table, its former store ids included. */
+  /** The game id of each store id of the table, its deprecated store ids included. */
   readonly gameIds: ReadonlyMap<string, ProductId>;
   /** The shell, contract v1. */
   readonly shell: PurchasesShell;
@@ -84,12 +84,6 @@ export function safeWarn(
  * @param shell - The shell.
  * @param settings - The hold, its clock and the `warn` that never throws.
  * @returns The state, with nothing seen yet.
- * @example
- * ```ts
- * const table = { starter: { store: "offer.starter.v2", kind: "once", formerly: ["offer.starter"] } } as const;
- * const core = createCore(table, shell, { holdMs: DEFAULT_HOLD_MS, now: Date.now, warn: safeWarn(undefined) });
- * core.gameIds.get("offer.starter"); // "starter"
- * ```
  */
 export function createCore(
   table: PurchasesTable,
@@ -98,7 +92,7 @@ export function createCore(
 ): PurchasesCore {
   const gameIds = new Map(
     Object.entries(table).flatMap(([id, row]) =>
-      [row.store, ...(row.formerly ?? [])].map(store => [store, id] as const)
+      [row.store, ...(row.deprecated ?? [])].map(store => [store, id] as const)
     )
   );
 
@@ -126,11 +120,6 @@ export function createCore(
  * @param core - The state of the provider.
  * @param id - The game id.
  * @returns The row, or `undefined` for an id the table lacks.
- * @example
- * ```ts
- * rowOf(core, "c100"); // { store: "crystals.100", kind: "consumable" }
- * rowOf(core, "toString"); // undefined
- * ```
  */
 export function rowOf(
   core: PurchasesCore,
@@ -140,7 +129,7 @@ export function rowOf(
 }
 
 /**
- * The game id of a store id the shell told about: its row's store id or a former one. A store id
+ * The game id of a store id the shell told about: its row's store id or a deprecated one. A store id
  * the table lacks is told to `warn` once per provider: an unfinished paid purchase under it is
  * refunded by Google Play after 3 days and kept forever by the App Store.
  *
@@ -148,11 +137,6 @@ export function rowOf(
  * @param store - The store id.
  * @param transactionId - The transaction it came with, for the warning.
  * @returns The game id, or `undefined` for a store id the table lacks.
- * @example
- * ```ts
- * gameIdOf(core, "offer.starter", "GPA.1"); // "starter", through its row's `formerly`
- * gameIdOf(core, "crystals.999", "GPA.2"); // undefined, and warns "purchases: store id not in the table" once
- * ```
  */
 export function gameIdOf(
   core: PurchasesCore,
@@ -175,10 +159,6 @@ export function gameIdOf(
  * @param core - The state of the provider.
  * @param id - The game id.
  * @param at - The arrival of a delivery, or the `since` of a paid record.
- * @example
- * ```ts
- * notePaid(core, "noAds", core.now()); // a journal record of noAds from before now leaves pending()
- * ```
  */
 export function notePaid(core: PurchasesCore, id: ProductId, at: number): void {
   const seen = core.paidAt.get(id);
@@ -192,10 +172,6 @@ export function notePaid(core: PurchasesCore, id: ProductId, at: number): void {
  * @param core - The state of the provider.
  * @param transactionId - The transaction.
  * @returns The kind, or `undefined` while its store id is unknown.
- * @example
- * ```ts
- * kindOf(core, "GPA.0001"); // "once" once a delivery or a record of no_ads named it
- * ```
  */
 export function kindOf(core: PurchasesCore, transactionId: string): ProductKind | undefined {
   const store = core.storeIds.get(transactionId);
@@ -212,10 +188,6 @@ export function kindOf(core: PurchasesCore, transactionId: string): ProductKind 
  * @param core - The state of the provider.
  * @returns The records of the right shape; rejects when the shell rejects, throws or answers no
  *   list.
- * @example
- * ```ts
- * const records = await readRecords(core); // and kindOf(core, transactionId) knows each of them now
- * ```
  */
 export async function readRecords(core: PurchasesCore): Promise<ShellRecord[]> {
   const records = recordsOf(await core.shell.records());

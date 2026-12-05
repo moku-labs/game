@@ -381,14 +381,14 @@ describe("finish", () => {
   });
 });
 
-/** A table whose starter pack was renamed: its old store id stays in `formerly`. */
+/** A table whose starter pack was renamed: its old store id stays in `deprecated`. */
 const renamed = {
   ...table,
-  starter: { store: "offer.starter.v2", kind: "once", formerly: ["offer.starter"] }
+  starter: { store: "offer.starter.v2", kind: "once", deprecated: ["offer.starter"] }
 } satisfies PurchasesTable;
 
 describe("store ids not in the table", () => {
-  it("maps a record, a delivery and a product under a former id to the game id, and finish uses the row's kind (bug: a purchase under a renamed id is never finished)", async () => {
+  it("maps a record, a delivery and a product under a deprecated id to the game id, and finish uses the row's kind (bug: a purchase under a renamed id is never finished)", async () => {
     const shell = stubShell();
     const dispatch = stubWindow();
     const provider = providerOf({}, renamed);

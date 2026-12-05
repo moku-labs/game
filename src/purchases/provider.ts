@@ -80,7 +80,7 @@ function invalidTable(problems: readonly string[]): Error {
  * per shell: a second call with an equal table (and `holdMs` equal or left out) answers the same
  * provider, keeping the `now` and `warn` of the first call; another table throws.
  *
- * @param table - The products table: game id → store id, kind and former store ids.
+ * @param table - The products table: game id → store id, kind and deprecated store ids.
  * @param options - The hold of a deferred purchase, its clock, and the `warn` of what is skipped.
  * @returns The provider, or `null` without a shell.
  * @throws {Error} When the table is invalid, `holdMs` is no finite number ≥ 0, or a provider of
