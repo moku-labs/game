@@ -903,7 +903,8 @@ export type UiNode = {
     moving: boolean;
     /**
      * How far a soft end is pulled past, in whole reference units (F299): negative before the
-     * start, positive past the end, 0 inside the range and at rest; never `-0`.
+     * start, positive past the end, 0 inside the range and at rest; never `-0`. Left out reads as 0;
+     * `ui` always writes it.
      *
      * @example
      * ```ts
@@ -911,7 +912,7 @@ export type UiNode = {
      * app.ui.tree().children.find(node => node.key === "strip")?.scroll?.over; // 47
      * ```
      */
-    over: number;
+    over?: number;
     snap?: number[];
   };
   children: UiNode[];

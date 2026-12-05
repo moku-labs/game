@@ -61,7 +61,8 @@ export type ScrollStateValue = {
    * start, positive past the end, 0 inside the range and at rest, never `-0`. Only a scroll
    * without `snap`, with `max` above 0 and without `edges="hard"` has soft ends; any other stays 0.
    * While the finger holds it past an end it follows the rubber band `(1 − 1/(d·0.55/w + 1))·w` of
-   * the finger's distance `d` past it, `w` the window; let go, it springs back to 0.
+   * the finger's distance `d` past it, `w` the window; let go, it springs back to 0. Left out reads
+   * as 0; `ui` always writes it.
    *
    * @example
    * ```ts
@@ -71,7 +72,7 @@ export type ScrollStateValue = {
    * // about 360 ms after a still release: { offset: 390, max: 390, moving: false, over: 0 }
    * ```
    */
-  over: number;
+  over?: number;
 };
 
 /**

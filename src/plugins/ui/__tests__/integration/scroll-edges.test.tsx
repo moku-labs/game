@@ -462,13 +462,13 @@ describe("E4: a fling reaches an end", () => {
     // to somewhere else than the end.
     const app = await start("free");
     const states = flingInto(app, true);
-    const peak = Math.max(...states.map(shown => shown.over));
+    const peak = Math.max(...states.map(shown => shown.over ?? 0));
     const firstStill = states.findIndex(shown => !shown.moving);
 
     expect(peak).toBeGreaterThan(0);
     expect(peak).toBeLessThanOrEqual(OVERSHOOT);
     // It stops only after it ran past the end, never on the end while it still had speed.
-    expect(states.slice(0, firstStill).some(shown => shown.over > 0)).toBe(true);
+    expect(states.slice(0, firstStill).some(shown => (shown.over ?? 0) > 0)).toBe(true);
     expect(stateOf(app, "free")).toEqual({
       offset: FREE_MAX,
       max: FREE_MAX,
@@ -482,7 +482,7 @@ describe("E4: a fling reaches an end", () => {
     // start has the wrong sign.
     const app = await start("free");
     const states = flingInto(app, false);
-    const peak = Math.min(...states.map(shown => shown.over));
+    const peak = Math.min(...states.map(shown => shown.over ?? 0));
 
     expect(peak).toBeLessThan(0);
     expect(peak).toBeGreaterThanOrEqual(-OVERSHOOT);

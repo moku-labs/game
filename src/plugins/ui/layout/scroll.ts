@@ -905,7 +905,7 @@ function show(
     (shown.offset !== offset ||
       shown.max !== motion.max ||
       shown.moving !== moving ||
-      shown.over !== over);
+      (shown.over ?? 0) !== over);
 
   // The windowed range is cut from `Scroll`, in offsets of 0 and below.
   if (rangeMoved) {
