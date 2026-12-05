@@ -159,6 +159,34 @@ export function validatePurchasesTable(table: PurchasesTable): readonly string[]
 }
 
 /**
+ * Whether a row equals its twin in the other table: the same store id and kind, and the same
+ * deprecated store ids in any order.
+ *
+ * @param row - The row of one table.
+ * @param twin - The row of the same game id in the other table, or `undefined` when it has none.
+ * @returns True when the twin exists and equals the row.
+ * @example
+ * ```ts
+ * rowMatches({ store: "no_ads", kind: "once" }, { store: "no_ads", kind: "once" }); // true
+ * ```
+ */
+function rowMatches(
+  row: PurchasesTable[string],
+  twin: PurchasesTable[string] | undefined
+): boolean {
+  if (twin === undefined) return false;
+  if (twin.store !== row.store || twin.kind !== row.kind) return false;
+
+  const deprecated = row.deprecated ?? [];
+  const twinDeprecated = twin.deprecated ?? [];
+
+  return (
+    twinDeprecated.length === deprecated.length &&
+    deprecated.every(store => twinDeprecated.includes(store))
+  );
+}
+
+/**
  * Whether two valid tables describe the same products: the same game ids, each with the same store
  * id, kind and deprecated store ids (in any order).
  *
@@ -174,20 +202,9 @@ export function validatePurchasesTable(table: PurchasesTable): readonly string[]
 export function sameTable(table: PurchasesTable, other: PurchasesTable): boolean {
   const entries = Object.entries(table);
 
-  return (
-    entries.length === Object.keys(other).length &&
-    entries.every(([id, row]) => {
-      const twin = Object.hasOwn(other, id) ? other[id] : undefined;
-      const deprecated = row.deprecated ?? [];
-      const twinDeprecated = twin?.deprecated ?? [];
+  if (entries.length !== Object.keys(other).length) return false;
 
-      return (
-        twin !== undefined &&
-        twin.store === row.store &&
-        twin.kind === row.kind &&
-        twinDeprecated.length === deprecated.length &&
-        deprecated.every(store => twinDeprecated.includes(store))
-      );
-    })
+  return entries.every(([id, row]) =>
+    rowMatches(row, Object.hasOwn(other, id) ? other[id] : undefined)
   );
 }

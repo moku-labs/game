@@ -98,6 +98,7 @@ export function storePurchases(
   table: PurchasesTable,
   options: StorePurchasesOptions = {}
 ): PurchasesProvider | null {
+  // Refuse an invalid table or hold before touching the shell.
   const problems = validatePurchasesTable(table);
 
   if (problems.length > 0) throw invalidTable(problems);
@@ -110,24 +111,28 @@ export function storePurchases(
     );
   }
 
+  // Without a shell there is no provider.
   const shell = purchasesShell();
 
   // eslint-disable-next-line unicorn/no-null -- `null` is the contract: the game writes `storePurchases(table) ?? unavailableStore`.
   if (shell === undefined) return null;
 
+  // Reuse the page's provider for this shell, or refuse a different request.
   const made = providersOfPage();
   const before = made.get(shell.target);
 
   if (before !== undefined) {
-    if (sameTable(before.table, table) && (options.holdMs ?? before.holdMs) === before.holdMs) {
-      return before.provider;
-    }
+    const isSameRequest =
+      sameTable(before.table, table) && (options.holdMs ?? before.holdMs) === before.holdMs;
+
+    if (isSameRequest) return before.provider;
 
     throw new Error(
       "[game] purchases: storePurchases was called again with another table.\n  Make one provider and share it."
     );
   }
 
+  // Build the provider and start listening.
   const core = createCore(table, shell, {
     holdMs,
     now: options.now ?? Date.now,

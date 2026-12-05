@@ -202,7 +202,10 @@ export type PurchasesProvider = {
  * ```
  */
 export type StorePurchasesOptions = {
+  /** How long a journal record of a deferred purchase stays pending, in ms; 24 h by default. */
   holdMs?: number;
+  /** The clock of the hold, in ms; `Date.now` by default. */
   now?: () => number;
+  /** Where the provider tells what it skipped; a no-op by default. */
   warn?: (message: string, detail?: unknown) => void;
 };

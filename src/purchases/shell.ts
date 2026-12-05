@@ -88,23 +88,21 @@ function call(
  */
 export function purchasesShell(): PurchasesShell | undefined {
   const raw: unknown = Reflect.get(globalThis, "__MOKU_NATIVE__");
+
+  if (field(raw, "version") !== 1) return undefined;
+
   const purchases = field(raw, "purchases");
+
+  if (typeof purchases !== "object" || purchases === null) return undefined;
+
+  // Gather the four members; the shell counts only when it has them all.
   const products = call(purchases, "products");
   const buy = call(purchases, "buy");
   const records = call(purchases, "records");
   const finish = call(purchases, "finish");
 
-  if (
-    field(raw, "version") !== 1 ||
-    typeof purchases !== "object" ||
-    purchases === null ||
-    products === undefined ||
-    buy === undefined ||
-    records === undefined ||
-    finish === undefined
-  ) {
-    return undefined;
-  }
+  if (products === undefined || buy === undefined) return undefined;
+  if (records === undefined || finish === undefined) return undefined;
 
   return { target: purchases, products, buy, records, finish };
 }
@@ -151,16 +149,11 @@ function recordOf(entry: unknown): ShellRecord | undefined {
   const since = field(entry, "since");
   const source = field(entry, "source");
 
-  if (
-    typeof store !== "string" ||
-    (state !== "pending" && state !== "purchased") ||
-    (transactionId !== null && typeof transactionId !== "string") ||
-    typeof since !== "number" ||
-    !Number.isFinite(since) ||
-    (source !== "store" && source !== "journal")
-  ) {
-    return undefined;
-  }
+  if (typeof store !== "string") return undefined;
+  if (state !== "pending" && state !== "purchased") return undefined;
+  if (transactionId !== null && typeof transactionId !== "string") return undefined;
+  if (typeof since !== "number" || !Number.isFinite(since)) return undefined;
+  if (source !== "store" && source !== "journal") return undefined;
 
   return { store, state, transactionId, since, source };
 }
