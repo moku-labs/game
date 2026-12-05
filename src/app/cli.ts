@@ -1252,6 +1252,7 @@ function runBuildCommand(parsed: Parsed, deps: CliDeps): Promise<number> {
     root: parsed.root,
     out: path.resolve(deps.cwd, out),
     servePlugins: parsed.servePlugins,
+    ...(parsed.preload.length === 0 ? {} : { preload: parsed.preload }),
     ...(parsed.values["no-astc"] === true ? { noAstc: true as const } : {}),
     ...(astcTry === undefined ? {} : { astcTry }),
     ...(debug === undefined ? {} : { debug }),

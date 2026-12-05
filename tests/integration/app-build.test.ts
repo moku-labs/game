@@ -20,7 +20,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { copyMiniGame, REPO, removeCopies, runBin } from "./app-helpers";
+import { copyMiniGame, freshPipelines, REPO, removeCopies, runBin } from "./app-helpers";
 
 /** A string only the marked scenario holds: a build that ships scenarios carries it. */
 const SCENARIO_MARKER = "scenario-marker-7f3a2c";
@@ -121,6 +121,8 @@ function iconGame(prefix: string): string {
   const root = copyMiniGame(prefix);
 
   made.push(root);
+  // A fresh pipeline file: a build on a Mac would record a missing or stale one in WebKit (F258, R15).
+  freshPipelines(root);
   writeFileSync(
     path.join(root, "config.ts"),
     'export default { page: { title: "mini-game", icons: { favicon: "features/ui/assets/fx-spark.webp" }, boot: { image: "features/ui/assets/font-body.png" } } };\n'
@@ -261,6 +263,7 @@ describe("moku-game build", () => {
     const out = path.join(away, "web");
 
     made.push(root, away);
+    freshPipelines(root);
     writeFileSync(
       path.join(root, "config.ts"),
       'export default { page: { title: "mini-game" }, system: ["haptics"], save: "memory" };\n'
