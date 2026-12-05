@@ -1,0 +1,173 @@
+name: Night
+
+# The heavy checks of main, once a night, off the PR path (Anya, 2026-12-05: nothing heavy may slow
+# development). PR runs are unchanged; this file adds runs only.
+#   - demos, full tier (fast, visual on macOS, editor), from the shared moku-labs/ci demos.yml;
+#   - perf: heap bytes per call against the budgets, the same steps as `perf` in ci.yml.
+# A red night is a red run here, and the run's summary lists the jobs that failed.
+#
+# main has no pkg.pr.new preview (the preview job of package-ci runs on PRs only), so the demos take
+# the npm release cut from main's head: publish.yml tags every merge on a bump commit whose parent is
+# the merge. No release for the head (red or missing) makes the night red and says so.
+#
+# A scheduled night is skipped when the last green run of this workflow tested the same main sha.
+# Changes in moku-labs/demos alone do not wake it: the demos repo runs its own checks.
+# workflow_dispatch always runs.
+on:
+  schedule:
+    # 01:00 UTC = 02:00 in Berlin in winter, 03:00 in summer. GitHub may start a scheduled run late.
+    - cron: "0 1 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: night-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  # Decides whether the night runs, and which npm version is main's head.
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read # the last green run of this workflow
+    outputs:
+      run: ${{ steps.skip.outputs.run }}
+    steps:
+      - id: skip
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != schedule ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          last="$(gh api "repos/$REPO/actions/workflows/night.yml/runs?branch=main&status=success&per_page=1" \
+            --jq '.workflow_runs[0].head_sha // ""')"
+          if [ "$last" = "$SHA" ]; then
+            echo "main is still $SHA, green last night: skipped." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  engine:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.find.outputs.version }}
+    steps:
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          # The newest stable tags; the one whose bump commit sits on main's head is its release.
+          git ls-remote --tags --refs --sort=-v:refname "https://github.com/$REPO.git" 'v*' \
+            | awk '$2 !~ /-/ && n < 10 { print $1, $2; n++ }' > tags.txt
+          version=""
+          while read -r commit ref; do
+            parent="$(gh api "repos/$REPO/commits/$commit" --jq '.parents[0].sha')"
+            if [ "$parent" = "$SHA" ]; then
+              version="${ref#refs/tags/v}"
+              break
+            fi
+          done < tags.txt
+          if [ -z "$version" ]; then
+            echo "::error::No release tag for main's head $SHA among the 10 newest. Did publish.yml fail on it?"
+            echo "No npm release for main's head \`$SHA\`: the demos did not run." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          if ! npm view "@moku-labs/game@$version" version > /dev/null; then
+            echo "::error::v$version is tagged but not on npm. Did the publish job of publish.yml fail?"
+            echo "\`v$version\` is not on npm: the demos did not run." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "Engine under test: @moku-labs/game@$version (main $SHA)" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  demos:
+    needs: engine
+    uses: moku-labs/ci/.github/workflows/demos.yml@v1
+    with:
+      game: ${{ needs.engine.outputs.version }}
+      tier: full
+      bun_version: "1.4.3"
+
+  # The same steps as `perf` in ci.yml. They are repeated, not shared: a shared file would rename
+  # the required PR check "perf" to "perf / perf".
+  perf:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.3"
+      - run: bun install --frozen-lockfile
+      - run: bun run test:perf
+
+  # The night's verdict: red when a check failed, with the failed jobs listed in the summary.
+  report:
+    needs: [gate, engine, demos, perf]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read # the jobs of this run
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.run_id }}
+          ATTEMPT: ${{ github.run_attempt }}
+          SHA: ${{ github.sha }}
+          GATE: ${{ needs.gate.result }}
+          RUN_NIGHT: ${{ needs.gate.outputs.run }}
+          ENGINE: ${{ needs.engine.result }}
+          DEMOS: ${{ needs.demos.result }}
+          PERF: ${{ needs.perf.result }}
+        run: |
+          set -euo pipefail
+          if [ "$GATE" = success ] && [ "$RUN_NIGHT" = false ]; then
+            echo "Skipped: main unchanged since the last green night."
+            exit 0
+          fi
+          {
+            echo "## Night on main \`${SHA:0:8}\`"
+            echo
+            echo "| check | result |"
+            echo "|---|---|"
+            echo "| gate | $GATE |"
+            echo "| engine release | $ENGINE |"
+            echo "| demos full | $DEMOS |"
+            echo "| perf | $PERF |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$GATE" = success ] && [ "$ENGINE" = success ] && [ "$DEMOS" = success ] && [ "$PERF" = success ]; then
+            echo "Green." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          {
+            echo
+            echo "### Failed"
+            gh api --paginate "repos/$REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" \
+              --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out")
+                | select(.name != "demos / fast" and .name != "demos / full")
+                | "- [\(.name)](\(.html_url)): \(.conclusion)"'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::The night is red: see the run summary."
+          exit 1
