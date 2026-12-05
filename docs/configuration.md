@@ -79,7 +79,7 @@ Set with `defineGameApp({ pluginConfigs: { <plugin>: { ... } } })`, or `createAp
 | `effects` | `maxPasses` | `number` | `24` | Render passes per frame above which `effects:pass-budget` warns once per crossing |
 | `effects` | `phone` | `boolean \| "auto"` | `"auto"` | Whether the device is a phone. `"auto"`: a coarse pointer and a short side of at most 820 CSS px, read once at start |
 | `effects` | `blur` | `{ quality, phoneResolution }` | `{ quality: 2, phoneResolution: 0.5 }` | What a `Blur` with `quality: 0` and `resolution: 0` resolves to |
-| `platform` | `provider` | `PlatformProvider \| undefined` | `undefined` | The engine page passes the system shell's provider when `config.ts` names `system` plugins. Absent: the plugin is inert and `back()` answers `"none"` |
+| `platform` | `provider` | `PlatformProvider \| undefined` | `undefined` | The engine page passes the system shell's provider when `config.ts` names `system` plugins. Absent: nothing is subscribed, a `haptic` tick plays nothing and `back()` answers `"none"`; `languages()`, `open` and `copy` still work |
 | `platform` | `keepAwake` | `boolean` | `false` | Keep the screen on while the game runs; released while it is paused and on stop |
 | `platform` | `haptics` | `Haptics \| undefined` | `undefined` | The player's haptics switch, read on every tick; `false` plays no tick |
 | `platform` | `languages` | `readonly string[] \| undefined` | `undefined` | The tags `app.platform.languages()` answers instead of the phone's, for a test or a preview |
