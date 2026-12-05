@@ -193,8 +193,8 @@ export type PlatformApi = {
    * @example
    * ```ts
    * // The Privacy button of a Settings screen.
-   * app.platform.open("https://kitto.studio/en/privacy/"); // the system browser opens the page
-   * app.platform.open("tel:+100"); // nothing opens; warns "platform: open refuses the url" { scheme: "tel:" }
+   * ctx.require(platformPlugin).open("https://kitto.studio/en/privacy/"); // the system browser opens the page
+   * ctx.require(platformPlugin).open("tel:+100"); // nothing opens; warns "platform: open refuses the url" { scheme: "tel:" }
    * ```
    */
   open(url: string): void;
@@ -211,7 +211,7 @@ export type PlatformApi = {
    * @example
    * ```ts
    * // The Copy ID button of a Settings screen.
-   * await app.platform.copy("7f3kQ2xLm9PbR4tVw8Yz1A"); // true: the player id is on the clipboard
+   * await ctx.require(platformPlugin).copy("7f3kQ2xLm9PbR4tVw8Yz1A"); // true: the player id is on the clipboard
    * ```
    */
   copy(text: string): Promise<boolean>;

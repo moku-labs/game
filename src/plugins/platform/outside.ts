@@ -5,7 +5,6 @@
  * neither logs the URL or the text: a letter's body and a copied id can carry the player id.
  */
 import type { Log } from "@moku-labs/common/browser";
-import { safely } from "./provider";
 import type { KernelSlice, PlatformProvider } from "./types";
 
 /** The scheme the log names for a string that is no URL. */
@@ -32,21 +31,21 @@ function opens(scheme: string): boolean {
 }
 
 /**
- * The scheme of a URL as the browser parses it, so `" javascript:x"` and `"java\nscript:x"` both
- * read `javascript:`.
+ * Parses a URL as the browser does, so `" javascript:x"` and `"java\nscript:x"` both read
+ * `javascript:`. The check and the opener read this one parse.
  *
  * @param url - The URL a game asked to open.
- * @returns The scheme with its colon, or `"unknown"` when the string is no URL.
+ * @returns The parsed URL, or `undefined` when the string is no URL.
  * @example
  * ```ts
- * schemeOf("tel:+100"); // "tel:"
+ * parseUrl("tel:+100")?.protocol; // "tel:"
  * ```
  */
-function schemeOf(url: string): string {
+function parseUrl(url: string): URL | undefined {
   try {
-    return new URL(url).protocol;
+    return new URL(url);
   } catch {
-    return UNKNOWN_SCHEME;
+    return undefined;
   }
 }
 
@@ -82,23 +81,30 @@ function openInPage(log: Log.LogApi, url: string, scheme: string): void {
  * @param url - The URL a game asked to open.
  */
 export function openUrl(ctx: KernelSlice, url: string): void {
-  const scheme = schemeOf(url);
+  const parsed = parseUrl(url);
+  const scheme = parsed?.protocol ?? UNKNOWN_SCHEME;
 
-  if (!opens(scheme)) {
+  if (parsed === undefined || !opens(scheme)) {
     ctx.log.warn("platform: open refuses the url", { scheme });
 
     return;
   }
 
+  const href = parsed.href;
   const provider = ctx.config.provider;
 
   if (provider?.open === undefined) {
-    openInPage(ctx.log, url, scheme);
+    openInPage(ctx.log, href, scheme);
 
     return;
   }
 
-  safely(ctx.log, "open", () => provider.open?.(url));
+  try {
+    provider.open(href);
+  } catch {
+    // The error of the provider may quote the URL, so only the scheme is logged.
+    ctx.log.error("platform: the provider failed", { method: "open", scheme });
+  }
 }
 
 /**

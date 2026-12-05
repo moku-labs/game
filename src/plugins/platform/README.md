@@ -73,7 +73,7 @@ ctx.require(flowPlugin).fx.handle("exit", () => ctx.require(platformPlugin).exit
 
 | Where | `open(url)` | `copy(text)` |
 |---|---|---|
-| Provider with the method (the native shell) | `provider.open(url)`; a throw is logged like every provider call | `await provider.copy(text)`, `true` only when it answers `true`; a throw or a rejection logs `platform: the provider failed` `{ method: "copy" }` and answers `false` |
+| Provider with the method (the native shell) | `provider.open(href)`, the URL as parsed; a throw logs `platform: the provider failed` `{ method: "open", scheme }`, never the error, which may quote the URL | `await provider.copy(text)`, `true` only when it answers `true`; a throw or a rejection logs `platform: the provider failed` `{ method: "copy" }` and answers `false` |
 | The page | `https:` in a new tab, `window.open(url, "_blank", "noopener,noreferrer")`; `mailto:` in the same window, `window.open(url, "_self")`, which hands the letter to the mail app and leaves the page in place. A throw logs `platform: open failed` `{ scheme }` | `navigator.clipboard.writeText(text)`: `true` once written; a refusal (`NotAllowedError`: no tap activation, denied) warns `platform: copy was refused` `{ name }` and answers `false` |
 | Headless, no provider method | `platform: nothing opens urls here` (info) | `false` |
 

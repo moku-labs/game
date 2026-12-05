@@ -124,19 +124,19 @@ describe("open — through the provider", () => {
     expect(mock.log.warn).not.toHaveBeenCalled();
   });
 
-  it("logs a provider open that throws and never throws itself", () => {
+  it("logs a provider open that throws with the scheme only, and never throws itself", () => {
     const mock = createMockPlatform();
 
     mock.fake.provider.open.mockImplementation(() => {
-      throw new Error("no permission");
+      throw new Error(`x ${LETTER}`);
     });
 
-    expect(() => mock.api.open(PRIVACY)).not.toThrow();
-    expect(mock.log.error).toHaveBeenCalledWith(
-      "platform: the provider failed",
-      { method: "open" },
-      expect.any(Error)
-    );
+    expect(() => mock.api.open(LETTER)).not.toThrow();
+    expect(mock.log.error).toHaveBeenCalledExactlyOnceWith("platform: the provider failed", {
+      method: "open",
+      scheme: "mailto:"
+    });
+    expect(logged(mock)).not.toContain(PLAYER_ID);
   });
 });
 
@@ -157,6 +157,22 @@ describe("open — through the page", () => {
     mock.api.open(LETTER);
 
     expect(open).toHaveBeenCalledExactlyOnceWith(LETTER, "_self");
+  });
+
+  it("lets an upper-case scheme through and forwards the parsed href", () => {
+    const mock = createMockPlatform({ provider: false });
+    const open = stubOpen();
+
+    mock.api.open("HTTPS://kitto.studio/");
+    mock.api.open("MAILTO:support@kitto.studio");
+
+    expect(open).toHaveBeenNthCalledWith(
+      1,
+      "https://kitto.studio/",
+      "_blank",
+      "noopener,noreferrer"
+    );
+    expect(open).toHaveBeenNthCalledWith(2, "mailto:support@kitto.studio", "_self");
   });
 
   it("opens through the page when the provider has no open", () => {

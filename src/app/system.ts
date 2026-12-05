@@ -306,9 +306,9 @@ async function loadSystem(names: readonly ShellName[], modules: SystemModules): 
 
 /**
  * Creates the `@moku-labs/system` app of the named plugins, in the fixed order `lifecycle`,
- * `back`, `haptics`, `keepAwake`, `clipboard`, `opener`, `store`, each name once. The store is named after `namespace`.
- * Each plugin is loaded by its loader in `modules`, and only the named ones are called, so a page
- * loads only the plugins its game names. The app is not started.
+ * `back`, `haptics`, `keepAwake`, `clipboard`, `opener`, `store`, each name once. The store is
+ * named after `namespace`. Each plugin is loaded by its loader in `modules`, and only the named
+ * ones are called, so a page loads only the plugins its game names. The app is not started.
  *
  * @param names - The system plugins the game names, in any order.
  * @param namespace - The store name: the native identifier, or `"moku-game"`.
