@@ -4,7 +4,7 @@
  * own dev page into `.moku/pipelines/`, runs the bin again under that page's bunfig as `visual` does, and the child
  * serves the page on a free port and opens it with `?record-pipelines` in a small WebKit host: Swift source kept here,
  * compiled with `xcrun swiftc` into `~/Library/Caches/moku-game/` on first use. The host polls the door command
- * `game.pipelinesTake` every 250 ms and writes its answer once the run is complete; after 150 s it gives up with
+ * `game.pipelinesTake` every 250 ms and writes its answer once the run is complete; after 240 s it gives up with
  * exit 3. The child checks the file with `parsePipelineFile` and writes it. Node and Bun only: the bin bundles it.
  */
 import { createHash } from "node:crypto";
@@ -35,7 +35,10 @@ type Taken = { file: unknown; tap: boolean };
 const PIPELINES_PAGE = ".moku/pipelines";
 
 /** The longest the host waits for a complete recording, s. */
-export const HOST_LIMIT_S = 150;
+export const HOST_LIMIT_S = 240;
+
+/** How much longer than the host the child waits before it stops the host itself, s. */
+const CHILD_MARGIN_S = 10;
 
 /** The exit code of the host, and of the command, when no complete recording came in time. */
 export const HOST_TIMEOUT = 3;
@@ -46,7 +49,8 @@ const NO_PHONE = "moku-game-pipelines";
 /**
  * The WebKit host: a borderless 430×932 window with a WKWebView on a non-persistent store, media muted until a gesture
  * that never comes. It loads the URL, takes `game.pipelinesTake` through the page's doors every 250 ms, writes the
- * answer to the out file on `"ready"` and exits 0; exit 3 after the given seconds, exit 2 for a bad call.
+ * answer to the out file on `"ready"` and exits 0; exit 3 after the given seconds, exit 2 for a bad call. It exits 0
+ * within a second of losing its parent, so a killed run leaves no WebKit behind.
  */
 export const PIPELINES_HOST = `// The WebKit host of \`moku-game pipelines\` (F258): loads the recording page in a WKWebView and takes
 // the GPU programs it recorded. Arguments: <url> <out file> <seconds>.
@@ -96,10 +100,11 @@ window.contentView!.addSubview(view)
 window.orderBack(nil)
 view.load(URLRequest(url: url))
 
-// The take through the doors of the page: the JSON of the answer once it is ready, else "".
+// The take through the doors of the page: the JSON of the answer once it is ready, "no-doors" before the page set its
+// doors, else "".
 let take = """
   const doors = globalThis.doors;
-  if (doors === undefined || doors.run === undefined || globalThis.game === undefined) return "";
+  if (doors === undefined || doors.run === undefined || globalThis.game === undefined) return "no-doors";
   const taken = (await doors.run(globalThis.game, doors.commands.pipelinesTake)).value;
   return taken.state === "ready" ? JSON.stringify(taken) : "";
   """
@@ -109,15 +114,18 @@ func poll() {
   view.callAsyncJavaScript(take, arguments: [:], in: nil, in: .page) { result in
     switch result {
     case .success(let value):
-      if let text = value as? String, !text.isEmpty {
+      if let text = value as? String, text == "no-doors" {
+        last = "the page set no doors"
+      } else if let text = value as? String, !text.isEmpty {
         do {
           try text.write(to: out, atomically: true, encoding: .utf8)
           exit(0)
         } catch {
           fail("cannot write \\(out.path): \\(error.localizedDescription)", 2)
         }
+      } else {
+        last = "the page is recording"
       }
-      last = "the page is recording"
     case .failure(let error):
       last = error.localizedDescription
     }
@@ -125,7 +133,16 @@ func poll() {
   }
 }
 
+// A host whose parent is gone (killed, even by SIGKILL) has no one to read the file: it leaves within a second.
+let parent = getppid()
+func watchParent() {
+  let now = getppid()
+  if now != parent || now == 1 { exit(0) }
+  DispatchQueue.main.asyncAfter(deadline: .now() + 1) { watchParent() }
+}
+
 DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { poll() }
+DispatchQueue.main.asyncAfter(deadline: .now() + 1) { watchParent() }
 DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { fail("no recording in \\(Int(seconds)) s: \\(last)", 3) }
 app.run()
 `;
@@ -267,7 +284,8 @@ function writeTaken(command: PipelinesCommand, taken: Taken, deps: CliDeps): num
 
 /**
  * The child of the run, under the page's bunfig: serves the page on a free port, runs the host on it and writes the
- * file. The server stops when the run ends or the parent of the run is gone.
+ * file. The server and the host stop when the run ends, on SIGINT, SIGTERM or SIGHUP, when the parent of the run is
+ * gone, or 10 s after the host's own limit; `taken.json` is removed at the end.
  *
  * @param command - The run.
  * @param deps - The process seams.
@@ -288,7 +306,26 @@ async function record(command: PipelinesCommand, deps: CliDeps): Promise<number>
     },
     loaded.default
   );
-  const unwatch = watchParent(() => server.stop(true));
+  // The host goes when this run goes: a stop signal, a parent that died, or a host past its own limit.
+  const stop = new AbortController();
+  const end = (): void => stop.abort();
+  const removers = (["SIGINT", "SIGTERM", "SIGHUP"] as const).map(signal =>
+    deps.onSignal(signal, end)
+  );
+  const unwatch = watchParent(() => {
+    end();
+    server.stop(true).catch(() => {
+      // A server that cannot stop dies with this run.
+    });
+  });
+  let overdue = false;
+  const late = setTimeout(
+    () => {
+      overdue = true;
+      end();
+    },
+    (HOST_LIMIT_S + CHILD_MARGIN_S) * 1000
+  );
   const out = path.join(path.dirname(page.html), "taken.json");
 
   try {
@@ -296,7 +333,18 @@ async function record(command: PipelinesCommand, deps: CliDeps): Promise<number>
     deps.ui.info(`${path.basename(command.root)}: recording the GPU programs in WebKit…`);
 
     const url = new URL("/?record-pipelines", server.url).href;
-    const ran = await deps.capture([host, url, out, String(HOST_LIMIT_S)], {});
+    const ran = await deps.capture([host, url, out, String(HOST_LIMIT_S)], { signal: stop.signal });
+
+    if (stop.signal.aborted) {
+      deps.ui.error(
+        overdue
+          ? `[game] pipelines: the WebKit host ran past ${HOST_LIMIT_S + CHILD_MARGIN_S} s and was stopped.`
+          : "[game] pipelines: stopped before the host answered; the host was stopped too."
+      );
+
+      return overdue ? HOST_TIMEOUT : 1;
+    }
+
     const taken = ran.exitCode === 0 ? takenAt(out) : undefined;
 
     if (ran.exitCode === HOST_TIMEOUT) {
@@ -317,7 +365,11 @@ async function record(command: PipelinesCommand, deps: CliDeps): Promise<number>
 
     return writeTaken(command, taken, deps);
   } finally {
+    end();
+    clearTimeout(late);
+    for (const remove of removers) remove();
     unwatch();
+    rmSync(out, { force: true });
     await server.stop(true);
   }
 }
@@ -328,7 +380,7 @@ async function record(command: PipelinesCommand, deps: CliDeps): Promise<number>
  *
  * @param command - The run.
  * @param deps - The process seams.
- * @returns `0` with the file written, `3` when no complete recording came in 150 s, `1` on another OS, without a
+ * @returns `0` with the file written, `3` when no complete recording came in 240 s, `1` on another OS, without a
  *   WebGPU device or for a failed host; the exit code of the child in the parent.
  * @throws {Error} The errors of `moku-game dev` before its server starts, and a host that does not compile.
  */
