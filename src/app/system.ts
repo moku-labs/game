@@ -9,10 +9,12 @@
 import type { AnyPluginInstance } from "@moku-labs/core";
 import type {
   Back,
+  Clipboard,
   createApp as createSystem,
   Haptics,
   KeepAwake,
   Lifecycle,
+  Opener,
   Store,
   SystemErr,
   SystemResult
@@ -26,9 +28,9 @@ import type { SystemModules, SystemName, SystemShellFactory } from "./types";
 export type { SystemModules } from "./types";
 
 /**
- * What the bridge reads of the system app: the four capabilities, each one there only when the
- * game names its plugin. A system app of `lifecyclePlugin`, `backPlugin`, `hapticsPlugin` and
- * `keepAwakePlugin` has all of them.
+ * What the bridge reads of the system app: the six capabilities, each one there only when the
+ * game names its plugin. A system app of `lifecyclePlugin`, `backPlugin`, `hapticsPlugin`,
+ * `keepAwakePlugin`, `clipboardPlugin` and `openerPlugin` has all of them.
  *
  * @example
  * ```ts
@@ -45,6 +47,10 @@ export type SystemSlice = {
   readonly haptics?: Haptics.HapticsApi;
   /** The screen wake lock, from `@moku-labs/system/keep-awake`. */
   readonly keepAwake?: KeepAwake.KeepAwakeApi;
+  /** Clipboard text, from `@moku-labs/system/clipboard`: `app.platform.copy` in the shell. */
+  readonly clipboard?: Clipboard.ClipboardApi;
+  /** The system browser and mail app, from `@moku-labs/system/opener`: `app.platform.open` in the shell. */
+  readonly opener?: Opener.OpenerApi;
 };
 
 /**
@@ -115,7 +121,15 @@ type Loaded = {
 };
 
 /** The system plugins in the order the shell composes them, whatever the order of `config.ts`. */
-const systemOrder: readonly ShellName[] = ["lifecycle", "back", "haptics", "keepAwake", "store"];
+const systemOrder: readonly ShellName[] = [
+  "lifecycle",
+  "back",
+  "haptics",
+  "keepAwake",
+  "clipboard",
+  "opener",
+  "store"
+];
 
 /** The store namespace of a game with no native identifier. */
 const defaultNamespace = "moku-game";
@@ -191,6 +205,8 @@ function subscribe<Capability>(
  * Builds the engine's provider over the system app. On iOS `exit` answers `unsupported`, so Leave
  * lands back on Home there, as on the web page. A capability the slice lacks is inert, as the
  * platform plugin is without a provider: its subscriptions remove nothing and its calls do nothing.
+ * `open` and `copy` are different: without `opener` or `clipboard` the provider has no such
+ * method, so the platform plugin opens and copies through the page instead.
  *
  * @param system - The system app, with the capabilities the game names.
  * @returns The provider to pass as the `platform` seam of `game.screen()`.
@@ -200,16 +216,25 @@ function subscribe<Capability>(
  * const system = createSystem({ plugins: [lifecyclePlugin, backPlugin, hapticsPlugin, keepAwakePlugin] });
  * fromSystem(system).haptic("success"); // the shell plays system.haptics.notify("success")
  * fromSystem({}).exit(); // does nothing: the game named no back capability
+ * fromSystem({}).copy; // undefined: app.platform.copy writes through navigator.clipboard
  * ```
  */
 export function fromSystem(system: SystemSlice): PlatformProvider {
+  const { clipboard, opener } = system;
+
   return {
     onPause: fn => subscribe(system.lifecycle, lifecycle => lifecycle.onPause(fn)),
     onResume: fn => subscribe(system.lifecycle, lifecycle => lifecycle.onResume(fn)),
     onBack: fn => subscribe(system.back, back => back.onPress(fn)),
     haptic: kind => send(system.haptics, haptics => play(haptics, kind)),
     keepAwake: on => send(system.keepAwake, keepAwake => keepAwake.set(on)),
-    exit: () => send(system.back, back => back.exit())
+    exit: () => send(system.back, back => back.exit()),
+    ...(opener === undefined
+      ? {}
+      : { open: (url: string) => send(opener, shell => shell.open(url)) }),
+    ...(clipboard === undefined
+      ? {}
+      : { copy: (text: string) => clipboard.writeText(text).then(result => result.ok) })
   };
 }
 
@@ -239,7 +264,9 @@ const capabilityPlugins: Readonly<
   lifecycle: modules => modules.lifecycle?.().then(module => module.lifecyclePlugin),
   back: modules => modules.back?.().then(module => module.backPlugin),
   haptics: modules => modules.haptics?.().then(module => module.hapticsPlugin),
-  keepAwake: modules => modules.keepAwake?.().then(module => module.keepAwakePlugin)
+  keepAwake: modules => modules.keepAwake?.().then(module => module.keepAwakePlugin),
+  clipboard: modules => modules.clipboard?.().then(module => module.clipboardPlugin),
+  opener: modules => modules.opener?.().then(module => module.openerPlugin)
 };
 
 /**
@@ -271,7 +298,7 @@ async function loadSystem(names: readonly ShellName[], modules: SystemModules): 
     };
   } catch (error) {
     throw new Error(
-      "[game] config.system needs @moku-labs/system.\n  Install it: bun add @moku-labs/system@^0.3.1.",
+      "[game] config.system needs @moku-labs/system.\n  Install it: bun add @moku-labs/system@^0.3.9.",
       { cause: error }
     );
   }
@@ -279,9 +306,9 @@ async function loadSystem(names: readonly ShellName[], modules: SystemModules): 
 
 /**
  * Creates the `@moku-labs/system` app of the named plugins, in the fixed order `lifecycle`,
- * `back`, `haptics`, `keepAwake`, `store`, each name once. The store is named after `namespace`.
- * Each plugin is loaded by its loader in `modules`, and only the named ones are called, so a page
- * loads only the plugins its game names. The app is not started.
+ * `back`, `haptics`, `keepAwake`, `clipboard`, `opener`, `store`, each name once. The store is
+ * named after `namespace`. Each plugin is loaded by its loader in `modules`, and only the named
+ * ones are called, so a page loads only the plugins its game names. The app is not started.
  *
  * @param names - The system plugins the game names, in any order.
  * @param namespace - The store name: the native identifier, or `"moku-game"`.

@@ -147,8 +147,14 @@ describe("resolveConfig", () => {
 
     expect(() => resolveConfig(config)).toThrow(
       new Error(
-        '[game] config.system names "tray", which the game shell does not wire.\n  Use lifecycle, back, haptics, keepAwake, store or purchases.'
+        '[game] config.system names "tray", which the game shell does not wire.\n  Use lifecycle, back, haptics, keepAwake, store, clipboard, opener or purchases.'
       )
+    );
+  });
+
+  it("accepts clipboard and opener in config.system (bug: open and copy unreachable in the shell)", () => {
+    expect(resolveConfig({ page: { title: "T" }, system: ["clipboard", "opener"] }).system).toEqual(
+      ["clipboard", "opener"]
     );
   });
 

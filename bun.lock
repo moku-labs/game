@@ -17,8 +17,8 @@
         "@moku-labs/ci": "1.5.10",
         "@moku-labs/common": "0.3.12",
         "@moku-labs/core": "1.7.6",
-        "@moku-labs/native": "0.3.20",
-        "@moku-labs/system": "0.3.8",
+        "@moku-labs/native": "0.3.23",
+        "@moku-labs/system": "0.3.9",
         "@types/bun": "1.4.2",
         "@vitest/coverage-istanbul": "4.0.18",
         "eslint": "9.39.3",
@@ -42,8 +42,8 @@
       "peerDependencies": {
         "@moku-labs/common": "^0.3.12",
         "@moku-labs/core": "^1.7.1",
-        "@moku-labs/native": "^0.3.20",
-        "@moku-labs/system": "^0.3.1",
+        "@moku-labs/native": "^0.3.23",
+        "@moku-labs/system": "^0.3.9",
         "pixi.js": "^8.22.0",
         "playwright-core": ">=1.50.0",
         "sharp": "^0.34.0",
@@ -279,9 +279,9 @@
 
     "@moku-labs/core": ["@moku-labs/core@1.7.6", "", {}, "sha512-CdCxX/9zwJ9Czv45I/CmDuV8sV1r9uiOSfUzckD3MZC8eumO1QcT4PY4yiSXd0zspsTgdsntFxfDHkUUYVp5Iw=="],
 
-    "@moku-labs/native": ["@moku-labs/native@0.3.20", "", { "dependencies": { "@tauri-apps/cli": "~2.12" }, "peerDependencies": { "@moku-labs/common": "^0.3.4", "@moku-labs/core": "^1.7.1" } }, "sha512-naLripOK4w2SKIycD6lMq74Yy8cMn/R+A5bGURLfwPpQNaEtjuXIGeMJlLU0cSJN2kf4b3EfVEB/G5rlY/7OWQ=="],
+    "@moku-labs/native": ["@moku-labs/native@0.3.23", "", { "dependencies": { "@tauri-apps/cli": "~2.12" }, "peerDependencies": { "@moku-labs/common": "^0.3.4", "@moku-labs/core": "^1.7.1" } }, "sha512-VVQyWb0ibky4IUggX0pqpEiEyo6m06jQQA2R8W5NXx/785omd+4XkNnd1XjqzaoBL1o64+z7qd92CGC++LnO+Q=="],
 
-    "@moku-labs/system": ["@moku-labs/system@0.3.8", "", { "dependencies": { "idb-keyval": "6.3.0" }, "peerDependencies": { "@moku-labs/common": "^0.3.4", "@moku-labs/core": "^1.7.1", "@tauri-apps/api": "^2.12.0", "@tauri-apps/plugin-clipboard-manager": "^2.3.0", "@tauri-apps/plugin-deep-link": "^2.4.0", "@tauri-apps/plugin-haptics": "^2.4.0", "@tauri-apps/plugin-notification": "^2.3.0", "@tauri-apps/plugin-store": "^2.4.0" }, "optionalPeers": ["@tauri-apps/api", "@tauri-apps/plugin-clipboard-manager", "@tauri-apps/plugin-deep-link", "@tauri-apps/plugin-haptics", "@tauri-apps/plugin-notification", "@tauri-apps/plugin-store"] }, "sha512-G1fhV0iyf3qXM59zg6aNEGr0GXLOUeatKnX87DmoYuo83ClCnnJsKqZ9WmM0YWQy0eoIfQcd1B5fwquB3wYEHA=="],
+    "@moku-labs/system": ["@moku-labs/system@0.3.9", "", { "dependencies": { "idb-keyval": "6.3.0" }, "peerDependencies": { "@moku-labs/common": "^0.3.4", "@moku-labs/core": "^1.7.1", "@tauri-apps/api": "^2.12.0", "@tauri-apps/plugin-clipboard-manager": "^2.3.0", "@tauri-apps/plugin-deep-link": "^2.4.0", "@tauri-apps/plugin-haptics": "^2.4.0", "@tauri-apps/plugin-notification": "^2.3.0", "@tauri-apps/plugin-opener": "^2.0.0", "@tauri-apps/plugin-store": "^2.4.0" }, "optionalPeers": ["@tauri-apps/api", "@tauri-apps/plugin-clipboard-manager", "@tauri-apps/plugin-deep-link", "@tauri-apps/plugin-haptics", "@tauri-apps/plugin-notification", "@tauri-apps/plugin-opener", "@tauri-apps/plugin-store"] }, "sha512-wkYyCiMo5+OiFqbKTrGlRmHGjrKTu/Qc97MbO1ObOxp6z+ox3cTgdhk2H7YtB095H+uXIQ4ABYHyiCZTx8ZChw=="],
 
     "@napi-rs/lzma-linux-x64-gnu": ["@napi-rs/lzma-linux-x64-gnu@1.5.1", "", { "os": "linux", "cpu": "x64" }, "sha512-oTXEIha4SsuXdTA4Iyskj0kpdx2yVXdhd75c2v3xGrHFfVMsbhTPZU/nMPL4sWKo4pBHm3aucLaqGlF696dTyQ=="],
 

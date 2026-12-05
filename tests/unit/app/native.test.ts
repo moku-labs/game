@@ -351,6 +351,16 @@ describe("nativeConfigOf", () => {
     ]);
   });
 
+  it("clipboard reaches native as its clipboard-manager row, opener as opener (bug: native refuses an unknown row, copy dead on the phone)", () => {
+    const settings = settingsOf({ system: ["clipboard", "back", "opener"] });
+
+    expect(nativeConfigOf(settings, where, "ios").system).toEqual([
+      { name: "clipboard-manager" },
+      { name: "back" },
+      { name: "opener" }
+    ]);
+  });
+
   it("targets come from config.ts, else the verb's target", () => {
     const named = settingsOf({
       native: { name: "T", identifier: "com.acme.t", targets: ["ios", "macos"] }

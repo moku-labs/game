@@ -64,7 +64,16 @@ function saveKinds(): ReadonlySet<string> {
  * ```
  */
 function systemNames(): ReadonlySet<string> {
-  return new Set<SystemName>(["lifecycle", "back", "haptics", "keepAwake", "store", "purchases"]);
+  return new Set<SystemName>([
+    "lifecycle",
+    "back",
+    "haptics",
+    "keepAwake",
+    "store",
+    "clipboard",
+    "opener",
+    "purchases"
+  ]);
 }
 
 /**
@@ -433,7 +442,7 @@ function checkConfig(config: GameConfig): void {
 
   if (unwired !== undefined) {
     throw new Error(
-      `[game] config.system names "${unwired}", which the game shell does not wire.\n  Use lifecycle, back, haptics, keepAwake, store or purchases.`
+      `[game] config.system names "${unwired}", which the game shell does not wire.\n  Use lifecycle, back, haptics, keepAwake, store, clipboard, opener or purchases.`
     );
   }
 
