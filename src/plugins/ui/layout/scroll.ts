@@ -506,8 +506,10 @@ function slotBefore(state: LayoutState, back: number): number {
 
 /**
  * Where the finger stands for a scroll pulled past an end, as an offset that may run past the
- * range: the offset plus the distance the rubber band of `over` takes, so a press that catches a
- * spring keeps the content under the finger. The offset itself when nothing is pulled.
+ * range: from where the content is drawn, `offset + over`, the part past an end taken back through
+ * the rubber band, so a press that catches a spring keeps the content under the finger. A spring a
+ * new range left inside it (the content grew under it) is caught where it is drawn. The offset
+ * itself when nothing is pulled.
  *
  * @param motion - The motion of the scroll.
  * @param window - Its soft window, 0 when its ends are hard.
@@ -516,7 +518,11 @@ function slotBefore(state: LayoutState, back: number): number {
 function caughtAt(motion: ScrollMotion, window: number): number {
   if (motion.over === 0 || window === 0) return motion.offset;
 
-  return motion.offset + Math.sign(motion.over) * unrubber(Math.abs(motion.over), window);
+  const seen = motion.offset + motion.over;
+
+  if (seen > motion.max) return motion.max + unrubber(seen - motion.max, window);
+
+  return seen < 0 ? -unrubber(-seen, window) : seen;
 }
 
 /**

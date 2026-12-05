@@ -311,6 +311,30 @@ describe("E2: a finger catches a spring", () => {
 
     expect(poseOf(app, "glider")?.x).toBe(caught);
   });
+
+  it("E2b: catches a spring the content grew under where it is drawn", async () => {
+    // Bug caught: the catch takes the offset as the end it was pulled past, but a new range left
+    // the offset inside it, so the press jumps the content by the band's inverse of the pull.
+    const app = await start("glide");
+
+    springGlide(app);
+    tell(app, { at: 318, track: TRACK + 300 });
+
+    expect(overOf(app, "glider")).toBeGreaterThan(0);
+
+    const before = poseOf(app, "glider")?.x ?? 0;
+
+    press(app, "glider", 500, 900);
+
+    const caught = poseOf(app, "glider")?.x ?? 0;
+
+    expect(Math.abs(caught - before)).toBeLessThanOrEqual(1);
+    expect(stateOf(app, "glider")).toMatchObject({ max: GLIDE_MAX + 300, moving: true, over: 0 });
+
+    frames(app, 5);
+
+    expect(poseOf(app, "glider")?.x).toBe(caught);
+  });
 });
 
 describe("E3: release past an end", () => {
