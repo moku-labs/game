@@ -10,6 +10,7 @@ import type { Answer } from "../../../flow/gate/types";
 import type { Descriptor, Api as FlowApi, FxHandler, Hint } from "../../../flow/types";
 import type { InputApi } from "../../../input/types";
 import type { Api as LifecycleApi, PauseReason } from "../../../lifecycle/types";
+import type { Json, Api as ModelApi } from "../../../model/types";
 import { createPlatformApi } from "../../api";
 import { createHandlers } from "../../handlers";
 import { startPlatform, stopPlatform } from "../../lifecycle";
@@ -39,6 +40,8 @@ export type MockPlatform = {
   lifecycle: { paused: boolean; pushed: PauseReason[]; popped: PauseReason[] };
   /** The fx handlers registered, and the kinds removed. */
   flow: { registered: Registered[]; removed: string[] };
+  /** The committed player the fake model store answers; a test sets it as a commit would. */
+  model: { player: Json };
   hooks: ReturnType<typeof createHandlers>;
   start(): void;
   stop(): void;
@@ -76,6 +79,7 @@ export function createMockPlatform(
   const config: Config = {
     provider: options.provider === false ? undefined : fake.provider,
     keepAwake: false,
+    haptics: undefined,
     ...options.config
   };
   const state = createPlatformState();
@@ -88,8 +92,19 @@ export function createMockPlatform(
     popped: [] as PauseReason[]
   };
   const flow = { registered: [] as Registered[], removed: [] as string[] };
+  const model: { player: Json } = { player: {} };
+  let snap = { player: model.player, session: {} };
 
   const apis: Record<string, unknown> = {
+    model: {
+      store: {
+        snapshot: () => {
+          if (snap.player !== model.player) snap = { player: model.player, session: {} };
+
+          return snap;
+        }
+      }
+    } as unknown as ModelApi,
     input: {
       pressKey: (key: string): boolean => {
         input.pressed.push(key);
@@ -151,6 +166,7 @@ export function createMockPlatform(
     gate,
     lifecycle,
     flow,
+    model,
     hooks: createHandlers(ctx),
     start: (): void => startPlatform(ctx),
     stop: (): void => stopPlatform(state),

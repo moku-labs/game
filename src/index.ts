@@ -92,6 +92,7 @@
  * | effects | blur | { quality: 2, phoneResolution: 0.5 }, what a Blur with quality 0 and resolution 0 resolves to; shallow merge: a game that sets `blur` gives both fields |
  * | platform | provider | undefined, inert: no subscription, no haptic handler, `back()` answers "none"; the engine page passes the system shell's provider |
  * | platform | keepAwake | false |
+ * | platform | haptics | undefined, every tick plays; a reader of the committed player, false plays no tick |
  *
  * Subpaths next to the root:
  *
@@ -155,6 +156,7 @@ import type {
   TextStylesOf
 } from "./plugins/flow/types";
 import { i18nFor } from "./plugins/i18n/tr";
+import { platformFor } from "./plugins/platform/bind";
 import { componentsFor } from "./plugins/renderer/components";
 import { scenesFor } from "./plugins/scenes/define";
 import { textFor } from "./plugins/text/components";
@@ -210,9 +212,9 @@ export const createPlugin = framework.createPlugin;
 /**
  * Binds the authoring helpers to the types of one game: "createApp for a game". Each plugin binds
  * its own helpers (`flowFor`, `projectionFor`, `systemsFor`, `componentsFor`, `bundlesFor`,
- * `scenesFor`, `i18nFor`, `audioFor`); this only spreads them, so the kit's type is inferred and
+ * `scenesFor`, `i18nFor`, `audioFor`, `platformFor`); this only spreads them, so the kit's type is inferred and
  * never written by hand. At run time these are the same functions and component objects the
- * plugins export. The kit's `system` and `volumes` read the game's player and session; `key` types
+ * plugins export. The kit's `system`, `volumes` and `haptics` read the game's player and session; `key` types
  * a string key written in code (a key that comes from data is checked with `app.i18n.isKey`).
  *
  * @returns The helpers typed with the game's `player`, `session`, `assets`, `bundles`, `strings`,
@@ -222,7 +224,7 @@ export const createPlugin = framework.createPlugin;
  * @example
  * ```ts
  * // kit.ts of a game: bound once, imported by every node, flow and view file.
- * export const { defineNode, defineFlow, defineFeature, projection, system, sprite, Sprite, defineBundles, load, defineScene, tr, key, volumes } =
+ * export const { defineNode, defineFlow, defineFeature, projection, system, sprite, Sprite, defineBundles, load, defineScene, tr, key, volumes, haptics } =
  *   defineGame<{ player: Player; session: Session; assets: AssetKey; bundles: BundleKey; strings: StringTable }>();
  * ```
  */
@@ -239,6 +241,7 @@ export function defineGame<Types extends GameTypes>() {
     ...textFor<TextStylesOf<Types>, Types["assets"], TextFormatsOf<Types>>(),
     ...uiFor<Types["assets"], TextStylesOf<Types>, Extract<keyof Types["strings"], string>>(),
     ...audioFor<Types["assets"], Types["player"]>(),
+    ...platformFor<Types["player"]>(),
     ...effectsFor<Types["assets"], EmitterIdOf<Types>>()
   };
 }

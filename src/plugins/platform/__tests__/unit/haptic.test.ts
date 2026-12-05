@@ -26,6 +26,116 @@ describe("kindOf", () => {
   });
 });
 
+/**
+ * A reader of `{ vibration }`, the shape a game's player holds.
+ *
+ * @param player - The committed player.
+ * @returns Whether vibration is on.
+ */
+function vibration(player: unknown): boolean {
+  return (player as { vibration: boolean }).vibration;
+}
+
+/**
+ * A started mock whose `haptics` reads `player.vibration`.
+ *
+ * @param player - The committed player.
+ * @param player.vibration - Whether vibration is on.
+ * @returns The started mock.
+ */
+function startedWith(player: { vibration: boolean }): MockPlatform {
+  const mock = createMockPlatform({ config: { haptics: vibration } });
+
+  mock.model.player = player;
+  mock.start();
+
+  return mock;
+}
+
+describe("the haptics switch", () => {
+  // Bug: the switch is ignored, or only checked at start, and a silenced player still feels ticks.
+  it("plays no tick and calls no provider when the reader answers false", () => {
+    const mock = startedWith({ vibration: false });
+
+    mock.fx(haptic("success"));
+
+    expect(mock.fake.provider.haptic).not.toHaveBeenCalled();
+  });
+
+  // Bug: any reader silences ticks, `true` included.
+  it("plays the tick when the reader answers true", () => {
+    const mock = startedWith({ vibration: true });
+
+    mock.fx(haptic("success"));
+
+    expect(mock.fake.provider.haptic).toHaveBeenCalledExactlyOnceWith("success");
+  });
+
+  // Bug: the answer is cached, so a commit that flips the switch waits for a restart.
+  it("follows the committed player between two ticks", () => {
+    const mock = startedWith({ vibration: true });
+
+    mock.fx(haptic("light"));
+    mock.model.player = { vibration: false };
+    mock.fx(haptic("medium"));
+    mock.model.player = { vibration: true };
+    mock.fx(haptic("heavy"));
+
+    expect(mock.fake.provider.haptic.mock.calls).toEqual([["light"], ["heavy"]]);
+  });
+
+  // Bug: a missing reader mutes the phone, or reads a player that is not there.
+  it("plays every tick without a reader", () => {
+    const mock = started();
+
+    mock.fx(haptic("selection"));
+
+    expect(mock.fake.provider.haptic).toHaveBeenCalledWith("selection");
+  });
+
+  // Bug: a broken save or a faulty reader mutes haptics, or throws into the frame, or floods the log.
+  it("plays the tick and warns once when the reader throws", () => {
+    const failure = new Error("no settings in this save");
+    const mock = createMockPlatform({
+      config: {
+        haptics: () => {
+          throw failure;
+        }
+      }
+    });
+
+    mock.start();
+    mock.fx(haptic("light"));
+    mock.fx(haptic("light"));
+
+    expect(mock.fake.provider.haptic).toHaveBeenCalledTimes(2);
+    expect(mock.log.warn).toHaveBeenCalledExactlyOnceWith("platform: the haptics function failed");
+  });
+
+  // Bug: only a strict `false` may silence; a reader that answers nothing must not mute the phone.
+  it("plays the tick when the reader answers something that is not a boolean", () => {
+    const mock = createMockPlatform({
+      config: { haptics: (() => undefined) as unknown as () => boolean }
+    });
+
+    mock.start();
+    mock.fx(haptic("warning"));
+
+    expect(mock.fake.provider.haptic).toHaveBeenCalledWith("warning");
+  });
+
+  // Bug: the switch reads the player for a kind that plays nothing anyway, or warns twice.
+  it("does not ask the reader for an unknown kind", () => {
+    const reader = vi.fn(() => true);
+    const mock = createMockPlatform({ config: { haptics: reader } });
+
+    mock.start();
+    mock.fx({ kind: "haptic", payload: { kind: "buzz" } });
+
+    expect(reader).not.toHaveBeenCalled();
+  });
+});
+
 describe("the haptic handler", () => {
   beforeEach(() => {
     vi.stubGlobal("__MOKU_GAME_DEV__", true);

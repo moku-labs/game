@@ -11,6 +11,7 @@ import {
   type
 } from "../../../../index";
 import { platformPlugin } from "../../index";
+import type { Haptics } from "../../types";
 import { createFakeProvider, type FakeProvider } from "../fake-provider";
 
 // ---------------------------------------------------------------------------
@@ -20,8 +21,11 @@ import { createFakeProvider, type FakeProvider } from "../fake-provider";
 // of six functions, so every press and every tick is read back from it.
 // ---------------------------------------------------------------------------
 
-const { defineNode, defineFlow, defineFeature } = defineGame<{
-  player: Record<string, never>;
+/** The player of the game: the vibration switch of its settings. */
+type Player = { settings: { vibration: boolean } };
+
+const { defineNode, defineFlow, defineFeature, haptics } = defineGame<{
+  player: Player;
   session: Record<string, never>;
   assets: string;
   strings: Record<string, never>;
@@ -39,7 +43,32 @@ const AskPopup = defineComponent("Ask", {
 
 const home = defineNode({
   rest: true,
-  outcomes: { ask: type(), play: type(), buzz: type(), back: type() }
+  outcomes: {
+    ask: type(),
+    play: type(),
+    buzz: type(),
+    back: type(),
+    vibrateOff: type(),
+    vibrateOn: type()
+  }
+});
+
+const switchOff = defineNode({
+  outcomes: { done: type() },
+  run: ({ player, out }) => {
+    player.settings.vibration = false;
+
+    return out.done();
+  }
+});
+
+const switchOn = defineNode({
+  outcomes: { done: type() },
+  run: ({ player, out }) => {
+    player.settings.vibration = true;
+
+    return out.done();
+  }
 });
 
 const asking = defineNode({
@@ -66,11 +95,20 @@ const buzzing = defineNode({
 });
 
 const main = defineFlow("main", {
-  nodes: { home, asking, board, leaving, buzzing },
+  nodes: { home, asking, board, leaving, buzzing, switchOff, switchOn },
   start: "home",
   outcomes: {},
   edges: {
-    home: { ask: "asking", play: "board", buzz: "buzzing", back: "leaving" },
+    home: {
+      ask: "asking",
+      play: "board",
+      buzz: "buzzing",
+      back: "leaving",
+      vibrateOff: "switchOff",
+      vibrateOn: "switchOn"
+    },
+    switchOff: { done: "home" },
+    switchOn: { done: "home" },
     asking: { stay: "home" },
     board: { home: "home" },
     leaving: { home: "home" },
@@ -89,14 +127,17 @@ async function tick(times = 60): Promise<void> {
  * Starts the minimal game with the fake provider, resting on Home.
  *
  * @param fake - The provider the platform plugin gets.
+ * @param options - Extra platform config.
+ * @param options.haptics - The player's haptics switch.
  * @returns The started app.
  */
-async function startGame(fake: FakeProvider) {
+async function startGame(fake: FakeProvider, options: { haptics?: Haptics } = {}) {
   const app = createApp({
     plugins: [...screen, platformPlugin, backFeature],
     pluginConfigs: {
       flow: { mainFlow: main },
-      platform: { provider: fake.provider, keepAwake: true }
+      model: { initialPlayer: { settings: { vibration: true } }, initialSession: {}, seed: 1 },
+      platform: { provider: fake.provider, keepAwake: true, ...options }
     }
   });
 
@@ -205,6 +246,30 @@ describe("haptics", () => {
 
     expect(fake.provider.haptic).toHaveBeenCalledWith("success");
     expect(nodeOf(app)).toBe("home");
+
+    await app.stop();
+  });
+
+  // Bug: the switch is read once at start, or not at all, so the player's «Вибрация» choice
+  // does not reach the phone after a commit.
+  it("follows the player's vibration switch across commits", async () => {
+    const fake = createFakeProvider();
+    const app = await startGame(fake, { haptics: haptics(player => player.settings.vibration) });
+
+    expect(app.flow.gate.answer({ intent: "vibrateOff" })).toBe(true);
+    await settle(app);
+    expect(app.flow.gate.answer({ intent: "buzz" })).toBe(true);
+    await settle(app);
+
+    expect(fake.provider.haptic).not.toHaveBeenCalled();
+    expect(nodeOf(app)).toBe("home");
+
+    expect(app.flow.gate.answer({ intent: "vibrateOn" })).toBe(true);
+    await settle(app);
+    expect(app.flow.gate.answer({ intent: "buzz" })).toBe(true);
+    await settle(app);
+
+    expect(fake.provider.haptic).toHaveBeenCalledExactlyOnceWith("success");
 
     await app.stop();
   });
