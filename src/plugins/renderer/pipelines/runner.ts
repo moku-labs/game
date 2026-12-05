@@ -56,7 +56,8 @@ function recording(): boolean {
 
 /**
  * Tells whether the runner tries a run: the WebGPU preference, a page with a document, `navigator.gpu` and `Worker`, a
- * mount, a warm-up to hold (`warm > 0`), an engine id, and no recording.
+ * mount, a warm-up to hold (`warm > 0`), an engine id, a page that ships the file (`__MOKU_GAME_PIPELINES__`), and no
+ * recording. A game without the file fetches nothing.
  *
  * @param ctx - Domain context of the renderer plugin.
  * @returns True when it tries.
@@ -71,6 +72,8 @@ function tries(ctx: RendererCtx): boolean {
     ctx.config.mount !== undefined &&
     ctx.config.warm > 0 &&
     engineId() !== undefined &&
+    typeof __MOKU_GAME_PIPELINES__ !== "undefined" &&
+    __MOKU_GAME_PIPELINES__ === true &&
     !recording()
   );
 }
@@ -411,7 +414,8 @@ export function startPipelines(ctx: RendererCtx, deps: PipelineDeps): void {
 
 /**
  * The check at the host's ready: an application that drew with WebGL, or with another Pixi than the recording one,
- * cannot use the programs: the run fails, also one already done, and its prefix no longer ends `warming()`. A run
+ * cannot use the programs: the run fails, also one already done, and its prefix no longer ends `warming()`, also for
+ * a run that failed after its prefix. A run
  * whose file has not come yet is checked when it comes.
  *
  * @param ctx - Domain context of the renderer plugin.
@@ -420,7 +424,7 @@ export function startPipelines(ctx: RendererCtx, deps: PipelineDeps): void {
 export function checkPipelines(ctx: RendererCtx, deps: PipelineDeps): void {
   const run = ctx.state.pipelines;
 
-  if (run.pixi === undefined || (!run.holding && run.state !== "done")) return;
+  if (run.pixi === undefined || run.state === "none") return;
 
   const unfit = misfit(deps.host, run.pixi);
 
@@ -432,6 +436,9 @@ export function checkPipelines(ctx: RendererCtx, deps: PipelineDeps): void {
     endRun(ctx, deps, "failed", unfit);
     return;
   }
+  // A run that already failed (lost, error, a cap) only loses its latch; it was logged once.
+  if (run.state === "failed") return;
+
   run.state = "failed";
   run.reason = unfit;
   ctx.log.warn("renderer:pipelines", {

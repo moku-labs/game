@@ -9,42 +9,22 @@ import type { PipelineFile } from "./format";
  * warm-up runs as before. `"starting"`: the file is fetched. `"compiling"`: the Worker compiles. `"prefix"`: it compiled
  * the file's prefix. `"done"`: it compiled every program. `"failed"`: it stopped before (skipped, lost, an error, a cap,
  * another Pixi or WebGL at ready).
- *
- * @example
- * ```ts
- * const state: RunState = "compiling";
- * ```
  */
 export type RunState = "none" | "starting" | "compiling" | "prefix" | "done" | "failed";
 
 /**
  * What the page posts to the Worker, once: the parsed file and the canvas format of the page.
- *
- * @example
- * ```ts
- * worker.postMessage({ file, canvas: "bgra8unorm" } satisfies StartMessage);
- * ```
  */
 export type StartMessage = { file: PipelineFile; canvas: GPUTextureFormat };
 
 /**
  * Why a Worker compiled nothing: the page's canvas format is not the file's, the adapter's sampler limit is not the
  * file's, no adapter, no device, or a throw outside a compile.
- *
- * @example
- * ```ts
- * const reason: SkipReason = "samplers"; // an A26 with a file recorded on a Mac: 16 against 22
- * ```
  */
 export type SkipReason = "canvas" | "samplers" | "adapter" | "device" | "error";
 
 /**
  * What the Worker posts: the prefix compiled, at most once, then one end.
- *
- * @example
- * ```ts
- * const messages: WorkerMessage[] = [{ prefix: true }, { end: "done", failed: 0 }];
- * ```
  */
 export type WorkerMessage =
   | { prefix: true }
@@ -65,11 +45,6 @@ export type PipelineScope = {
  * device), `"no-file"`, `"bad-file"`, `"fetch-cap"`, `"engine"` and `"canvas"` (a stamp of another build or format),
  * `"worker"` (no Worker could be made), `"error"` and `"messageerror"` (the Worker's), `"prefix-cap"` and `"run-cap"`,
  * `"pixi"` and `"webgl"` (at ready), `"inert"` and `"start-failed"` (the host's start).
- *
- * @example
- * ```ts
- * const reason: RunReason = "no-file"; // a game without generated/pipelines.json
- * ```
  */
 export type RunReason =
   | SkipReason

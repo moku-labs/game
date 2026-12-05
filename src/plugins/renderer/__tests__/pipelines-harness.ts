@@ -68,6 +68,8 @@ export type PageOptions = {
   hold?: boolean;
   /** The engine id; `undefined` for a page without one. */
   engine?: string | undefined;
+  /** `__MOKU_GAME_PIPELINES__`: the page ships the file. Default true. */
+  ships?: boolean;
   /** `navigator.gpu` is there. Default true. */
   gpu?: boolean;
   /** `"throws"`: `new Worker` throws; `"none"`: no `Worker` at all. */
@@ -123,6 +125,7 @@ export function pipelinesPage(mock: MockRenderer, options: PageOptions = {}): Pi
   }
 
   vi.stubGlobal("__MOKU_GAME_ENGINE__", "engine" in options ? options.engine : ENGINE);
+  vi.stubGlobal("__MOKU_GAME_PIPELINES__", options.ships ?? true);
   vi.stubGlobal("location", { search: options.search ?? "" });
   vi.stubGlobal(
     "navigator",

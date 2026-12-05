@@ -126,6 +126,7 @@ describe("the runner tries only where the Worker can run", () => {
   // Bug: a page that cannot run the Worker (or records the programs) still fetches and holds its probes.
   it.each<[string, PageOptions, Partial<Config>]>([
     ["a page without an engine id", { engine: undefined }, {}],
+    ["a page that ships no file (__MOKU_GAME_PIPELINES__ false)", { ships: false }, {}],
     ["a recording page", { search: "?record-pipelines" }, {}],
     ["warm: 0", {}, { warm: 0 }],
     ["the WebGL preference", {}, { preference: "webgl" }],
@@ -372,6 +373,22 @@ describe("the start and the ready of the host", () => {
       ["info", "done"],
       ["warn", "failed"]
     ]);
+  });
+
+  // Bug: a run that failed after its prefix keeps the latch on a WebGL page: `ready` posts with the probes undrawn.
+  it("drops the latch of a run that failed after its prefix when a misfit is found at ready", async () => {
+    const opening = await beforeReady({}, "webgl");
+
+    opening.page.worker().send({ prefix: true });
+    opening.page.worker().send({ end: "lost" });
+    expect(opening.mock.ctx.state.pipelines.prefixReached).toBe(true);
+
+    opening.load();
+    await opening.starting;
+
+    expect(opening.mock.ctx.state.pipelines.state).toBe("failed");
+    expect(opening.mock.ctx.state.pipelines.prefixReached).toBe(false);
+    expect(lines(opening.mock)).toHaveLength(1);
   });
 
   // Bug: a file that comes after ready is not checked, and a WebGL page holds its probes for the whole Worker.

@@ -63,7 +63,7 @@ declare global {
 
   /**
    * The engine the page runs: the id of `engineFingerprint` (E), its version plus a hash of its bundled `dist` and of
-   * any patch of that version. Set on the dev page and on a debug build; undefined on a release build. The editor's
+   * any patch of that version. Set on the dev page, on a debug build, and on a release build whose engine the build could fingerprint. The editor's
    * overlay and the header of the performance log (spec 11) read it; the engine's plugins never do.
    *
    * @example
@@ -73,6 +73,19 @@ declare global {
    * ```
    */
   var __MOKU_GAME_ENGINE__: string | undefined;
+
+  /**
+   * Whether the page ships the game's pipeline file (`generated/pipelines.json`, served as `pipelines.json`): `true`
+   * when the build copied it, or the dev page was written while the game had it; `false` otherwise. The renderer's
+   * pipeline runner fetches the file only when it is `true`, so a game without one starts exactly as before.
+   *
+   * @example
+   * ```ts
+   * // A game that has generated/pipelines.json, after `moku-game build`.
+   * globalThis.__MOKU_GAME_PIPELINES__; // true
+   * ```
+   */
+  var __MOKU_GAME_PIPELINES__: boolean | undefined;
 
   /**
    * Where the page agent of a debug build finds the editor: `host:port`, written by `--editor` (default

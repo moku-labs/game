@@ -10,11 +10,6 @@
 
 /**
  * One shader stage of a recorded pipeline: the index of its module in `modules`, and what the descriptor gave it.
- *
- * @example
- * ```ts
- * const stage: Stage = { module: 4, entryPoint: "main", targets: [{ format: "bgra8unorm" }] };
- * ```
  */
 export type Stage = {
   module: number;
@@ -27,17 +22,6 @@ export type Stage = {
 /**
  * One pipeline as the page created it: a render pipeline (vertex, and a fragment unless it draws none) or a compute
  * pipeline, its layout an index in `pipelineLayouts` or `"auto"`.
- *
- * @example
- * ```ts
- * const batch: RecordedPipeline = {
- *   kind: "render",
- *   label: "PIXI Pipeline (batch)",
- *   layout: 0,
- *   vertex: { module: 3, entryPoint: "main" },
- *   fragment: { module: 4, entryPoint: "main", targets: [{ format: "bgra8unorm" }] }
- * };
- * ```
  */
 export type RecordedPipeline = {
   kind: "render" | "compute";
@@ -53,17 +37,6 @@ export type RecordedPipeline = {
 
 /**
  * The build and the device a file was recorded on: the Worker runs only where they match the page's.
- *
- * @example
- * ```ts
- * const stamp: PipelineStamp = {
- *   engine: "0.15.231+9c41e0",
- *   pixi: "8.22.0",
- *   samplers: 22,
- *   canvas: "bgra8unorm",
- *   hash: "5f0a3c1e"
- * };
- * ```
  */
 export type PipelineStamp = {
   /** The engine id (`__MOKU_GAME_ENGINE__`) of the recording build. */
@@ -80,13 +53,6 @@ export type PipelineStamp = {
 
 /**
  * The file of recorded GPU programs, version 1.
- *
- * @example
- * ```ts
- * const file = parsePipelineFile(await (await fetch("pipelines.json")).json());
- * file?.pipelines.length; // 119
- * file?.prefix; // 16: compiled before `ready` may post
- * ```
  */
 export type PipelineFile = {
   version: 1;
@@ -131,7 +97,6 @@ function fnvStep(hash: number, unit: number): number {
  * @example
  * ```ts
  * hashCodes(["a"]); // "e40c292c"
- * hashCodes([]); // "811c9dc5"
  * ```
  */
 export function hashCodes(codes: readonly string[]): string {

@@ -528,6 +528,12 @@ describe("buildMain", () => {
 });
 
 describe("devFlag", () => {
+  // Bug: the dev page of a game with generated/pipelines.json never runs the Worker, or one without fetches a 404.
+  it("devFlag sets the pipelines flag from whether the game has the file", () => {
+    expect(devFlag("0.0.0+src", true)).toContain("globalThis.__MOKU_GAME_PIPELINES__ = true;");
+    expect(devFlag("0.0.0+src")).toContain("globalThis.__MOKU_GAME_PIPELINES__ = false;");
+  });
+
   it("devFlag writes the build, the engine id, CONTROL and AGENT, and sets DEV last, importing nothing", () => {
     expect(devFlag('0.0.0+"src"')).toBe(
       [
@@ -536,6 +542,7 @@ describe("devFlag", () => {
         String.raw`globalThis.__MOKU_GAME_ENGINE__ = "0.0.0+\"src\"";`,
         "globalThis.__MOKU_GAME_CONTROL__ = true;",
         "globalThis.__MOKU_GAME_AGENT__ = true;",
+        "globalThis.__MOKU_GAME_PIPELINES__ = false;",
         "globalThis.__MOKU_GAME_DEV__ = true;",
         ""
       ].join("\n")

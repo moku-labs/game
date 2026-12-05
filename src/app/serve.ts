@@ -372,7 +372,7 @@ export function writePage(
   const texts: [string, string][] = [
     [html, pageHtml(settings.page, { toRoot, script: "./main.ts" })],
     [path.join(folder, "script.ts"), scriptMark()],
-    [path.join(folder, "dev.ts"), devFlag(engine.id)],
+    [path.join(folder, "dev.ts"), devFlag(engine.id, existsSync(path.join(root, PIPELINES_FILE)))],
     [path.join(folder, "main.ts"), mainOf(root, settings, options.agents, toRoot)],
     [bunfig, bunfigText({ hotPlugin, servePlugins, preload })]
   ];

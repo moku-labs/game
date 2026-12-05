@@ -201,11 +201,13 @@ describe("the defines and the build id of a page", () => {
     };
 
     expect(definesOf(undefined)).toEqual({
+      __MOKU_GAME_PIPELINES__: "false",
       __MOKU_GAME_DEV__: "false",
       __MOKU_GAME_AGENT__: "false",
       __MOKU_GAME_CONTROL__: "false"
     });
     expect(definesOf({ ...page, level: "read" })).toEqual({
+      __MOKU_GAME_PIPELINES__: "false",
       __MOKU_GAME_DEV__: "false",
       __MOKU_GAME_AGENT__: "true",
       __MOKU_GAME_CONTROL__: "false",
@@ -219,12 +221,29 @@ describe("the defines and the build id of a page", () => {
   // Bug: the release page has no engine id, so the pipeline runner never knows which engine wrote the file.
   it("a release page defines the engine id when it has one, and leaves the define out when it has none", () => {
     expect(definesOf(undefined, "0.14.12+9c41e0")).toEqual({
+      __MOKU_GAME_PIPELINES__: "false",
       __MOKU_GAME_DEV__: "false",
       __MOKU_GAME_AGENT__: "false",
       __MOKU_GAME_CONTROL__: "false",
       __MOKU_GAME_ENGINE__: '"0.14.12+9c41e0"'
     });
     expect(definesOf(undefined, undefined)).not.toHaveProperty("__MOKU_GAME_ENGINE__");
+  });
+
+  // Bug: every release page with an engine id fetches pipelines.json, a 404 and a held warm-up for games without one.
+  it("defines the pipelines flag true only for a game that ships the file, on a release and a debug page", () => {
+    const page = {
+      level: "full" as const,
+      build: "b",
+      engine: "e",
+      editor: "127.0.0.1:47600",
+      app: undefined
+    };
+
+    expect(definesOf(undefined, "e", true).__MOKU_GAME_PIPELINES__).toBe("true");
+    expect(definesOf(undefined, "e", false).__MOKU_GAME_PIPELINES__).toBe("false");
+    expect(definesOf(page, undefined, true).__MOKU_GAME_PIPELINES__).toBe("true");
+    expect(definesOf(page).__MOKU_GAME_PIPELINES__).toBe("false");
   });
 
   it("a debug page of a game with a native identifier defines the app id; one without leaves it out", () => {
