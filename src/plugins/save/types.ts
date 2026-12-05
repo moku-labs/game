@@ -85,12 +85,9 @@ export type SaveApi = {
 };
 
 /**
- * save plugin state. `entries`: how many `flow:rest` the loop announced. `reset` reads it to tell
- * a start that was entered from a loop that ended first; `flow.state().running` cannot tell, it
- * stays true until the stop of the app has finished. `resetting`: a reset runs, so a second one
- * is refused.
+ * save plugin state. `resetting`: a reset runs, so a second one is refused.
  */
-export type State = { entries: number; resetting: boolean };
+export type State = { resetting: boolean };
 
 /**
  * Context of the API factory: the plugin's own state, `emit`, and `require` for `model` and `flow`.

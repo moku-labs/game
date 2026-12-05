@@ -628,7 +628,8 @@ describe("restore() into a transit node", () => {
 
     await stopRunner(harness.ctx);
 
-    await expect(restoring).resolves.toBeUndefined();
+    // The loop entered the node before it ended: the answer is true.
+    await expect(restoring).resolves.toBe(true);
   });
 
   it("still refuses setMode at the restored node: it waits at the gate, it does not rest", async () => {
@@ -977,7 +978,7 @@ describe("restore() on a loop that ends by rejecting", () => {
     const late = idle().then(() => "late");
 
     // At once: before the next task.
-    await expect(Promise.race([restoring, late])).resolves.toBeUndefined();
+    await expect(Promise.race([restoring, late])).resolves.toBe(false);
 
     expect(harness.model.restored).toEqual([]);
     expect(restsOf(harness.ctx)).toEqual([]);
@@ -1023,6 +1024,62 @@ describe("restore() the loop entered, on a loop that ends later", () => {
     ]);
     expect(loopSeam(harness.ctx.state.runner)).toMatchObject({ rest: [], gateOpen: [] });
     expect(loopSeam(harness.ctx.state.runner).restoring).toBeUndefined();
+  });
+});
+
+// Bug: a caller could not tell an entered bookmark from a loop that ended first, and counted the
+// rest point of the edge that still arrived as its own (save.reset answered "handed").
+describe("restore() answers whether the loop entered the bookmark", () => {
+  it("answers true for a rest bookmark entered after the edge before it arrived", async () => {
+    const harness = setup({ barrier: true });
+
+    await harness.start();
+
+    const release = harness.holdBarrier();
+
+    harness.modules.gate.answer({ intent: "skip" });
+    await waitUntil(() => harness.standsAt("skip"));
+
+    const restoring = harness.api.restore(harness.bookmarkAt("end"));
+
+    release();
+
+    await expect(restoring).resolves.toBe(true);
+    await stopRunner(harness.ctx);
+  });
+
+  it("answers true for a transit bookmark once its gate is open", async () => {
+    const harness = setup();
+
+    await harness.start();
+
+    await expect(harness.api.restore(harness.bookmarkAt("ask"))).resolves.toBe(true);
+    expect(harness.api.state().pending).toEqual({ gate: ["ok", "close"] });
+    await stopRunner(harness.ctx);
+  });
+
+  it.each([
+    "end",
+    "ask"
+  ])("answers false when the loop stopped after the edge arrived, before it took a bookmark at %s", async path => {
+    const harness = setup({ barrier: true });
+
+    await harness.start();
+
+    const release = harness.holdBarrier();
+
+    harness.modules.gate.answer({ intent: "skip" });
+    await waitUntil(() => harness.standsAt("skip"));
+
+    const restoring = harness.api.restore(harness.bookmarkAt(path));
+    const stopping = stopRunner(harness.ctx);
+
+    // The edge arrives at `home` and announces its rest point; the bookmark is never taken.
+    release();
+    await stopping;
+
+    await expect(restoring).resolves.toBe(false);
+    expect(restsOf(harness.ctx)).toEqual([{ path: "home", checkpoint: true }]);
   });
 });
 

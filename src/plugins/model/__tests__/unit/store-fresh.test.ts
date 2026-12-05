@@ -107,6 +107,31 @@ describe("store.fresh", () => {
     expect(randomUUID).not.toHaveBeenCalled();
   });
 
+  // Bug: a game that pins its seed gave every install of the real page the same id.
+  it("draws a random id from getRandomValues and keeps the pinned seed when ids is random", () => {
+    const { getRandomValues } = stubCrypto();
+    const initialPlayer = vi.fn((id: string): Json => ({ id }));
+    const { api } = setup({ initialPlayer, seed: 7, ids: "random" });
+
+    expect(api.fresh()).toMatchObject({
+      player: { id: "00112233-4455-4677-b899-aabbccddeeff" },
+      rng: { seed: 7, streams: {} }
+    });
+    // One 16-byte request for the id; the pinned seed draws nothing.
+    expect(getRandomValues).toHaveBeenCalledTimes(1);
+  });
+
+  it("pins the id of a from-save seed when ids is pinned", () => {
+    stubCrypto();
+    const initialPlayer = vi.fn((id: string): Json => ({ id }));
+    const { api } = setup({ initialPlayer, seed: "from-save", ids: "pinned" });
+
+    expect(api.fresh()).toMatchObject({
+      player: { id: "00000000-0000-4000-8000-075bcd150000" },
+      rng: { seed: 123_456_789 }
+    });
+  });
+
   it("builds the player from the argument, clones an object initialPlayer and leaves the game's object unfrozen", () => {
     const initialPlayer = vi.fn((): Json => ({ coins: 0 }));
     const { api } = setup({ initialPlayer });

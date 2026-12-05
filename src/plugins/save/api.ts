@@ -58,7 +58,7 @@ function notFinished(): Error {
 /**
  * Starts the game over on a new player: builds its trees, enters the start of the main flow with
  * them through `flow.restore`, flushes the store and announces it. Whether the loop entered the
- * start is read from the `flow:rest` entries the hook counted.
+ * start is what `flow.restore` answers.
  *
  * @param ctx - Context of the save plugin.
  * @param input - How to build the new player.
@@ -81,14 +81,11 @@ async function replace(ctx: SaveCtx, input: ResetInput | undefined): Promise<Res
     version: store.schemaVersion()
   };
 
-  const entries = ctx.state.entries;
-
-  await flow.restore(bookmark);
-
-  // The loop ended instead of entering the start, a stop or a fatal error (a provider that threw
-  // on the new document too): it announced no `flow:rest`. `running` cannot tell, it stays true
-  // until the stop has finished.
-  if (ctx.state.entries === entries) throw notFinished();
+  // False: the loop ended instead of entering the start, by a stop or a fatal error (a provider
+  // that threw on the new document too). A `flow:rest` cannot tell: an edge committed before the
+  // reset still announces its own rest point first. Nor can `running`: it stays true until the
+  // stop has finished.
+  if (!(await flow.restore(bookmark))) throw notFinished();
 
   await store.flush();
   ctx.emit("save:replaced", { cause: "reset" });

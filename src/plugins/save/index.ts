@@ -1,7 +1,6 @@
 /**
  * Standard tier — the save as a whole: `reset` starts the game over on a new player with a fresh
- * seed and a fresh id, on every platform, with no cloud. Emits `save:replaced`; listens to
- * `flow:rest` to know that the loop entered the start.
+ * seed and a fresh id, on every platform, with no cloud. Emits `save:replaced`.
  *
  * @see README.md
  */
@@ -10,7 +9,6 @@ import { createPlugin } from "../../config";
 import { flowPlugin } from "../flow";
 import { modelPlugin } from "../model";
 import { createSaveApi } from "./api";
-import { createHandlers } from "./handlers";
 import type { Events, State } from "./types";
 
 /**
@@ -33,7 +31,6 @@ export const savePlugin = /*#__PURE__*/ createPlugin("save", {
     register.map<Events>({
       "save:replaced": "The save was replaced: the game started over on it"
     }),
-  createState: (): State => ({ entries: 0, resetting: false }),
-  api: ctx => createSaveApi(ctx),
-  hooks: createHandlers
+  createState: (): State => ({ resetting: false }),
+  api: ctx => createSaveApi(ctx)
 });

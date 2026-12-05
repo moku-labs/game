@@ -61,6 +61,13 @@ export type Config = {
   initialSession: Json;
   /** "from-save": a new player gets a random seed once; a number fixes it (tests). */
   seed: "from-save" | number;
+  /**
+   * How the id of a new player is made. `"random"`: a UUID v4 from `crypto.getRandomValues`,
+   * also under a pinned `seed` (the real page of a game that pins its seed). `"pinned"`: derived
+   * from the seed and the count of new players. Left out: by the type of `seed`, a number pins
+   * and `"from-save"` draws.
+   */
+  ids?: "random" | "pinned";
   /** Version of the save schema written by this build. */
   schemaVersion: number;
   /** Ordered chain; `up` of `from: n` produces version `n + 1`. */

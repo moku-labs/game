@@ -25,19 +25,23 @@ const answer = await ctx.require(savePlugin).reset({
 draw one frame without them, until the start node's own scene stage. A settings screen that shows
 settings only is not affected.
 
-Whether the loop entered the start is read from the `flow:rest` announcements the plugin counts,
-not from `flow.state().running`: that stays true until the stop of the app has finished, after the
-loop already ended. The loop announces the start only after the provider took the new document, so
-a provider that throws on it leaves the count still and the reset rejects.
+Whether the loop entered the start is what `flow.restore` answers: `true` when the loop entered
+it, `false` when the loop ended first. Not a `flow:rest`: an edge committed before the reset (a
+purchase whose barrier waits for the disk) still arrives at its own rest point and announces it.
+Not `flow.state().running` either: that stays true until the stop of the app has finished, after the
+loop already ended. The loop enters the start only after the provider took the new document, so a
+provider that throws on it ends the loop and the reset rejects, with the old save still in the
+provider.
 
 ## The new player's seed and id
 
 | Where | Seed | Id |
 |---|---|---|
 | Headless, tests, `?player=` scenario pages, the visual leg | 42, or the game's or the seam's number | `00000000-0000-4000-8000-` + the seed in 8 hex digits + the count of new players this app made in 4 (`…-0000002a0000`, then `…-0000002a0001`) |
-| The real page (`startPage` passes `seed: "from-save"`) | drawn from `crypto.getRandomValues` | a random UUID v4 from `crypto.getRandomValues` |
+| The real page (`startPage` passes `seed: "from-save"`) | drawn from `crypto.getRandomValues`, or the game's pinned seed | a random UUID v4 from `crypto.getRandomValues` (model `ids: "random"`) |
 
-A game that pins `seed` in `defineGameApp` keeps it everywhere. `crypto.randomUUID` is never used:
+A game that pins `seed` in `defineGameApp` keeps the seed everywhere, but not the id: on the real
+page every install still gets a random one. `crypto.randomUUID` is never used:
 it is missing outside a secure context, and the dev page on a phone over the LAN is plain http.
 
 A game passes `player` to `defineGameApp` as an object, or as `id => player` to put the id into
@@ -57,9 +61,7 @@ No engine plugin listens to it: it is a notification for a game plugin with `dep
 
 ## Hooks
 
-| Event | What |
-|---|---|
-| `flow:rest` | Counts the nodes the loop entered and announced, so `reset` knows the loop entered its start. No plugin before `save` hooks it, so the count moves before `flow.restore` resolves. |
+None.
 
 ## Dependencies
 
@@ -72,5 +74,6 @@ No engine plugin listens to it: it is a notification for a game plugin with `dep
 pins the answer type and rejects a wrong `player` argument (`tsc --noEmit` runs it). `__tests__/integration/save.test.ts`
 resets the mini game headless: a played save replaced and handed over, the argument's player, a stop
 before the start was entered, a second reset while the first runs, a provider that throws on the new
-document, a reset after a fatal loop error, and a reset from the effect handler of a transit node
-that waits.
+document, a reset after a fatal loop error, a reset from the effect handler of a transit node
+that waits, and a reset while a purchase's durable write is held (then a stop, or a provider that
+throws on the new document): the edge's own rest point does not count as the start.

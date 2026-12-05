@@ -292,7 +292,9 @@ function mergeConfigs(
       playerProvider: runtime.provider,
       initialPlayer: seams.player ?? definition.player,
       initialSession: seams.session ?? definition.session,
-      seed: seedOf(definition, seams)
+      seed: seedOf(definition, seams),
+      // The real page asks for a new id per install, also when the game pins its seed.
+      ...(seams.seed === "from-save" ? { ids: "random" } : {})
     },
     clock: { source: runtime.clock },
     flow: { ...game.flow, mainFlow: definition.flow, safeNode: definition.safeNode },

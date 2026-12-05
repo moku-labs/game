@@ -1333,32 +1333,33 @@ export type RunnerApi = {
    * promise pending. An open gate is not a drawn popup: the popup shows on the next frame. And
    * `setMode` still throws there, since the graph waits inside a transit node.
    *
-   * The promise also resolves when the graph stops before the bookmark was entered: `onStop`
+   * The promise resolves `false` when the graph stops before the bookmark was entered: `onStop`
    * ended the loop, or `run()` rejected. Nothing is entered then and the state is not replaced.
-   * `state()` shows whether it was: its `path` is the node the graph stands at.
+   * A rest point the loop still reached on an edge committed before the restore (a barrier node
+   * that waited for the disk) is not the bookmark's: only the turn that enters the bookmark
+   * answers `true`.
    *
    * The restored node's `begin`, `load` and `scene` stages run after this resolves for a rest node: the
    * scene is mounted when its bundles are in, before the node's gate opens;
    * `await app.flow.walk([])` waits for that gate.
    *
    * @param bookmark - The bookmark to enter.
-   * @returns A promise that resolves once a rest node is entered, or a transit node waits at
-   *   its gate. It also resolves when the graph stops first, with nothing entered: read
-   *   `state()` to tell.
+   * @returns A promise of `true` once a rest node is entered, or a transit node waits at its
+   *   gate. Of `false` when the graph stopped first, with nothing entered and the state kept.
    * @throws {Error} When the bookmark names no node of this graph and has no `rest`, when the
    *   graph changed since the bookmark and neither it nor its `rest` point is a rest checkpoint,
    *   and before `run()`.
    * @example
    * ```ts
    * // The next session opens where the last one stopped: state and position come back together.
-   * await app.flow.restore(atBoard);
+   * await app.flow.restore(atBoard); // true
    * app.flow.state().path; // "board/awaitIntent"
    * // A bookmark the mini game took at its info popup: the popup waits again when this resolves.
-   * await app.flow.restore(atPopup);
+   * await app.flow.restore(atPopup); // true
    * app.flow.state().pending.gate; // ["ok", "close"], and state().path is "info/show"
    * ```
    */
-  restore(bookmark: Bookmark): Promise<void>;
+  restore(bookmark: Bookmark): Promise<boolean>;
 
   /**
    * Renders the whole graph as JSON, without running the game. It reads the flows as data, so

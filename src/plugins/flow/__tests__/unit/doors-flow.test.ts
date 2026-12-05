@@ -87,7 +87,7 @@ const withScenes = (fake: DoorsFake, mounted: string | undefined, refusal?: Erro
 
       if (refusal !== undefined) throw refusal;
 
-      await fake.app.flow.restore(entered);
+      return fake.app.flow.restore(entered);
     }
   };
 
@@ -455,7 +455,8 @@ const withStore = (fake: DoorsFake) => {
     ...fake.app.flow,
     restore: async (entered: Parameters<DoorsFake["app"]["flow"]["restore"]>[0]) => {
       calls.push(`restore ${entered.path}`);
-      await fake.app.flow.restore(entered);
+
+      return fake.app.flow.restore(entered);
     }
   };
   const store = {

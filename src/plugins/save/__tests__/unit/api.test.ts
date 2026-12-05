@@ -25,7 +25,7 @@ function notRunning() {
     throw new Error("unexpected plugin");
   }) as unknown as Require;
 
-  return { ctx: { state: { entries: 0, resetting: false }, emit, require }, fresh, restore, emit };
+  return { ctx: { state: { resetting: false }, emit, require }, fresh, restore, emit };
 }
 
 describe("reset", () => {

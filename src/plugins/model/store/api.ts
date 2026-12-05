@@ -111,22 +111,25 @@ export function createStoreApi(ctx: ModelCtx, deps: { createRngView: CreateRngVi
 
   /**
    * Builds the document of a brand-new player and counts it: the seed, the id, and the player
-   * tree of a new save, built from the id. A function's result and an object are both cloned, so
-   * the game's own objects are never frozen.
+   * tree of a new save, built from the id. The id is random or pinned as `ids` says, else as the
+   * seed's type says. A function's result and an object are both cloned, so the game's own
+   * objects are never frozen.
    *
    * @param player - Builds the player from its id. Left out: `initialPlayer`.
    * @returns The document of a player who has never played.
    */
   const newDocument = (player?: (id: string) => Json): SaveDoc => {
-    const seed = ctx.config.seed;
+    const configured = ctx.config.seed;
+    const seed = typeof configured === "number" ? configured : drawSeed();
+    const ids = ctx.config.ids ?? (typeof configured === "number" ? "pinned" : "random");
     const count = store.freshCount;
-    const idOf = (): string => (typeof seed === "number" ? pinnedId(seed, count) : randomId());
+    const idOf = (): string => (ids === "pinned" ? pinnedId(seed, count) : randomId());
 
     store.freshCount += 1;
 
     return {
       player: structuredClone(playerOf(ctx.config.initialPlayer, idOf, player)),
-      rng: { seed: typeof seed === "number" ? seed : drawSeed(), streams: {} }
+      rng: { seed, streams: {} }
     };
   };
 

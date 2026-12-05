@@ -483,15 +483,15 @@ export async function runLoop(ctx: FlowCtx, modules: Modules): Promise<void> {
  * @param ctx - Domain context of the flow plugin.
  * @param _modules - Injected sibling APIs.
  * @param bookmark - The bookmark to enter.
- * @returns A promise that resolves once the loop entered the bookmark's node, before that node
- *   ran: the rest seam fired. It also resolves when the loop ended first, with nothing entered.
+ * @returns A promise of `true` once the loop entered the bookmark's node, before that node ran:
+ *   the rest seam fired. Of `false` when the loop ended first, with nothing entered.
  * @throws {Error} When the loop is not running.
  */
 export function restorePosition(
   ctx: FlowCtx,
   _modules: Modules,
   bookmark: Bookmark
-): Promise<void> {
+): Promise<boolean> {
   const state = ctx.state.runner;
   const running = state.running;
 
@@ -502,7 +502,7 @@ export function restorePosition(
   }
 
   const seam = loopSeam(state);
-  const entered = new Promise<void>((resolve, reject) => {
+  const entered = new Promise<boolean>((resolve, reject) => {
     /**
      * Takes the listener off the rest seam.
      *
@@ -525,7 +525,7 @@ export function restorePosition(
       if (seam.restoring !== undefined) return;
 
       dropListener();
-      resolve();
+      resolve(true);
     };
     /**
      * Ends the wait when the loop ended, resolved or rejected, before it took the bookmark.
@@ -540,7 +540,7 @@ export function restorePosition(
         seam.refuse = undefined;
       }
 
-      resolve();
+      resolve(false);
     };
 
     seam.rest.push(listener);

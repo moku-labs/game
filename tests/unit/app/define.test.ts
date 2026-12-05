@@ -413,6 +413,18 @@ describe("screen", () => {
     expect(lastConfigs().model?.seed).toBe(42);
   });
 
+  // Bug: the pinned seed made every install of the real page share the id `…0000000070000`.
+  it("the real page draws the ids of a pinned-seed game at random; a pinned seam leaves ids out", () => {
+    const pinned = defineGameApp({ flow: mainFlow, player, session, seed: 7 });
+
+    pinned.screen({ seed: "from-save" });
+    expect(lastConfigs().model).toMatchObject({ seed: 7, ids: "random" });
+    pinned.screen();
+    expect(lastConfigs().model).not.toHaveProperty("ids");
+    pinned.headless();
+    expect(lastConfigs().model).not.toHaveProperty("ids");
+  });
+
   // Bug: the screen branch writes `platform` from the seams alone and drops the game's `haptics`,
   // so the player's vibration switch never reaches the plugin.
   it("platform keeps the game's haptics next to the seam provider and keepAwake", () => {

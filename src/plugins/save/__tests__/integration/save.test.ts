@@ -331,3 +331,119 @@ describe("save.reset from an effect handler", () => {
     await headless.stop();
   });
 });
+
+// ---------------------------------------------------------------------------
+// A reset while a purchase waits for the disk: the edge before it still arrives at a rest node
+// ---------------------------------------------------------------------------
+
+/** The shop: `buy` is a barrier node, so its edge back to `home` waits for a durable write. */
+const shop = defineNode({ outcomes: { buy: type() }, rest: true, checkpoint: true });
+
+const buy = defineNode({
+  outcomes: { done: type() },
+  barrier: true,
+  run: ({ player, out }) => {
+    player.count += 1;
+    return out.done();
+  }
+});
+
+const shopFlow = defineFlow("main", {
+  nodes: { home: shop, buy },
+  start: "home",
+  edges: { home: { buy: "buy" }, buy: { done: "home" } }
+});
+
+/**
+ * A memory provider whose durable write waits for the test, and which throws on a whole-document
+ * commit once the disk is full.
+ *
+ * @returns The provider and its switches.
+ */
+function slowDisk() {
+  const provider = memory();
+  const disk: { full: boolean; write: PromiseWithResolvers<void> | undefined } = {
+    full: false,
+    write: undefined
+  };
+
+  return {
+    disk,
+    provider: {
+      ...provider,
+      commit: (patches: Model.Patch[], version: number): void => {
+        if (disk.full && patches[0]?.path.length === 0) throw new Error("disk full");
+
+        provider.commit(patches, version);
+      },
+      commitDurable: async (patches: Model.Patch[], txId: string, version: number) => {
+        await provider.commitDurable(patches, txId, version);
+        await disk.write?.promise;
+      }
+    }
+  };
+}
+
+/** The error of a reset whose loop ended before it entered the start. */
+const notFinished = new Error(
+  "[game] save.reset() did not finish: the game stopped.\n  The save was not replaced."
+);
+
+/** The player the purchase saved before the reset: the old save. */
+const bought = { count: 1, id: "00000000-0000-4000-8000-0000002a0000" };
+
+/**
+ * Starts the shop headless and buys once, leaving the durable write of the purchase held.
+ *
+ * @returns The app, its headless driver, the provider, its switches and what the watcher kept.
+ */
+async function buyingShop() {
+  const watch = watcher();
+  const { disk, provider } = slowDisk();
+  const game = defineGameApp({
+    flow: shopFlow,
+    player: (id: string) => ({ count: 0, id }),
+    session: { wipes: 0 },
+    headless: { features: [], plugins: [watch.plugin] }
+  });
+  const { app } = game.headless({ provider });
+  const headless = await createHeadless(app);
+
+  disk.write = Promise.withResolvers<void>();
+  expect(headless.answer({ intent: "buy" })).toBe(true);
+  await vi.waitFor(() => expect(provider.calls.at(-1)?.method).toBe("commitDurable"));
+
+  return { app, headless, provider, disk, replaced: watch.replaced };
+}
+
+describe("save.reset while the edge before it waits for a durable write", () => {
+  it("rejects when the app stops before the loop entered the start, and keeps the old save", async () => {
+    const { app, provider, disk, replaced } = await buyingShop();
+
+    const answer = app.save.reset().catch((error: unknown) => error);
+    const stopping = app.stop();
+
+    // Let the stop reach the flow before the purchase's edge arrives at `home`.
+    await new Promise(resolve => setTimeout(resolve, 0));
+    disk.write?.resolve();
+    await stopping;
+
+    expect(await answer).toEqual(notFinished);
+    expect(replaced).toEqual([]);
+    await expect(provider.load()).resolves.toMatchObject({ state: { player: bought } });
+  });
+
+  it("rejects when the provider throws on the new document, and keeps the old save", async () => {
+    const { app, headless, provider, disk, replaced } = await buyingShop();
+
+    const answer = app.save.reset().catch((error: unknown) => error);
+
+    disk.full = true;
+    disk.write?.resolve();
+
+    expect(await answer).toEqual(notFinished);
+    expect(replaced).toEqual([]);
+    await expect(provider.load()).resolves.toMatchObject({ state: { player: bought } });
+    await expect(headless.stop()).rejects.toThrow("disk full");
+  });
+});
