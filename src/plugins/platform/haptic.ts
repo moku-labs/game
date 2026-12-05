@@ -12,6 +12,16 @@ import { safely } from "./provider";
 import type { HapticKind, KernelSlice, PlatformProvider } from "./types";
 
 /**
+ * Tells a JSON object from an array, null or a scalar. `isPlainObject([1]); // false`
+ *
+ * @param value - The payload to check.
+ * @returns True for a non-null, non-array object.
+ */
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
  * Reads the kind out of a `haptic` descriptor. The payload is plain JSON, so a missing or
  * non-string kind is named by its text and takes the unknown-kind path.
  *
@@ -24,10 +34,7 @@ import type { HapticKind, KernelSlice, PlatformProvider } from "./types";
  */
 export function kindOf(descriptor: Descriptor | Hint): string {
   const payload = descriptor.payload;
-  const kind =
-    typeof payload === "object" && payload !== null && !Array.isArray(payload)
-      ? payload.kind
-      : undefined;
+  const kind = isPlainObject(payload) ? payload.kind : undefined;
 
   return typeof kind === "string" ? kind : String(kind);
 }

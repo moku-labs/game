@@ -9,10 +9,13 @@ import { createMockPlatform } from "../unit/mock-platform";
  * @returns A function that runs one silenced tick.
  */
 export function silencedTick(): () => void {
-  const mock = createMockPlatform({ config: { haptics: () => false } });
+  const mock = createMockPlatform({
+    config: { haptics: player => (player as { vibration: boolean }).vibration }
+  });
   const descriptor = haptic("success");
   const run = { signal: new AbortController().signal, mode: "live" } as const;
 
+  mock.model.player = { vibration: false };
   mock.start();
 
   const entry = mock.flow.registered.find(registration => registration.kind === "haptic");

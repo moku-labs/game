@@ -206,7 +206,8 @@ describe("headless", () => {
       time: { maxFps: 30 as const },
       ui: { tapTargetPt: 48 },
       score: { start: 5 },
-      log: { mode: "silent" as const }
+      log: { mode: "silent" as const },
+      platform: { haptics: () => false }
     };
     const without = defineGameApp({
       flow: mainFlow,

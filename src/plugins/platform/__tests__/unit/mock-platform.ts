@@ -93,10 +93,17 @@ export function createMockPlatform(
   };
   const flow = { registered: [] as Registered[], removed: [] as string[] };
   const model: { player: Json } = { player: {} };
+  let snap = { player: model.player, session: {} };
 
   const apis: Record<string, unknown> = {
     model: {
-      store: { snapshot: () => ({ player: model.player, session: {} }) }
+      store: {
+        snapshot: () => {
+          if (snap.player !== model.player) snap = { player: model.player, session: {} };
+
+          return snap;
+        }
+      }
     } as unknown as ModelApi,
     input: {
       pressKey: (key: string): boolean => {
