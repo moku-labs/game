@@ -94,6 +94,9 @@ function notAFeature(path: string): Error {
 /** An empty manifest, for the manifest seam. */
 const manifest: Assets.Manifest = { version: 1, bundles: {} };
 
+/** The player switch of the test game: ticks off. */
+const haptics: Platform.Haptics = () => false;
+
 /** The starting player of the test game. */
 const player = { count: 0 };
 
@@ -375,6 +378,23 @@ describe("screen", () => {
     expect(configs.audio).toEqual({ musicFadeMs: 400, journal: 200 });
     expect(configs.ui).toEqual({ tapTargetPt: 48 });
     expect(configs.score).toEqual({ start: 5 });
+  });
+
+  // Bug: the screen branch writes `platform` from the seams alone and drops the game's `haptics`,
+  // so the player's vibration switch never reaches the plugin.
+  it("platform keeps the game's haptics next to the seam provider and keepAwake", () => {
+    const game = defineGameApp({
+      flow: mainFlow,
+      player,
+      session,
+      pluginConfigs: { platform: { haptics } }
+    });
+
+    game.screen({ platform: provider, keepAwake: true });
+    expect(lastConfigs().platform).toEqual({ haptics, provider, keepAwake: true });
+
+    game.screen();
+    expect(lastConfigs().platform).toEqual({ haptics, provider: undefined, keepAwake: false });
   });
 
   it("a seam left undefined never erases a game value", () => {

@@ -7,6 +7,7 @@
 import { HAPTIC_KINDS } from "../anim/timeline/steps";
 import { isDev } from "../flow/doors/dev";
 import type { Descriptor, Hint } from "../flow/types";
+import type { StoreApi } from "../model/types";
 import { safely } from "./provider";
 import type { HapticKind, KernelSlice, PlatformProvider } from "./types";
 
@@ -48,15 +49,50 @@ function isHapticKind(kind: string): kind is HapticKind {
 }
 
 /**
- * Plays one tick: the handler of the kind `"haptic"`. A known kind goes to the provider; an
- * unknown one warns once per kind in a dev build and plays nothing.
+ * Asks the `haptics` function of the game whether the player switched ticks off, over the
+ * committed player. Allocates nothing: a tick the player silenced must cost no garbage. A function
+ * that throws never silences a tick (a broken save must not mute the phone) and warns once.
+ *
+ * @param ctx - Kernel context of the platform plugin.
+ * @param store - The model store the committed player is read from.
+ * @returns True only when the function answered `false`.
+ */
+function isSilenced(ctx: KernelSlice, store: StoreApi): boolean {
+  const haptics = ctx.config.haptics;
+
+  if (haptics === undefined) return false;
+
+  try {
+    return haptics(store.snapshot().player) === false;
+  } catch {
+    if (!ctx.state.warnedHaptics) {
+      ctx.state.warnedHaptics = true;
+      ctx.log.warn("platform: the haptics function failed");
+    }
+
+    return false;
+  }
+}
+
+/**
+ * Plays one tick: the handler of the kind `"haptic"`. A known kind goes to the provider unless the
+ * player's `haptics` switch answers `false`; an unknown one warns once per kind in a dev build and
+ * plays nothing.
  *
  * @param ctx - Kernel context of the platform plugin.
  * @param provider - The provider of the game.
+ * @param store - The model store of the app, read for the `haptics` switch on every tick.
  * @param kind - The kind the descriptor named.
  */
-export function playHaptic(ctx: KernelSlice, provider: PlatformProvider, kind: string): void {
+export function playHaptic(
+  ctx: KernelSlice,
+  provider: PlatformProvider,
+  store: StoreApi,
+  kind: string
+): void {
   if (isHapticKind(kind)) {
+    if (isSilenced(ctx, store)) return;
+
     safely(ctx.log, "haptic", () => provider.haptic(kind));
 
     return;

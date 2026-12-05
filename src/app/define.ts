@@ -56,10 +56,13 @@ const corePluginNames = [
 ] as const;
 
 /**
- * The game's plugin configs as the merge reads them: the five keys it writes into typed, every
+ * The game's plugin configs as the merge reads them: the six keys it writes into typed, every
  * other plugin's config by name.
  */
-type GameConfigs = Pick<GamePluginConfigs, "model" | "flow" | "renderer" | "assets" | "audio"> & {
+type GameConfigs = Pick<
+  GamePluginConfigs,
+  "model" | "flow" | "renderer" | "assets" | "audio" | "platform"
+> & {
   readonly [plugin: string]: object | undefined;
 };
 
@@ -288,7 +291,7 @@ function mergeConfigs(
 
   return {
     ...logic,
-    platform: { provider: seams.platform, keepAwake: seams.keepAwake ?? false },
+    platform: { ...game.platform, provider: seams.platform, keepAwake: seams.keepAwake ?? false },
     renderer: { ...game.renderer, ...definedKeys(seams.renderer) },
     assets: { ...game.assets, manifest: seams.manifest, io: seams.io },
     audio: { ...game.audio, ...definedKeys(seams.audio) }

@@ -397,9 +397,9 @@ type SeamOwned = "model" | "clock" | "platform" | "flow" | "renderer" | "assets"
 
 /**
  * The `pluginConfigs` a game writes in `defineGameApp`: every plugin of its screen app, without
- * the keys the shell writes from the seams. `clock` and `platform` are gone; `model` keeps
- * `schemaVersion` and `migrations`; `flow` loses `mainFlow` and `safeNode`; `renderer` loses
- * `mount`; `assets` loses `manifest` and `io`; `audio` loses `context`. A seam-owned key is a
+ * the keys the shell writes from the seams. `clock` is gone; `platform` keeps `haptics` only;
+ * `model` keeps `schemaVersion` and `migrations`; `flow` loses `mainFlow` and `safeNode`;
+ * `renderer` loses `mount`; `assets` loses `manifest` and `io`; `audio` loses `context`. A seam-owned key is a
  * compile error, never a value the shallow merge would drop.
  *
  * @example
@@ -422,6 +422,8 @@ export type GamePluginConfigs<Plugins extends readonly AnyPluginInstance[] = rea
   assets?: Omit<Partial<Assets.Config>, "manifest" | "io">;
   /** Buses, volumes, music. The shell writes `context`; a seam's `journal` wins. */
   audio?: Omit<Partial<Audio.Config>, "context">;
+  /** The player switch for haptics. The shell writes `provider` and `keepAwake` from the seams. */
+  platform?: Pick<Partial<Platform.Config>, "haptics">;
 };
 
 /**
