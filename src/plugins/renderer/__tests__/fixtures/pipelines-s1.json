@@ -1,0 +1,717 @@
+{
+  "version": 1,
+  "stamp": {
+    "engine": "0.15.231+9c41e0",
+    "pixi": "8.22.0",
+    "samplers": 22,
+    "canvas": "bgra8unorm",
+    "hash": "47e29d9e"
+  },
+  "prefix": 3,
+  "modules": [
+    {
+      "code": "override TEST_VALUE: f32 = 0.0;\n@compute @workgroup_size(1) fn main() {}"
+    },
+    {
+      "code": "\n@group(0) @binding(0) var picture: texture_2d<f32>;\n@group(0) @binding(1) var smooth_sampler: sampler;\n\n@vertex fn vertex_main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {\n  let corner = vec2f(f32((index << 1u) & 2u), f32(index & 2u));\n\n  return vec4f(corner * 2.0 - 1.0, 0.0, 1.0);\n}\n\nstruct Box {\n  texel: vec2f,\n  spacing: vec2f,\n  size: vec2f,\n  count: f32,\n};\n\n@group(0) @binding(2) var<uniform> box: Box;\n\n@fragment fn fragment_main(@builtin(position) position: vec4f) -> @location(0) vec4f {\n  let uv = position.xy / box.size;\n  let count = i32(box.count);\n  let centre = (box.count - 1.0) / 2.0;\n  var sum = vec4f(0.0);\n\n  for (var y = 0; y < count; y++) {\n    for (var x = 0; x < count; x++) {\n      let place = (vec2f(f32(x), f32(y)) - centre) * box.spacing * box.texel;\n\n      sum += textureSampleLevel(picture, smooth_sampler, uv + place, 0.0);\n    }\n  }\n\n  return vec4f(sum.rgb / (box.count * box.count), 1.0);\n}\n"
+    },
+    {
+      "code": "\n@group(0) @binding(0) var picture: texture_2d<f32>;\n@group(0) @binding(1) var smooth_sampler: sampler;\n\n@vertex fn vertex_main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {\n  let corner = vec2f(f32((index << 1u) & 2u), f32(index & 2u));\n\n  return vec4f(corner * 2.0 - 1.0, 0.0, 1.0);\n}\n\nstruct Kernel {\n  axis: vec2f,\n  size: vec2f,\n  count: f32,\n  taps: array<vec4f, 16>,\n};\n\n@group(0) @binding(2) var<uniform> kernel: Kernel;\n\n@fragment fn fragment_main(@builtin(position) position: vec4f) -> @location(0) vec4f {\n  let uv = position.xy / kernel.size;\n  var sum = textureSampleLevel(picture, smooth_sampler, uv, 0.0) * kernel.taps[0].y;\n\n  for (var index = 1; index < i32(kernel.count); index++) {\n    let tap = kernel.taps[index];\n    let place = tap.x * kernel.axis;\n\n    sum += textureSampleLevel(picture, smooth_sampler, uv + place, 0.0) * tap.y;\n    sum += textureSampleLevel(picture, smooth_sampler, uv - place, 0.0) * tap.y;\n  }\n\n  return vec4f(sum.rgb, 1.0);\n}\n"
+    },
+    {
+      "code": "\n    //-----header START-----//\n//----global-uniforms-bit----//\n\n        struct GlobalUniforms {\n            uProjectionMatrix:mat3x3<f32>,\n            uWorldTransformMatrix:mat3x3<f32>,\n            uWorldColorAlpha: vec4<f32>,\n            uResolution: vec2<f32>,\n        }\n\n        @group(0) @binding(0) var<uniform> globalUniforms : GlobalUniforms;\n        \n//----color-bit----//\n\n            \n//----texture-batch-bit----//\n\n                \n//----round-pixels-bit----//\n\n            fn roundPixels(position: vec2<f32>, targetSize: vec2<f32>) -> vec2<f32>\n            {\n                return (floor(((position * 0.5 + 0.5) * targetSize) + 0.5) / targetSize) * 2.0 - 1.0;\n            }\n        \n//----header FINISH----//\n\n    struct VSOutput {\n        \n@builtin(position) vPosition: vec4<f32>,\n@location(0) @interpolate(flat) vTextureId : u32,\n@location(1) vColor : vec4<f32>,\n@location(2) vUV : vec2<f32>\n\n    };\n\n    @vertex\n    fn main( \n       @location(0) aColor: vec4<f32>,\n       @location(1) aPosition: vec2<f32>,\n       @location(2) aTextureIdAndRound: vec2<u32>,\n       @location(3) aUV: vec2<f32>,\n ) -> VSOutput {\n\n        var worldTransformMatrix = globalUniforms.uWorldTransformMatrix;\n        var modelMatrix = mat3x3<f32>(\n            1.0, 0.0, 0.0,\n            0.0, 1.0, 0.0,\n            0.0, 0.0, 1.0\n          );\n        var position = aPosition;\n        var uv = aUV;\n\n        \n       var vPosition: vec4<f32>;\n       var vTextureId : u32;\n       var vColor : vec4<f32>;\n       var vUV : vec2<f32>;\n\n\n        vColor = vec4<f32>(1., 1., 1., 1.);\n\n        //-----main START-----//\n//----color-bit----//\n\n            vColor *= vec4<f32>(aColor.rgb * aColor.a, aColor.a);\n        \n//----texture-batch-bit----//\n\n                vTextureId = aTextureIdAndRound.y;\n            \n//----main FINISH----//\n\n        vUV = uv;\n\n        var modelViewProjectionMatrix = globalUniforms.uProjectionMatrix * worldTransformMatrix * modelMatrix;\n\n        vPosition =  vec4<f32>((modelViewProjectionMatrix *  vec3<f32>(position, 1.0)).xy, 0.0, 1.0);\n\n        vColor *= globalUniforms.uWorldColorAlpha;\n\n        //-----end START-----//\n//----texture-batch-bit----//\n\n                if(aTextureIdAndRound.x == 1)\n                {\n                    vPosition = vec4<f32>(roundPixels(vPosition.xy, globalUniforms.uResolution), vPosition.zw);\n                }\n            \n//----end FINISH----//\n\n        \nreturn VSOutput(\n             vPosition,\n vTextureId,\n vColor,\n vUV);\n\n    };\n"
+    },
+    {
+      "code": "\n    //-----header START-----//\n//----texture-batch-bit----//\n\n                @group(1) @binding(0) var textureSource1: texture_2d<f32>;\n@group(1) @binding(1) var textureSampler1: sampler;\n@group(1) @binding(2) var textureSource2: texture_2d<f32>;\n@group(1) @binding(3) var textureSampler2: sampler;\n@group(1) @binding(4) var textureSource3: texture_2d<f32>;\n@group(1) @binding(5) var textureSampler3: sampler;\n@group(1) @binding(6) var textureSource4: texture_2d<f32>;\n@group(1) @binding(7) var textureSampler4: sampler;\n@group(1) @binding(8) var textureSource5: texture_2d<f32>;\n@group(1) @binding(9) var textureSampler5: sampler;\n@group(1) @binding(10) var textureSource6: texture_2d<f32>;\n@group(1) @binding(11) var textureSampler6: sampler;\n@group(1) @binding(12) var textureSource7: texture_2d<f32>;\n@group(1) @binding(13) var textureSampler7: sampler;\n@group(1) @binding(14) var textureSource8: texture_2d<f32>;\n@group(1) @binding(15) var textureSampler8: sampler;\n@group(1) @binding(16) var textureSource9: texture_2d<f32>;\n@group(1) @binding(17) var textureSampler9: sampler;\n@group(1) @binding(18) var textureSource10: texture_2d<f32>;\n@group(1) @binding(19) var textureSampler10: sampler;\n@group(1) @binding(20) var textureSource11: texture_2d<f32>;\n@group(1) @binding(21) var textureSampler11: sampler;\n@group(1) @binding(22) var textureSource12: texture_2d<f32>;\n@group(1) @binding(23) var textureSampler12: sampler;\n@group(1) @binding(24) var textureSource13: texture_2d<f32>;\n@group(1) @binding(25) var textureSampler13: sampler;\n@group(1) @binding(26) var textureSource14: texture_2d<f32>;\n@group(1) @binding(27) var textureSampler14: sampler;\n@group(1) @binding(28) var textureSource15: texture_2d<f32>;\n@group(1) @binding(29) var textureSampler15: sampler;\n@group(1) @binding(30) var textureSource16: texture_2d<f32>;\n@group(1) @binding(31) var textureSampler16: sampler;\n@group(1) @binding(32) var textureSource17: texture_2d<f32>;\n@group(1) @binding(33) var textureSampler17: sampler;\n@group(1) @binding(34) var textureSource18: texture_2d<f32>;\n@group(1) @binding(35) var textureSampler18: sampler;\n@group(1) @binding(36) var textureSource19: texture_2d<f32>;\n@group(1) @binding(37) var textureSampler19: sampler;\n@group(1) @binding(38) var textureSource20: texture_2d<f32>;\n@group(1) @binding(39) var textureSampler20: sampler;\n@group(1) @binding(40) var textureSource21: texture_2d<f32>;\n@group(1) @binding(41) var textureSampler21: sampler;\n@group(1) @binding(42) var textureSource22: texture_2d<f32>;\n@group(1) @binding(43) var textureSampler22: sampler;\n            \n//----header FINISH----//\n\n    @fragment\n    fn main(\n        \n       @location(0) @interpolate(flat) vTextureId: u32,\n       @location(1) vColor : vec4<f32>,\n       @location(2) vUV : vec2<f32>,\n\n      ) -> @location(0) vec4<f32> {\n\n        \n\n        var outColor:vec4<f32>;\n\n        //-----main START-----//\n//----texture-batch-bit----//\n\n                var uvDx = dpdx(vUV);\n                var uvDy = dpdy(vUV);\n\n                switch vTextureId {\n  case 0:{\n      outColor = textureSampleGrad(textureSource1, textureSampler1, vUV, uvDx, uvDy);\n      break;}\n  case 1:{\n      outColor = textureSampleGrad(textureSource2, textureSampler2, vUV, uvDx, uvDy);\n      break;}\n  case 2:{\n      outColor = textureSampleGrad(textureSource3, textureSampler3, vUV, uvDx, uvDy);\n      break;}\n  case 3:{\n      outColor = textureSampleGrad(textureSource4, textureSampler4, vUV, uvDx, uvDy);\n      break;}\n  case 4:{\n      outColor = textureSampleGrad(textureSource5, textureSampler5, vUV, uvDx, uvDy);\n      break;}\n  case 5:{\n      outColor = textureSampleGrad(textureSource6, textureSampler6, vUV, uvDx, uvDy);\n      break;}\n  case 6:{\n      outColor = textureSampleGrad(textureSource7, textureSampler7, vUV, uvDx, uvDy);\n      break;}\n  case 7:{\n      outColor = textureSampleGrad(textureSource8, textureSampler8, vUV, uvDx, uvDy);\n      break;}\n  case 8:{\n      outColor = textureSampleGrad(textureSource9, textureSampler9, vUV, uvDx, uvDy);\n      break;}\n  case 9:{\n      outColor = textureSampleGrad(textureSource10, textureSampler10, vUV, uvDx, uvDy);\n      break;}\n  case 10:{\n      outColor = textureSampleGrad(textureSource11, textureSampler11, vUV, uvDx, uvDy);\n      break;}\n  case 11:{\n      outColor = textureSampleGrad(textureSource12, textureSampler12, vUV, uvDx, uvDy);\n      break;}\n  case 12:{\n      outColor = textureSampleGrad(textureSource13, textureSampler13, vUV, uvDx, uvDy);\n      break;}\n  case 13:{\n      outColor = textureSampleGrad(textureSource14, textureSampler14, vUV, uvDx, uvDy);\n      break;}\n  case 14:{\n      outColor = textureSampleGrad(textureSource15, textureSampler15, vUV, uvDx, uvDy);\n      break;}\n  case 15:{\n      outColor = textureSampleGrad(textureSource16, textureSampler16, vUV, uvDx, uvDy);\n      break;}\n  case 16:{\n      outColor = textureSampleGrad(textureSource17, textureSampler17, vUV, uvDx, uvDy);\n      break;}\n  case 17:{\n      outColor = textureSampleGrad(textureSource18, textureSampler18, vUV, uvDx, uvDy);\n      break;}\n  case 18:{\n      outColor = textureSampleGrad(textureSource19, textureSampler19, vUV, uvDx, uvDy);\n      break;}\n  case 19:{\n      outColor = textureSampleGrad(textureSource20, textureSampler20, vUV, uvDx, uvDy);\n      break;}\n  case 20:{\n      outColor = textureSampleGrad(textureSource21, textureSampler21, vUV, uvDx, uvDy);\n      break;}\n  default:{\n      outColor = textureSampleGrad(textureSource22, textureSampler22, vUV, uvDx, uvDy);\n      break;}\n}\n            \n//----main FINISH----//\n\n        var finalColor:vec4<f32> = outColor * vColor;\n\n        \n\n        return finalColor;\n      };\n"
+    },
+    {
+      "code": "\n    //-----header START-----//\n//----global-uniforms-bit----//\n\n        struct GlobalUniforms {\n            uProjectionMatrix:mat3x3<f32>,\n            uWorldTransformMatrix:mat3x3<f32>,\n            uWorldColorAlpha: vec4<f32>,\n            uResolution: vec2<f32>,\n        }\n\n        @group(0) @binding(0) var<uniform> globalUniforms : GlobalUniforms;\n        \n//----color-bit----//\n\n            \n//----texture-batch-bit----//\n\n                \n//----moku-sdf-batch-bit----//\n\n            \n//----round-pixels-bit----//\n\n            fn roundPixels(position: vec2<f32>, targetSize: vec2<f32>) -> vec2<f32>\n            {\n                return (floor(((position * 0.5 + 0.5) * targetSize) + 0.5) / targetSize) * 2.0 - 1.0;\n            }\n        \n//----header FINISH----//\n\n    struct VSOutput {\n        \n@builtin(position) vPosition: vec4<f32>,\n@location(0) @interpolate(flat) vSdfDistance: f32,\n@location(1) @interpolate(flat) vTextureId : u32,\n@location(2) vColor : vec4<f32>,\n@location(3) vUV : vec2<f32>\n\n    };\n\n    @vertex\n    fn main( \n       @location(0) aColor: vec4<f32>,\n       @location(1) aPosition: vec2<f32>,\n       @location(2) aSdfDistance: f32,\n       @location(3) aTextureIdAndRound: vec2<u32>,\n       @location(4) aUV: vec2<f32>,\n ) -> VSOutput {\n\n        var worldTransformMatrix = globalUniforms.uWorldTransformMatrix;\n        var modelMatrix = mat3x3<f32>(\n            1.0, 0.0, 0.0,\n            0.0, 1.0, 0.0,\n            0.0, 0.0, 1.0\n          );\n        var position = aPosition;\n        var uv = aUV;\n\n        \n       var vPosition: vec4<f32>;\n       var vSdfDistance: f32;\n       var vTextureId : u32;\n       var vColor : vec4<f32>;\n       var vUV : vec2<f32>;\n\n\n        vColor = vec4<f32>(1., 1., 1., 1.);\n\n        //-----main START-----//\n//----color-bit----//\n\n            vColor *= vec4<f32>(aColor.rgb * aColor.a, aColor.a);\n        \n//----texture-batch-bit----//\n\n                vTextureId = aTextureIdAndRound.y;\n            \n//----moku-sdf-batch-bit----//\n\n            let sdfWorld = globalUniforms.uWorldTransformMatrix;\n            vSdfDistance = aSdfDistance * (length(sdfWorld[0].xy) + length(sdfWorld[1].xy)) * 0.5;\n            if (aSdfDistance < 0.0) {\n                let sdfSlope = floor(-aSdfDistance * 0.0001220703125);\n                let sdfSharp = (-aSdfDistance - sdfSlope * 8192.0) * 0.0625;\n                vSdfDistance = -min(sdfSharp * (length(sdfWorld[0].xy) + length(sdfWorld[1].xy)) * 0.5, sdfSlope * 0.03125);\n            }\n        \n//----main FINISH----//\n\n        vUV = uv;\n\n        var modelViewProjectionMatrix = globalUniforms.uProjectionMatrix * worldTransformMatrix * modelMatrix;\n\n        vPosition =  vec4<f32>((modelViewProjectionMatrix *  vec3<f32>(position, 1.0)).xy, 0.0, 1.0);\n\n        vColor *= globalUniforms.uWorldColorAlpha;\n\n        //-----end START-----//\n//----texture-batch-bit----//\n\n                if(aTextureIdAndRound.x == 1)\n                {\n                    vPosition = vec4<f32>(roundPixels(vPosition.xy, globalUniforms.uResolution), vPosition.zw);\n                }\n            \n//----end FINISH----//\n\n        \nreturn VSOutput(\n             vPosition,\n vSdfDistance,\n vTextureId,\n vColor,\n vUV);\n\n    };\n"
+    },
+    {
+      "code": "\n    //-----header START-----//\n//----texture-batch-bit----//\n\n                @group(1) @binding(0) var textureSource1: texture_2d<f32>;\n@group(1) @binding(1) var textureSampler1: sampler;\n@group(1) @binding(2) var textureSource2: texture_2d<f32>;\n@group(1) @binding(3) var textureSampler2: sampler;\n@group(1) @binding(4) var textureSource3: texture_2d<f32>;\n@group(1) @binding(5) var textureSampler3: sampler;\n@group(1) @binding(6) var textureSource4: texture_2d<f32>;\n@group(1) @binding(7) var textureSampler4: sampler;\n@group(1) @binding(8) var textureSource5: texture_2d<f32>;\n@group(1) @binding(9) var textureSampler5: sampler;\n@group(1) @binding(10) var textureSource6: texture_2d<f32>;\n@group(1) @binding(11) var textureSampler6: sampler;\n@group(1) @binding(12) var textureSource7: texture_2d<f32>;\n@group(1) @binding(13) var textureSampler7: sampler;\n@group(1) @binding(14) var textureSource8: texture_2d<f32>;\n@group(1) @binding(15) var textureSampler8: sampler;\n@group(1) @binding(16) var textureSource9: texture_2d<f32>;\n@group(1) @binding(17) var textureSampler9: sampler;\n@group(1) @binding(18) var textureSource10: texture_2d<f32>;\n@group(1) @binding(19) var textureSampler10: sampler;\n@group(1) @binding(20) var textureSource11: texture_2d<f32>;\n@group(1) @binding(21) var textureSampler11: sampler;\n@group(1) @binding(22) var textureSource12: texture_2d<f32>;\n@group(1) @binding(23) var textureSampler12: sampler;\n@group(1) @binding(24) var textureSource13: texture_2d<f32>;\n@group(1) @binding(25) var textureSampler13: sampler;\n@group(1) @binding(26) var textureSource14: texture_2d<f32>;\n@group(1) @binding(27) var textureSampler14: sampler;\n@group(1) @binding(28) var textureSource15: texture_2d<f32>;\n@group(1) @binding(29) var textureSampler15: sampler;\n@group(1) @binding(30) var textureSource16: texture_2d<f32>;\n@group(1) @binding(31) var textureSampler16: sampler;\n@group(1) @binding(32) var textureSource17: texture_2d<f32>;\n@group(1) @binding(33) var textureSampler17: sampler;\n@group(1) @binding(34) var textureSource18: texture_2d<f32>;\n@group(1) @binding(35) var textureSampler18: sampler;\n@group(1) @binding(36) var textureSource19: texture_2d<f32>;\n@group(1) @binding(37) var textureSampler19: sampler;\n@group(1) @binding(38) var textureSource20: texture_2d<f32>;\n@group(1) @binding(39) var textureSampler20: sampler;\n@group(1) @binding(40) var textureSource21: texture_2d<f32>;\n@group(1) @binding(41) var textureSampler21: sampler;\n@group(1) @binding(42) var textureSource22: texture_2d<f32>;\n@group(1) @binding(43) var textureSampler22: sampler;\n            \n//----moku-sdf-batch-bit----//\n\n            fn mokuSoftAlpha(field: vec4<f32>, slope: f32) -> f32 {\n                let median = min(max(min(field.r, field.g), min(max(field.r, field.g), field.b)), field.a);\n                return select(clamp(slope * (median - 0.5) + 0.5, 0.0, 1.0), 0.0, median < 0.01);\n            }\n        \n//----msdf-bit----//\n\n            fn calculateMSDFAlpha(msdfColor:vec4<f32>, shapeColor:vec4<f32>, distance:f32) -> f32 {\n\n                // MSDF\n                var median = msdfColor.r + msdfColor.g + msdfColor.b -\n                    min(msdfColor.r, min(msdfColor.g, msdfColor.b)) -\n                    max(msdfColor.r, max(msdfColor.g, msdfColor.b));\n\n                // SDF\n                median = min(median, msdfColor.a);\n\n                var screenPxDistance = distance * (median - 0.5);\n                var alpha = clamp(screenPxDistance + 0.5, 0.0, 1.0);\n                if (median < 0.01) {\n                    alpha = 0.0;\n                } else if (median > 0.99) {\n                    alpha = 1.0;\n                }\n\n                // Gamma correction for coverage-like alpha\n                var luma: f32 = dot(shapeColor.rgb, vec3<f32>(0.299, 0.587, 0.114));\n                var gamma: f32 = mix(1.0, 1.0 / 2.2, luma);\n                var coverage: f32 = pow(shapeColor.a * alpha, gamma);\n\n                return coverage;\n\n            }\n        \n//----header FINISH----//\n\n    @fragment\n    fn main(\n        \n       @location(0) @interpolate(flat) vSdfDistance: f32,\n       @location(1) @interpolate(flat) vTextureId: u32,\n       @location(2) vColor : vec4<f32>,\n       @location(3) vUV : vec2<f32>,\n\n      ) -> @location(0) vec4<f32> {\n\n        \n\n        var outColor:vec4<f32>;\n\n        //-----main START-----//\n//----texture-batch-bit----//\n\n                var uvDx = dpdx(vUV);\n                var uvDy = dpdy(vUV);\n\n                switch vTextureId {\n  case 0:{\n      outColor = textureSampleGrad(textureSource1, textureSampler1, vUV, uvDx, uvDy);\n      break;}\n  case 1:{\n      outColor = textureSampleGrad(textureSource2, textureSampler2, vUV, uvDx, uvDy);\n      break;}\n  case 2:{\n      outColor = textureSampleGrad(textureSource3, textureSampler3, vUV, uvDx, uvDy);\n      break;}\n  case 3:{\n      outColor = textureSampleGrad(textureSource4, textureSampler4, vUV, uvDx, uvDy);\n      break;}\n  case 4:{\n      outColor = textureSampleGrad(textureSource5, textureSampler5, vUV, uvDx, uvDy);\n      break;}\n  case 5:{\n      outColor = textureSampleGrad(textureSource6, textureSampler6, vUV, uvDx, uvDy);\n      break;}\n  case 6:{\n      outColor = textureSampleGrad(textureSource7, textureSampler7, vUV, uvDx, uvDy);\n      break;}\n  case 7:{\n      outColor = textureSampleGrad(textureSource8, textureSampler8, vUV, uvDx, uvDy);\n      break;}\n  case 8:{\n      outColor = textureSampleGrad(textureSource9, textureSampler9, vUV, uvDx, uvDy);\n      break;}\n  case 9:{\n      outColor = textureSampleGrad(textureSource10, textureSampler10, vUV, uvDx, uvDy);\n      break;}\n  case 10:{\n      outColor = textureSampleGrad(textureSource11, textureSampler11, vUV, uvDx, uvDy);\n      break;}\n  case 11:{\n      outColor = textureSampleGrad(textureSource12, textureSampler12, vUV, uvDx, uvDy);\n      break;}\n  case 12:{\n      outColor = textureSampleGrad(textureSource13, textureSampler13, vUV, uvDx, uvDy);\n      break;}\n  case 13:{\n      outColor = textureSampleGrad(textureSource14, textureSampler14, vUV, uvDx, uvDy);\n      break;}\n  case 14:{\n      outColor = textureSampleGrad(textureSource15, textureSampler15, vUV, uvDx, uvDy);\n      break;}\n  case 15:{\n      outColor = textureSampleGrad(textureSource16, textureSampler16, vUV, uvDx, uvDy);\n      break;}\n  case 16:{\n      outColor = textureSampleGrad(textureSource17, textureSampler17, vUV, uvDx, uvDy);\n      break;}\n  case 17:{\n      outColor = textureSampleGrad(textureSource18, textureSampler18, vUV, uvDx, uvDy);\n      break;}\n  case 18:{\n      outColor = textureSampleGrad(textureSource19, textureSampler19, vUV, uvDx, uvDy);\n      break;}\n  case 19:{\n      outColor = textureSampleGrad(textureSource20, textureSampler20, vUV, uvDx, uvDy);\n      break;}\n  case 20:{\n      outColor = textureSampleGrad(textureSource21, textureSampler21, vUV, uvDx, uvDy);\n      break;}\n  default:{\n      outColor = textureSampleGrad(textureSource22, textureSampler22, vUV, uvDx, uvDy);\n      break;}\n}\n            \n//----moku-sdf-batch-bit----//\n\n            if (vSdfDistance < 0.0) {\n                outColor = vec4<f32>(mokuSoftAlpha(outColor, -vSdfDistance));\n            } else {\n                outColor = vec4<f32>(calculateMSDFAlpha(outColor, vec4<f32>(vColor.rgb / max(vColor.a, 1e-4), 1.0), vSdfDistance));\n            }\n        \n//----main FINISH----//\n\n        var finalColor:vec4<f32> = outColor * vColor;\n\n        \n\n        return finalColor;\n      };\n"
+    },
+    {
+      "code": "struct GlobalFilterUniforms {\n  uInputSize:vec4<f32>,\n  uInputPixel:vec4<f32>,\n  uInputClamp:vec4<f32>,\n  uOutputFrame:vec4<f32>,\n  uGlobalFrame:vec4<f32>,\n  uOutputTexture:vec4<f32>,\n};\n\nstruct AlphaUniforms {\n  uAlpha:f32,\n};\n\n@group(0) @binding(0) var<uniform> gfu: GlobalFilterUniforms;\n@group(0) @binding(1) var uTexture: texture_2d<f32>;\n@group(0) @binding(2) var uSampler : sampler;\n\n@group(1) @binding(0) var<uniform> alphaUniforms : AlphaUniforms;\n\nstruct VSOutput {\n    @builtin(position) position: vec4<f32>,\n    @location(0) uv : vec2<f32>\n  };\n\nfn filterVertexPosition(aPosition:vec2<f32>) -> vec4<f32>\n{\n    var position = aPosition * gfu.uOutputFrame.zw + gfu.uOutputFrame.xy;\n\n    position.x = position.x * (2.0 / gfu.uOutputTexture.x) - 1.0;\n    position.y = position.y * (2.0*gfu.uOutputTexture.z / gfu.uOutputTexture.y) - gfu.uOutputTexture.z;\n\n    return vec4(position, 0.0, 1.0);\n}\n\nfn filterTextureCoord( aPosition:vec2<f32> ) -> vec2<f32>\n{\n    return aPosition * (gfu.uOutputFrame.zw * gfu.uInputSize.zw);\n}\n\nfn globalTextureCoord( aPosition:vec2<f32> ) -> vec2<f32>\n{\n  return  (aPosition.xy / gfu.uGlobalFrame.zw) + (gfu.uGlobalFrame.xy / gfu.uGlobalFrame.zw);  \n}\n\nfn getSize() -> vec2<f32>\n{\n  return gfu.uGlobalFrame.zw;\n}\n  \n@vertex\nfn mainVertex(\n  @location(0) aPosition : vec2<f32>, \n) -> VSOutput {\n  return VSOutput(\n   filterVertexPosition(aPosition),\n   filterTextureCoord(aPosition)\n  );\n}\n\n@fragment\nfn mainFragment(\n  @location(0) uv: vec2<f32>,\n  @builtin(position) position: vec4<f32>\n) -> @location(0) vec4<f32> {\n \n    var sample = textureSample(uTexture, uSampler, uv);\n    \n    return sample * alphaUniforms.uAlpha;\n}"
+    }
+  ],
+  "bindGroupLayouts": [
+    {
+      "entries": [
+        {
+          "binding": 0,
+          "visibility": 3,
+          "buffer": {
+            "type": "uniform"
+          }
+        }
+      ]
+    },
+    {
+      "entries": [
+        {
+          "binding": 0,
+          "visibility": 3,
+          "texture": {
+            "sampleType": "float",
+            "viewDimension": "2d",
+            "multisampled": false
+          }
+        },
+        {
+          "binding": 1,
+          "visibility": 3,
+          "sampler": {
+            "type": "filtering"
+          }
+        },
+        {
+          "binding": 2,
+          "visibility": 3,
+          "texture": {
+            "sampleType": "float",
+            "viewDimension": "2d",
+            "multisampled": false
+          }
+        },
+        {
+          "binding": 3,
+          "visibility": 3,
+          "sampler": {
+            "type": "filtering"
+          }
+        },
+        {
+          "binding": 4,
+          "visibility": 3,
+          "texture": {
+            "sampleType": "float",
+            "viewDimension": "2d",
+            "multisampled": false
+          }
+        },
+        {
+          "binding": 5,
+          "visibility": 3,
+          "sampler": {
+            "type": "filtering"
+          }
+        },
+        {
+          "binding": 6,
+          "visibility": 3,
+          "texture": {
+            "sampleType": "float",
+            "viewDimension": "2d",
+            "multisampled": false
+          }
+        },
+        {
+          "binding": 7,
+          "visibility": 3,
+          "sampler": {
+            "type": "filtering"
+          }
+        },
+        {
+          "binding": 8,
+          "visibility": 3,
+          "texture": {
+            "sampleType": "float",
+            "viewDimension": "2d",
+            "multisampled": false
+          }
+        },
+        {
+          "binding": 9,
+          "visibility": 3,
+          "sampler": {
+            "type": "filtering"
+          }
+        },
+        {
+          "binding": 10,
+          "visibility": 3,
+          "texture": {
+            "sampleType": "float",
+            "viewDimension": "2d",
+            "multisampled": false
+          }
+        },
+        {
+          "binding": 11,
+          "visibility": 3,
+          "sampler": {
+            "type": "filtering"
+          }
+        },
+        {
+          "binding": 12,
+          "visibility": 3,
+          "texture": {
+            "sampleType": "float",
+            "viewDimension": "2d",
+            "multisampled": false
+          }
+        },
+        {
+          "binding": 13,
+          "visibility": 3,
+          "sampler": {
+            "type": "filtering"
+          }
+        },
+        {
+          "binding": 14,
+          "visibility": 3,
+          "texture": {
+            "sampleType": "float",
+            "viewDimension": "2d",
+            "multisampled": false
+          }
+        },
+        {
+          "binding": 15,
+          "visibility": 3,
+          "sampler": {
+            "type": "filtering"
+          }
+        },
+        {
+          "binding": 16,
+          "visibility": 3,
+          "texture": {
+            "sampleType": "float",
+            "viewDimension": "2d",
+            "multisampled": false
+          }
+        },
+        {
+          "binding": 17,
+          "visibility": 3,
+          "sampler": {
+            "type": "filtering"
+          }
+        },
+        {
+          "binding": 18,
+          "visibility": 3,
+          "texture": {
+            "sampleType": "float",
+            "viewDimension": "2d",
+            "multisampled": false
+          }
+        },
+        {
+          "binding": 19,
+          "visibility": 3,
+          "sampler": {
+            "type": "filtering"
+          }
+        },
+        {
+          "binding": 20,
+          "visibility": 3,
+          "texture": {
+            "sampleType": "float",
+            "viewDimension": "2d",
+            "multisampled": false
+          }
+        },
+        {
+          "binding": 21,
+          "visibility": 3,
+          "sampler": {
+            "type": "filtering"
+          }
+        },
+        {
+          "binding": 22,
+          "visibility": 3,
+          "texture": {
+            "sampleType": "float",
+            "viewDimension": "2d",
+            "multisampled": false
+          }
+        },
+        {
+          "binding": 23,
+          "visibility": 3,
+          "sampler": {
+            "type": "filtering"
+          }
+        },
+        {
+          "binding": 24,
+          "visibility": 3,
+          "texture": {
+            "sampleType": "float",
+            "viewDimension": "2d",
+            "multisampled": false
+          }
+        },
+        {
+          "binding": 25,
+          "visibility": 3,
+          "sampler": {
+            "type": "filtering"
+          }
+        },
+        {
+          "binding": 26,
+          "visibility": 3,
+          "texture": {
+            "sampleType": "float",
+            "viewDimension": "2d",
+            "multisampled": false
+          }
+        },
+        {
+          "binding": 27,
+          "visibility": 3,
+          "sampler": {
+            "type": "filtering"
+          }
+        },
+        {
+          "binding": 28,
+          "visibility": 3,
+          "texture": {
+            "sampleType": "float",
+            "viewDimension": "2d",
+            "multisampled": false
+          }
+        },
+        {
+          "binding": 29,
+          "visibility": 3,
+          "sampler": {
+            "type": "filtering"
+          }
+        },
+        {
+          "binding": 30,
+          "visibility": 3,
+          "texture": {
+            "sampleType": "float",
+            "viewDimension": "2d",
+            "multisampled": false
+          }
+        },
+        {
+          "binding": 31,
+          "visibility": 3,
+          "sampler": {
+            "type": "filtering"
+          }
+        },
+        {
+          "binding": 32,
+          "visibility": 3,
+          "texture": {
+            "sampleType": "float",
+            "viewDimension": "2d",
+            "multisampled": false
+          }
+        },
+        {
+          "binding": 33,
+          "visibility": 3,
+          "sampler": {
+            "type": "filtering"
+          }
+        },
+        {
+          "binding": 34,
+          "visibility": 3,
+          "texture": {
+            "sampleType": "float",
+            "viewDimension": "2d",
+            "multisampled": false
+          }
+        },
+        {
+          "binding": 35,
+          "visibility": 3,
+          "sampler": {
+            "type": "filtering"
+          }
+        },
+        {
+          "binding": 36,
+          "visibility": 3,
+          "texture": {
+            "sampleType": "float",
+            "viewDimension": "2d",
+            "multisampled": false
+          }
+        },
+        {
+          "binding": 37,
+          "visibility": 3,
+          "sampler": {
+            "type": "filtering"
+          }
+        },
+        {
+          "binding": 38,
+          "visibility": 3,
+          "texture": {
+            "sampleType": "float",
+            "viewDimension": "2d",
+            "multisampled": false
+          }
+        },
+        {
+          "binding": 39,
+          "visibility": 3,
+          "sampler": {
+            "type": "filtering"
+          }
+        },
+        {
+          "binding": 40,
+          "visibility": 3,
+          "texture": {
+            "sampleType": "float",
+            "viewDimension": "2d",
+            "multisampled": false
+          }
+        },
+        {
+          "binding": 41,
+          "visibility": 3,
+          "sampler": {
+            "type": "filtering"
+          }
+        },
+        {
+          "binding": 42,
+          "visibility": 3,
+          "texture": {
+            "sampleType": "float",
+            "viewDimension": "2d",
+            "multisampled": false
+          }
+        },
+        {
+          "binding": 43,
+          "visibility": 3,
+          "sampler": {
+            "type": "filtering"
+          }
+        }
+      ]
+    },
+    {
+      "entries": [
+        {
+          "binding": 0,
+          "visibility": 3,
+          "buffer": {
+            "type": "uniform"
+          }
+        },
+        {
+          "binding": 1,
+          "visibility": 3,
+          "texture": {
+            "sampleType": "float",
+            "viewDimension": "2d",
+            "multisampled": false
+          }
+        },
+        {
+          "binding": 2,
+          "visibility": 3,
+          "sampler": {
+            "type": "filtering"
+          }
+        }
+      ]
+    },
+    {
+      "entries": [
+        {
+          "binding": 0,
+          "visibility": 3,
+          "texture": {
+            "sampleType": "float",
+            "viewDimension": "2d",
+            "multisampled": false
+          }
+        },
+        {
+          "binding": 1,
+          "visibility": 3,
+          "sampler": {
+            "type": "filtering"
+          }
+        }
+      ]
+    }
+  ],
+  "pipelineLayouts": [
+    {
+      "bindGroupLayouts": [0, 1]
+    },
+    {
+      "bindGroupLayouts": [2, 0]
+    },
+    {
+      "bindGroupLayouts": [2, 0, 0, 0]
+    },
+    {
+      "bindGroupLayouts": [0, 1, 0]
+    },
+    {
+      "bindGroupLayouts": [0, 3]
+    },
+    {
+      "bindGroupLayouts": [2, 2]
+    }
+  ],
+  "pipelines": [
+    {
+      "kind": "compute",
+      "layout": "auto",
+      "compute": {
+        "module": 0,
+        "entryPoint": "main",
+        "constants": {
+          "TEST_VALUE": 1
+        }
+      }
+    },
+    {
+      "kind": "render",
+      "layout": "auto",
+      "vertex": {
+        "module": 1,
+        "entryPoint": "vertex_main"
+      },
+      "fragment": {
+        "module": 1,
+        "entryPoint": "fragment_main",
+        "targets": [
+          {
+            "format": "bgra8unorm"
+          }
+        ]
+      },
+      "primitive": {
+        "topology": "triangle-list"
+      }
+    },
+    {
+      "kind": "render",
+      "layout": "auto",
+      "vertex": {
+        "module": 2,
+        "entryPoint": "vertex_main"
+      },
+      "fragment": {
+        "module": 2,
+        "entryPoint": "fragment_main",
+        "targets": [
+          {
+            "format": "bgra8unorm"
+          }
+        ]
+      },
+      "primitive": {
+        "topology": "triangle-list"
+      }
+    },
+    {
+      "kind": "render",
+      "label": "PIXI Pipeline (batch)",
+      "layout": 0,
+      "vertex": {
+        "module": 3,
+        "entryPoint": "main",
+        "buffers": [
+          {
+            "arrayStride": 24,
+            "stepMode": "vertex",
+            "attributes": [
+              {
+                "shaderLocation": 0,
+                "offset": 16,
+                "format": "unorm8x4"
+              },
+              {
+                "shaderLocation": 1,
+                "offset": 0,
+                "format": "float32x2"
+              },
+              {
+                "shaderLocation": 2,
+                "offset": 20,
+                "format": "uint16x2"
+              },
+              {
+                "shaderLocation": 3,
+                "offset": 8,
+                "format": "float32x2"
+              }
+            ]
+          }
+        ]
+      },
+      "fragment": {
+        "module": 4,
+        "entryPoint": "main",
+        "targets": [
+          {
+            "format": "bgra8unorm",
+            "writeMask": 15,
+            "blend": {
+              "alpha": {
+                "srcFactor": "one",
+                "dstFactor": "one-minus-src-alpha",
+                "operation": "add"
+              },
+              "color": {
+                "srcFactor": "one",
+                "dstFactor": "one-minus-src-alpha",
+                "operation": "add"
+              }
+            }
+          }
+        ]
+      },
+      "primitive": {
+        "topology": "triangle-list",
+        "cullMode": "none",
+        "frontFace": "ccw"
+      },
+      "multisample": {
+        "count": 1
+      }
+    },
+    {
+      "kind": "render",
+      "label": "PIXI Pipeline (moku-sdf-batch)",
+      "layout": 0,
+      "vertex": {
+        "module": 5,
+        "entryPoint": "main",
+        "buffers": [
+          {
+            "arrayStride": 28,
+            "stepMode": "vertex",
+            "attributes": [
+              {
+                "shaderLocation": 0,
+                "offset": 16,
+                "format": "unorm8x4"
+              },
+              {
+                "shaderLocation": 1,
+                "offset": 0,
+                "format": "float32x2"
+              },
+              {
+                "shaderLocation": 2,
+                "offset": 24,
+                "format": "float32"
+              },
+              {
+                "shaderLocation": 3,
+                "offset": 20,
+                "format": "uint16x2"
+              },
+              {
+                "shaderLocation": 4,
+                "offset": 8,
+                "format": "float32x2"
+              }
+            ]
+          }
+        ]
+      },
+      "fragment": {
+        "module": 6,
+        "entryPoint": "main",
+        "targets": [
+          {
+            "format": "bgra8unorm",
+            "writeMask": 15,
+            "blend": {
+              "alpha": {
+                "srcFactor": "one",
+                "dstFactor": "one-minus-src-alpha",
+                "operation": "add"
+              },
+              "color": {
+                "srcFactor": "one",
+                "dstFactor": "one-minus-src-alpha",
+                "operation": "add"
+              }
+            }
+          }
+        ]
+      },
+      "primitive": {
+        "topology": "triangle-list",
+        "cullMode": "none",
+        "frontFace": "ccw"
+      },
+      "multisample": {
+        "count": 1
+      }
+    },
+    {
+      "kind": "render",
+      "label": "PIXI Pipeline",
+      "layout": 1,
+      "vertex": {
+        "module": 7,
+        "entryPoint": "mainVertex",
+        "buffers": [
+          {
+            "arrayStride": 8,
+            "stepMode": "vertex",
+            "attributes": [
+              {
+                "shaderLocation": 0,
+                "offset": 0,
+                "format": "float32x2"
+              }
+            ]
+          }
+        ]
+      },
+      "fragment": {
+        "module": 7,
+        "entryPoint": "mainFragment",
+        "targets": [
+          {
+            "format": "bgra8unorm",
+            "writeMask": 15,
+            "blend": {
+              "alpha": {
+                "srcFactor": "one",
+                "dstFactor": "one-minus-src-alpha",
+                "operation": "add"
+              },
+              "color": {
+                "srcFactor": "one",
+                "dstFactor": "one-minus-src-alpha",
+                "operation": "add"
+              }
+            }
+          }
+        ]
+      },
+      "primitive": {
+        "topology": "triangle-list",
+        "cullMode": "none",
+        "frontFace": "ccw"
+      },
+      "multisample": {
+        "count": 1
+      }
+    }
+  ]
+}

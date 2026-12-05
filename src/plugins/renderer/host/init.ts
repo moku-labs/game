@@ -2,7 +2,7 @@
  * @file renderer/host — the init sequence: resolve the mount, load Pixi, create the one
  * application, append its canvas. And the teardown that undoes exactly that.
  */
-import type { RegisteredFeature } from "../../flow/types";
+import { pixiCanvasFormat, wantsBackBuffer } from "../pipelines/canvas";
 import type { PixiModule, RendererCtx } from "../types";
 import { installOffTargetFilterSystem } from "./filter-skip";
 import { initTimed, startupMark } from "./gpu";
@@ -210,43 +210,6 @@ function installRenderPass(ctx: RendererCtx, pixi: PixiModule): void {
 }
 
 /**
- * Tells whether a feature brings a filter that reads what was drawn under its view (`defineFilter({ backdrop: true })`).
- * Pixi's WebGL renderer copies that from its back buffer, and skips such a filter, with a warning, without one; the back
- * buffer costs a full-screen copy per drawn frame, so it is asked for only then. WebGPU copies from the canvas and
- * ignores the option.
- *
- * @param features - Every feature of the game, its sub-features included.
- * @returns True when one of their filters is a backdrop.
- */
-function wantsBackBuffer(features: readonly RegisteredFeature[]): boolean {
-  for (const feature of features) {
-    for (const entry of feature.description.filters ?? []) {
-      if ("backdrop" in entry.filter && entry.filter.backdrop === true) return true;
-    }
-  }
-
-  return false;
-}
-
-/**
- * The canvas format the platform composites without a conversion (`rgba8unorm` on Android, `bgra8unorm` on desktop).
- * A WebGPU canvas in another format makes Chromium hold a converted copy while frames are drawn: on the A26 about
- * 10 MB of GPU memory more for as long as every frame is drawn (F226). Unknown on a page without WebGPU.
- * A game with a backdrop filter keeps Pixi's bgra8unorm: Pixi copies the canvas into a pool texture of that format,
- * and a copy needs both in one format.
- *
- * @returns The preferred format, or `undefined` without `navigator.gpu`.
- */
-function preferredCanvasFormat(): string | undefined {
-  const gpu = typeof globalThis.navigator === "undefined" ? undefined : globalThis.navigator.gpu;
-
-  // A partial `gpu` (an embedder's shim) may lack the method: Pixi keeps its own format then.
-  return typeof gpu?.getPreferredCanvasFormat === "function"
-    ? gpu.getPreferredCanvasFormat()
-    : undefined;
-}
-
-/**
  * Loads Pixi once, creates the application and appends its canvas, at the target resolution of
  * now: a restore after a lost device comes back at it, override included. Pixi picks WebGL by
  * itself when WebGPU is missing, so only a device with neither ends up in the catch of the
@@ -293,7 +256,8 @@ export async function createApplication(
 
   const app = new pixi.Application();
   const backBuffer = wantsBackBuffer(ctx.deps.flow.features.all());
-  const format = backBuffer ? undefined : preferredCanvasFormat();
+  // F258: one rule with the runner, which checks the stamp of the file of programs against it.
+  const format = pixiCanvasFormat(backBuffer);
   const options = {
     // Pixi passes its init options on to the canvas texture, whose default is bgra8unorm.
     ...(format === undefined ? {} : { format }),

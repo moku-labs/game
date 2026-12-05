@@ -5,6 +5,7 @@ import type { Json } from "../../model/types";
 import type * as Time from "../../time/types";
 import type { HostApi, HostInternal } from "../host/types";
 import type { KeptStats, SourceStats } from "../kept/types";
+import type { PipelinesState } from "../pipelines/types";
 import type { SyncApi, SyncInternal, WarmState } from "../sync/types";
 import type { DemandModule, KeptModule, PixiModule, RendererCtx } from "../types";
 import type { ViewportApi, ViewportInternal } from "../viewport/types";
@@ -301,6 +302,8 @@ export type CompileRing = {
   device: GPUDevice | undefined;
   /** The frame running now wrote a pending record: its end asks the queue once. */
   waiting: boolean;
+  /** The code of every shader module the engine's device made (F258): `renderer:late-pipeline` tells a recorded one. */
+  codes: WeakMap<object, string>;
 };
 
 /**
@@ -452,6 +455,8 @@ export type MonitorSinks = {
   warm: WarmState | undefined;
   /** Whether the renderer can warm now, `sync.canWarm`, handed over at attach. */
   canWarm: (() => boolean) | undefined;
+  /** The run of the pipeline Worker (F258), handed over at attach: the warm-up's rule and the recorded codes. */
+  pipelines: PipelinesState | undefined;
 };
 
 /**

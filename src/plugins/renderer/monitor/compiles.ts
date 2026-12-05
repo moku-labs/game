@@ -10,8 +10,10 @@
  * its call (F258: ~370 ms of queue wait for a 0–1 ms call on an iPhone): a pipeline made in a frame waits for the
  * queue's answer at the end of that frame, and its `ms` is the wait. Every record of a frame shares one wait, so the
  * `ms` of one frame's records are never summed. A pipeline made in a frame the warm-up drew nothing in, once the
- * warm-up is over, is one it missed: `renderer:late-pipeline`, once per label and filter.
+ * warm-up is over, is one it missed: `renderer:late-pipeline`, once per label and filter, with whether its modules are in
+ * the file the Worker of the runner compiled (F258).
  */
+import { warmUpRuns } from "../pipelines/warming";
 import { pageNow } from "./clock";
 import { SHADER_WHATS, type ShaderEventDetail } from "./log-types";
 import {
@@ -272,26 +274,59 @@ function holdForQueue(ring: CompileRing, started: number): void {
 }
 
 /**
- * Warns `renderer:late-pipeline` for a pipeline made in a frame the warm-up drew nothing in, once the warm-up is over:
- * a pipeline it missed, compiled in play. Once per label and filter kind; never with `warm: 0` or on a renderer that
- * cannot warm.
+ * Tells whether the modules of a pipeline are in the file the Worker of the runner compiled (F258, R8): its vertex and
+ * fragment module codes are among the file's. A module the engine's device made before the count was attached is not
+ * known: not recorded.
+ *
+ * @param sinks - The sinks.
+ * @param descriptor - The pipeline descriptor.
+ * @returns True or false with a loaded file; `null` without one.
+ */
+function recordedOf(sinks: MonitorSinks, descriptor: GPURenderPipelineDescriptor): boolean | null {
+  const codes = sinks.pipelines?.codes;
+
+  if (codes === undefined) return null;
+
+  const known = (module: GPUShaderModule): boolean => {
+    const code = sinks.compiles.codes.get(module);
+
+    return code !== undefined && codes.has(code);
+  };
+
+  return (
+    known(descriptor.vertex.module) &&
+    (descriptor.fragment === undefined || known(descriptor.fragment.module))
+  );
+}
+
+/**
+ * Warns `renderer:late-pipeline` for a pipeline made in a frame the warm-up drew nothing in, once the warm-up is over by
+ * the rule `warming()` answers with (F258, R7: after the Worker compiled the file's prefix, only an open hand-over token
+ * keeps it on): a pipeline it missed, compiled in play. Once per label and filter kind; never with `warm: 0` or on a
+ * renderer that cannot warm. `recorded` tells whether the file of the Worker holds its modules.
  *
  * @param pc - The perf context.
  * @param label - The pipeline's label, or `null`.
+ * @param descriptor - The pipeline descriptor.
  */
-function noteLate(pc: PerfCtx, label: string | null): void {
+function noteLate(
+  pc: PerfCtx,
+  label: string | null,
+  descriptor: GPURenderPipelineDescriptor
+): void {
   const { sinks } = pc;
   const warm = sinks.warm;
+  const run = sinks.pipelines;
 
   // Judge only a play frame of a renderer that warms, once its warm-up has finished and expects nothing more.
   const cannotJudge =
-    !sinks.inFrame || sinks.probed || warm === undefined || sinks.canWarm?.() !== true;
+    !sinks.inFrame ||
+    sinks.probed ||
+    warm === undefined ||
+    run === undefined ||
+    sinks.canWarm?.() !== true;
 
-  if (cannotJudge) return;
-
-  const warmUpRuns = warm.done < warm.total || warm.expected > 0;
-
-  if (warmUpRuns) return;
+  if (cannotJudge || warmUpRuns(warm, run)) return;
 
   const filter = sinks.filterDepth > 0 ? (sinks.kindNames[sinks.filterKind] ?? "other") : null;
   const key = `${String(label)}|${String(filter)}`;
@@ -299,7 +334,11 @@ function noteLate(pc: PerfCtx, label: string | null): void {
   if (warm.late.has(key)) return;
 
   warm.late.add(key);
-  pc.ctx.log.warn("renderer:late-pipeline", { label, filter });
+  pc.ctx.log.warn("renderer:late-pipeline", {
+    label,
+    filter,
+    recorded: recordedOf(sinks, descriptor)
+  });
 }
 
 /**
@@ -344,7 +383,7 @@ function wrapDevice(pc: PerfCtx, device: GPUDevice): () => void {
         holdForQueue(ring, started);
       }
 
-      noteLate(pc, label);
+      noteLate(pc, label, descriptor);
 
       return made;
     }
@@ -366,6 +405,8 @@ function wrapDevice(pc: PerfCtx, device: GPUDevice): () => void {
       const started = pageNow();
       const made = createShaderModule.call(this, descriptor);
 
+      // F258: `renderer:late-pipeline` tells whether a pipeline's modules were in the file of the Worker.
+      ring.codes.set(made, descriptor.code);
       recordModule(sinks, pc.perf.frame, descriptor.label ?? null, pageNow() - started);
 
       return made;

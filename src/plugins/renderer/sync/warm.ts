@@ -17,9 +17,12 @@
  * ever draws into, in the frame of the first. The end of a run reaches the monitor through `onWarm`; this file never
  * imports the monitor (LEAD-FIXES-3 O24). A run counts its draws queued and made (F258): `warming()` answers from them
  * and from the hand-over tokens of `filters.expect`, and the step sends `renderer:warm-progress` when they move. No
- * probe is drawn while world builds a scene or a warm window, nor in the scene's first frame.
+ * probe is drawn while world builds a scene or a warm window, nor in the scene's first frame. While the Worker of the
+ * runner compiles the game's programs (F258, `pipelines/runner.ts`) no probe is drawn and the held queue asks for no
+ * frame: the Worker's end asks for one, and the probes then find their programs cached.
  */
 
+import { warmUpRuns } from "../pipelines/warming";
 import { filterGlobals, quadMesh, quadShader, unitQuad } from "../quad";
 import { destroyWhole } from "../sources";
 import type { FilterSlotQuad, PixiContainer, PixiFilter, PixiModule, PixiSprite } from "../types";
@@ -325,6 +328,15 @@ function enqueue(warm: WarmState, subject: WarmSubject, variants: readonly WarmV
 }
 
 /**
+ * Asks for a frame for the queue, unless the Worker of the runner holds it (F258): its end asks for one.
+ *
+ * @param sctx - Domain context of the sync module.
+ */
+function askFrame(sctx: SyncCtx): void {
+  if (!sctx.ctx.state.pipelines.holding) sctx.deps.demand.request();
+}
+
+/**
  * The draws of the text probe: its variants, and on WebGPU one more into the texture with no stencil, as a kept
  * picture draws text: another pipeline.
  *
@@ -481,7 +493,7 @@ export function startWarm(sctx: SyncCtx): void {
     else entry.left = left;
   }
 
-  sctx.deps.demand.request();
+  askFrame(sctx);
 }
 
 /**
@@ -508,7 +520,7 @@ export function queueText(sctx: SyncCtx, key: string): void {
 
   warm.queue.splice(at, 0, ...draws);
   warm.total += draws.length;
-  sctx.deps.demand.request();
+  askFrame(sctx);
 }
 
 /**
@@ -541,7 +553,7 @@ export function warmFilter(
     if (quad !== undefined) warm.quads.set(filter, quad);
     entry.left = enqueueFilter(sctx, filter, variantsOf(sctx));
     warm.waiting.set(filter, entry);
-    sctx.deps.demand.request();
+    askFrame(sctx);
   }
 
   return new Promise(resolve => {
@@ -1011,7 +1023,9 @@ function drawProbes(sctx: SyncCtx): boolean {
  * probes and answers whether it drew any, so the frame is told to `time` as a probed one. No probe while world builds a
  * scene or a warm window (`left()` is finite), nor in the first frame after a scene build, the scene's own; those frames
  * ask for the next one while probes wait, so the warm-up goes on after the build under `onDemand` too. A warm window
- * that turns ready skips nothing. Until the first screen stood only the sprite and the text are drawn (F281). Whether a scene build runs is read at every step, an empty queue too, so a filter
+ * that turns ready skips nothing. Until the first screen stood only the sprite and the text are drawn (F281). While the
+ * Worker of the runner compiles (F258) no probe is drawn and no frame is asked for: one field read. Whether a scene
+ * build runs is read at every step, an empty queue too, so a filter
  * queued in the frame the build ends waits for the frame after. Sends `renderer:warm-progress` when the run's numbers
  * moved. Allocates nothing while the queue is empty or paused and the numbers stand, and nothing but Pixi's own work on
  * a warm frame: the probe tree is made once per device.
@@ -1028,6 +1042,13 @@ export function warmStep(sctx: SyncCtx): boolean {
 
   const opened = openAfterFirstScreen(warm, sctx.ctx.state.sync.views.size, building, sceneEnded);
   const firstFrame = sceneEnded || opened;
+
+  // F258: the Worker compiles the programs; its end asks for the frame the probes go on in.
+  if (sctx.ctx.state.pipelines.holding) {
+    sendProgress(sctx);
+
+    return false;
+  }
 
   if (warm.head < warm.queue.length && !firstFrame && !buildRuns(sctx)) return drawProbes(sctx);
 
@@ -1073,8 +1094,10 @@ export function expectHandOver(sctx: SyncCtx): () => void {
 }
 
 /**
- * Tells whether the warm-up still has work (the body of `SyncApi.warming`): draws queued and not made, or a hand-over
- * token open, on a renderer that can warm. A few field reads; allocates nothing.
+ * Tells whether the warm-up still has work (the body of `SyncApi.warming`), on a renderer that can warm, by the rule of
+ * `pipelines/warming.ts` the monitor shares (F258, R7): draws queued and not made, or a hand-over token open; while the
+ * Worker of the runner fetches or compiles, true; once it compiled the file's prefix, only an open token. A few field
+ * reads; allocates nothing.
  *
  * @param sctx - Domain context of the sync module.
  * @returns True while the warm-up runs.
@@ -1082,7 +1105,7 @@ export function expectHandOver(sctx: SyncCtx): () => void {
 export function warmingNow(sctx: SyncCtx): boolean {
   const { warm } = sctx.ctx.state.sync;
 
-  return canWarm(sctx) && (warm.done < warm.total || warm.expected > 0);
+  return canWarm(sctx) && warmUpRuns(warm, sctx.ctx.state.pipelines);
 }
 
 /**

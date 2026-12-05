@@ -4,21 +4,11 @@
  * own loss restore nor destroys the device: the engine restores by rebuilding the app and destroys its device after
  * the app. Reached only from the agent branch of `createApplication`: a production bundle carries none of it.
  */
+import { pixiDeviceRequest } from "../pipelines/device";
 import type { PixiApplication, RendererCtx } from "../types";
 import type { OwnGpu } from "./types";
 
-/**
- * Pixi's own feature request, which this device must keep so no texture format is lost; a test compares it with the
- * installed Pixi.
- */
-export const PIXI_GPU_FEATURES = [
-  "texture-compression-bc",
-  "texture-compression-astc",
-  "texture-compression-etc2",
-  "indirect-first-instance",
-  "bgra8unorm-storage",
-  "texture-formats-tier1"
-] as const;
+export { PIXI_GPU_FEATURES } from "../pipelines/device";
 
 /** The options `app.init` takes. */
 type InitOptions = NonNullable<Parameters<PixiApplication["init"]>[0]>;
@@ -41,19 +31,7 @@ export async function requestTimedGpu(ctx: RendererCtx): Promise<OwnGpu | undefi
 
     if (adapter === null) return undefined;
 
-    const requiredFeatures: GPUFeatureName[] = PIXI_GPU_FEATURES.filter(feature =>
-      adapter.features.has(feature)
-    );
-
-    if (adapter.features.has("timestamp-query")) requiredFeatures.push("timestamp-query");
-
-    const device = await adapter.requestDevice({
-      requiredFeatures,
-      requiredLimits: {
-        maxSampledTexturesPerShaderStage: adapter.limits.maxSampledTexturesPerShaderStage,
-        maxSamplersPerShaderStage: adapter.limits.maxSamplersPerShaderStage
-      }
-    });
+    const device = await adapter.requestDevice(pixiDeviceRequest(adapter, "timestamp-query"));
 
     return { adapter, device };
   } catch (error) {

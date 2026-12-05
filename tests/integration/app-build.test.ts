@@ -181,12 +181,13 @@ describe("moku-game build", () => {
     expect(code).not.toContain(SCENARIO_MARKER);
   });
 
-  it("carries the two startup marks and no engine id", () => {
+  // The release page may now carry the engine id (F258 R2: the pipeline runner reads it), so this
+  // test no longer asserts its absence; tests/unit/app-build.test.ts holds the define.
+  it("carries the two startup marks", () => {
     const code = pageCode(built.out);
 
     expect(code).toContain('"moku:script"');
     expect(code).toContain('"moku:main"');
-    expect(code).not.toContain(`${VERSION}+src`);
   });
 
   it("the icon link starts with ./", () => {

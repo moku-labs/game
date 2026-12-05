@@ -4,7 +4,7 @@
  * the child serves the page with the engine's hot plugin, the manifest and the game's files, and
  * stops on Ctrl+C. The scenario watcher, `--packed` and a taken port run on copies.
  */
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -133,6 +133,13 @@ describe("moku-game dev on the mini game", () => {
     );
   });
 
+  // Bug: /pipelines.json falls to the page or the static files and answers 200 with HTML, or a game
+  // with no recorded file gets a body the runner cannot tell from a file.
+  it("answers 404 on /pipelines.json while the game has no generated/pipelines.json", async () => {
+    expect(existsSync(path.join(MINI_GAME, "generated", "pipelines.json"))).toBe(false);
+    expect(await statusOf(`${server.url}pipelines.json`)).toBe(404);
+  });
+
   it("serves a feature asset", async () => {
     const response = await fetch(`${server.url}features/ui/assets/fx-spark.webp`);
     const bytes = Buffer.from(await response.arrayBuffer());
@@ -221,6 +228,34 @@ describe("moku-game dev on copies of the mini game", () => {
       expect(readFileSync(main, "utf8")).toContain(
         'scenarios: { "fresh": scenario0, "ready": scenario1 }'
       );
+    } finally {
+      expect(await interrupt(started)).toBe(0);
+    }
+  }, 60_000);
+
+  // Bug: the route is missing (the file is read from the static folder only), or it answers with a
+  // stale copy taken at start.
+  it("serves /pipelines.json from generated/pipelines.json as JSON, read anew on each request", async () => {
+    const root = game("dev-pipelines");
+    const file = path.join(root, "generated", "pipelines.json");
+    const started = startBin(["dev", "--root", root, "--port", "0"]);
+
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, '{ "version": 1 }\n');
+
+    try {
+      const url = await urlOf(started);
+      const response = await fetch(`${url}pipelines.json`);
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toContain("application/json");
+      expect(await response.text()).toBe('{ "version": 1 }\n');
+
+      writeFileSync(file, '{ "version": 2 }\n');
+      expect(await textOf(`${url}pipelines.json`)).toBe('{ "version": 2 }\n');
+
+      rmSync(file);
+      expect(await statusOf(`${url}pipelines.json`)).toBe(404);
     } finally {
       expect(await interrupt(started)).toBe(0);
     }
