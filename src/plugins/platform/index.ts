@@ -10,13 +10,14 @@ import { createPlugin } from "../../config";
 import { flowPlugin } from "../flow";
 import { inputPlugin } from "../input";
 import { lifecyclePlugin } from "../lifecycle";
+import { modelPlugin } from "../model";
 import { createPlatformApi } from "./api";
 import { createHandlers } from "./handlers";
 import { startPlatform, stopPlatform } from "./lifecycle";
 import { createPlatformState } from "./state";
 import type { Config } from "./types";
 
-const config: Config = { provider: undefined, keepAwake: false };
+const config: Config = { provider: undefined, keepAwake: false, haptics: undefined };
 
 /**
  * Platform plugin: `app.platform`, the handler of the effect kind `haptic`, and the provider's
@@ -32,7 +33,7 @@ const config: Config = { provider: undefined, keepAwake: false };
  * ```
  */
 export const platformPlugin = /*#__PURE__*/ createPlugin("platform", {
-  depends: [lifecyclePlugin, flowPlugin, inputPlugin],
+  depends: [lifecyclePlugin, flowPlugin, inputPlugin, modelPlugin],
   config,
   createState: createPlatformState,
   api: createPlatformApi,

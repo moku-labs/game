@@ -21,7 +21,7 @@ function emptyWarned(): Set<string> {
  * @returns A fresh state, owned by one app.
  */
 export function createPlatformState(): State {
-  return { awake: false, offs: [], warned: emptyWarned() };
+  return { awake: false, offs: [], warned: emptyWarned(), warnedHaptics: false };
 }
 
 /**

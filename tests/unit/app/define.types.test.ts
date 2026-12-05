@@ -18,7 +18,7 @@ import type {
   WithGameState
 } from "../../../src/app/types";
 import type { Clock, Flow, I18n, Model } from "../../../src/index";
-import { createPlugin, defineFeature, flowPlugin, type } from "../../../src/index";
+import { createPlugin, defineFeature, defineGame, flowPlugin, type } from "../../../src/index";
 import { fakeClock } from "../../../src/plugins/clock/fake";
 import { systemSource } from "../../../src/plugins/clock/system";
 import { defineFlow, defineNode } from "../../../src/plugins/flow/runner/define";
@@ -243,7 +243,7 @@ describe("pluginConfigs", () => {
     type Configs = GamePluginConfigs<readonly [typeof scorePlugin]>;
 
     expectTypeOf<Configs>().not.toHaveProperty("clock");
-    expectTypeOf<Configs>().not.toHaveProperty("platform");
+    expectTypeOf<keyof NonNullable<Configs["platform"]>>().toEqualTypeOf<"haptics">();
     expectTypeOf<keyof NonNullable<Configs["model"]>>().toEqualTypeOf<
       "schemaVersion" | "migrations"
     >();
@@ -251,6 +251,44 @@ describe("pluginConfigs", () => {
     expectTypeOf<NonNullable<Configs["renderer"]>>().not.toHaveProperty("mount");
     expectTypeOf<NonNullable<Configs["assets"]>>().not.toHaveProperty("manifest");
     expectTypeOf<NonNullable<Configs["audio"]>>().not.toHaveProperty("context");
+  });
+
+  it("pluginConfigs accepts platform.haptics and refuses the seam-owned provider and keepAwake", () => {
+    const base = { flow: mainFlow, player, session } as const;
+
+    const accepted = defineGameApp({
+      ...base,
+      pluginConfigs: { platform: { haptics: () => true } }
+    });
+
+    expectTypeOf(accepted.screen).toBeFunction();
+    defineGameApp({
+      ...base,
+      // @ts-expect-error -- the shell writes the platform provider from the seams
+      pluginConfigs: { platform: { provider: undefined } }
+    });
+    defineGameApp({
+      ...base,
+      // @ts-expect-error -- the shell writes keepAwake from the seams
+      pluginConfigs: { platform: { keepAwake: true } }
+    });
+  });
+
+  it("the kit's haptics callback reads the game's player", () => {
+    const { haptics } = defineGame<{
+      player: { settings: { vibration: boolean } };
+      session: Record<string, never>;
+      assets: string;
+      strings: Record<string, never>;
+    }>();
+
+    haptics(gamePlayer => {
+      expectTypeOf(gamePlayer).toEqualTypeOf<{ settings: { vibration: boolean } }>();
+
+      return gamePlayer.settings.vibration;
+    });
+    // @ts-expect-error -- the game's player has no `sound`
+    haptics(gamePlayer => gamePlayer.settings.sound);
   });
 
   it("pluginConfigs accepts model.migrations, flow.retries, ui.tapTargetPt and a game plugin's config", () => {

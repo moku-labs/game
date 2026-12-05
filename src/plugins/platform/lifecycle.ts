@@ -4,6 +4,7 @@
  */
 import { flowPlugin } from "../flow";
 import { lifecyclePlugin } from "../lifecycle";
+import { modelPlugin } from "../model";
 import { runBack } from "./api";
 import { kindOf, playHaptic } from "./haptic";
 import { safely, setAwake } from "./provider";
@@ -42,6 +43,7 @@ export function startPlatform(ctx: KernelSlice): void {
 
   const lifecycle = ctx.require(lifecyclePlugin);
   const fx = ctx.require(flowPlugin).fx;
+  const store = ctx.require(modelPlugin).store;
 
   // The provider's pause, resume and Back press.
   subscribe(ctx, "onPause", () => provider.onPause(() => lifecycle.push(BACKGROUND)));
@@ -50,7 +52,7 @@ export function startPlatform(ctx: KernelSlice): void {
 
   // Haptic effects reach the provider; on stop, the screen may sleep again.
   ctx.state.offs.push(
-    fx.handle("haptic", descriptor => playHaptic(ctx, provider, kindOf(descriptor)), {
+    fx.handle("haptic", descriptor => playHaptic(ctx, provider, store, kindOf(descriptor)), {
       runInFast: false
     }),
     () => {

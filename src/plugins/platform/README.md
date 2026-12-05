@@ -73,6 +73,19 @@ ctx.require(flowPlugin).fx.handle("exit", () => ctx.require(platformPlugin).exit
 |---|---|---|
 | `provider` | `undefined` | The provider. Absent: the plugin is inert, as on the web without a bridge and in headless tests |
 | `keepAwake` | `false` | Keep the screen on while the game runs |
+| `haptics` | `undefined` | The player's haptics switch: a reader of the committed player. Absent: every tick plays. `false` plays no tick |
+
+## Player switch
+
+`haptics` reads the committed player on every tick, so a commit that flips the switch takes effect on the next tick. Strictly `false` plays no tick and the provider is not called; any other answer plays. A reader that throws never mutes the phone: the tick plays and `platform: the haptics function failed` is logged once per app. The kit of `defineGame` hands `haptics` typed with the game's player, and `defineGameApp` lets a game write it under `pluginConfigs.platform` (`provider` and `keepAwake` stay the shell's).
+
+```ts
+// kit.ts of a game
+export const { haptics } = defineGame<{ player: Player; session: Session /* ... */ }>();
+
+// the game definition: the «Вибрация» switch of the settings popup
+pluginConfigs: { platform: { haptics: haptics(player => player.settings.vibration) } }
+```
 
 ## Inert without a provider
 
@@ -84,7 +97,7 @@ No subscription, no haptic handler, no keep-awake: a `haptic` effect has no hand
 
 ## Dependencies
 
-`lifecycle` (`push`, `pop`, `isPaused`, the hook), `flow` (`gate.answer`, `fx.handle`), `input` (`pressKey`). All three sit below `platform` in the array. No package dependency: lint rule L13 refuses `@moku-labs/system`, `@moku-labs/native` and `@tauri-apps/*` anywhere under `src/`.
+`lifecycle` (`push`, `pop`, `isPaused`, the hook), `flow` (`gate.answer`, `fx.handle`), `input` (`pressKey`), `model` (`store.snapshot`, for `haptics`). All four sit below `platform` in the array. No package dependency: lint rule L13 refuses `@moku-labs/system`, `@moku-labs/native` and `@tauri-apps/*` anywhere under `src/`.
 
 ## Events
 

@@ -7,6 +7,7 @@ import type { PluginCtx } from "@moku-labs/core";
 import type { Require } from "../../config";
 import type { HapticKind } from "../anim/timeline/types";
 import type { Events as LifecycleEvents } from "../lifecycle/types";
+import type { Json } from "../model/types";
 
 export type { HapticKind } from "../anim/timeline/types";
 
@@ -62,13 +63,38 @@ export type PlatformProvider = {
 export type BackResult = "popup" | "intent" | "exit" | "none";
 
 /**
+ * Reads the player's haptics choice out of the committed player state: `false` plays no tick, any
+ * other answer plays it. Called on every tick, so a commit that flips the switch takes effect on
+ * the next one.
+ *
+ * @example
+ * ```ts
+ * const haptics: Haptics = player => (player as { settings: { vibration: boolean } }).settings.vibration;
+ * ```
+ */
+export type Haptics = (player: Json) => boolean;
+
+/**
+ * `Haptics`, written against the player type of one game: `defineGame` hands it as `haptics`, so
+ * the callback reads the game's player with no cast. The same function at run time.
+ *
+ * @example
+ * ```ts
+ * // index.ts of a game: `haptics` comes from the kit, so `player` is the game's Player.
+ * pluginConfigs: { platform: { haptics: haptics(player => player.settings.vibration) } }
+ * ```
+ */
+export type HapticsFor<Player> = (read: (player: Player) => boolean) => Haptics;
+
+/**
  * What a game sets on `pluginConfigs.platform`: the provider seam its application layer fills
- * from the native shell, and whether the screen stays on while the game runs.
+ * from the native shell, whether the screen stays on while the game runs, and the player's
+ * haptics switch.
  *
  * @example
  * ```ts
  * // app.ts of a game in the native shell; `provider` is the game's own bridge to the shell.
- * const config: Platform.Config = { provider, keepAwake: true };
+ * const config: Platform.Config = { provider, keepAwake: true, haptics: undefined };
  * config.keepAwake; // true
  * ```
  */
@@ -77,6 +103,8 @@ export type Config = {
   provider: PlatformProvider | undefined;
   /** Keep the screen on while the game runs. Default `false`. */
   keepAwake: boolean;
+  /** The player's haptics switch, read on every tick. `undefined`, the default: every tick plays. */
+  haptics: Haptics | undefined;
 };
 
 /**
@@ -89,6 +117,8 @@ export type State = {
   offs: Array<() => void>;
   /** Haptic kinds already warned about in a dev build, so each warns once. */
   warned: Set<string>;
+  /** Whether the `haptics` function already warned that it threw, so it warns once per app. */
+  warnedHaptics: boolean;
 };
 
 /**

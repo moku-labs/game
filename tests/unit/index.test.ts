@@ -86,6 +86,7 @@ describe("root index", () => {
       "defineTextStyles",
       "defineTokens",
       "frames",
+      "haptics",
       "intrinsics",
       "key",
       "label",
