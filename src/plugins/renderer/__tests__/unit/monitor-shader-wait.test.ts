@@ -569,6 +569,19 @@ describe("renderer:late-pipeline with the pipeline Worker (F258, R8)", () => {
     expect(lateWarnings(agent)).toEqual([{ label: "promo", filter: null, recorded: null }]);
   });
 
+  // Bug: a page that records the programs (PR 1b) compiles every one of them on purpose and floods the log with
+  // warnings once its probes were released.
+  it("does not warn on a page that records the programs", async () => {
+    const agent = await afterWarmUp();
+    const { device } = ownDevice(agent);
+
+    agent.mock.ctx.state.pipelines.state = "recording";
+    pipelinesInStage(agent, device, ["promo"]);
+    agent.frame({ at: 100 });
+
+    expect(lateWarnings(agent)).toEqual([]);
+  });
+
   // Bug: a late pipeline does not say whether the file had it: a stale file and a missed screen look the same.
   it.each<[string, readonly [string, string], boolean]>([
     ["both modules in the file", ["vertex-a", "fragment-a"], true],

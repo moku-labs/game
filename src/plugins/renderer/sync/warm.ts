@@ -22,6 +22,7 @@
  * frame: the Worker's end asks for one, and the probes then find their programs cached.
  */
 
+import { noteWarming, recordStep } from "../pipelines/recording";
 import { warmUpRuns } from "../pipelines/warming";
 import { filterGlobals, quadMesh, quadShader, unitQuad } from "../quad";
 import { destroyWhole } from "../sources";
@@ -1043,6 +1044,11 @@ export function warmStep(sctx: SyncCtx): boolean {
   const opened = openAfterFirstScreen(warm, sctx.ctx.state.sync.views.size, building, sceneEnded);
   const firstFrame = sceneEnded || opened;
 
+  // F258: a page that records the programs counts the frames of its first screen. Folded away in a release build.
+  if (typeof __MOKU_GAME_AGENT__ !== "undefined" && __MOKU_GAME_AGENT__) {
+    recordStep(sctx.ctx.state.pipelines, sceneEnded, sctx.deps.demand.request);
+  }
+
   // F258: the Worker compiles the programs; its end asks for the frame the probes go on in.
   if (sctx.ctx.state.pipelines.holding) {
     sendProgress(sctx);
@@ -1104,8 +1110,14 @@ export function expectHandOver(sctx: SyncCtx): () => void {
  */
 export function warmingNow(sctx: SyncCtx): boolean {
   const { warm } = sctx.ctx.state.sync;
+  const warming = canWarm(sctx) && warmUpRuns(warm, sctx.ctx.state.pipelines);
 
-  return canWarm(sctx) && warmUpRuns(warm, sctx.ctx.state.pipelines);
+  // F258: on a page that records the programs, an answer of false lets a `ready` through. Folded away in a release.
+  if (typeof __MOKU_GAME_AGENT__ !== "undefined" && __MOKU_GAME_AGENT__) {
+    noteWarming(sctx.ctx.state.pipelines, warming);
+  }
+
+  return warming;
 }
 
 /**

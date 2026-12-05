@@ -1,6 +1,6 @@
 /**
  * @file renderer plugin — the renderer commands of the `/control` door: take a picture of the
- * canvas, with its options, and switch the debug drawing. Dev and debug builds: every body starts with
+ * canvas, with its options, switch the debug drawing, and take the recorded GPU programs (F258). Dev and debug builds: every body starts with
  * the inline agent guard of a read or cosmetic command, so a bundler `define` of `false` drops it,
  * and logs the `moku:dev` marker. A capture with `diff` writes the state, so it also takes the
  * control guard: a `--debug=read` page refuses it.
@@ -15,6 +15,7 @@ import type { Bookmark, FlowState } from "../flow/types";
 import type { Json } from "../model/types";
 import type { Api as WorldApi } from "../world/types";
 import { sheetAlone } from "./monitor/capture";
+import { takePipelines } from "./pipelines/recording";
 import type { Api, Captured, CaptureOptions } from "./types";
 
 /** What the renderer commands need of an app: the control app plus the renderer. */
@@ -450,5 +451,41 @@ export const debugCommand = defineCommand({
     if (overdraw !== undefined) app.renderer.sync.debug.overdraw(overdraw);
 
     return app.renderer.sync.debug.state();
+  }
+});
+
+/**
+ * Takes the GPU programs a `?record-pipelines` page recorded (F258, R12): `moku-game pipelines` polls it from its WebKit
+ * host every 250 ms. It answers `{ state: "recording", file: null, tap: false }` while the page still records: the
+ * probes wait until the first screen drew 600 frames after its scene build, then the warm-up creates the rest. Once
+ * every probe was drawn it answers `"ready"` with the file of `generated/pipelines.json`, the batchers first and the
+ * stamp of this build; `"ready"` with `file: null` when nothing was recorded (no WebGPU device, a page without the
+ * parameter). `tap: true` says no scene build came after a `ready` in 120 s: the game waits for a tap at its start.
+ * A command, not a source: the editor lists sources, and the file is ~200 KB.
+ *
+ * @example
+ * ```ts
+ * // The WebKit host of `moku-game pipelines`, on http://127.0.0.1:<port>/?record-pipelines.
+ * (await doors.run(game, doors.commands.pipelinesTake)).value; // { state: "recording", file: null, tap: false }
+ * // About 30 s later, on Memory Missing:
+ * (await doors.run(game, doors.commands.pipelinesTake)).value.file?.pipelines.length; // 119
+ * ```
+ */
+export const pipelinesTakeCommand = defineCommand({
+  id: "game.pipelinesTake",
+  title: "Take the recorded GPU programs",
+  input: {},
+  effect: "read",
+  run: (app: RendererApp) => {
+    if (
+      (typeof __MOKU_GAME_DEV__ === "undefined" || !__MOKU_GAME_DEV__) &&
+      (typeof __MOKU_GAME_AGENT__ === "undefined" || !__MOKU_GAME_AGENT__)
+    ) {
+      throw controlRefused();
+    }
+
+    app.log.debug("moku:dev", { command: "game.pipelinesTake" });
+
+    return takePipelines(app.renderer);
   }
 });

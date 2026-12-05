@@ -10,7 +10,7 @@ import { clockCommand } from "../../clock/control";
 import { filterCommand } from "../../effects/control";
 import { dragCommand, keyCommand, traceCommand } from "../../input/control";
 import { pauseCommand, resumeCommand } from "../../lifecycle/control";
-import { captureCommand, debugCommand } from "../../renderer/control";
+import { captureCommand, debugCommand, pipelinesTakeCommand } from "../../renderer/control";
 import { frameRateCommand, stepCommand, timeScaleCommand } from "../../time/control";
 import { fillCommand, scrollCommand, tapCommand } from "../../ui/control";
 import {
@@ -57,5 +57,6 @@ export const commands = Object.freeze({
   frameRate: frameRateCommand,
   mute: muteCommand,
   trace: traceCommand,
-  filter: filterCommand
+  filter: filterCommand,
+  pipelinesTake: pipelinesTakeCommand
 });
