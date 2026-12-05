@@ -1,9 +1,10 @@
 /* eslint-disable unicorn/no-null -- the thermal reading and the shell's fields are JSON-shaped: a field the shell left out is `null` (spec 11 T2.4, native's contract v1). */
 /**
- * @file time — the one reader of the native shell (`__MOKU_NATIVE__`) in the engine: the frame-rate requests, the one
- * thermal listener, and the shell's readiness. The renderer's performance header reads the shell through
- * `nativeShell()` too; no other file names the global, and the engine declares no global of the native package. Only
- * the talk to the shell lives here: what the adaptive rate makes of an answer or a reading is `rate.ts`'s.
+ * @file time — the engine's reader of the native shell (`__MOKU_NATIVE__`): the frame-rate requests, the one thermal
+ * listener, and the shell's readiness. The renderer's performance header reads the shell through `nativeShell()` too;
+ * time and purchases (`src/purchases/shell.ts`, its `purchases` member) are the only readers of the global, and the
+ * engine declares no global of the native package. Only the talk to the shell lives here: what the adaptive rate makes
+ * of an answer or a reading is `rate.ts`'s.
  */
 import type { State, ThermalReading, TimeCtx } from "./types";
 

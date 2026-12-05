@@ -109,7 +109,8 @@ export default defineConfig({
           name: "unit",
           include: [
             "tests/unit/**/*.test.{ts,tsx}",
-            "src/plugins/**/__tests__/unit/**/*.test.{ts,tsx}"
+            "src/plugins/**/__tests__/unit/**/*.test.{ts,tsx}",
+            "src/purchases/**/__tests__/unit/**/*.test.ts"
           ]
         }
       },

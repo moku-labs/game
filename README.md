@@ -271,6 +271,29 @@ view.tween(Transform, { scaleX: 1 }, { ms: 260, segments: [{ at: 0.65, to: { sca
 | `@moku-labs/game/project` | Node and Bun | Where every engine id of a game is defined, line fresh at the call. The bin `moku-game-index`. See [Project index](./docs/project-index.md) |
 | `@moku-labs/game/jsx-runtime`, `/jsx-dev-runtime` | anywhere | The JSX runtime. A game never imports it by hand. |
 
+### Purchases
+
+`storePurchases` is a provider, not a plugin: the game keeps its own `purchases` plugin and takes the store from the root `@moku-labs/game`. The table maps each game id to one store id, the same in Google Play and the App Store, and a kind (`consumable` or `once`).
+
+```ts
+import { storePurchases, type PurchasesTable } from "@moku-labs/game";
+
+const table = {
+  c100: { store: "crystals.100", kind: "consumable" },
+  starter: { store: "offer.starter.v2", kind: "once", deprecated: ["offer.starter"] }
+} satisfies PurchasesTable;
+const provider = storePurchases(table, { warn: (message, detail) => log.warn(message, detail) }) ?? unavailableStore; // null in the browser
+```
+
+- **The table is checked on every platform.** A store id, and each id in `deprecated`, matches `STORE_ID_PATTERN` (`/^[a-z][a-z0-9_.]{0,39}$/`) and is used once across the table, and each kind is known; otherwise `storePurchases` throws with one line per problem, in browser dev too. `validatePurchasesTable` gives the lines without throwing.
+- **The provider speaks game ids.** `products`, `buy` (`"started" | "deferred" | "cancelled" | "failed"`), `pending`, `onDelivered` and `finish(transactionId)`. `products` and `pending` never reject; delivery is at least once (see below), and deliveries made while nobody listens wait for the next listener. `buy` has no timeout: the store sheet waits for the player, and a timeout would answer `"failed"` for a payment that may still complete.
+- **A listener that throws loses nothing.** Every `onDelivered` listener is called, also after one threw; the throw goes to `warn`. A delivery every listener threw on stays first in the queue and goes to the next listener that subscribes.
+- **One provider per shell.** A second `storePurchases` over the same shell with an equal table answers the same provider, so a page has one window listener and one set of delivered transactions; another table throws. Make one provider and share it.
+- **A removed product moves to `deprecated`, never out of the table.** A paid purchase under a store id the table lacks cannot reach the game, so it is never finished: Google Play refunds it after 3 days, the App Store keeps it in the queue for good. The provider tells `warn` (`"purchases: store id not in the table"`, once per store id) and skips it. A row's `deprecated` maps the old id to the row's game id, and `finish` uses the row's kind.
+- **The delivered set lives in memory only.** After a relaunch an unfinished purchase is delivered again, so delivery is at least once: the game grants by `transactionId` and keeps the ids it granted in its save.
+- **The 24 h hold.** A deferred purchase (iOS Ask to Buy) that only the shell's journal knows stays in `pending()` for `holdMs` (`DEFAULT_HOLD_MS`, 24 h), so the shop does not sell it twice; a pending purchase the store lists, and a paid one not yet finished, stay as long as they exist. The hold ends early when the purchase arrives (a delivery or a paid record of the same product, at or after the journal record's `since`), and a journal record dated more than `holdMs` ahead (a clock set back) has expired too.
+- **Shell contract v1.** `__MOKU_NATIVE__` of `version: 1` with `purchases.products(storeIds)`, `buy(storeId, kind)`, `records()` and `finish(transactionId, kind)`, and the window event `moku-native:purchase` (`detail: { store, transactionId }`). A record is `{ store, state: "pending" | "purchased", transactionId, since, source: "store" | "journal" }`. Native deletes the journal record of a deferred purchase when the purchase arrives; the engine does not rely on it. A shell that lacks any of it counts as no shell.
+
 ### Lint for games
 
 `@moku-labs/game/lint` is an oxlint JS plugin, `moku-game`. It checks the engine rules in a game: lazy Pixi and Yoga, no native package in the logic, the editor only in dev files, no module-scope state, determinism, pure rules and JSX keys the project index can follow. Four layout rules check a game on the layered layout: the order of the layers, the doors of the features at any depth, the sub-features a feature declares and the suffix of each test file. Eleven rules in all; a flat game lints exactly as in 0.14.12.
