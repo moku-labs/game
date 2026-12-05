@@ -449,8 +449,12 @@ describe("R10: a spring that crosses its end", () => {
 
     // The spring of the release crosses the end and flings on inside: moving, no pull.
     expect(stateOf(app, "free")).toMatchObject({ moving: true, over: 0, rests: 0 });
+    const states = statesOver(app, "free", 200);
 
-    expectOneRestAtStop(statesOver(app, "free", 200), 0);
+    // The next frame flings inside the range: the crossing happened, not an ordinary spring rest.
+    expect(states[0]).toMatchObject({ moving: true, over: 0 });
+    expect(states[0]?.offset).toBeLessThan(FREE_MAX);
+    expectOneRestAtStop(states, 0);
   });
 });
 

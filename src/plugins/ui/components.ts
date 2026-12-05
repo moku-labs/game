@@ -76,8 +76,8 @@ export type ScrollStateValue = {
   over?: number;
   /**
    * How many times a scroll motion a finger started came to rest (F300): 0 on a new scroll, one more
-   * per gesture, in the frame `moving` turns false. A motion is the finger's when the finger moved
-   * the drawn content by half a unit or more, or caught the scroll moving (a fling, a glide or a
+   * per gesture, in the frame `moving` turns false. A motion is the finger's when the finger drew
+   * the content on another whole unit than where the press began, or caught the scroll moving (a fling, a glide or a
    * spring); a drag and a still release, a fling, a spring back from a soft end, a `snap` glide and
    * a lock that lets the finger go each count once, when they rest. A glide or `jump` to an `offset`
    * prop or a new `aim`, `app.ui.scroll`, a clamp to a shorter track and a still tap count nothing,
@@ -123,8 +123,8 @@ export const Scroll = /*#__PURE__*/ component("Scroll", { axis: "y", offset: 0, 
 
 /**
  * On every scroll container: where it stands, whether it moves and how many finger motions
- * rested, for a game system and the read door. `ui` writes it in a frame where the offset, `max`
- * or `over` changed, and once more with `moving: false` when it stops, `rests` one more in that
+ * rested, for a game system and the read door. `ui` writes it in a frame where the offset, `max`,
+ * `over` or `moving` changed, and once more with `moving: false` when it stops, `rests` one more in that
  * write when the finger started the motion; a game reads it and never writes it.
  *
  * @example
