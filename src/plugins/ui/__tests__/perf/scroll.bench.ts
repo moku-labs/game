@@ -17,6 +17,7 @@ import {
   lockedStillFrame,
   numberAimSettle,
   resizeReaimSettle,
+  restFrame,
   type ScrollCall,
   type ScrollPerf,
   type Step,
@@ -85,6 +86,7 @@ describe("scroll step", () => {
   bench("fling frame, one x strip", () => running.frame(), setUp(flingFrame));
   bench("glide frame, one x strip", () => running.frame(), setUp(glideFrame));
   bench("still frame, one x strip", () => running.frame(), setUp(stillFrame));
+  bench("finger fling rests, one x strip", () => running.frame(), setUp(restFrame));
 });
 
 describe("scroll settle", () => {

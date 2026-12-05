@@ -62,7 +62,7 @@ export type ImageFit = ("contain" | "cover" | "fill") & Brand<"ImageFit">;
  * <scroll key="strip" axis="x" style={{ width: 306, height: 120 }}>
  *   <row key="track" style={{ width: 696, height: 120 }} />
  * </scroll>;
- * // ScrollState of the strip: { offset: 0, max: 390, moving: false, over: 0 }
+ * // ScrollState of the strip: { offset: 0, max: 390, moving: false, over: 0, rests: 0 }
  * ```
  */
 export type ScrollAxis = ("x" | "y") & Brand<"ScrollAxis">;
@@ -115,13 +115,13 @@ export type ScrollOffset = number & Brand<"ScrollOffset">;
  * <scroll key="strip" axis="x" offset={82} jump style={{ width: 306, height: 120 }}>
  *   <row key="track" style={{ width: 778, height: 120 }} />
  * </scroll>;
- * // the frame of that render: ScrollState { offset: 82, max: 472, moving: false, over: 0 }
+ * // the frame of that render: ScrollState { offset: 82, max: 472, moving: false, over: 0, rests: 0 }
  *
  * // The strip glides 0 to 390 in 620 ms; 150 ms in, the player skips: the same offset with jump.
  * <scroll key="strip" axis="x" offset={390} jump style={{ width: 306, height: 120 }}>
  *   <row key="track" style={{ width: 696, height: 120 }} />
  * </scroll>;
- * // the frame of that render: ScrollState { offset: 390, max: 390, moving: false, over: 0 }
+ * // the frame of that render: ScrollState { offset: 390, max: 390, moving: false, over: 0, rests: 0 }
  * ```
  */
 export type ScrollJump = boolean & Brand<"ScrollJump">;
@@ -140,8 +140,8 @@ export type ScrollJump = boolean & Brand<"ScrollJump">;
  * <scroll key="strip" axis="x" offset={390} glideMs={150} style={{ width: 306, height: 120 }}>
  *   <row key="track" style={{ width: 696, height: 120 }} />
  * </scroll>;
- * // 75 ms in: ScrollState { offset: 381, max: 390, moving: true, over: 0 }
- * // 150 ms in: ScrollState { offset: 390, max: 390, moving: false, over: 0 }
+ * // 75 ms in: ScrollState { offset: 381, max: 390, moving: true, over: 0, rests: 0 }
+ * // 150 ms in: ScrollState { offset: 390, max: 390, moving: false, over: 0, rests: 0 }
  * ```
  */
 export type ScrollGlideMs = number & Brand<"ScrollGlideMs">;
@@ -162,6 +162,7 @@ export type ScrollGlideMs = number & Brand<"ScrollGlideMs">;
  *   <row key="track" style={{ width: 696, height: 120 }} />
  * </scroll>;
  * // the render before said aim="order-6": the strip glides 390 → 0 and stands on 0
+ * // ScrollState { offset: 0, max: 390, moving: false, over: 0, rests: 1 }: the drag counted, the glide not
  * ```
  */
 export type ScrollAim = (string | number) & Brand<"ScrollAim">;
@@ -191,7 +192,7 @@ export type ScrollAim = (string | number) & Brand<"ScrollAim">;
  * >
  *   <row key="track" style={{ width: 696, height: 120 }} />
  * </scroll>;
- * // 150 ms in: ScrollState { offset: 390, max: 390, moving: false, over: 0 }
+ * // 150 ms in: ScrollState { offset: 390, max: 390, moving: false, over: 0, rests: 0 }
  * // a drag on the strip after that: the same ScrollState in every frame, and no tap
  * ```
  */
@@ -211,14 +212,14 @@ export type ScrollLocked = boolean & Brand<"ScrollLocked">;
  * <scroll key="strip" axis="x" style={{ width: 306, height: 120 }}>
  *   <row key="track" style={{ width: 696, height: 120 }} />
  * </scroll>;
- * // ScrollState { offset: 390, max: 390, moving: true, over: 47 }
- * // about 360 ms after a still release: { offset: 390, max: 390, moving: false, over: 0 }
+ * // ScrollState { offset: 390, max: 390, moving: true, over: 47, rests: 0 }
+ * // about 360 ms after a still release: { offset: 390, max: 390, moving: false, over: 0, rests: 1 }
  *
  * // The shelves keep the old stop: the same drag stands at the end.
  * <scroll key="shelves" axis="x" edges="hard" style={{ width: 306, height: 120 }}>
  *   <row key="shelfTrack" style={{ width: 696, height: 120 }} />
  * </scroll>;
- * // ScrollState { offset: 390, max: 390, moving: true, over: 0 }
+ * // ScrollState { offset: 390, max: 390, moving: true, over: 0, rests: 0 }
  * ```
  */
 export type ScrollEdges = ("soft" | "hard") & Brand<"ScrollEdges">;

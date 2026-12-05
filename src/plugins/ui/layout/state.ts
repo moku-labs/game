@@ -36,7 +36,7 @@ function sampleRing(): Float64Array {
 function scrollPatches(): ScrollPatches {
   return {
     scroll: { offset: 0, min: 0 },
-    state: { offset: 0, max: 0, moving: false, over: 0 },
+    state: { offset: 0, max: 0, moving: false, over: 0, rests: 0 },
     scrollable: { moving: false },
     scrollLock: { moving: false, locked: false },
     x: { x: 0 },

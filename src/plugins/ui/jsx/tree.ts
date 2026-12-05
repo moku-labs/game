@@ -121,7 +121,7 @@ function motionIdOf(element: Element): string | undefined {
 
 /**
  * Where a scroll stands and how it rests: the values `ScrollState` carries (the offset in whole
- * units, `max`, whether it moves, `over`), all 0 and false until the first solve placed it, with its axis
+ * units, `max`, whether it moves, `over`, `rests`), all 0 and false until the first solve placed it, with its axis
  * and the stops of its `snap` prop a release would use.
  *
  * @param element - The element to read.
@@ -140,7 +140,8 @@ function scrollOf(element: Element, stopsOf: StopsOf | undefined): UiNode["scrol
     max,
     moving: motion.placed && motion.mode !== "still",
     // A pull of less than half a unit before the start rounds to -0: + 0 makes it 0.
-    over: motion.placed ? Math.round(motion.over) + 0 : 0
+    over: motion.placed ? Math.round(motion.over) + 0 : 0,
+    rests: motion.placed ? motion.rests : 0
   };
   const snap = stopsOf?.(element.node.props.snap, max);
 

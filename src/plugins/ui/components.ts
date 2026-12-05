@@ -43,13 +43,14 @@ export type ScrollValue = { axis: string; offset: number; min: number };
 /**
  * Where a scroll container stands, as a game reads it: how far it is scrolled from the start,
  * the largest offset it can reach, both in whole reference units, whether it moves now (the
- * finger holds it, or it flings, glides or springs back), and how far a soft end is pulled past
- * (`over`, F299). `offset` runs from 0 to `max`.
+ * finger holds it, or it flings, glides or springs back), how far a soft end is pulled past
+ * (`over`, F299), and how many times a motion the finger started came to rest (`rests`, F300).
+ * `offset` runs from 0 to `max`.
  *
  * @example
  * ```ts
- * // The order strip of the board, 306 u wide over a 696 u track, resting on the orders.
- * const value: ScrollStateValue = { offset: 318, max: 390, moving: false, over: 0 };
+ * // The order strip of the board, 306 u wide over a 696 u track, opened on the orders.
+ * const value: ScrollStateValue = { offset: 318, max: 390, moving: false, over: 0, rests: 0 };
  * ```
  */
 export type ScrollStateValue = {
@@ -68,11 +69,30 @@ export type ScrollStateValue = {
    * ```ts
    * // The order strip without snap: a 306 u window over a 696 u track, the finger 100 u past the end.
    * app.world.ecs.get(app.ui.find("strip") ?? 0, ScrollState);
-   * // { offset: 390, max: 390, moving: true, over: 47 }
-   * // about 360 ms after a still release: { offset: 390, max: 390, moving: false, over: 0 }
+   * // { offset: 390, max: 390, moving: true, over: 47, rests: 0 }
+   * // about 360 ms after a still release: { offset: 390, max: 390, moving: false, over: 0, rests: 1 }
    * ```
    */
   over?: number;
+  /**
+   * How many times a scroll motion a finger started came to rest (F300): 0 on a new scroll, one more
+   * per gesture, in the frame `moving` turns false. A motion is the finger's when the finger moved
+   * the drawn content half a unit or more from where the press began, or caught the scroll moving (a fling, a glide or a
+   * spring); a drag and a still release, a fling, a spring back from a soft end, a `snap` glide and
+   * a lock that lets the finger go each count once, when they rest. A glide or `jump` to an `offset`
+   * prop or a new `aim`, `app.ui.scroll`, a clamp to a shorter track and a still tap count nothing,
+   * and a finger motion the game takes over counts nothing either. A game compares it with the count
+   * it saw last, so no rest is lost however seldom it reads. Left out reads as 0; `ui` always
+   * writes it.
+   *
+   * @example
+   * ```ts
+   * // The order strip without snap, opened on 318: the finger drags it 50 u on and lifts still.
+   * app.world.ecs.get(app.ui.find("strip") ?? 0, ScrollState);
+   * // { offset: 368, max: 390, moving: false, over: 0, rests: 1 }
+   * ```
+   */
+  rests?: number;
 };
 
 /**
@@ -102,9 +122,10 @@ export const LocalWrite = /*#__PURE__*/ component("LocalWrite", localWriteDefaul
 export const Scroll = /*#__PURE__*/ component("Scroll", { axis: "y", offset: 0, min: 0 });
 
 /**
- * On every scroll container: where it stands and whether it moves, for a game system and the
- * read door. `ui` writes it in a frame where the offset, `max` or `over` changed, and once more with
- * `moving: false` when it stops; a game reads it and never writes it.
+ * On every scroll container: where it stands, whether it moves and how many finger motions
+ * rested, for a game system and the read door. `ui` writes it in a frame where the offset, `max`,
+ * `over` or `moving` changed, and once more with `moving: false` when it stops, `rests` one more in that
+ * write when the finger started the motion; a game reads it and never writes it.
  *
  * @example
  * ```ts
@@ -115,7 +136,7 @@ export const Scroll = /*#__PURE__*/ component("Scroll", { axis: "y", offset: 0, 
  *   query: [ScrollState, OrderStrip],
  *   run: entities => {
  *     for (const [entity, scroll] of entities) {
- *       // scroll: { offset: 318, max: 390, moving: false, over: 0 }
+ *       // scroll: { offset: 318, max: 390, moving: false, over: 0, rests: 0 }
  *     }
  *   }
  * });
@@ -125,7 +146,8 @@ export const ScrollState = /*#__PURE__*/ component("ScrollState", {
   offset: 0,
   max: 0,
   moving: false,
-  over: 0
+  over: 0,
+  rests: 0
 });
 
 /**

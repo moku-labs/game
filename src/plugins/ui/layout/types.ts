@@ -72,7 +72,7 @@ export type TextSource = {
  */
 export type ScrollPatches = {
   scroll: { offset: number; min: number };
-  state: { offset: number; max: number; moving: boolean; over: number };
+  state: { offset: number; max: number; moving: boolean; over: number; rests: number };
   scrollable: { moving: boolean };
   scrollLock: { moving: boolean; locked: boolean };
   x: { x: number };

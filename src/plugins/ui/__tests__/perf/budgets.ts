@@ -105,6 +105,12 @@ export const BUDGET = {
   /** F299: a frame of the strip the finger holds 100 to 103.7 u past its end: the rubber band. 0 B. */
   scrollHeldPastEnd: 0,
   /**
+   * F300 (change 2026-12-05-f300-scroll-rest): a frame where a finger fling stops: the mark of the
+   * motion cleared, its rest count grown, and `ScrollState` written through the kept patch with
+   * `rests`. Numbers on the motion record only. 0 B.
+   */
+  scrollRest: 0,
+  /**
    * F42 (change 2026-10-21-exit-restore-fixes): `still` of one leaving element per frame, three motions held, one of
    * them endless (a hot pulse). Was an `every` with an arrow; now an array `for…of` and a set lookup. 0 B.
    */

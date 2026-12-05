@@ -205,7 +205,10 @@ export function scrollMotionOf(node: DescriptionNode): ScrollMotion {
     glideMs: Number.NaN,
     locked: false,
     placed: false,
-    atProp: false
+    atProp: false,
+    finger: false,
+    pressedAt: 0,
+    rests: 0
   };
 }
 

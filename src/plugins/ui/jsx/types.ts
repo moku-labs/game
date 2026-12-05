@@ -226,8 +226,12 @@ export type ScrollWindow = {
  * or glides to it, so a new range puts it at the prop again. The first place and a glide to a new
  * prop set it; a press and `app.ui.scroll` clear it, and a fling or a snap glide only comes after a
  * press. `locked` is the `locked` prop of the last place or settle, true only for the value `true`
- * (F177): the finger neither moves nor stops the scroll, the program still does. Plain values
- * written in place: a frame allocates nothing.
+ * (F177): the finger neither moves nor stops the scroll, the program still does. `finger` is
+ * true while the motion running now was started by a finger (F300): one that moved the drawn
+ * content half a unit or more from `pressedAt` (the exact `offset + over` where the press began), or caught a fling, a glide
+ * or a spring; the game taking the scroll over (a new prop or aim, `app.ui.scroll`, a hidden stand)
+ * clears it. `rests` counts the times such a motion came to rest, what `ScrollState.rests` shows.
+ * Plain values written in place: a frame allocates nothing.
  */
 export type ScrollMotion = {
   axis: "x" | "y";
@@ -248,6 +252,9 @@ export type ScrollMotion = {
   locked: boolean;
   placed: boolean;
   atProp: boolean;
+  finger: boolean;
+  pressedAt: number;
+  rests: number;
 };
 
 /**
@@ -883,17 +890,18 @@ export type UiNode = {
    */
   motion?: string;
   /**
-   * Where a scroll stands and how it rests: its axis, offset, max and `over` (as `ScrollState` has
-   * them), whether it moves, and its snap stops as a release uses them: numbers only, each kept inside
+   * Where a scroll stands and how it rests: its axis, offset, max, `over` and `rests` (as
+   * `ScrollState` has them), whether it moves, and its snap stops as a release uses them: numbers only, each kept inside
    * 0 to `max` (`Infinity` reads as `max`), in prop order, `NaN` and non-numbers left out. `snap` is absent when the scroll names no stops. Absent on any
-   * other tag; offset, max, `over` and `moving` are 0 and false until the first solve placed the scroll.
+   * other tag; offset, max, `over`, `rests` and `moving` are 0 and false until the first solve placed the scroll.
    *
    * @example
    * ```ts
    * // The board's order strip: `<scroll key="strip" axis="x" snap={[0, 318, 390]} offset={318} />`,
    * // a 306 u window over a 696 u track.
    * const strip = app.ui.tree().children.find(node => node.key === "strip");
-   * strip?.scroll; // { axis: "x", offset: 318, max: 390, moving: false, over: 0, snap: [0, 318, 390] }
+   * strip?.scroll;
+   * // { axis: "x", offset: 318, max: 390, moving: false, over: 0, rests: 0, snap: [0, 318, 390] }
    * ```
    */
   scroll?: {
@@ -913,6 +921,17 @@ export type UiNode = {
      * ```
      */
     over?: number;
+    /**
+     * How many times a scroll motion a finger started came to rest (F300), as `ScrollState.rests`
+     * has it; 0 until the first solve placed the scroll. Left out reads as 0; `ui` always writes it.
+     *
+     * @example
+     * ```ts
+     * // The order strip without snap, a 306 u window: the finger dragged it from 318 to 368 and lifted.
+     * app.ui.tree().children.find(node => node.key === "strip")?.scroll?.rests; // 1
+     * ```
+     */
+    rests?: number;
     snap?: number[];
   };
   children: UiNode[];

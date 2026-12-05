@@ -754,6 +754,31 @@ export function heldPastEndFrame(scroll: ScrollPerf): Step {
 }
 
 /**
+ * A frame where a finger fling comes to rest (F300): the strip is set flinging from 1000 u again,
+ * one way, then back, slower than the stop speed and marked as the finger's, with no `Pressed` on
+ * it, so every frame stops the fling, counts a rest and writes `ScrollState` and the content's
+ * pose.
+ *
+ * @param scroll - The started scroll perf app.
+ * @returns One frame.
+ */
+export function restFrame(scroll: ScrollPerf): Step {
+  const speed = new Float64Array(1);
+
+  scroll.ui.app.world.ecs.untag(scroll.strip, Pressed);
+
+  return (): void => {
+    speed[0] = (speed[0] ?? 0) > 0 ? -0.01 : 0.01;
+    scroll.motion.mode = "fling";
+    scroll.motion.offset = 1000;
+    scroll.motion.over = 0;
+    scroll.motion.velocity = speed[0] ?? 0;
+    scroll.motion.finger = true;
+    scroll.frame();
+  };
+}
+
+/**
  * Locks the strip the way a render with `locked={true}` and a settle leave it (F177): the prop,
  * the motion's flag, and the world's `Scrollable`, written once here, outside any window.
  *
