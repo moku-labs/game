@@ -80,6 +80,9 @@ const CALM_FRAMES = 40;
 /** Frames without a new pipeline after which the warm-up is over. */
 const WARM_QUIET = 60;
 
+/** Frames the page waits at most for `sync.warming()` to turn false: past the first-screen cap of 120 and its probes. */
+const WARM_CAP = 600;
+
 /** A change of a channel the frame oracle does not count. */
 const CHANNEL = 24;
 
@@ -327,11 +330,17 @@ function pipelineLine(descriptor: GPURenderPipelineDescriptor): string {
 }
 
 /**
- * Runs game frames until the warm-up made no pipeline for a while: what a row makes after it is a compile in play.
+ * Runs game frames until the warm-up is over and then made no pipeline for a while: what a row makes after it is a
+ * compile in play. Over is `sync.warming()` false, what `ready` waits for: this page's scene holds no view, so the
+ * filters wait out the first-screen cap (F281, 120 held frames), longer than the quiet frames alone (F290).
  *
  * @param app - The app.
  */
 async function warmedUp(app: App): Promise<void> {
+  // Bounded: a warm-up that never ends shows as compiles in play, not as a hung page.
+  for (let frame = 0; frame < WARM_CAP && app.renderer.sync.warming(); frame += 1)
+    await step(app, 1);
+
   let quiet = 0;
 
   while (quiet < WARM_QUIET) {
