@@ -165,7 +165,8 @@ export function isLockedScroll(ctx: InputCtx, entity: Entity): boolean {
 }
 
 /**
- * Tells whether a `Scrollable` value glides now and its `locked` prop does not hold it.
+ * Tells whether a `Scrollable` value moves now (it flings, glides or springs back from a soft end)
+ * and its `locked` prop does not hold it.
  *
  * @param scrollable - The view's `Scrollable` value, or `undefined` for a view that has none.
  * @returns True for a moving scroll that is not locked.

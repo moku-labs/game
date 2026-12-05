@@ -21,7 +21,7 @@ is anchored to the bottom or the right edge sits less than one unit past it (F11
 | `app.ui.find(key)` | the entity of a keyed element, live only, never one of a scene built aside or of a window held warm |
 | `app.ui.lint()` | on the screen, never in a scene built aside: tap targets under `tapTargetPt` at their drawn size (text fields and `DebugTrigger` views count), text that overflows in some locale, an absolute element with no `reason`, a nine-slice on a clipping element (`nine-slice-clipped`), a `hollow` style with no `nineSlice` (`hollow-without-nine-slice`), a `zIndex` on a root element (`z-index-on-root`) |
 | `app.ui.fill(key, value)` | types into the text field with that `key`: it becomes the one edited, `value` cut to its `maxLength` is written into it and into its component's `local`; `false` and the warning `ui:fill-without-input` when no live `input` has the key |
-| `app.ui.scroll(key, to)` | puts the `scroll` with that `key` at `to` from its start, at once, kept inside `0..max`: a fling or a glide stops and `ScrollState` reads `moving: false`; `false` and the warning `ui:scroll-without-scroll` `{ key }` when no live `scroll` has the key, `false` and the warning `ui:scroll-before-solve` `{ key }` when the `scroll` came in this frame and its first solve has not placed it yet. Works headless. See [Scroll](#scroll) |
+| `app.ui.scroll(key, to)` | puts the `scroll` with that `key` at `to` from its start, at once, kept inside `0..max`: a fling, a glide or a spring stops, a pull past a soft end is dropped and `ScrollState` reads `moving: false, over: 0`; `false` and the warning `ui:scroll-without-scroll` `{ key }` when no live `scroll` has the key, `false` and the warning `ui:scroll-before-solve` `{ key }` when the `scroll` came in this frame and its first solve has not placed it yet. Works headless. See [Scroll](#scroll) |
 | `app.ui.rectOf(target)` | where a target is drawn, in screen reference units: `{ projection, key }` (an `AnchorTarget`) or a list of them, whose shown ones it spans; `{ x, y, w: 0, h: 0 }` for a target of no area; `undefined` when none is shown (an image whose stated size is laid out at 0 and a world sprite of no width or height count as not shown). Every build, headless too; a new object per call. See [Anchor](#anchor) |
 
 Config:
@@ -63,7 +63,7 @@ component is set, so `changed()` names none of its components.
 | `content` | its layout node is written and measured again, its root solves once, its components are written |
 | `bind`, `texture`, `name`, `fit`, `detail`, `intent`, `payload`, `local`, `escape`, `components` | its components are written. No style pass, no solve |
 | `motion` | the element takes the new hooks for its next play. Nothing is written and a running tween goes on (F168); a `loop` that is really another one replaces the running one |
-| `hosts`, the props of a windowed `scroll`, the `snap`, `offset`, `glideMs`, `aim`, `jump` and `locked` of a `scroll`, the props of an `input`, the children | read at every render where they are used. The element itself is not written |
+| `hosts`, the props of a windowed `scroll`, the `snap`, `offset`, `glideMs`, `aim`, `jump`, `locked` and `edges` of a `scroll`, the props of an `input`, the children | read at every render where they are used. The element itself is not written |
 | the viewport (size, orientation, safe area), a dev hot swap | every element is patched in full once: style, layout node, components |
 | the locale, a font that arrives after the mount | no element is patched and no view runs. The texts `text` resolves again are measured in that frame; when the line of the `body` style moved, every `icon` without a size is too, on a screen with no text as well. A root solves once when a size in it changed |
 
@@ -396,7 +396,7 @@ they are drawn, and no solve runs.
     <OrderCard key="order" order={order} />
   </row>
 </scroll>
-// ScrollState of the strip from its first drawn frame: { offset: 318, max: 390, moving: false }
+// ScrollState of the strip from its first drawn frame: { offset: 318, max: 390, moving: false, over: 0 }
 ```
 
 | Prop | Meaning |
@@ -408,6 +408,7 @@ they are drawn, and no solve runs.
 | `aim` | a string or a finite number the `offset` prop aims at. A new value follows the prop again from where the scroll stands, even with the same `offset`: a strip the player dragged to 390 with `offset={0}` glides back to 0 when `aim` goes from `"order-6"` to `"order-7"`; a running glide, fling or snap glide starts again toward the prop, in `glideMs`; with `jump` it stands there at once. Compared with `Object.is`; any other value (`NaN`, `Infinity`, an object, a boolean) counts as left out, and a value left out after one is a change too. The same value on a re-render does nothing. A scroll the finger holds only remembers it: the release snaps or flings as without it. A scroll not on the screen yet stands at the prop |
 | `jump` | `true`: a new `offset` value or a new `aim` of this render stands at the prop at once instead of gliding, in the same solve as the content's new rects. A first tile of 82 u that comes in at the start of the track with `offset` 82 more keeps the cards where they were drawn. A running fling or glide stops, a glide a new `max` re-aimed too, and `ScrollState` says `moving: false`; the scroll follows the prop from then on. A glide to the prop that runs ends at its target in the render that turns `jump` on, with the same `offset`: 150 ms into a 620 ms glide 0 → 390, the strip stands on 390 in that frame. A scroll the finger holds only remembers the prop. Left out or `false`: a new value glides. A `snap` release always glides, also under `jump`, and a still or flinging scroll with the same `offset` and `aim` is left as it is |
 | `locked` | `true`: the finger never moves the scroll. A drag on it or on a view inside it moves nothing and its release neither flings nor snaps; a finger that lands while it glides or flings does not stop it, and the view under the finger takes the press as on a still scroll. The views inside keep their taps; a press that drifts past the tap slop answers none. A finger that holds the scroll when `locked` turns true is let go with no velocity: with `snap` it glides to the stop nearest to where it stands, without it stands; the finger takes it again only after a new press, also when the lock ends first. A new `offset` or `aim` in the render that locks a held scroll is followed. `offset`, `aim`, `jump` and `glideMs` move it as before. A scroll of the same axis around it does not take the pan. Only the value `true` locks; left out, `false` or any other value: unlocked |
+| `edges` | `"soft"` (the default) or `"hard"` (F299): how the ends of a scroll without `snap` feel, see **Soft ends** below. `"hard"` stops at the ends as a scroll did before F299. A scroll with `snap` and a scroll with `max` 0 always stop hard; any other value counts as left out |
 
 All numbers are reference units and milliseconds of `time` (`time.delta`): a time scale and a pause
 apply.
@@ -416,7 +417,7 @@ apply.
   ignores the other one. The first frame of a press, a hand-off from a child included (see the input
   README), takes the finger where it is as the start, and a fling or a glide stops where it stands.
   A finger that lands on a moving scroll only stops it: `input` gives the scroll that press, and it
-  answers nothing.
+  answers nothing. A finger that catches a spring holds the content where it is seen.
 - **The release.** The velocity comes from the last five samples of the finger, of the last 100 ms,
   kept in a ring in the layout state; a finger that stood still for more than 50 ms lets go with
   none. Without `snap` the scroll flings: `offset += v × dt`, `v ×= 0.998^dt`, until `|v|` is under
@@ -427,37 +428,56 @@ apply.
   inside it at once, and a running glide's target too: when the pinned column of the board closes,
   the window grows 306 → 390 (`max` 390 → 306) while the game sets `snap` to `[0, 306]` and
   `offset` to 306 in the same render, and the strip stands on 306.
-- **Hard edges.** The offset never passes 0 or `max`; a fling that reaches an edge ends there, and
-  nothing passes the rest of a move to a scroll around it.
-- **`ScrollState`** `{ offset, max, moving }` is on the scroll's entity, public: a game system queries
+- **Soft ends** (F299). A scroll without `snap`, with `max` above 0 and without `edges="hard"` has
+  a phone's ends; `w` is its window on the axis. The offset stays inside `0..max`; how far the
+  content is pulled past an end is `over`, negative before the start, positive past the end, and
+  the content is drawn at `offset + over`. A finger `d` past an end pulls it the rubber band
+  `(1 − 1/(d × 0.55 / w + 1)) × w`: 100 u past the end of the 306 u order strip shows 47. Let go
+  there, it springs back on a critically damped spring (ω 0.018 a ms, the exact step per frame, so a
+  long frame lands where short ones would), from where it is seen, with the finger's velocity times
+  the slope of the band there; it rests once `|over|` is under 0.5 and its speed under 0.02 a ms:
+  about 360 ms from 47 with no velocity. A spring that crosses its end with more than 0.02 a ms
+  flings on inside the range. A fling that reaches an end springs on past it from there with its
+  velocity kept under `(w/8) × ω × e`, so it runs at most `w/8` past (38 on the strip). A new
+  `offset` or `aim`, `jump` and `app.ui.scroll` drop the pull at once; a render that gives the scroll
+  `snap` or `edges="hard"`, or a `max` of 0, drops it too and stops a spring (with `snap` it then
+  glides to the nearest stop). A lock that lets go of a finger past an end springs back from there
+  with no velocity; a spring the lock finds running goes on to rest. A scroll not on the screen yet
+  stands on its end instead of springing. A new range keeps a running spring.
+- **Hard ends.** With `snap`, `edges="hard"` or `max` 0 the content never passes 0 or `max`: a fling
+  that reaches an end ends there. Soft or hard, nothing passes the rest of a move to a scroll around
+  it: the inner scroll of the axis takes the press and pulls its own end.
+- **`ScrollState`** `{ offset, max, moving, over }` is on the scroll's entity, public: a game system queries
   it next to its own marker component, and the read door (`game.explain`) lists it. `offset` and `max`
-  are whole units, `0..max`. It is written in a frame where the offset, `max` or `moving` changed, and
+  are whole units, `0..max`; `over` is whole units, signed, `0` (never `-0`) inside the range and at
+  rest. It is written in a frame where the offset, `max`, `moving` or `over` changed, and
   once with `moving: false` when the scroll stops; a still frame writes nothing. `moving` is true
-  while the finger holds it, it flings or it glides. While a scroll moves, `time.wake()` keeps the
-  frames coming; at a time scale of 0 it asks for none, and a fling or a glide goes on where it
+  while the finger holds it, it flings, glides or springs. While a scroll moves, `time.wake()` keeps the
+  frames coming; at a time scale of 0 it asks for none, and a fling, a glide or a spring goes on where it
   stands once time runs again.
 - **`UiNode.scroll`** (F193): `app.ui.tree()` and `game.ui` show a scroll's `{ axis, offset, max,
-  moving, snap? }`: the values `ScrollState` carries (`offset` in whole units, `moving` while it is
-  held, flings or glides; all 0 and `false` until the first solve placed it) and the stops of its
+  moving, over, snap? }`: the values `ScrollState` carries (`offset` and `over` in whole units, `moving` while it is
+  held, flings, glides or springs; all 0 and `false` until the first solve placed it) and the stops of its
   `snap` prop as a release uses them: finite numbers only, each kept inside `0..max`, in prop order.
   `snap` is absent when the scroll names no stop (no prop, `[]`, or only values that are no finite
   number). Any other tag has no `scroll`.
 
   ```ts
-  app.ui.tree().children[0]?.scroll; // { axis: "x", offset: 318, max: 390, moving: false, snap: [0, 318, 390] }
+  app.ui.tree().children[0]?.scroll; // { axis: "x", offset: 318, max: 390, moving: false, over: 0, snap: [0, 318, 390] }
   ```
 
 - The internal `Scroll` keeps the offset the way the windowed range is cut with: `Scroll.offset =
-  −ScrollState.offset`, `Scroll.min = −max`. The internal `Scrollable` `{ axis, moving, locked? }` is what
+  −ScrollState.offset`, `Scroll.min = −max`; the pull past an end never reaches it, so a windowed
+  list pulled past its end cuts no row past its last. The internal `Scrollable` `{ axis, moving, locked? }` is what
   `input` reads for the hand-off, the catch and the drop of a press on a locked scroll; `locked` is
   written the first time a scroll is locked. A game reads neither.
-- **No allocation.** A held, flinging, gliding or still frame, and the settle of a `jump` render, of a glide to a new `offset` in `glideMs`, of a new `aim`, of a `jump` that ends a glide to the prop, of a new range that re-aims one and of a lock that drops the finger, and a frame of a locked scroll with or without `Pressed`, allocate nothing: the exact numbers
+- **No allocation.** A held, flinging, gliding, springing or still frame, a frame held past an end, and the settle of a `jump` render, of a glide to a new `offset` in `glideMs`, of a new `aim`, of a `jump` that ends a glide to the prop, of a new range that re-aims one and of a lock that drops the finger, and a frame of a locked scroll with or without `Pressed`, allocate nothing: the exact numbers
   live on the element's motion record and in the layout state, written in place, and the components
   get whole units through patches kept in the layout state (`__tests__/perf/scroll.perf.ts`).
 
 ```ts
 // A test, an agent or a visual test puts the strip on its events at once.
-app.ui.scroll("strip", 0); // true: ScrollState { offset: 0, max: 390, moving: false }
+app.ui.scroll("strip", 0); // true: ScrollState { offset: 0, max: 390, moving: false, over: 0 }
 app.ui.scroll("nothing", 0); // false, with the warning "ui:scroll-without-scroll"
 // A visual test: the step is the `game.scroll` command of the catalogue.
 steps: [{ scroll: { key: "strip", to: 0 } }, { checkpoint: "strip-events" }];

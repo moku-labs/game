@@ -87,7 +87,7 @@ export type PointerValue = {
 
 /**
  * How a scroll container moves, as input reads it: the axis it moves on, whether it moves now —
- * held, flinging or gliding — and whether its `locked` prop keeps the finger from moving it (F177).
+ * held, flinging, gliding or springing back from a soft end — and whether its `locked` prop keeps the finger from moving it (F177).
  * `locked` is left out until a scroll is locked, so it reads as `false`: a scroll that was never
  * locked keeps the value it always had.
  *

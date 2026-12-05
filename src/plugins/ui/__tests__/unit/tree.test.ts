@@ -209,6 +209,7 @@ function motionOf(patch: Partial<ScrollMotion>): ScrollMotion {
     axis: "x",
     mode: "still",
     offset: 0,
+    over: 0,
     max: 390,
     velocity: 0,
     from: 0,
@@ -264,6 +265,7 @@ describe("readTree scroll", () => {
       offset: 318,
       max: 390,
       moving: true,
+      over: 0,
       snap: [0, 318, 390]
     });
   });
@@ -277,10 +279,17 @@ describe("readTree scroll", () => {
 
   it("is all zeros and not moving before the first solve placed it", () => {
     // Bug caught: the tree shows the unplaced record's leftover numbers, not what ScrollState says.
-    const unplaced = motionOf({ placed: false, offset: 12, max: 77, mode: "glide", axis: "y" });
+    const unplaced = motionOf({
+      placed: false,
+      offset: 12,
+      over: 5,
+      max: 77,
+      mode: "glide",
+      axis: "y"
+    });
     const tree = withStops(stateWith(stripOf(unplaced, {})));
 
-    expect(tree.scroll).toEqual({ axis: "y", offset: 0, max: 0, moving: false });
+    expect(tree.scroll).toEqual({ axis: "y", offset: 0, max: 0, moving: false, over: 0 });
   });
 
   it("clamps the stops into 0 to max, keeps Infinity as max and drops NaN and non-numbers, in prop order", () => {
