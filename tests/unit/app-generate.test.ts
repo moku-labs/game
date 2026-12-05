@@ -372,6 +372,17 @@ describe("devMain", () => {
     expect(text).not.toMatch(/@moku-labs\/system\/(?:lifecycle|back|keep-awake|store)/);
   });
 
+  it("devMain writes no loader and no shell for purchases: it is no @moku-labs/system plugin (bug: a page importing a module the package lacks)", () => {
+    const sources = { scenarios: [], devModules: [] };
+    const alone = devMain(settingsWith({ system: ["purchases"] }), sources);
+    const mixed = devMain(settingsWith({ system: ["purchases", "haptics"] }), sources);
+
+    expect(alone).not.toContain("systemShellOf");
+    expect(alone).not.toContain("@moku-labs/system");
+    expect(mixed).toContain('    haptics: () => import("@moku-labs/system/haptics")');
+    expect(mixed).not.toContain("purchases");
+  });
+
   it("devMain writes the loaders in the fixed order, keepAwake from keep-awake, the store for a store save", () => {
     const text = devMain(
       settingsWith({ system: ["keepAwake", "back", "lifecycle"], save: "store" }),

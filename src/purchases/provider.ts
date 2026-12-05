@@ -72,13 +72,34 @@ function invalidTable(problems: readonly string[]): Error {
   return new Error(`[game] purchases: the products table is invalid.\n${lines}`);
 }
 
+/** The warning of a table with a `once` row; the detail names the game ids. */
+const ONCE_NOT_READY =
+  'purchases: kind "once" is not ready: an acknowledged purchase comes back after a relaunch and stays in pending()';
+
+/**
+ * Tells `warn` the game ids of the table's `once` rows. The shell's `records()` does not say
+ * "acknowledged", and Google Play keeps listing an acknowledged purchase, so after a relaunch it is
+ * delivered again and stays in `pending()` for good. Fixed before the first `once` product ships.
+ *
+ * @param table - The products table, already valid.
+ * @param warn - The game's `warn`, if any.
+ */
+function warnOnceRows(table: PurchasesTable, warn: StorePurchasesOptions["warn"]): void {
+  const ids = Object.entries(table)
+    .filter(([, row]) => row.kind === "once")
+    .map(([id]) => id);
+
+  if (ids.length > 0) safeWarn(warn)(ONCE_NOT_READY, { ids });
+}
+
 /**
  * The provider of the game's `purchases` plugin over the native shell's store. It checks the table
  * first, on every platform, so a bad store id fails in browser dev too; then answers `null` where
  * there is no shell (a browser page, a shell without purchases), and the game falls back to its own
  * unavailable store. The shell's `moku-native:purchase` is listened to from here on. One provider
  * per shell: a second call with an equal table (and `holdMs` equal or left out) answers the same
- * provider, keeping the `now` and `warn` of the first call; another table throws.
+ * provider, keeping the `now` and `warn` of the first call; another table throws. A `once` row is
+ * told to `warn` on every call: that kind is not ready yet.
  *
  * @param table - The products table: game id → store id, kind and deprecated store ids.
  * @param options - The hold of a deferred purchase, its clock, and the `warn` of what is skipped.
@@ -102,6 +123,8 @@ export function storePurchases(
   const problems = validatePurchasesTable(table);
 
   if (problems.length > 0) throw invalidTable(problems);
+
+  warnOnceRows(table, options.warn);
 
   const holdMs = options.holdMs ?? DEFAULT_HOLD_MS;
 
