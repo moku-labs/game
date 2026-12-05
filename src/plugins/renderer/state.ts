@@ -6,6 +6,7 @@ import { createDemandState } from "./demand/state";
 import { createHostState } from "./host/state";
 import { createKeptState } from "./kept/state";
 import { createMonitorState } from "./monitor/state";
+import { createPipelinesState } from "./pipelines/state";
 import { createShotsState } from "./shots/state";
 import { createSyncState } from "./sync/state";
 import { createTrailState } from "./trail";
@@ -247,6 +248,7 @@ export function createRendererState(ctx: { readonly config: Readonly<Config> }):
     demand: createDemandState(ctx.config.debug.verifyFrames === true),
     kept: createKeptState(ctx.config),
     shots: createShotsState(),
-    trail: createTrailState()
+    trail: createTrailState(),
+    pipelines: createPipelinesState()
   };
 }

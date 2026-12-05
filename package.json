@@ -106,7 +106,7 @@
     "test:coverage": "bun --bun vitest run --project unit --project integration --coverage",
     "test:perf": "node ./node_modules/vitest/vitest.mjs run --project perf --project perf-cold",
     "bench:perf": "node ./node_modules/vitest/vitest.mjs bench --run --project perf",
-    "build": "tsdown",
+    "build": "bun scripts/build-pipelines-worker.ts && tsdown",
     "mini:pack": "bun tests/fixtures/moku-game.ts pack --root tests/fixtures/mini-game",
     "mini:dev": "bun tests/fixtures/moku-game.ts dev --root tests/fixtures/mini-game",
     "mini:visual": "bun tests/visual/run.ts",

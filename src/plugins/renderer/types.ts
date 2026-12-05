@@ -14,6 +14,7 @@ import type { HostApi, HostInternal, HostState } from "./host/types";
 import type { KeptInternal, KeptState } from "./kept/types";
 import type { MonitorSections } from "./monitor/log-types";
 import type { MonitorApi, MonitorInternal, MonitorState, PerfMonitorApi } from "./monitor/types";
+import type { PipelinesState } from "./pipelines/types";
 import type { ShotsApi, ShotsConfig, ShotsInternal, ShotsState } from "./shots/types";
 import type { DebugSwitches, SyncApi, SyncInternal, SyncState } from "./sync/types";
 import type { TrailState } from "./trail";
@@ -495,6 +496,8 @@ export type State = {
   shots: ShotsState;
   /** The trail of the run in `localStorage` (F175). */
   trail: TrailState;
+  /** The run of the Worker that compiles the game's GPU programs during the start (F258). */
+  pipelines: PipelinesState;
 };
 
 /**

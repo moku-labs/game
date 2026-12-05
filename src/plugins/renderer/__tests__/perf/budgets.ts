@@ -388,5 +388,8 @@ export const BUDGET = {
   // F258: new. The step after the run ended and its last pair was sent: no payload made again.
   warmStepEnded: 0,
   // F258: new. `sync.warming()`, which `ready` reads every frame it waits: the config, the host, the tree, two counts.
-  warming: 0
+  warming: 0,
+  // F258 Worker (R6): new. The step while the pipeline Worker holds every probe: one field read, the pair already sent
+  // compared.
+  warmStepHeld: 0
 } as const;

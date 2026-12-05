@@ -119,7 +119,8 @@ function createCompileRing(): CompileRing {
     written: 0,
     sent: 0,
     device: undefined,
-    waiting: false
+    waiting: false,
+    codes: new WeakMap()
   };
 }
 
@@ -242,7 +243,8 @@ export function createSinks(draws?: DrawCounter): MonitorSinks {
     sectionsNext: SECTIONS_ALL,
     probed: false,
     warm: undefined,
-    canWarm: undefined
+    canWarm: undefined,
+    pipelines: undefined
   };
 }
 

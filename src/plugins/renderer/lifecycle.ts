@@ -14,6 +14,13 @@ import { stopHost } from "./host/init";
 import { stopKept } from "./kept/state";
 import { leaveAfterLoss, reportLosses } from "./loss";
 import { stopMonitor } from "./monitor/api";
+import {
+  abandonPipelines,
+  checkPipelines,
+  type PipelineDeps,
+  startPipelines,
+  stopPipelines
+} from "./pipelines/runner";
 import { stopShots } from "./shots/state";
 import { stopSync } from "./sync/views";
 import { startTrail, stopTrail, trailFrame } from "./trail";
@@ -175,29 +182,20 @@ function renderFrame(ctx: RendererCtx, modules: Modules, time: Readonly<Time>): 
 }
 
 /**
- * Starts the renderer: host init, then `viewport`, `sync` and the frame callbacks in the
- * `onReady` callback, so nothing is created on a device that cannot draw, and last the monitor
- * of an agent build attaches to the application. A restore rebuilds the tree and attaches the
- * monitor to the new application instead.
+ * Registers what the start wires: the resolution listener, the frame callbacks, `viewport`, `sync`, `shots` and the
+ * monitor in the `onReady` callback (after the check of the pipeline Worker, F258), the loss and the restore.
  *
- * Inert without a document or without a mount: nothing is created and nothing is registered.
- *
- * @param ctx - Kernel context of the renderer plugin.
- * @returns Resolves when the application is up, or when the plugin stayed inert.
+ * @param rendererCtx - Domain context of the renderer plugin.
+ * @param modules - The modules.
+ * @param pipelines - What the runner of the pipeline Worker reads: the host and the wake of the probes.
  */
-export async function startRenderer(ctx: KernelSlice): Promise<void> {
-  const rendererCtx = withDeps(ctx);
-  const modules = createModules(rendererCtx);
-
-  // F189: the losses a reload took away are logged once, at the next start.
-  reportLosses(rendererCtx);
-  // F175: the run before is reported when it was cut short; this run keeps its own trail.
-  startTrail(rendererCtx);
-
+function wireStart(rendererCtx: RendererCtx, modules: Modules, pipelines: PipelineDeps): void {
   // A resolution applied by a frame or a restore empties the canvas: the frame is drawn.
   modules.host.onResolution(() => modules.demand.whole("resize"));
 
   modules.host.onReady(() => {
+    // F258: an application that drew with WebGL or another Pixi cannot use the Worker's programs.
+    checkPipelines(rendererCtx, pipelines);
     modules.viewport.start();
     modules.sync.start();
     modules.shots.start();
@@ -236,12 +234,46 @@ export async function startRenderer(ctx: KernelSlice): Promise<void> {
     modules.monitor.attach();
     modules.monitor.attachPasses();
   });
-
-  await modules.host.init();
 }
 
 /**
- * Stops the renderer in the reverse order of the start: `monitor` answers the waiting captures
+ * Starts the renderer: first the Worker that compiles the game's GPU programs (F258), before Pixi loads, then host
+ * init, then `viewport`, `sync` and the frame callbacks in the `onReady` callback, so nothing is created on a device
+ * that cannot draw, and last the monitor of an agent build attaches to the application. A restore rebuilds the tree
+ * and attaches the monitor to the new application instead. A host init that throws ends the Worker's run before the
+ * throw goes on (no teardown runs after a failed start); a host left inert or unsupported ends it too.
+ *
+ * Inert without a document or without a mount: nothing is created and nothing is registered.
+ *
+ * @param ctx - Kernel context of the renderer plugin.
+ * @returns Resolves when the application is up, or when the plugin stayed inert.
+ */
+export async function startRenderer(ctx: KernelSlice): Promise<void> {
+  const rendererCtx = withDeps(ctx);
+  const modules = createModules(rendererCtx);
+  const pipelines: PipelineDeps = { host: modules.host, wake: () => modules.demand.request() };
+
+  // F258: first, so the Worker compiles while Pixi loads.
+  startPipelines(rendererCtx, pipelines);
+
+  let started = false;
+
+  try {
+    // F189: the losses a reload took away are logged once, at the next start.
+    reportLosses(rendererCtx);
+    // F175: the run before is reported when it was cut short; this run keeps its own trail.
+    startTrail(rendererCtx);
+    wireStart(rendererCtx, modules, pipelines);
+    await modules.host.init();
+    started = true;
+  } finally {
+    if (!started) abandonPipelines(rendererCtx, pipelines, "start-failed");
+    else if (!modules.host.ready()) abandonPipelines(rendererCtx, pipelines, "inert");
+  }
+}
+
+/**
+ * Stops the renderer in the reverse order of the start: the Worker of the programs goes (F258), `monitor` answers the waiting captures
  * and stops its performance monitor, `demand` forgets its marks and pictures, `kept` and `shots` destroy their
  * textures, `sync` lets its views go while `world` is still alive, `viewport` drops its observer and its
  * probe, and `host` destroys the application. Textures are left to `assets`; a `Display` object
@@ -252,6 +284,8 @@ export async function startRenderer(ctx: KernelSlice): Promise<void> {
 export function stopRenderer(scope: TeardownScope): void {
   // First: the trail is closed from its own state, before any module lets go.
   stopTrail(scope.state.trail);
+  // F258: the Worker of the programs, its timers and a fetch still running.
+  stopPipelines(scope.state.pipelines);
   stopMonitor(scope.state.monitor);
   // After the monitor, so a captured or verified frame never outlives the app.
   stopDemand(scope.state.demand);

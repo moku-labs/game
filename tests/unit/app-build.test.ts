@@ -108,7 +108,7 @@ function unused(): never {
  * @param root - The game folder, also the working directory.
  * @param pack - The files the pack writes, by path under the pack folder.
  * @param code - What the pack answers.
- * @param change - Seams to replace; a debug build needs the resolver, the clock and the warnings.
+ * @param change - Seams to replace; a debug build needs the clock.
  * @returns The exit code and what the seams saw.
  */
 async function build(
@@ -123,7 +123,7 @@ async function build(
     ui: {
       info: message => seen.info.push(message),
       line: unused,
-      warn: unused,
+      warn: message => seen.warnings.push(message),
       error: message => seen.errors.push(message)
     },
     env: {},
@@ -143,7 +143,8 @@ async function build(
       return code;
     },
     native: unused,
-    resolve: unused,
+    // A release page reads the engine id: the resolver finds the engine of this repo.
+    resolve: (specifier, from) => Bun.resolveSync(specifier, from),
     loadPage: unused,
     visual: unused,
     now: unused,
@@ -213,6 +214,17 @@ describe("the defines and the build id of a page", () => {
       __MOKU_GAME_EDITOR__: '"127.0.0.1:47600"'
     });
     expect(definesOf({ ...page, level: "full" }).__MOKU_GAME_CONTROL__).toBe("true");
+  });
+
+  // Bug: the release page has no engine id, so the pipeline runner never knows which engine wrote the file.
+  it("a release page defines the engine id when it has one, and leaves the define out when it has none", () => {
+    expect(definesOf(undefined, "0.14.12+9c41e0")).toEqual({
+      __MOKU_GAME_DEV__: "false",
+      __MOKU_GAME_AGENT__: "false",
+      __MOKU_GAME_CONTROL__: "false",
+      __MOKU_GAME_ENGINE__: '"0.14.12+9c41e0"'
+    });
+    expect(definesOf(undefined, undefined)).not.toHaveProperty("__MOKU_GAME_ENGINE__");
   });
 
   it("a debug page of a game with a native identifier defines the app id; one without leaves it out", () => {
@@ -438,6 +450,116 @@ const VERSION = (
     version: string;
   }
 ).version;
+
+/** What the probe line of a built game holds when the page defines no engine id. */
+const NO_ENGINE_ID = "no-engine-id-probe";
+
+/**
+ * Makes the page of a game read the engine id the way the runtime does, with a `typeof` guard, and
+ * keep it in a global the bundler cannot drop: the bundle then holds the id when the define is set,
+ * and the fallback when it is not.
+ *
+ * @param root - The game folder.
+ */
+function probeEngineId(root: string): void {
+  const entry = path.join(root, "index.ts");
+
+  writeFileSync(
+    entry,
+    `${readFileSync(entry, "utf8")}\n(globalThis as { probe?: string }).probe = typeof __MOKU_GAME_ENGINE__ === "string" ? __MOKU_GAME_ENGINE__ : "${NO_ENGINE_ID}";\n`
+  );
+}
+
+describe.skipIf(typeof Bun === "undefined")(
+  "moku-game build, the engine id of a release page",
+  () => {
+    // Bug: only dev and debug pages carry the engine id, so a release page runs with no runner key.
+    it("a release page defines the engine id of the engine it bundles", async () => {
+      const root = game();
+
+      probeEngineId(root);
+
+      const { code, seen } = await build([], root);
+      const bundled = outputText(path.join(root, "dist", "web"));
+
+      expect(seen.errors).toEqual([]);
+      expect(seen.warnings).toEqual([]);
+      expect(code).toBe(0);
+      expect(bundled).toContain(`${VERSION}+src`);
+      expect(bundled).not.toContain(NO_ENGINE_ID);
+    });
+
+    // Bug: an engine that cannot be fingerprinted fails the release build, or goes on without telling.
+    it("an engine that cannot be fingerprinted builds the page without the define, with one warning line", async () => {
+      const root = game();
+
+      probeEngineId(root);
+
+      const { code, seen } = await build([], root, MANIFEST_ONLY, 0, () => ({
+        resolve: () => {
+          throw new Error("no such engine");
+        }
+      }));
+      const bundled = outputText(path.join(root, "dist", "web"));
+
+      expect(seen.errors).toEqual([]);
+      expect(code).toBe(0);
+      expect(seen.warnings).toHaveLength(1);
+      expect(seen.warnings[0]).toMatch(
+        /^build: no engine id for the page \(.+\)\. The page is built without it\.$/
+      );
+      expect(seen.warnings[0]).not.toContain("\n");
+      expect(bundled).toContain(NO_ENGINE_ID);
+      expect(bundled).not.toContain(`${VERSION}+src`);
+      expect(existsSync(path.join(root, "dist", "web", "index.html"))).toBe(true);
+    });
+  }
+);
+
+describe.skipIf(typeof Bun === "undefined")("moku-game build, pipelines.json", () => {
+  // Bug: the pipeline file stays in the game, so the built page fetches a 404 and never warms.
+  it("copies generated/pipelines.json beside index.html, byte for byte", async () => {
+    const root = game();
+    const text = '{ "version": 1, "pipelines": [] }\n';
+
+    put(path.join(root, "generated", "pipelines.json"), text);
+
+    const { code, seen } = await build([], root);
+    const out = path.join(root, "dist", "web");
+
+    expect(seen.errors).toEqual([]);
+    expect(code).toBe(0);
+    expect(readFileSync(path.join(out, "pipelines.json"), "utf8")).toBe(text);
+    expect(existsSync(path.join(out, "index.html"))).toBe(true);
+  });
+
+  // Bug: a game that never recorded a file fails its build, or gets an empty pipelines.json.
+  it("builds a game with no pipeline file as before and writes no pipelines.json", async () => {
+    const root = game();
+    const { code, seen } = await build([], root);
+
+    expect(seen.errors).toEqual([]);
+    expect(code).toBe(0);
+    expect(existsSync(path.join(root, "dist", "web", "pipelines.json"))).toBe(false);
+  });
+
+  // Bug: a packed file of the same name silently replaces the game's pipeline file (or crashes with EEXIST).
+  it("refuses a packed asset named pipelines.json instead of replacing the copy", async () => {
+    const root = game();
+
+    put(path.join(root, "generated", "pipelines.json"), "{}\n");
+
+    const { code, seen } = await build([], root, {
+      "manifest.json": "{}\n",
+      "pipelines.json": "{ }\n"
+    });
+
+    expect(code).toBe(1);
+    expect(seen.errors).toEqual([
+      '[game] build: "pipelines.json" is both a page file and a packed asset.'
+    ]);
+  });
+});
 
 /** A string only the fake editor agent holds: a page that bundles it carries it. */
 const AGENT_MARKER = "fake-editor-agent-3c9e1f";

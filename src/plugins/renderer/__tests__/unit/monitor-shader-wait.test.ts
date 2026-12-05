@@ -458,7 +458,7 @@ describe("renderer:late-pipeline", () => {
     agent.frame({ at: 100 });
     agent.frame({ at: 108 });
 
-    expect(lateWarnings(agent)).toEqual([{ label: "sprite", filter: null }]);
+    expect(lateWarnings(agent)).toEqual([{ label: "sprite", filter: null, recorded: null }]);
 
     pipelinesInStage(agent, device, undefined);
     pipelineInFilter(agent, device, "sprite");
@@ -466,8 +466,8 @@ describe("renderer:late-pipeline", () => {
     agent.frame({ at: 124 });
 
     expect(lateWarnings(agent)).toEqual([
-      { label: "sprite", filter: null },
-      { label: "sprite", filter: "fog.blur" }
+      { label: "sprite", filter: null, recorded: null },
+      { label: "sprite", filter: "fog.blur", recorded: null }
     ]);
   });
 
@@ -487,7 +487,7 @@ describe("renderer:late-pipeline", () => {
 
     // The frame after draws no probe: the same pipeline is late there.
     agent.frame({ at: 108 });
-    expect(lateWarnings(agent)).toEqual([{ label: "sprite", filter: null }]);
+    expect(lateWarnings(agent)).toEqual([{ label: "sprite", filter: null, recorded: null }]);
   });
 
   // Bug: a pipeline made while the warm-up still runs (its probe not drawn yet) is reported as one it missed.
@@ -504,7 +504,7 @@ describe("renderer:late-pipeline", () => {
     handedOver();
     agent.frame({ at: 108 });
 
-    expect(lateWarnings(agent)).toEqual([{ label: "sprite", filter: null }]);
+    expect(lateWarnings(agent)).toEqual([{ label: "sprite", filter: null, recorded: null }]);
   });
 
   // Bug: a game that turned the warm-up off gets a warning for every pipeline it ever makes.
@@ -516,5 +516,71 @@ describe("renderer:late-pipeline", () => {
     agent.frame({ at: 100 });
 
     expect(lateWarnings(agent)).toEqual([]);
+  });
+});
+
+/**
+ * Makes a pipeline in every stage render from now on, of two modules the device made from these codes.
+ *
+ * @param agent - The started agent build.
+ * @param device - The device.
+ * @param label - The pipeline's label.
+ * @param codes - The vertex and the fragment module codes.
+ */
+function pipelineOfCodes(
+  agent: AgentRenderer,
+  device: GPUDevice,
+  label: string,
+  codes: readonly [string, string]
+): void {
+  stageHook(agent).work = () => {
+    const vertex = device.createShaderModule({ code: codes[0] });
+    const fragment = device.createShaderModule({ code: codes[1] });
+
+    device.createRenderPipeline({
+      label,
+      layout: "auto",
+      vertex: { module: vertex },
+      fragment: { module: fragment, targets: [] }
+    });
+  };
+}
+
+describe("renderer:late-pipeline with the pipeline Worker (F258, R8)", () => {
+  // Bug: the monitor keeps its own copy of the warm-up rule: a cold pipeline after the Worker's prefix, while the held
+  // probes are still queued, is never reported, and the iPhone gate's late count reads 0 whatever happens.
+  it("judges by warming()'s rule: none while the Worker compiles, reported after the prefix with probes queued", async () => {
+    const agent = await afterWarmUp();
+    const { device } = ownDevice(agent);
+    const run = agent.mock.ctx.state.pipelines;
+
+    run.state = "compiling";
+    pipelinesInStage(agent, device, ["promo"]);
+    agent.frame({ at: 100 });
+
+    expect(lateWarnings(agent)).toEqual([]);
+
+    run.state = "prefix";
+    run.prefixReached = true;
+    // The probes the Worker held back are still queued: the old rule called that "warming".
+    agent.mock.ctx.state.sync.warm.total += 4;
+    agent.frame({ at: 108 });
+
+    expect(lateWarnings(agent)).toEqual([{ label: "promo", filter: null, recorded: null }]);
+  });
+
+  // Bug: a late pipeline does not say whether the file had it: a stale file and a missed screen look the same.
+  it.each<[string, readonly [string, string], boolean]>([
+    ["both modules in the file", ["vertex-a", "fragment-a"], true],
+    ["a module not in the file", ["vertex-a", "fragment-b"], false]
+  ])("tells recorded for %s", async (_name, codes, recorded) => {
+    const agent = await afterWarmUp();
+    const { device } = ownDevice(agent);
+
+    agent.mock.ctx.state.pipelines.codes = new Set(["vertex-a", "fragment-a"]);
+    pipelineOfCodes(agent, device, "promo", codes);
+    agent.frame({ at: 100 });
+
+    expect(lateWarnings(agent)).toEqual([{ label: "promo", filter: null, recorded }]);
   });
 });

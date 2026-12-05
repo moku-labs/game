@@ -103,6 +103,12 @@ const PARENT_CHECK_MS = 1000;
  */
 export const DEV_MANIFEST = "generated/manifest.json";
 
+/**
+ * The pipeline file a game's recording run writes, relative to the game folder. The dev server
+ * answers `/pipelines.json` with it, and `moku-game build` copies it beside `index.html`.
+ */
+export const PIPELINES_FILE = "generated/pipelines.json";
+
 /** The folders a `.dev.ts` module is never looked for in. */
 const NO_DEV_MODULES = /^(?:node_modules|dist|generated|tests|__tests__)$/;
 
@@ -695,10 +701,12 @@ function fileResponse(file: string | undefined): Response {
 
 /**
  * Starts the dev server on `127.0.0.1` only, never on every interface: the page on `/`, the
- * manifest on `/manifest.json`, and the files of the served folder as static files, each with
- * `Cache-Control: no-store`. The manifest is the dev manifest `generated/manifest.json` of the
- * game, or `manifest.json` of `dist/assets` with `--packed`; its paths are relative to the served
- * folder. The dev child and `moku-game visual` serve the page with it.
+ * manifest on `/manifest.json`, the pipeline file on `/pipelines.json`, and the files of the served
+ * folder as static files, each with `Cache-Control: no-store`. The manifest is the dev manifest
+ * `generated/manifest.json` of the game, or `manifest.json` of `dist/assets` with `--packed`; its
+ * paths are relative to the served folder. The pipeline file is `generated/pipelines.json` of the
+ * game, packed or not, and a 404 while the game has none. The dev child and `moku-game visual`
+ * serve the page with it.
  *
  * @param run - The flags of the run.
  * @param page - The page bundle the process imported.
@@ -708,6 +716,7 @@ function fileResponse(file: string | undefined): Response {
 export function serveOn(run: ServeRun, page: Response | Bun.HTMLBundle): PageServer {
   const base = run.packed ? path.join(run.root, "dist", "assets") : run.root;
   const manifest = path.join(base, run.packed ? "manifest.json" : DEV_MANIFEST);
+  const pipelines = path.join(run.root, PIPELINES_FILE);
 
   try {
     return Bun.serve({
@@ -716,7 +725,8 @@ export function serveOn(run: ServeRun, page: Response | Bun.HTMLBundle): PageSer
       development: true,
       routes: {
         "/": page,
-        "/manifest.json": () => fileResponse(manifest)
+        "/manifest.json": () => fileResponse(manifest),
+        "/pipelines.json": () => fileResponse(pipelines)
       },
       fetch: request => fileResponse(staticPath(base, new URL(request.url).pathname))
     });

@@ -181,7 +181,13 @@ export default defineConfig({
     coverage: {
       provider: "istanbul",
       include: ["src/**/*.ts", "src/**/*.tsx"],
-      exclude: ["src/**/types.ts", "src/**/types/**", "src/**/__tests__/**"],
+      exclude: [
+        "src/**/types.ts",
+        "src/**/types/**",
+        "src/**/__tests__/**",
+        // The bundled Worker of the pipeline runner, a string written by scripts/build-pipelines-worker.ts (F258).
+        "src/plugins/renderer/pipelines/worker-source.generated.ts"
+      ],
       reporter: ["text", "lcov"],
       thresholds: { lines: 90, functions: 90, branches: 90, statements: 90 }
     }
