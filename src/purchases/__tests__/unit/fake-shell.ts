@@ -59,23 +59,31 @@ export function stubShell(): FakeShell {
   return shell;
 }
 
+/** The dispatch of one `moku-native:purchase`, and the listeners the window holds. */
+export type Dispatch = ((detail: unknown) => void) & {
+  /** Every listener of `moku-native:purchase` attached so far. */
+  readonly listeners: readonly ((event: Event) => void)[];
+};
+
 /**
  * Puts a window on `globalThis`: `addEventListener` and a dispatch of the shell's purchase event.
  *
  * @returns The dispatch of one `moku-native:purchase` with this detail.
  */
-export function stubWindow(): (detail: unknown) => void {
+export function stubWindow(): Dispatch {
   const listeners: ((event: Event) => void)[] = [];
 
   vi.stubGlobal("addEventListener", (type: string, listener: (event: Event) => void) => {
     if (type === "moku-native:purchase") listeners.push(listener);
   });
 
-  return detail => {
+  const dispatch = (detail: unknown): void => {
     for (const listener of listeners) {
       listener(Object.assign(new Event("moku-native:purchase"), { detail }));
     }
   };
+
+  return Object.assign(dispatch, { listeners });
 }
 
 /**

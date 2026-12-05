@@ -1,20 +1,15 @@
 /**
  * @file `storePurchases`: the provider of the game's `purchases` plugin over the native shell's
  * store (Google Play on Android, the App Store on iOS). It checks the table on every platform, answers
- * `null` without a shell, and speaks game ids to the game and store ids to the shell.
+ * `null` without a shell, and keeps one provider per shell, so one window listener and one set of
+ * delivered transactions exist per page.
  */
-import { createCore, kindOf, type PurchasesCore, readRecords, rowOf } from "./core";
-import { deliverRecords, listenToShell, subscribe } from "./deliveries";
-import { productsOf, purchasesShell, type ShellRecord } from "./shell";
-import { validatePurchasesTable } from "./table";
-import type {
-  ProductId,
-  PurchaseAnswer,
-  PurchasesProvider,
-  PurchasesTable,
-  StoreProduct,
-  StorePurchasesOptions
-} from "./types";
+import { createCore, safeWarn } from "./core";
+import { listenToShell } from "./deliveries";
+import { providerOf } from "./methods";
+import { purchasesShell } from "./shell";
+import { sameTable, validatePurchasesTable } from "./table";
+import type { PurchasesProvider, PurchasesTable, StorePurchasesOptions } from "./types";
 
 /**
  * How long a journal record of a deferred purchase (iOS Ask to Buy) keeps its product pending: 24 h.
@@ -27,164 +22,37 @@ import type {
  */
 export const DEFAULT_HOLD_MS = 24 * 60 * 60 * 1000;
 
-/**
- * The store's products for the game ids the table has, under game ids.
- *
- * @param core - The state of the provider.
- * @param ids - Game ids.
- * @returns The products the store knows; `[]` when the shell rejects or throws.
- */
-async function products(
-  core: PurchasesCore,
-  ids: readonly ProductId[]
-): Promise<readonly StoreProduct[]> {
-  const storeIds = ids.flatMap(id => rowOf(core, id)?.store ?? []);
-
-  if (storeIds.length === 0) return [];
-
-  try {
-    return productsOf(await core.shell.products(storeIds)).flatMap(({ store, displayPrice }) => {
-      const id = core.gameIds.get(store);
-
-      return id === undefined ? [] : [{ id, displayPrice }];
-    });
-  } catch {
-    return [];
-  }
-}
+/** The provider made for one shell, with the table and the hold it was made with. */
+type Made = {
+  readonly provider: PurchasesProvider;
+  readonly table: PurchasesTable;
+  readonly holdMs: number;
+};
 
 /**
- * Starts a purchase of a game id. `confirmed` is called once the store took it, before the answer.
- *
- * @param core - The state of the provider.
- * @param id - The game id.
- * @param confirmed - Called once the store took the purchase.
- * @returns The answer; `"failed"` for an id the table lacks and for a shell that rejects or throws.
+ * The key of the page's providers on `globalThis`. The registry lives with the page, not in this
+ * module: the engine keeps no module-scope state, and two copies of the engine on one page (a dev
+ * bundle next to a hot swap) still share one provider per shell.
  */
-async function buy(
-  core: PurchasesCore,
-  id: ProductId,
-  confirmed: () => void
-): Promise<PurchaseAnswer> {
-  const row = rowOf(core, id);
-
-  if (row === undefined) return "failed";
-
-  let answer: unknown;
-
-  try {
-    answer = await core.shell.buy(row.store, row.kind);
-  } catch {
-    return "failed";
-  }
-
-  switch (answer) {
-    case "purchased": {
-      confirmed();
-
-      return "started";
-    }
-    case "pending": {
-      confirmed();
-
-      return "deferred";
-    }
-    case "cancelled": {
-      return "cancelled";
-    }
-    default: {
-      return "failed";
-    }
-  }
-}
+const PROVIDERS = Symbol.for("@moku-labs/game:purchases.providers");
 
 /**
- * Whether a record keeps its product pending. A pending record does, unless it is a journal record
- * older than the hold: the store's own pending records never expire. A paid record does until this
- * provider finished it; one without a transaction is malformed.
+ * The providers of this page, keyed by the shell's `purchases` object: a second `storePurchases`
+ * over the same shell answers the first provider, so the page has one window listener and one set
+ * of delivered transactions.
  *
- * @param core - The state of the provider.
- * @param record - A record of `records()`.
- * @returns True while the product is pending.
+ * @returns The registry, made on the first call of the page.
  */
-function keeps(core: PurchasesCore, record: ShellRecord): boolean {
-  if (record.state === "pending") {
-    return record.source !== "journal" || core.now() - record.since < core.holdMs;
-  }
+function providersOfPage(): WeakMap<object, Made> {
+  const found: unknown = Reflect.get(globalThis, PROVIDERS);
 
-  return record.transactionId !== null && !core.finished.has(record.transactionId);
-}
+  if (found instanceof WeakMap) return found as WeakMap<object, Made>;
 
-/**
- * The game ids with a purchase in flight or paid and not finished: unique, in table order. A read
- * that succeeds after the first subscription's read failed feeds the deliveries too.
- *
- * @param core - The state of the provider.
- * @returns The game ids; the last list when the shell rejects, throws or answers no list.
- */
-async function pending(core: PurchasesCore): Promise<readonly ProductId[]> {
-  let records: ShellRecord[];
+  const providers = new WeakMap<object, Made>();
 
-  try {
-    records = await readRecords(core);
-  } catch {
-    return core.pending;
-  }
+  Reflect.set(globalThis, PROVIDERS, providers);
 
-  if (core.firstRead === "failed") {
-    core.firstRead = "done";
-    deliverRecords(core, records);
-  }
-
-  const kept = new Set(records.filter(record => keeps(core, record)).map(record => record.store));
-
-  core.pending = Object.entries(core.table).flatMap(([id, row]) => (kept.has(row.store) ? id : []));
-
-  return core.pending;
-}
-
-/**
- * Finishes one transaction with the shell, once its kind is known.
- *
- * @param core - The state of the provider.
- * @param transactionId - The transaction.
- * @returns Resolves once the shell took it, or without the shell for a transaction nobody knows.
- */
-async function finishOnce(core: PurchasesCore, transactionId: string): Promise<void> {
-  let kind = kindOf(core, transactionId);
-
-  if (kind === undefined) {
-    await readRecords(core);
-    kind = kindOf(core, transactionId);
-  }
-
-  if (kind === undefined) return;
-
-  await core.shell.finish(transactionId, kind);
-  core.finished.add(transactionId);
-}
-
-/**
- * Finishes a transaction: at most one shell call in flight per transaction, none after it succeeded.
- *
- * @param core - The state of the provider.
- * @param transactionId - The transaction.
- * @returns Rejects when the shell refused, so the game retries.
- */
-function finish(core: PurchasesCore, transactionId: string): Promise<void> {
-  if (core.finished.has(transactionId)) return Promise.resolve();
-
-  const running = core.finishing.get(transactionId);
-
-  if (running !== undefined) return running;
-
-  const finishing = finishOnce(core, transactionId).finally(() => {
-    core.finishing.delete(transactionId);
-  });
-
-  core.finishing.set(transactionId, finishing);
-
-  return finishing;
+  return providers;
 }
 
 /**
@@ -208,15 +76,18 @@ function invalidTable(problems: readonly string[]): Error {
  * The provider of the game's `purchases` plugin over the native shell's store. It checks the table
  * first, on every platform, so a bad store id fails in browser dev too; then answers `null` where
  * there is no shell (a browser page, a shell without purchases), and the game falls back to its own
- * unavailable store. The shell's `moku-native:purchase` is listened to from here on.
+ * unavailable store. The shell's `moku-native:purchase` is listened to from here on. One provider
+ * per shell: a second call with an equal table (and `holdMs` equal or left out) answers the same
+ * provider, keeping the `now` and `warn` of the first call; another table throws.
  *
- * @param table - The products table: game id → store id and kind.
- * @param options - The hold of a deferred purchase and its clock.
+ * @param table - The products table: game id → store id, kind and former store ids.
+ * @param options - The hold of a deferred purchase, its clock, and the `warn` of what is skipped.
  * @returns The provider, or `null` without a shell.
- * @throws {Error} When the table is invalid, or `holdMs` is no finite number ≥ 0.
+ * @throws {Error} When the table is invalid, `holdMs` is no finite number ≥ 0, or a provider of
+ *   this shell was made with another table or hold.
  * @example
  * ```ts
- * import { storePurchases, type PurchasesTable } from "@moku-labs/game/purchases";
+ * import { storePurchases, type PurchasesTable } from "@moku-labs/game";
  *
  * const table = { c100: { store: "crystals.100", kind: "consumable" } } satisfies PurchasesTable;
  * const provider = storePurchases(table) ?? unavailableStore; // null in the browser
@@ -244,15 +115,28 @@ export function storePurchases(
   // eslint-disable-next-line unicorn/no-null -- `null` is the contract: the game writes `storePurchases(table) ?? unavailableStore`.
   if (shell === undefined) return null;
 
-  const core = createCore(table, shell, holdMs, options.now ?? Date.now);
+  const made = providersOfPage();
+  const before = made.get(shell.target);
+
+  if (before !== undefined) {
+    if (sameTable(before.table, table) && (options.holdMs ?? before.holdMs) === before.holdMs) {
+      return before.provider;
+    }
+
+    throw new Error(
+      "[game] purchases: storePurchases was called again with another table.\n  Make one provider and share it."
+    );
+  }
+
+  const core = createCore(table, shell, {
+    holdMs,
+    now: options.now ?? Date.now,
+    warn: safeWarn(options.warn)
+  });
+  const provider = providerOf(core);
 
   listenToShell(core);
+  made.set(shell.target, { provider, table, holdMs });
 
-  return {
-    products: ids => products(core, ids),
-    buy: (id, confirmed) => buy(core, id, confirmed),
-    pending: () => pending(core),
-    onDelivered: listener => subscribe(core, listener),
-    finish: transactionId => finish(core, transactionId)
-  };
+  return provider;
 }

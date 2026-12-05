@@ -1,8 +1,8 @@
 /* eslint-disable unicorn/no-null -- the shell's answers are JSON: a price or a transaction it lacks is `null`. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_HOLD_MS, storePurchases } from "../../provider";
-import type { PurchasesProvider, PurchasesTable } from "../../types";
-import { type FakeShell, flush, record, stubShell, table } from "./fake-shell";
+import type { PurchasesProvider, PurchasesTable, StorePurchasesOptions } from "../../types";
+import { type FakeShell, flush, record, stubShell, stubWindow, table } from "./fake-shell";
 
 // ---------------------------------------------------------------------------
 // Unit: storePurchases over a fake `__MOKU_NATIVE__.purchases` (Behaviours 2–5,
@@ -20,11 +20,15 @@ afterEach(() => {
 /**
  * The provider over the fake shell; the test fails when it is `null`.
  *
- * @param now - The clock of the hold.
+ * @param options - The options of `storePurchases`.
+ * @param products - The products table, the shared one by default.
  * @returns The provider.
  */
-function providerOf(now?: () => number): PurchasesProvider {
-  const provider = storePurchases(table, now === undefined ? {} : { now });
+function providerOf(
+  options: StorePurchasesOptions = {},
+  products: PurchasesTable = table
+): PurchasesProvider {
+  const provider = storePurchases(products, options);
 
   if (provider === null) throw new Error("no provider over the fake shell");
 
@@ -160,7 +164,7 @@ describe("pending", () => {
   it("holds a journal record for holdMs and a store record for good (bug: the 24 h hold is off by one)", async () => {
     const shell = stubShell();
     const now = vi.fn(() => DEFAULT_HOLD_MS);
-    const provider = providerOf(now);
+    const provider = providerOf({ now });
 
     shell.records.mockResolvedValue([
       record({ store: "no_ads", state: "pending", since: 1, source: "journal" }),
@@ -169,6 +173,67 @@ describe("pending", () => {
     ]);
 
     await expect(provider.pending()).resolves.toEqual(["c500", "noAds"]);
+  });
+
+  it("frees a journal record dated more than holdMs ahead, keeps one less ahead (bug: a clock set back holds the shop for good)", async () => {
+    const shell = stubShell();
+    const now = 10 * DEFAULT_HOLD_MS;
+    const provider = providerOf({ now: () => now });
+
+    shell.records.mockResolvedValue([
+      record({
+        store: "no_ads",
+        state: "pending",
+        since: now + DEFAULT_HOLD_MS + 1,
+        source: "journal"
+      }),
+      record({
+        store: "crystals.100",
+        state: "pending",
+        since: now + DEFAULT_HOLD_MS - 1,
+        source: "journal"
+      })
+    ]);
+
+    await expect(provider.pending()).resolves.toEqual(["c100"]);
+  });
+
+  it("frees a journal record once its purchase was delivered, though it is 1 h old (bug: a delivered Ask to Buy blocks the shop for 24 h)", async () => {
+    const shell = stubShell();
+    const dispatch = stubWindow();
+    const now = 10 * DEFAULT_HOLD_MS;
+    const provider = providerOf({ now: () => now });
+    const journal = [
+      record({ store: "no_ads", state: "pending", since: now - HOUR, source: "journal" }),
+      record({ store: "crystals.100", state: "pending", since: now - HOUR, source: "journal" })
+    ];
+
+    shell.records.mockResolvedValue(journal);
+    await expect(provider.pending()).resolves.toEqual(["c100", "noAds"]);
+
+    provider.onDelivered(vi.fn());
+    dispatch({ store: "no_ads", transactionId: PAID });
+    await provider.finish(PAID);
+
+    await expect(provider.pending()).resolves.toEqual(["c100"]);
+  });
+
+  it("frees a journal record when records() lists the same product paid since then, not one paid before (bug: an old purchase frees a new Ask to Buy)", async () => {
+    const shell = stubShell();
+    const now = 10 * DEFAULT_HOLD_MS;
+
+    shell.records.mockResolvedValue([
+      record({ store: "no_ads", state: "pending", since: now - HOUR, source: "journal" }),
+      record({ store: "no_ads", transactionId: PAID, since: now - HOUR }),
+      record({ store: "crystals.100", state: "pending", since: now - HOUR, source: "journal" }),
+      record({ store: "crystals.100", transactionId: "GPA.0002", since: now - 2 * HOUR })
+    ]);
+    const provider = providerOf({ now: () => now });
+
+    await provider.finish(PAID);
+    await provider.finish("GPA.0002");
+
+    await expect(provider.pending()).resolves.toEqual(["c100"]);
   });
 
   it("lists a paid record until it is finished, unique and in table order (bug: the game sells a paid product twice)", async () => {
@@ -313,5 +378,59 @@ describe("finish", () => {
     await Promise.all([provider.finish(PAID), provider.finish(PAID)]);
 
     expect(shell.finish).toHaveBeenCalledTimes(1);
+  });
+});
+
+/** A table whose starter pack was renamed: its old store id stays in `formerly`. */
+const renamed = {
+  ...table,
+  starter: { store: "offer.starter.v2", kind: "once", formerly: ["offer.starter"] }
+} satisfies PurchasesTable;
+
+describe("store ids not in the table", () => {
+  it("maps a record, a delivery and a product under a former id to the game id, and finish uses the row's kind (bug: a purchase under a renamed id is never finished)", async () => {
+    const shell = stubShell();
+    const dispatch = stubWindow();
+    const provider = providerOf({}, renamed);
+    const got = vi.fn();
+
+    shell.products.mockResolvedValue([{ id: "offer.starter", displayPrice: "€0.99" }]);
+    shell.records.mockResolvedValue([
+      record({ store: "offer.starter", transactionId: "GPA.0700" })
+    ]);
+
+    await expect(provider.products(["starter"])).resolves.toEqual([
+      { id: "starter", displayPrice: "€0.99" }
+    ]);
+    await expect(provider.pending()).resolves.toEqual(["starter"]);
+    provider.onDelivered(got);
+    dispatch({ store: "offer.starter", transactionId: "GPA.0701" });
+    await flush();
+    await provider.finish("GPA.0701");
+
+    expect(got.mock.calls).toEqual([
+      [{ transactionId: "GPA.0701", product: "starter" }],
+      [{ transactionId: "GPA.0700", product: "starter" }]
+    ]);
+    expect(shell.finish.mock.calls).toEqual([["GPA.0701", "once"]]);
+  });
+
+  it("tells warn once per store id the table lacks and skips its records (bug: an unfinished paid purchase under a removed id vanishes without a word)", async () => {
+    const shell = stubShell();
+    const warn = vi.fn();
+    const provider = providerOf({ warn });
+
+    shell.records.mockResolvedValue([
+      record({ store: "crystals.999", transactionId: "GPA.0901" }),
+      record({ store: "crystals.999", transactionId: "GPA.0902" }),
+      record({ store: "no_ads", transactionId: PAID })
+    ]);
+
+    await expect(provider.pending()).resolves.toEqual(["noAds"]);
+    await provider.pending();
+
+    expect(warn.mock.calls).toEqual([
+      ["purchases: store id not in the table", { store: "crystals.999", transactionId: "GPA.0901" }]
+    ]);
   });
 });

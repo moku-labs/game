@@ -58,4 +58,28 @@ describe("validatePurchasesTable", () => {
     expect(Object.keys(table)).toHaveLength(17);
     expect(validatePurchasesTable(table)).toEqual([]);
   });
+
+  it("checks every former store id like a store id and counts it in the uniqueness check (bug: a renamed id collides with a live product)", () => {
+    const table = {
+      c100: { store: "crystals.100", kind: "consumable", formerly: ["crystals_100", "Gems100"] },
+      c500: { store: "crystals.500", kind: "consumable", formerly: ["crystals_100"] },
+      noAds: { store: "no_ads", kind: "once", formerly: ["crystals.500", "no_ads"] },
+      pack: { store: "pack", kind: "once", formerly: [7] },
+      vip: { store: "vip", kind: "once", formerly: "vip.old" }
+    } as unknown as PurchasesTable;
+
+    expect(validatePurchasesTable(table)).toEqual([
+      'c100: the former store id "Gems100" has an uppercase letter; store ids are lowercase.',
+      'c500: the store id "crystals_100" is used by c100 too; each product needs its own.',
+      'noAds: the store id "crystals.500" is used by c500 too; each product needs its own.',
+      'noAds: the store id "no_ads" is listed twice in its row.',
+      "pack: a former store id is not a string (number).",
+      "vip: formerly is not a list of store ids (string)."
+    ]);
+    expect(
+      validatePurchasesTable({
+        starter: { store: "offer.starter.v2", kind: "once", formerly: ["offer.starter"] }
+      })
+    ).toEqual([]);
+  });
 });

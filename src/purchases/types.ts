@@ -1,6 +1,6 @@
 /**
- * @file The public types of `@moku-labs/game/purchases`: the products table a game writes, and the
- * provider its own `purchases` plugin takes. The provider is the game's type plus the `"deferred"`
+ * @file The public types of the purchases of `@moku-labs/game`: the products table a game writes,
+ * and the provider its own `purchases` plugin takes. The provider is the game's type plus the `"deferred"`
  * answer and the optional `restore`.
  */
 
@@ -63,18 +63,23 @@ export type PurchaseAnswer = "started" | "deferred" | "cancelled" | "failed";
 export type ProductKind = "consumable" | "once";
 
 /**
- * The products table of a game: game id → the store id (the same in both stores) and the kind.
- * Checked by `validatePurchasesTable`; `storePurchases` refuses an invalid one.
+ * The products table of a game: game id → the store id (the same in both stores), the kind, and
+ * the store ids the product had before (`formerly`). A product whose store id changed keeps the old
+ * one in `formerly` instead of losing it: a purchase made under the old id still reaches the game
+ * under its game id and is finished with the row's kind. Checked by `validatePurchasesTable`;
+ * `storePurchases` refuses an invalid one.
  *
  * @example
  * ```ts
  * const table = {
  *   c100: { store: "crystals.100", kind: "consumable" },
- *   noAds: { store: "no_ads", kind: "once" }
+ *   starter: { store: "offer.starter.v2", kind: "once", formerly: ["offer.starter"] }
  * } satisfies PurchasesTable;
  * ```
  */
-export type PurchasesTable = Readonly<Record<ProductId, { store: string; kind: ProductKind }>>;
+export type PurchasesTable = Readonly<
+  Record<ProductId, { store: string; kind: ProductKind; formerly?: readonly string[] }>
+>;
 
 /**
  * The provider the game's `purchases` plugin takes: the store behind the game's ids. Every method
@@ -114,7 +119,9 @@ export type PurchasesProvider = {
   onProductsChanged?(listener: () => void): () => void;
   /**
    * Starts a purchase. `confirmed` is called at most once, when the store took the purchase
-   * (`"started"` and `"deferred"`), before the answer resolves.
+   * (`"started"` and `"deferred"`), before the answer resolves. There is no timeout: the store
+   * sheet waits for the player as long as the player takes, and a timeout would answer `"failed"`
+   * for a payment that may still complete.
    *
    * @param id - The game id.
    * @param confirmed - Called once the store took the purchase.
@@ -139,7 +146,8 @@ export type PurchasesProvider = {
   pending(): Promise<readonly ProductId[]>;
   /**
    * Subscribes to paid purchases. Deliveries that came while nobody listened go to the next
-   * listener, in order; each transaction is delivered at most once.
+   * listener, in order; each transaction is delivered at most once. A listener that throws does not
+   * stop the others; a delivery every listener threw on waits for the next listener.
    *
    * @param listener - Called once per paid transaction.
    * @returns The remover of this listener.
@@ -180,10 +188,19 @@ export type PurchasesProvider = {
 /**
  * Options of `storePurchases`. `holdMs`: how long a journal record of a deferred purchase (iOS Ask
  * to Buy) stays pending, 24 h by default. `now`: the clock of that hold, `Date.now` by default.
+ * `warn`: where the provider tells what it skipped (a listener that threw, a store id the table
+ * lacks), a no-op by default; every message starts with `purchases: `.
  *
  * @example
  * ```ts
- * const options: StorePurchasesOptions = { holdMs: 60 * 60 * 1000 }; // a deferred purchase frees the shop after 1 h
+ * const options: StorePurchasesOptions = {
+ *   holdMs: 60 * 60 * 1000, // a deferred purchase frees the shop after 1 h
+ *   warn: (message, detail) => ctx.log.warn(message, detail) // "purchases: store id not in the table"
+ * };
  * ```
  */
-export type StorePurchasesOptions = { holdMs?: number; now?: () => number };
+export type StorePurchasesOptions = {
+  holdMs?: number;
+  now?: () => number;
+  warn?: (message: string, detail?: unknown) => void;
+};

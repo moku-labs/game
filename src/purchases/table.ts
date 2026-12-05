@@ -34,29 +34,30 @@ function isKind(kind: unknown): boolean {
  * Why a store id fails `STORE_ID_PATTERN`: the first reason that applies, in a fixed order.
  *
  * @param store - The store id.
+ * @param noun - What the line calls it: `"store id"`, or `"former store id"` for one of `formerly`.
  * @returns The reason, or `undefined` for a good id.
  * @example
  * ```ts
- * storeIdProblem("pass-vip"); // 'the store id "pass-vip" has a character that is not allowed: "-"'
+ * storeIdProblem("pass-vip", "store id"); // 'the store id "pass-vip" has a character that is not allowed: "-"'
  * ```
  */
-function storeIdProblem(store: string): string | undefined {
+function storeIdProblem(store: string, noun: string): string | undefined {
   if (STORE_ID_PATTERN.test(store)) return undefined;
-  if (store === "") return "the store id is empty";
+  if (store === "") return `the ${noun} is empty`;
 
   const quoted = JSON.stringify(store);
 
   if (store.length > MAX_STORE_ID) {
-    return `the store id ${quoted} is longer than ${MAX_STORE_ID} characters`;
+    return `the ${noun} ${quoted} is longer than ${MAX_STORE_ID} characters`;
   }
   if (/[A-Z]/.test(store)) {
-    return `the store id ${quoted} has an uppercase letter; store ids are lowercase`;
+    return `the ${noun} ${quoted} has an uppercase letter; store ids are lowercase`;
   }
-  if (!/^[a-z]/.test(store)) return `the store id ${quoted} does not start with a letter (a-z)`;
+  if (!/^[a-z]/.test(store)) return `the ${noun} ${quoted} does not start with a letter (a-z)`;
 
   const other = /[^a-z0-9_.]/.exec(store)?.[0] ?? "";
 
-  return `the store id ${quoted} has a character that is not allowed: ${JSON.stringify(other)}`;
+  return `the ${noun} ${quoted} has a character that is not allowed: ${JSON.stringify(other)}`;
 }
 
 /**
@@ -70,10 +71,61 @@ function fieldOf(row: unknown, key: string): unknown {
   return typeof row === "object" && row !== null ? Reflect.get(row, key) : undefined;
 }
 
+/** What one check of a table collects: the problems, and the game id that took each store id. */
+type Check = { readonly problems: string[]; readonly owners: Map<string, string> };
+
 /**
- * Checks a products table: each store id against `STORE_ID_PATTERN`, each store id used once, each
- * kind `"consumable"` or `"once"`. A store id that is not a string is a problem too: the table may
- * come from JSON. `storePurchases` runs it first and throws on any problem.
+ * Checks one store id of a row, its own or a former one: the pattern, and that no row, this one
+ * included, used it before.
+ *
+ * @param check - The problems so far and the owner of each store id.
+ * @param id - The game id of the row.
+ * @param store - The store id.
+ * @param noun - What the line calls it: `"store id"` or `"former store id"`.
+ */
+function checkStoreId(check: Check, id: string, store: string, noun: string): void {
+  const problem = storeIdProblem(store, noun);
+  const owner = check.owners.get(store);
+  const quoted = JSON.stringify(store);
+
+  if (problem !== undefined) check.problems.push(`${id}: ${problem}.`);
+  if (owner === undefined) {
+    check.owners.set(store, id);
+  } else if (owner === id) {
+    check.problems.push(`${id}: the store id ${quoted} is listed twice in its row.`);
+  } else {
+    check.problems.push(
+      `${id}: the store id ${quoted} is used by ${owner} too; each product needs its own.`
+    );
+  }
+}
+
+/**
+ * Checks the former store ids of a row: a list of store ids, each checked like a store id.
+ *
+ * @param check - The problems so far and the owner of each store id.
+ * @param id - The game id of the row.
+ * @param formerly - The row's `formerly`, whatever it is at run time.
+ */
+function checkFormerly(check: Check, id: string, formerly: unknown): void {
+  if (formerly === undefined) return;
+  if (!Array.isArray(formerly)) {
+    check.problems.push(`${id}: formerly is not a list of store ids (${typeof formerly}).`);
+
+    return;
+  }
+
+  for (const former of formerly as unknown[]) {
+    if (typeof former === "string") checkStoreId(check, id, former, "former store id");
+    else check.problems.push(`${id}: a former store id is not a string (${typeof former}).`);
+  }
+}
+
+/**
+ * Checks a products table: each store id and each former store id against `STORE_ID_PATTERN`, each
+ * of them used once across the table, each kind `"consumable"` or `"once"`. A store id that is not a
+ * string is a problem too: the table may come from JSON. `storePurchases` runs it first and throws
+ * on any problem.
  *
  * @param table - The products table.
  * @returns One line per problem, naming the game id; empty for a valid table.
@@ -81,39 +133,61 @@ function fieldOf(row: unknown, key: string): unknown {
  * ```ts
  * validatePurchasesTable({ vip: { store: "passVip", kind: "once" } });
  * // ['vip: the store id "passVip" has an uppercase letter; store ids are lowercase.']
- * validatePurchasesTable({ c100: { store: "crystals.100", kind: "consumable" } }); // []
+ * validatePurchasesTable({ c100: { store: "crystals.100", kind: "consumable", formerly: ["crystals_100"] } }); // []
  * ```
  */
 export function validatePurchasesTable(table: PurchasesTable): readonly string[] {
-  const problems: string[] = [];
-  const owners = new Map<string, string>();
+  const check: Check = { problems: [], owners: new Map() };
 
   for (const [id, row] of Object.entries(table)) {
     const store = fieldOf(row, "store");
     const kind = fieldOf(row, "kind");
 
-    if (typeof store === "string") {
-      const problem = storeIdProblem(store);
-      const owner = owners.get(store);
+    if (typeof store === "string") checkStoreId(check, id, store, "store id");
+    else check.problems.push(`${id}: store is not a string (${typeof store}).`);
 
-      if (problem !== undefined) problems.push(`${id}: ${problem}.`);
-      if (owner === undefined) {
-        owners.set(store, id);
-      } else {
-        problems.push(
-          `${id}: the store id ${JSON.stringify(store)} is used by ${owner} too; each product needs its own.`
-        );
-      }
-    } else {
-      problems.push(`${id}: store is not a string (${typeof store}).`);
-    }
+    checkFormerly(check, id, fieldOf(row, "formerly"));
 
     if (!isKind(kind)) {
-      problems.push(
+      check.problems.push(
         `${id}: kind ${JSON.stringify(kind) ?? String(kind)} is not "consumable" or "once".`
       );
     }
   }
 
-  return problems;
+  return check.problems;
+}
+
+/**
+ * Whether two valid tables describe the same products: the same game ids, each with the same store
+ * id, kind and former store ids (in any order).
+ *
+ * @param table - One table.
+ * @param other - The other table.
+ * @returns True when a provider of one serves the other.
+ * @example
+ * ```ts
+ * sameTable({ c100: { store: "crystals.100", kind: "consumable" } }, { c100: { store: "crystals.100", kind: "consumable" } }); // true
+ * sameTable({ c100: { store: "crystals.100", kind: "consumable" } }, { c100: { store: "crystals.100", kind: "once" } }); // false
+ * ```
+ */
+export function sameTable(table: PurchasesTable, other: PurchasesTable): boolean {
+  const entries = Object.entries(table);
+
+  return (
+    entries.length === Object.keys(other).length &&
+    entries.every(([id, row]) => {
+      const twin = Object.hasOwn(other, id) ? other[id] : undefined;
+      const formerly = row.formerly ?? [];
+      const twinFormerly = twin?.formerly ?? [];
+
+      return (
+        twin !== undefined &&
+        twin.store === row.store &&
+        twin.kind === row.kind &&
+        twinFormerly.length === formerly.length &&
+        formerly.every(store => twinFormerly.includes(store))
+      );
+    })
+  );
 }

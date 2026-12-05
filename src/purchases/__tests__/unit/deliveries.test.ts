@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { storePurchases } from "../../provider";
-import type { Delivery, PurchasesProvider } from "../../types";
+import { DEFAULT_HOLD_MS, storePurchases } from "../../provider";
+import type {
+  Delivery,
+  PurchasesProvider,
+  PurchasesTable,
+  StorePurchasesOptions
+} from "../../types";
 import { flush, record, stubShell, stubWindow, table } from "./fake-shell";
 
 // ---------------------------------------------------------------------------
@@ -19,10 +24,11 @@ afterEach(() => {
 /**
  * The provider over the fake shell; the test fails when it is `null`.
  *
+ * @param options - The options of `storePurchases`.
  * @returns The provider.
  */
-function providerOf(): PurchasesProvider {
-  const provider = storePurchases(table);
+function providerOf(options: StorePurchasesOptions = {}): PurchasesProvider {
+  const provider = storePurchases(table, options);
 
   if (provider === null) throw new Error("no provider over the fake shell");
 
@@ -150,5 +156,147 @@ describe("deliveries", () => {
     await flush();
 
     expect(got).toEqual([{ transactionId: PAID, product: "noAds" }]);
+  });
+});
+
+/**
+ * A listener that throws on one transaction and keeps the others.
+ *
+ * @param transactionId - The transaction it throws on.
+ * @returns The listener and the deliveries it kept.
+ */
+function throwsOn(transactionId: string): {
+  got: Delivery[];
+  listener: (delivery: Delivery) => void;
+} {
+  const got: Delivery[] = [];
+
+  return {
+    got,
+    listener: delivery => {
+      if (delivery.transactionId === transactionId) throw new Error("save failed");
+      got.push(delivery);
+    }
+  };
+}
+
+describe("deliveries: a listener that throws", () => {
+  it("still calls the next listener, tells warn, and a warn that throws changes nothing (bug: one throwing listener silences the next)", () => {
+    stubShell();
+    const dispatch = stubWindow();
+    const warn = vi.fn(() => {
+      throw new Error("log full");
+    });
+    const provider = providerOf({ warn });
+    const failing = throwsOn(PAID);
+
+    provider.onDelivered(failing.listener);
+    const second = listen(provider);
+
+    dispatch({ store: "no_ads", transactionId: PAID });
+
+    expect(second.got).toEqual([{ transactionId: PAID, product: "noAds" }]);
+    expect(warn).toHaveBeenCalledWith("purchases: an onDelivered listener threw", {
+      delivery: { transactionId: PAID, product: "noAds" },
+      error: new Error("save failed")
+    });
+    expect(listen(provider).got).toEqual([]);
+  });
+
+  it("keeps a delivery its only listener threw on, once, for the next subscriber (bug: a throw in the grant loses a paid purchase)", () => {
+    stubShell();
+    const dispatch = stubWindow();
+    const warn = vi.fn();
+    const provider = providerOf({ warn });
+
+    provider.onDelivered(throwsOn(PAID).listener);
+    dispatch({ store: "no_ads", transactionId: PAID });
+    dispatch({ store: "no_ads", transactionId: PAID });
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(listen(provider).got).toEqual([{ transactionId: PAID, product: "noAds" }]);
+    expect(listen(provider).got).toEqual([]);
+  });
+
+  it("hands the queue one delivery at a time: a throw on the first keeps it and the rest still go (bug: splice(0) emptied the queue before the listener ran)", () => {
+    stubShell();
+    const dispatch = stubWindow();
+    const provider = providerOf();
+
+    dispatch({ store: "no_ads", transactionId: PAID });
+    dispatch({ store: "crystals.100", transactionId: LATER });
+
+    const failing = throwsOn(PAID);
+
+    provider.onDelivered(failing.listener);
+
+    expect(failing.got).toEqual([{ transactionId: LATER, product: "c100" }]);
+    expect(listen(provider).got).toEqual([{ transactionId: PAID, product: "noAds" }]);
+  });
+
+  it("delivers the other records of the first records() read when one throws, and rejects nothing (bug: the throw escaped readFirst's .then(ok, err))", async () => {
+    const shell = stubShell();
+    const provider = providerOf();
+    const failing = throwsOn(PAID);
+
+    shell.records.mockResolvedValue([
+      record({ store: "no_ads", transactionId: PAID }),
+      record({ store: "crystals.100", transactionId: LATER })
+    ]);
+    provider.onDelivered(failing.listener);
+    await flush();
+
+    expect(failing.got).toEqual([{ transactionId: LATER, product: "c100" }]);
+    expect(listen(provider).got).toEqual([{ transactionId: PAID, product: "noAds" }]);
+  });
+});
+
+describe("deliveries: one provider per shell", () => {
+  it("answers the same provider for an equal table, with one window listener and one delivery per event (bug: two providers grant one purchase twice)", () => {
+    stubShell();
+    const dispatch = stubWindow();
+    const provider = providerOf();
+    const again = storePurchases(
+      { ...table, c100: { ...table.c100 } },
+      { holdMs: DEFAULT_HOLD_MS }
+    );
+    const got: Delivery[] = [];
+
+    expect(again).toBe(provider);
+    expect(storePurchases(table, {})).toBe(provider);
+    expect(dispatch.listeners).toHaveLength(1);
+
+    provider.onDelivered(delivery => got.push(delivery));
+    dispatch({ store: "no_ads", transactionId: PAID });
+
+    expect(got).toEqual([{ transactionId: PAID, product: "noAds" }]);
+  });
+
+  it("throws when the same shell is asked again with another table or hold (bug: a second table is silently ignored)", () => {
+    stubShell();
+    const renamed = {
+      ...table,
+      noAds: { store: "no_ads", kind: "once", formerly: ["ads.a", "ads.b"] }
+    } satisfies PurchasesTable;
+    const provider = storePurchases(renamed);
+    const error = new Error(
+      "[game] purchases: storePurchases was called again with another table.\n  Make one provider and share it."
+    );
+
+    expect(
+      storePurchases({ ...renamed, noAds: { ...renamed.noAds, formerly: ["ads.b", "ads.a"] } })
+    ).toBe(provider);
+    expect(() =>
+      storePurchases({ ...renamed, c100: { store: "crystals.100", kind: "once" } })
+    ).toThrow(error);
+    expect(() =>
+      storePurchases({
+        ...renamed,
+        noAds: { store: "no_ads", kind: "once", formerly: ["ads.a", "ads.c"] }
+      })
+    ).toThrow(error);
+    expect(() => storePurchases(table)).toThrow(error);
+    expect(() => storePurchases({ c100: table.c100 })).toThrow(error);
+    expect(() => storePurchases(renamed, { holdMs: 1 })).toThrow(error);
   });
 });

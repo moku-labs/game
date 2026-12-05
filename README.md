@@ -260,7 +260,6 @@ view.tween(Transform, { scaleX: 1 }, { ms: 260, segments: [{ at: 0.65, to: { sca
 | `@moku-labs/game/app` | anywhere | `defineGameApp`, `startMoment` and the types of `index.ts` and `config.ts`. See [The game shell](./docs/shell.md) |
 | `@moku-labs/game/app/page` | the browser | `startPage`, the page the generated `.moku/main.ts` calls |
 | `@moku-labs/game/app/system` | the browser, the native shell | The system shell over the optional peer `@moku-labs/system` |
-| `@moku-labs/game/purchases` | anywhere | `storePurchases`, the in-app purchase provider over the native shell; the products table and its check. See [Purchases](#purchases) |
 | `@moku-labs/game/cli` | Node and Bun | `runCli`, the bin `moku-game`; `preparePage`, the dev page for the editor; `watchKeys`, which keeps `generated/` fresh next to it |
 | `@moku-labs/game/testing` | anywhere | Headless and isolated games, the fake clock, the in-memory save |
 | `@moku-labs/game/visual` | Node and Bun | Visual tests: baselines of state, describe and pixels |
@@ -274,19 +273,26 @@ view.tween(Transform, { scaleX: 1 }, { ms: 260, segments: [{ at: 0.65, to: { sca
 
 ### Purchases
 
-`@moku-labs/game/purchases` is a provider, not a plugin: the game keeps its own `purchases` plugin and takes the store from here. The table maps each game id to one store id, the same in Google Play and the App Store, and a kind (`consumable` or `once`).
+`storePurchases` is a provider, not a plugin: the game keeps its own `purchases` plugin and takes the store from the root `@moku-labs/game`. The table maps each game id to one store id, the same in Google Play and the App Store, and a kind (`consumable` or `once`).
 
 ```ts
-import { storePurchases, type PurchasesTable } from "@moku-labs/game/purchases";
+import { storePurchases, type PurchasesTable } from "@moku-labs/game";
 
-const table = { c100: { store: "crystals.100", kind: "consumable" } } satisfies PurchasesTable;
-const provider = storePurchases(table) ?? unavailableStore; // null in the browser
+const table = {
+  c100: { store: "crystals.100", kind: "consumable" },
+  starter: { store: "offer.starter.v2", kind: "once", formerly: ["offer.starter"] }
+} satisfies PurchasesTable;
+const provider = storePurchases(table, { warn: (message, detail) => log.warn(message, detail) }) ?? unavailableStore; // null in the browser
 ```
 
-- **The table is checked on every platform.** A store id matches `STORE_ID_PATTERN` (`/^[a-z][a-z0-9_.]{0,39}$/`), is used once, and each kind is known; otherwise `storePurchases` throws with one line per problem, in browser dev too. `validatePurchasesTable` gives the lines without throwing.
-- **The provider speaks game ids.** `products`, `buy` (`"started" | "deferred" | "cancelled" | "failed"`), `pending`, `onDelivered` and `finish(transactionId)`. `products` and `pending` never reject; each transaction is delivered once, and deliveries made while nobody listens wait for the next listener.
-- **The 24 h hold.** A deferred purchase (iOS Ask to Buy) that only the shell's journal knows stays in `pending()` for `holdMs` (`DEFAULT_HOLD_MS`, 24 h), so the shop does not sell it twice; a pending purchase the store lists, and a paid one not yet finished, stay as long as they exist.
-- **Shell contract v1.** `__MOKU_NATIVE__` of `version: 1` with `purchases.products(storeIds)`, `buy(storeId, kind)`, `records()` and `finish(transactionId, kind)`, and the window event `moku-native:purchase` (`detail: { store, transactionId }`). A record is `{ store, state: "pending" | "purchased", transactionId, since, source: "store" | "journal" }`. A shell that lacks any of it counts as no shell.
+- **The table is checked on every platform.** A store id, and each id in `formerly`, matches `STORE_ID_PATTERN` (`/^[a-z][a-z0-9_.]{0,39}$/`) and is used once across the table, and each kind is known; otherwise `storePurchases` throws with one line per problem, in browser dev too. `validatePurchasesTable` gives the lines without throwing.
+- **The provider speaks game ids.** `products`, `buy` (`"started" | "deferred" | "cancelled" | "failed"`), `pending`, `onDelivered` and `finish(transactionId)`. `products` and `pending` never reject; each transaction is delivered once, and deliveries made while nobody listens wait for the next listener. `buy` has no timeout: the store sheet waits for the player, and a timeout would answer `"failed"` for a payment that may still complete.
+- **A listener that throws loses nothing.** Every `onDelivered` listener is called, also after one threw; the throw goes to `warn`. A delivery every listener threw on stays first in the queue and goes to the next listener that subscribes.
+- **One provider per shell.** A second `storePurchases` over the same shell with an equal table answers the same provider, so a page has one window listener and one set of delivered transactions; another table throws. Make one provider and share it.
+- **A removed product moves to `formerly`, never out of the table.** A paid purchase under a store id the table lacks cannot reach the game, so it is never finished: Google Play refunds it after 3 days, the App Store keeps it in the queue for good. The provider tells `warn` (`"purchases: store id not in the table"`, once per store id) and skips it. A row's `formerly` maps the old id to the row's game id, and `finish` uses the row's kind.
+- **The delivered set lives in memory only.** After a relaunch an unfinished purchase is delivered again, so the game keeps the transaction ids it granted in its save and grants each once.
+- **The 24 h hold.** A deferred purchase (iOS Ask to Buy) that only the shell's journal knows stays in `pending()` for `holdMs` (`DEFAULT_HOLD_MS`, 24 h), so the shop does not sell it twice; a pending purchase the store lists, and a paid one not yet finished, stay as long as they exist. The hold ends early when the purchase arrives (a delivery or a paid record of the same product, at or after the journal record's `since`), and a journal record dated more than `holdMs` ahead (a clock set back) has expired too.
+- **Shell contract v1.** `__MOKU_NATIVE__` of `version: 1` with `purchases.products(storeIds)`, `buy(storeId, kind)`, `records()` and `finish(transactionId, kind)`, and the window event `moku-native:purchase` (`detail: { store, transactionId }`). A record is `{ store, state: "pending" | "purchased", transactionId, since, source: "store" | "journal" }`. Native deletes the journal record of a deferred purchase when the purchase arrives; the engine does not rely on it. A shell that lacks any of it counts as no shell.
 
 ### Lint for games
 

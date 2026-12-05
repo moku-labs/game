@@ -27,10 +27,6 @@
       "types": "./dist/app/system.d.mts",
       "default": "./dist/app/system.mjs"
     },
-    "./purchases": {
-      "types": "./dist/purchases.d.mts",
-      "default": "./dist/purchases.mjs"
-    },
     "./cli": {
       "types": "./dist/cli.d.mts",
       "default": "./dist/cli.mjs"

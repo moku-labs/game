@@ -14,6 +14,8 @@ export const PURCHASE_EVENT = "moku-native:purchase";
  * shell throws: the throw becomes the rejection.
  */
 export type PurchasesShell = {
+  /** The `purchases` object of the shell itself: the key of its one provider. */
+  readonly target: object;
   /** The store's products for these store ids. */
   readonly products: (storeIds: string[]) => Promise<unknown>;
   /** Starts a purchase: `"purchased" | "pending" | "cancelled" | "failed"`. */
@@ -94,6 +96,8 @@ export function purchasesShell(): PurchasesShell | undefined {
 
   if (
     field(raw, "version") !== 1 ||
+    typeof purchases !== "object" ||
+    purchases === null ||
     products === undefined ||
     buy === undefined ||
     records === undefined ||
@@ -102,7 +106,7 @@ export function purchasesShell(): PurchasesShell | undefined {
     return undefined;
   }
 
-  return { products, buy, records, finish };
+  return { target: purchases, products, buy, records, finish };
 }
 
 /**

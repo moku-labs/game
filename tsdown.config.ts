@@ -10,8 +10,6 @@ export default defineConfig({
     // Subpaths: the page a game runs in, and its system shell (the optional @moku-labs/system).
     "app/page": "src/app/page.ts",
     "app/system": "src/app/system.ts",
-    // Subpath: the in-app purchase provider over the native shell, for the game's own plugin.
-    purchases: "src/purchases.ts",
     // Subpath: the moku-game bin and the editor's preparePage; node and bun only.
     cli: "src/cli.ts",
     // Subpath: the visual tests, node and bun only.
