@@ -912,7 +912,8 @@ function linkKeyOf(run: BuildRun, testApp: boolean, deps: CliDeps): string | und
  * @param run - The flags of the run.
  * @param deps - The process seams: the asset scanner, the resolver, the clock, the environment and
  *   the console.
- * @returns The exit code: the pack's when it failed, else `0`.
+ * @returns The exit code: the pack's when it failed, 130 or 143 when Ctrl+C or SIGTERM stopped the recording of the
+ *   pipeline file, else `0`.
  * @throws {Error} When the game, the output folder, the profile or the bundle is refused, a debug
  *   run cannot resolve the editor, or a release page carries the editor's agent.
  */
@@ -938,6 +939,9 @@ export async function runBuild(run: BuildRun, deps: CliDeps): Promise<number> {
   // The pipeline file is checked, and on a Mac recorded again, before the page is bundled: the page
   // defines whether it ships the file. A recording that fails builds without the file.
   const pipelines = await settlePipelines(run, deps, debug?.page.engine ?? releaseEngine);
+
+  // A stop signal during the recording stops the build with its code; nothing was written yet.
+  if (typeof pipelines === "number") return pipelines;
 
   rmSync(run.out, { recursive: true, force: true });
 

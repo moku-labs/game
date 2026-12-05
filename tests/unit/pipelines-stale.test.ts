@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { CliDeps, SpawnOptions } from "../../src/app/cli";
+import type { CliDeps, Signal, SpawnOptions } from "../../src/app/cli";
 import { pixiVersionOf, settlePipelines, staleReason } from "../../src/app/pipelines-stale";
 import { hashCodes } from "../../src/plugins/renderer/pipelines/format";
 
@@ -106,11 +106,6 @@ function unused(): never {
   throw new Error("unused seam");
 }
 
-/** The remover of a signal listener the stubs never keep. */
-function noListener(): void {
-  // Nothing was listening.
-}
-
 /** How the stub child of the recording ends. */
 type Child = {
   /** What the stub child exits with. */
@@ -119,6 +114,8 @@ type Child = {
   writes?: (root: string) => void;
   /** Throws instead of starting. */
   throws?: string;
+  /** A stop signal that arrives while the child records, before it exits. */
+  signal?: Signal;
 };
 
 /**
@@ -137,6 +134,7 @@ function fakeDeps(
 ): { deps: CliDeps; seen: Seen } {
   const seen: Seen = { info: [], warnings: [], errors: [], spawns: [] };
   const child = options.child ?? {};
+  const listeners = new Map<Signal, Set<() => void>>();
   const deps: CliDeps = {
     ui: {
       info: message => seen.info.push(message),
@@ -153,10 +151,19 @@ function fakeDeps(
 
       seen.spawns.push({ command, options: spawnOptions });
       child.writes?.(root);
+      if (child.signal !== undefined)
+        for (const listener of listeners.get(child.signal) ?? []) listener();
 
       return { exited: Promise.resolve(child.exit ?? 0), kill: unused };
     },
-    onSignal: () => noListener,
+    onSignal: (signal, listener) => {
+      const held = listeners.get(signal) ?? new Set();
+
+      held.add(listener);
+      listeners.set(signal, held);
+
+      return () => held.delete(listener);
+    },
     watch: unused,
     watchKeys: unused,
     assets: unused,
@@ -396,6 +403,33 @@ describe("settlePipelines on a Mac", () => {
       MOKU_GAME_CHILD: "1",
       ANDROID_SERIAL: "moku-game-pipelines"
     });
+  });
+
+  // Bug: Ctrl+C or SIGTERM during the recording ends the child with exit 1, the build reads it as a failed recording
+  // and goes on building for minutes.
+  it.each([
+    ["SIGINT", 130],
+    ["SIGTERM", 143],
+    ["SIGHUP", 129]
+  ] as const)("a %s during the recording stops the build with %i", async (signal, code) => {
+    const root = makeGame();
+    const { deps, seen } = fakeDeps(root, { platform: "darwin", child: { exit: 1, signal } });
+
+    writeFile(root, { engine: "0.15.227+aaaaaa" });
+
+    expect(await settlePipelines({ root, servePlugins: [] }, deps, ENGINE)).toBe(code);
+    expect(seen.warnings).toEqual([]);
+  });
+
+  // Bug: a recording child that a signal ended (the terminal's Ctrl+C reached it alone) is read as a failure.
+  it("a recording child that a signal ended stops the build with its code", async () => {
+    const root = makeGame();
+    const { deps, seen } = fakeDeps(root, { platform: "darwin", child: { exit: 143 } });
+
+    writeFile(root, { engine: "0.15.227+aaaaaa" });
+
+    expect(await settlePipelines({ root, servePlugins: [] }, deps, ENGINE)).toBe(143);
+    expect(seen.warnings).toEqual([]);
   });
 
   // Bug: a Mac without WebGPU, a host that timed out or a broken game fails the whole build.

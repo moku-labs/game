@@ -9,7 +9,7 @@
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { parsePipelineFile } from "../plugins/renderer/pipelines/format";
-import type { CliDeps } from "./cli";
+import type { CliDeps, Signal } from "./cli";
 import { packageVersionAbove } from "./engine";
 import { runPipelines } from "./pipelines";
 import { PIPELINES_FILE } from "./serve";
@@ -100,16 +100,26 @@ export function staleReason(
   return differences.length === 0 ? undefined : `is stale (${differences.join("; ")})`;
 }
 
+/** The exit code of a build stopped by a signal during the recording: 128 + the signal's number. */
+const STOP_CODES: Readonly<Record<Signal, number>> = { SIGHUP: 129, SIGINT: 130, SIGTERM: 143 };
+
+/** The lowest exit code of a child that a signal ended (128 + its number). */
+const SIGNALLED = 129;
+
 /**
  * Runs `moku-game pipelines` for the game, in a child under the bunfig of its recording page, as the command itself
  * does. The mark of a child run is taken off first: a build that is itself a child (`--preload`) still starts the
- * recording in a child of its own.
+ * recording in a child of its own. A stop signal while it records (Ctrl+C, SIGTERM, SIGHUP), or a child a signal
+ * ended, stops the build: the child is told by the forward of `runChild`, the build answers the stop code.
  *
  * @param run - The game and the flags the child takes along.
  * @param deps - The process seams.
- * @returns `undefined` when the file was written, else why it was not.
+ * @returns `undefined` when the file was written, the exit code of a stopped build, else why it was not written.
  */
-async function recordAgain(run: PipelinesBuildRun, deps: CliDeps): Promise<string | undefined> {
+async function recordAgain(
+  run: PipelinesBuildRun,
+  deps: CliDeps
+): Promise<string | number | undefined> {
   const preload = run.preload ?? [];
   const argv = [
     "pipelines",
@@ -118,6 +128,13 @@ async function recordAgain(run: PipelinesBuildRun, deps: CliDeps): Promise<strin
     ...preload.flatMap(file => ["--preload", file]),
     ...run.servePlugins.flatMap(file => ["--serve-plugin", file])
   ];
+
+  let stopped: Signal | undefined;
+  const removers = (["SIGINT", "SIGTERM", "SIGHUP"] as const).map(signal =>
+    deps.onSignal(signal, () => {
+      stopped ??= signal;
+    })
+  );
 
   try {
     const code = await runPipelines(
@@ -131,9 +148,14 @@ async function recordAgain(run: PipelinesBuildRun, deps: CliDeps): Promise<strin
       { ...deps, env: { ...deps.env, MOKU_GAME_CHILD: undefined } }
     );
 
+    if (stopped !== undefined) return STOP_CODES[stopped];
+    if (code >= SIGNALLED) return code;
+
     return code === 0 ? undefined : `exit ${code}`;
   } catch (error) {
     return error instanceof Error ? (error.message.split("\n")[0] ?? "") : String(error);
+  } finally {
+    for (const remove of removers) remove();
   }
 }
 
@@ -142,19 +164,20 @@ async function recordAgain(run: PipelinesBuildRun, deps: CliDeps): Promise<strin
  * fresh is shipped. A game that has no file at all builds as before on every OS and records nothing, since a game that
  * never recorded one does not use the Worker. A stale one is recorded again on macOS
  * (`↻ pipelines: recording again (WebKit)…`) and checked once more; elsewhere a file that is stale or does not parse is
- * named in a warning. A build with no engine id ships nothing: the
- * page never runs the Worker without it. The build never fails here.
+ * named in a warning. A build with no engine id ships nothing: the page never runs the Worker without it. The build
+ * never fails here; a stop signal during the recording stops it (130 for Ctrl+C, 143 for SIGTERM, 129 for SIGHUP).
  *
  * @param run - The game and the flags of the build.
  * @param deps - The process seams: the platform, the resolver, the spawn and the console.
  * @param engine - The engine id the page is built with; `undefined` when it could not be fingerprinted.
- * @returns True when `generated/pipelines.json` is fresh and the build copies it.
+ * @returns True when `generated/pipelines.json` is fresh and the build copies it; the exit code when a signal stopped
+ *   the build during the recording.
  */
 export async function settlePipelines(
   run: PipelinesBuildRun,
   deps: CliDeps,
   engine: string | undefined
-): Promise<boolean> {
+): Promise<boolean | number> {
   if (engine === undefined) return false;
 
   const pixi = pixiVersionOf(run.root, deps.resolve);
@@ -169,6 +192,8 @@ export async function settlePipelines(
     deps.ui.info("↻ pipelines: recording again (WebKit)…");
 
     const failure = await recordAgain(run, deps);
+
+    if (typeof failure === "number") return failure;
 
     if (failure !== undefined) {
       deps.ui.warn(`pipelines: recording failed (${failure}): building without ${PIPELINES_FILE}`);

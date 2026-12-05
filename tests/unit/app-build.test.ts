@@ -740,7 +740,22 @@ describe.skipIf(typeof Bun === "undefined")(
       expect(outputText(out)).toContain(PIPELINES_OFF);
     });
 
-    // Bug: a fresh file starts a 150-second recording on every Mac build.
+    // Bug: Ctrl+C or SIGTERM during the recording goes on to bundle the page and ends 0.
+    it("on a Mac a recording a signal stopped stops the build with its code and writes no page", async () => {
+      const root = game();
+
+      staleEngineFile(root);
+
+      const recorder = stubRecorder(root, 143);
+      const { code, seen } = await build([], root, MANIFEST_ONLY, 0, recorder.seams);
+
+      expect(code).toBe(143);
+      expect(seen.warnings).toEqual([]);
+      expect(recorder.commands).toHaveLength(1);
+      expect(existsSync(path.join(root, "dist", "web"))).toBe(false);
+    });
+
+    // Bug: a fresh file starts a recording (up to 240 s) on every Mac build.
     it("on a Mac a fresh file is shipped with no recording", async () => {
       const root = game();
 
