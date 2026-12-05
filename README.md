@@ -215,7 +215,7 @@ The full contract, with the node context, `over` and `inbox`, is in [docs/quick-
 
 ## Plugins
 
-Five logic plugins run in every app. The nine screen plugins come as one list, `screen`. Three more are opt-in.
+Six logic plugins run in every app. The nine screen plugins come as one list, `screen`. Three more are opt-in.
 
 ```ts
 createApp({ plugins: [...screen, effectsPlugin, audioPlugin, platformPlugin] });
@@ -228,6 +228,7 @@ createApp({ plugins: [...screen, effectsPlugin, audioPlugin, platformPlugin] });
 | [`model`](./src/plugins/model/README.md) | logic | Player and session state, the save, `rng` streams, migrations |
 | [`clock`](./src/plugins/clock/README.md) | logic | Trusted `now()` and timers stored as moments |
 | [`flow`](./src/plugins/flow/README.md) | logic | The graph: runner, gate, inbox, effects, features |
+| [`save`](./src/plugins/save/README.md) | logic | `reset`: start over on a new player, a fresh seed and id |
 | [`world`](./src/plugins/world/README.md) | screen | A small ECS and projections from committed state |
 | [`renderer`](./src/plugins/renderer/README.md) | screen | Pixi v8, loaded lazily, synced from the ECS |
 | [`input`](./src/plugins/input/README.md) | screen | Gestures as data: tap, press, drag, swipe |

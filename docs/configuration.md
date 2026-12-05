@@ -27,7 +27,7 @@ Set with `defineGameApp({ pluginConfigs: { <plugin>: { ... } } })`, or `createAp
 | `time` | `adaptive` | `false \| { floor: 30 \| 60 }` | `false` | Adaptive frame rate: the highest divisor of the display rate at or below `maxFps`, down one step when drawn frames come late, up again after steady room, never below `floor`. Off in a headless app and on a fake clock. See the [time README](../src/plugins/time/README.md) |
 | `lifecycle` | none | | | The plugin has no config |
 | `model` | `playerProvider` | `PlayerStateProvider \| undefined` | `undefined` | The save seam. `undefined` means an in-memory provider: the save lives as long as the app does |
-| `model` | `initialPlayer` | `Json` | `{}` | Player state of a new player. Deep-cloned |
+| `model` | `initialPlayer` | `Json \| ((id: string) => Json)` | `{}` | Player state of a new player. An object is deep-cloned; a function is called with the new player's id each time a new player is made (the first launch, `save.reset()`), and its result cloned |
 | `model` | `initialSession` | `Json` | `{}` | Session state at every start. Deep-cloned |
 | `model` | `seed` | `"from-save" \| number` | `"from-save"` | `"from-save"`: a new player gets a random seed once. A number fixes it for tests |
 | `model` | `schemaVersion` | `number` | `1` | Version of the save schema this build writes |

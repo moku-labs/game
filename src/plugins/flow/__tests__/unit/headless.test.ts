@@ -139,9 +139,11 @@ const createFakeApp = (options: AppOptions = {}) => {
         rng: { seed: 1, streams: {} },
         graph: "hash"
       }),
-      restore: async (bookmark: Bookmark): Promise<void> => {
+      restore: async (bookmark: Bookmark): Promise<boolean> => {
         calls.push("restore");
         restored.push(bookmark);
+
+        return true;
       },
       describe: (): FlowGraph => options.graph ?? graph,
       state,

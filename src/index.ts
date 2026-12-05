@@ -21,7 +21,7 @@
  * | time | adaptive | false |
  * | clock | source | undefined, the system source |
  * | model | playerProvider | undefined, in memory |
- * | model | initialPlayer | {} |
+ * | model | initialPlayer | {}; a function `id => player` is called with the new player's id at the first launch and at `save.reset()`, never for a stored save |
  * | model | initialSession | {} |
  * | model | seed | "from-save" |
  * | model | schemaVersion | 1 |
@@ -134,6 +134,7 @@ import {
   lifecyclePlugin,
   modelPlugin,
   rendererPlugin,
+  savePlugin,
   scenesPlugin,
   textPlugin,
   timePlugin,
@@ -165,7 +166,15 @@ import { projectionFor } from "./plugins/world/projection/define";
 
 const framework = createCore(coreConfig, {
   // Dependency order (spec/11 §1.3, §1.5). The screen set is a list the game spreads in (later cycles).
-  plugins: [timePlugin, lifecyclePlugin, modelPlugin, clockPlugin, debugPlugin, flowPlugin],
+  plugins: [
+    timePlugin,
+    lifecyclePlugin,
+    modelPlugin,
+    clockPlugin,
+    debugPlugin,
+    flowPlugin,
+    savePlugin
+  ],
   // A hook threw. Core 1.7 hands the framework `onError` the core plugin APIs, which exist before the
   // event bus and are safe whenever a hook can fail (core spec/02 §3), so the error goes to the log.
   onError: (error, { log }) => log.error("game: a hook failed", undefined, error)

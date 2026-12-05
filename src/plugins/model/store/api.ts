@@ -2,8 +2,9 @@
  * @file model/store — API factory: load, snapshot, transactions, rest points, rollback, restore.
  */
 import type { CreateRngView, RngState } from "../rng/types";
-import type { Json, ModelCtx, Root } from "../types";
+import type { Config, Json, ModelCtx, Root } from "../types";
 import { deepFreeze, dropDrafts, finishDrafts, openDrafts } from "./drafts";
+import { pinnedId, randomId } from "./identity";
 import { migrate, readSaveDoc } from "./migrations";
 import type {
   CommitResult,
@@ -32,6 +33,30 @@ function drawSeed(): number {
   const words = globalThis.crypto.getRandomValues(new Uint32Array(1));
 
   return words[0] ?? 0;
+}
+
+/**
+ * Builds the player tree of a new save: the caller's function first, then `initialPlayer`, called
+ * with the id when it is a function. The id is made only for a function, so an object player
+ * draws no random bytes. Not cloned here.
+ *
+ * @param initialPlayer - `config.initialPlayer`.
+ * @param idOf - Makes the id of the new player.
+ * @param player - The caller's function, or `undefined`.
+ * @returns The player as built.
+ * @example
+ * ```ts
+ * playerOf({ count: 0 }, () => "00000000-0000-4000-8000-0000002a0000", id => ({ id })); // { id: "00000000-0000-4000-8000-0000002a0000" }
+ * ```
+ */
+function playerOf(
+  initialPlayer: Config["initialPlayer"],
+  idOf: () => string,
+  player: ((id: string) => Json) | undefined
+): Json {
+  if (player !== undefined) return player(idOf());
+
+  return typeof initialPlayer === "function" ? initialPlayer(idOf()) : initialPlayer;
 }
 
 /**
@@ -85,17 +110,28 @@ export function createStoreApi(ctx: ModelCtx, deps: { createRngView: CreateRngVi
   const wholeDocument = (): Patch[] => [{ op: "replace", path: [], value: store.doc }];
 
   /**
-   * Builds the document of a brand-new player.
+   * Builds the document of a brand-new player and counts it: the seed, the id, and the player
+   * tree of a new save, built from the id. The id is random or pinned as `ids` says, else as the
+   * seed's type says. A function's result and an object are both cloned, so the game's own
+   * objects are never frozen.
    *
+   * @param player - Builds the player from its id. Left out: `initialPlayer`.
    * @returns The document of a player who has never played.
    */
-  const newDocument = (): SaveDoc => ({
-    player: structuredClone(ctx.config.initialPlayer),
-    rng: {
-      seed: typeof ctx.config.seed === "number" ? ctx.config.seed : drawSeed(),
-      streams: {}
-    }
-  });
+  const newDocument = (player?: (id: string) => Json): SaveDoc => {
+    const configured = ctx.config.seed;
+    const seed = typeof configured === "number" ? configured : drawSeed();
+    const ids = ctx.config.ids ?? (typeof configured === "number" ? "pinned" : "random");
+    const count = store.freshCount;
+    const idOf = (): string => (ids === "pinned" ? pinnedId(seed, count) : randomId());
+
+    store.freshCount += 1;
+
+    return {
+      player: structuredClone(playerOf(ctx.config.initialPlayer, idOf, player)),
+      rng: { seed, streams: {} }
+    };
+  };
 
   /**
    * Reads the save through the provider.
@@ -341,5 +377,26 @@ export function createStoreApi(ctx: ModelCtx, deps: { createRngView: CreateRngVi
 
   const schemaVersion = (): number => ctx.config.schemaVersion;
 
-  return { load, snapshot, begin, markRest, markBarrier, rollback, restore, flush, schemaVersion };
+  const fresh = (input?: { player?: (id: string) => Json }): Snapshot => {
+    const doc = newDocument(input?.player);
+
+    return deepFreeze({
+      player: doc.player,
+      session: structuredClone(ctx.config.initialSession),
+      rng: doc.rng
+    });
+  };
+
+  return {
+    load,
+    snapshot,
+    begin,
+    markRest,
+    markBarrier,
+    rollback,
+    restore,
+    fresh,
+    flush,
+    schemaVersion
+  };
 }

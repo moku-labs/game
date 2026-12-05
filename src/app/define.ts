@@ -43,7 +43,7 @@ export const startMoment = 1_000_000;
 /** The rng seed of a new save when neither the definition nor the seam names one. */
 const defaultSeed = 42;
 
-/** The plugins every app has: the engine's core six and the core plugins `log` and `env`. */
+/** The plugins every app has: the engine's core seven and the core plugins `log` and `env`. */
 const corePluginNames = [
   "time",
   "lifecycle",
@@ -51,6 +51,7 @@ const corePluginNames = [
   "clock",
   "debug",
   "flow",
+  "save",
   "log",
   "env"
 ] as const;
@@ -252,6 +253,20 @@ function definedKeys<Seam extends object>(seam: Seam | undefined): Partial<Seam>
 }
 
 /**
+ * Picks the seed of a new save: a game that pins its own seed keeps it everywhere; the page's
+ * `"from-save"` draws one for each new player; a test seam's number wins over the definition's.
+ *
+ * @param definition - The game's definition.
+ * @param seams - The seams of this call.
+ * @returns The model's seed.
+ */
+function seedOf(definition: Definition, seams: Seams): number | "from-save" {
+  if (seams.seed === "from-save") return definition.seed ?? "from-save";
+
+  return seams.seed ?? definition.seed ?? defaultSeed;
+}
+
+/**
  * Merges the seam-owned keys over the game's plugin configs, one plugin at a time: a key the game
  * owns stays, a key the shell owns is written. With `screen` the screen keys are written too. The
  * game's adaptive frame rate stands only in a screen app on a device clock (the page): a headless
@@ -277,7 +292,9 @@ function mergeConfigs(
       playerProvider: runtime.provider,
       initialPlayer: seams.player ?? definition.player,
       initialSession: seams.session ?? definition.session,
-      seed: seams.seed ?? definition.seed ?? defaultSeed
+      seed: seedOf(definition, seams),
+      // The real page asks for a new id per install, also when the game pins its seed.
+      ...(seams.seed === "from-save" ? { ids: "random" } : {})
     },
     clock: { source: runtime.clock },
     flow: { ...game.flow, mainFlow: definition.flow, safeNode: definition.safeNode },

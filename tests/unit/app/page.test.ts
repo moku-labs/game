@@ -268,6 +268,22 @@ describe("startPage: the save and the scenarios", () => {
     expect(items.get("moku-game:save")).toBe(saved);
   });
 
+  it("a new player draws its seed from the save, except under a scenario or the visual fake clock", async () => {
+    const screen = vi.spyOn(game, "screen");
+
+    await open();
+    stubLocation("http://localhost:5173/?player=ready");
+    await open(miniConfig, { scenarios: { ready } });
+    stubLocation("http://localhost:5173/");
+    vi.stubGlobal("__MOKU_GAME_DEV__", true);
+    vi.stubGlobal(VISUAL_CLOCK, 1_000_000);
+    await open();
+
+    expect(seamsOf(screen, 0).seed).toBe("from-save");
+    expect(seamsOf(screen, 1)).not.toHaveProperty("seed");
+    expect(seamsOf(screen, 2)).not.toHaveProperty("seed");
+  });
+
   it("a scenario's session is the session of the page", async () => {
     const screen = vi.spyOn(game, "screen");
 

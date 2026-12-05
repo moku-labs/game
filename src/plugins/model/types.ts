@@ -51,12 +51,23 @@ export type Events = {
 export type Config = {
   /** The save seam. `undefined`: an in-memory provider, nothing is persisted. */
   playerProvider: PlayerStateProvider | undefined;
-  /** Player state of a new player. Deep-cloned. */
-  initialPlayer: Json;
+  /**
+   * Player state of a new player. An object is deep-cloned. A function is called with the new
+   * player's id each time a new player is made (the first launch, `save.reset()`); its result is
+   * cloned. A stored save never calls it.
+   */
+  initialPlayer: Json | ((id: string) => Json);
   /** Session state at every start. Deep-cloned. */
   initialSession: Json;
   /** "from-save": a new player gets a random seed once; a number fixes it (tests). */
   seed: "from-save" | number;
+  /**
+   * How the id of a new player is made. `"random"`: a UUID v4 from `crypto.getRandomValues`,
+   * also under a pinned `seed` (the real page of a game that pins its seed). `"pinned"`: derived
+   * from the seed and the count of new players. Left out: by the type of `seed`, a number pins
+   * and `"from-save"` draws.
+   */
+  ids?: "random" | "pinned";
   /** Version of the save schema written by this build. */
   schemaVersion: number;
   /** Ordered chain; `up` of `from: n` produces version `n + 1`. */
@@ -64,8 +75,9 @@ export type Config = {
 };
 
 /**
- * model plugin state: one branch per module.
- *
+ * model plugin state: one branch per module. `store` holds the save document, the session tree,
+ * the open transaction, the provider and the count of new players; `rng` is empty, its streams
+ * live in the save document.
  */
 export type State = { store: StoreState; rng: Record<string, never> };
 
