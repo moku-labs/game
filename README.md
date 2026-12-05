@@ -260,6 +260,7 @@ view.tween(Transform, { scaleX: 1 }, { ms: 260, segments: [{ at: 0.65, to: { sca
 | `@moku-labs/game/app` | anywhere | `defineGameApp`, `startMoment` and the types of `index.ts` and `config.ts`. See [The game shell](./docs/shell.md) |
 | `@moku-labs/game/app/page` | the browser | `startPage`, the page the generated `.moku/main.ts` calls |
 | `@moku-labs/game/app/system` | the browser, the native shell | The system shell over the optional peer `@moku-labs/system` |
+| `@moku-labs/game/purchases` | anywhere | `storePurchases`, the in-app purchase provider over the native shell; the products table and its check. See [Purchases](#purchases) |
 | `@moku-labs/game/cli` | Node and Bun | `runCli`, the bin `moku-game`; `preparePage`, the dev page for the editor; `watchKeys`, which keeps `generated/` fresh next to it |
 | `@moku-labs/game/testing` | anywhere | Headless and isolated games, the fake clock, the in-memory save |
 | `@moku-labs/game/visual` | Node and Bun | Visual tests: baselines of state, describe and pixels |
@@ -270,6 +271,22 @@ view.tween(Transform, { scaleX: 1 }, { ms: 260, segments: [{ at: 0.65, to: { sca
 | `@moku-labs/game/lint` | oxlint | The game lint rules, as an oxlint JS plugin |
 | `@moku-labs/game/project` | Node and Bun | Where every engine id of a game is defined, line fresh at the call. The bin `moku-game-index`. See [Project index](./docs/project-index.md) |
 | `@moku-labs/game/jsx-runtime`, `/jsx-dev-runtime` | anywhere | The JSX runtime. A game never imports it by hand. |
+
+### Purchases
+
+`@moku-labs/game/purchases` is a provider, not a plugin: the game keeps its own `purchases` plugin and takes the store from here. The table maps each game id to one store id, the same in Google Play and the App Store, and a kind (`consumable` or `once`).
+
+```ts
+import { storePurchases, type PurchasesTable } from "@moku-labs/game/purchases";
+
+const table = { c100: { store: "crystals.100", kind: "consumable" } } satisfies PurchasesTable;
+const provider = storePurchases(table) ?? unavailableStore; // null in the browser
+```
+
+- **The table is checked on every platform.** A store id matches `STORE_ID_PATTERN` (`/^[a-z][a-z0-9_.]{0,39}$/`), is used once, and each kind is known; otherwise `storePurchases` throws with one line per problem, in browser dev too. `validatePurchasesTable` gives the lines without throwing.
+- **The provider speaks game ids.** `products`, `buy` (`"started" | "deferred" | "cancelled" | "failed"`), `pending`, `onDelivered` and `finish(transactionId)`. `products` and `pending` never reject; each transaction is delivered once, and deliveries made while nobody listens wait for the next listener.
+- **The 24 h hold.** A deferred purchase (iOS Ask to Buy) that only the shell's journal knows stays in `pending()` for `holdMs` (`DEFAULT_HOLD_MS`, 24 h), so the shop does not sell it twice; a pending purchase the store lists, and a paid one not yet finished, stay as long as they exist.
+- **Shell contract v1.** `__MOKU_NATIVE__` of `version: 1` with `purchases.products(storeIds)`, `buy(storeId, kind)`, `records()` and `finish(transactionId, kind)`, and the window event `moku-native:purchase` (`detail: { store, transactionId }`). A record is `{ store, state: "pending" | "purchased", transactionId, since, source: "store" | "journal" }`. A shell that lacks any of it counts as no shell.
 
 ### Lint for games
 
