@@ -2,15 +2,84 @@
  * @file renderer/pipelines — the types of the runner and its Worker (F258): the run's state in the renderer state, the
  * two messages between the page and the Worker, and the scope the Worker entry runs in.
  */
-import type { PipelineFile } from "./format";
+import type { PipelineFile, RecordedPipeline } from "./format";
 
 /**
  * Where the run of the Worker stands. `"none"`: no run (a condition failed, no file, a stamp that does not match): the
  * warm-up runs as before. `"starting"`: the file is fetched. `"compiling"`: the Worker compiles. `"prefix"`: it compiled
  * the file's prefix. `"done"`: it compiled every program. `"failed"`: it stopped before (skipped, lost, an error, a cap,
- * another Pixi or WebGL at ready).
+ * another Pixi or WebGL at ready). `"recording"`: no Worker, the page records the programs it creates
+ * (`?record-pipelines`, an agent build, PR 1b).
  */
-export type RunState = "none" | "starting" | "compiling" | "prefix" | "done" | "failed";
+export type RunState =
+  | "none"
+  | "starting"
+  | "compiling"
+  | "prefix"
+  | "done"
+  | "failed"
+  | "recording";
+
+/**
+ * What the door command `game.pipelinesTake` answers (F258, R12): `"recording"` with no file while the page still
+ * records, `"ready"` with the file once the run is complete, or with `null` when nothing was recorded (no WebGPU device,
+ * a renderer that did not start, a page without `?record-pipelines`). `tap` is true when no scene build ended after a
+ * `ready` within 120 s: the prefix is everything recorded by then, and the game needs a tap to pass its start.
+ *
+ * @example
+ * ```ts
+ * const taken: PipelinesTaken = { state: "recording", file: null, tap: false };
+ * ```
+ */
+export type PipelinesTaken = {
+  state: "recording" | "ready";
+  file: PipelineFile | null;
+  tap: boolean;
+};
+
+/**
+ * The recording of one page (`?record-pipelines`, agent builds): every shader module, bind group layout, pipeline layout
+ * and pipeline the engine's device created, deduplicated and in call order, the objects mapped to their indexes, and how
+ * far the run is. Not public.
+ */
+export type Recorder = {
+  /** The module codes, each once. */
+  modules: { code: string }[];
+  /** The index of each code in `modules`. */
+  moduleCodes: Map<string, number>;
+  /** The bind group layouts, each set of entries once. */
+  groups: { entries: GPUBindGroupLayoutEntry[] }[];
+  /** The index of each set of entries (its JSON) in `groups`. */
+  groupKeys: Map<string, number>;
+  /** The pipeline layouts, each list of group indexes once. */
+  layouts: { bindGroupLayouts: number[] }[];
+  /** The index of each list (joined) in `layouts`. */
+  layoutKeys: Map<string, number>;
+  /** The pipelines, in call order, each once. */
+  pipelines: RecordedPipeline[];
+  /** The JSON of each pipeline recorded. */
+  pipelineKeys: Set<string>;
+  /** The index of every module, bind group layout and pipeline layout the device made. */
+  indexes: WeakMap<object, number>;
+  /** Takes the wraps off the device; `undefined` before they are on. */
+  remove: (() => void) | undefined;
+  /** `undefined` before the engine asked for its device, `true` with one, `false` without (nothing is recorded). */
+  device: boolean | undefined;
+  /** The sampler limit of the recording adapter (`samplerLimit`). */
+  samplers: number;
+  /** The clock when the recording started. */
+  startedAt: number;
+  /** A `ready` went through: `warming()` answered false. */
+  readySeen: boolean;
+  /** The first scene build after that `ready` ended: its drawn frames are counted. */
+  counting: boolean;
+  /** Drawn frames counted since that build ended. */
+  frames: number;
+  /** `pipelines.length` at the mark: the prefix before the batchers move; `undefined` before the mark. */
+  mark: number | undefined;
+  /** The mark came from the 120 s cap: no scene build ended after a `ready`. */
+  tap: boolean;
+};
 
 /**
  * What the page posts to the Worker, once: the parsed file and the canvas format of the page.
@@ -109,4 +178,6 @@ export type PipelinesState = {
   since: number;
   /** Removes the `visibilitychange` listener of the run. */
   unwatch: (() => void) | undefined;
+  /** The recording of a `?record-pipelines` page of an agent build (PR 1b); `undefined` otherwise. */
+  recorder: Recorder | undefined;
 };

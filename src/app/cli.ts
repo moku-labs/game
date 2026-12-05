@@ -1,9 +1,10 @@
 /**
  * @file The command line of `moku-game`: the arguments read per command with `node:util`
- * `parseArgs`, then one of `dev`, `build`, `native <verb>`, `keys`, `pack`, `sizes`, `visual` or
- * `help`. Every seam of the process (the console, the environment, spawning, signals, the watcher,
+ * `parseArgs`, then one of `dev`, `build`, `native <verb>`, `keys`, `pack`, `sizes`, `visual`,
+ * `pipelines` or `help`. Every seam of the process (the console, the environment, spawning, signals, the watcher,
  * the keys watch, the asset scanner, the in-memory manifest scan, native, Bun's resolver, the visual test runner, the home folder,
- * the file check, the folder listing, the network interfaces, the game's version) comes in as
+ * the file check, the folder listing, the network interfaces, the game's version, the platform, the captured
+ * spawn) comes in as
  * `deps`, so a test runs a command with stubs. It returns the exit code and never exits itself. A
  * plain function, on no API.
  */
@@ -29,7 +30,15 @@ import {
   uploadFolderOf,
   uploadKeyOf
 } from "./native";
-import { checkFiles, loadSettings, type ServeRun, serveChild, serveParent } from "./serve";
+import { runPipelines } from "./pipelines";
+import {
+  checkFiles,
+  loadSettings,
+  PIPELINES_FILE,
+  type ServeRun,
+  serveChild,
+  serveParent
+} from "./serve";
 import { runSizes } from "./sizes";
 import type { ResolvedGameConfig } from "./types";
 import { runVisual } from "./visual";
@@ -144,6 +153,20 @@ export type CliDeps = {
   interfaces: () => Interfaces;
   /** The `version` of `<root>/package.json`, `undefined` for a missing file or field. */
   readPackageVersion: (root: string) => string | undefined;
+  /** The operating system, `process.platform`: `moku-game pipelines` records in WebKit, on a Mac only. */
+  platform: string;
+  /** Runs a command to its end and answers its exit code and what it printed; `pipelines` runs swiftc and its host. */
+  capture: (command: string[], options: { cwd?: string }) => Promise<Captured>;
+};
+
+/** What a command run to its end by `CliDeps.capture` gave. */
+export type Captured = {
+  /** The exit code. */
+  exitCode: number;
+  /** What it printed on stdout. */
+  stdout: string;
+  /** What it printed on stderr. */
+  stderr: string;
 };
 
 /**
@@ -155,7 +178,16 @@ type NativeStoreFlags =
   | { store?: never };
 
 /** The commands of the line that run something; `help` only prints. */
-type Command = "dev" | "build" | "native" | "keys" | "pack" | "astc" | "sizes" | "visual";
+type Command =
+  | "dev"
+  | "build"
+  | "native"
+  | "keys"
+  | "pack"
+  | "astc"
+  | "sizes"
+  | "visual"
+  | "pipelines";
 
 /** The flags every command takes. */
 const GLOBAL_OPTIONS = ["root", "preload", "serve-plugin", "help"] as const;
@@ -229,14 +261,15 @@ const COMMAND_OPTIONS: Readonly<Record<Command, readonly (keyof typeof ALL_OPTIO
     "packed",
     "no-verify-frames",
     "no-log-errors"
-  ]
+  ],
+  pipelines: ["out"]
 };
 
 /** The native verbs, in the order the messages name them. */
 const NATIVE_VERBS: readonly NativeVerb[] = ["build", "dev", "doctor", "clean"];
 
 /** The command words, in the order the messages name them. */
-const COMMAND_NAMES = "dev, build, native, keys, pack, astc, sizes, visual, help";
+const COMMAND_NAMES = "dev, build, native, keys, pack, astc, sizes, visual, pipelines, help";
 
 /** The tests module of a game, under the game folder. */
 const VISUAL_TESTS = path.join("tests", "visual", "index.ts");
@@ -284,6 +317,7 @@ const USAGE = [
   "  visual [--update] [--only <name>]     run tests/visual/index.ts: headless, pixels on a Mac",
   "    [--no-pixels | --pixels] [--webgl] [--packed] [--no-verify-frames] [--no-log-errors] [--dir tests/visual/baselines]",
   "    [--tests tests/visual/index.ts] [--url <url>]",
+  "  pipelines [--out generated/pipelines.json]  record the GPU programs in WebKit (macOS) for the start's Worker",
   "  help                                  print this text",
   "",
   "Every command: --root <dir> (default .), --preload <path>, --serve-plugin <path>."
@@ -309,7 +343,7 @@ type Parsed = {
  * Tells whether a word is a command of the line that runs something.
  *
  * @param word - The first positional argument.
- * @returns True for `dev`, `build`, `native`, `keys`, `pack`, `astc`, `sizes` and `visual`.
+ * @returns True for `dev`, `build`, `native`, `keys`, `pack`, `astc`, `sizes`, `visual` and `pipelines`.
  */
 function isCommand(word: string): word is Command {
   return Object.hasOwn(COMMAND_OPTIONS, word);
@@ -1139,6 +1173,36 @@ function runVisualCommand(argv: readonly string[], parsed: Parsed, deps: CliDeps
 }
 
 /**
+ * Runs `moku-game pipelines`: the GPU programs of the game, recorded in WebKit, into
+ * `generated/pipelines.json` or `--out`.
+ *
+ * @param argv - The arguments after the bin.
+ * @param parsed - The command line.
+ * @param deps - The process seams.
+ * @returns The exit code of the run.
+ */
+function runPipelinesCommand(
+  argv: readonly string[],
+  parsed: Parsed,
+  deps: CliDeps
+): Promise<number> {
+  refuseExtra(parsed, 0);
+
+  const out = parsed.values.out ?? path.join(parsed.root, PIPELINES_FILE);
+
+  return runPipelines(
+    {
+      argv,
+      root: parsed.root,
+      out: path.resolve(deps.cwd, out),
+      preload: parsed.preload,
+      servePlugins: parsed.servePlugins
+    },
+    deps
+  );
+}
+
+/**
  * Runs the bin once more with every `--preload` as a Bun preload, so the preload runs before the
  * engine loads. The re-run is marked, so it does not hop again.
  *
@@ -1215,10 +1279,11 @@ async function runParsed(argv: readonly string[], parsed: Parsed, deps: CliDeps)
   checkFiles("--preload", parsed.preload);
   if (usesPlugins) checkFiles("--serve-plugin", parsed.servePlugins);
 
-  // `dev` and `visual` run the bin again themselves, under the bunfig of their page.
+  // `dev`, `visual` and `pipelines` run the bin again themselves, under the bunfig of their page.
   const hops =
     parsed.command !== "dev" &&
     parsed.command !== "visual" &&
+    parsed.command !== "pipelines" &&
     parsed.preload.length > 0 &&
     deps.env.MOKU_GAME_CHILD !== "1";
 
@@ -1246,6 +1311,9 @@ async function runParsed(argv: readonly string[], parsed: Parsed, deps: CliDeps)
     }
     case "visual": {
       return runVisualCommand(argv, parsed, deps);
+    }
+    case "pipelines": {
+      return runPipelinesCommand(argv, parsed, deps);
     }
   }
 }

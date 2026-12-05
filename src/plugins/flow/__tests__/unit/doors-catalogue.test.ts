@@ -66,7 +66,8 @@ describe("the base catalogue", () => {
       "frameRate",
       "mute",
       "trace",
-      "filter"
+      "filter",
+      "pipelinesTake"
     ]);
   });
 

@@ -5,6 +5,7 @@
  * the app. Reached only from the agent branch of `createApplication`: a production bundle carries none of it.
  */
 import { pixiDeviceRequest } from "../pipelines/device";
+import { attachRecorder } from "../pipelines/recording";
 import type { PixiApplication, RendererCtx } from "../types";
 import type { OwnGpu } from "./types";
 
@@ -68,6 +69,8 @@ export async function initTimed(
 
   // Kept before init: an init that fails still leaves the device to `destroyApplication`.
   ctx.state.host.ownGpu = gpu;
+  // F258: a `?record-pipelines` page records every program Pixi creates on it, from its init on.
+  attachRecorder(ctx.state.pipelines, gpu);
   startupMark("moku:init-start");
   await app.init(gpu === undefined ? options : { ...options, webgpu: { gpu } });
   startupMark("moku:init-end");

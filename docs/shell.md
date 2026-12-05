@@ -380,6 +380,7 @@ moku-game <command> [options]
   visual [--update] [--only <name>]     run tests/visual/index.ts: headless, pixels on a Mac
     [--no-pixels | --pixels] [--webgl] [--packed] [--no-verify-frames] [--no-log-errors] [--dir tests/visual/baselines]
     [--tests tests/visual/index.ts] [--url <url>]
+  pipelines [--out generated/pipelines.json]  record the GPU programs in WebKit (macOS) for the start's Worker
   help                                  print this text
 
 Every command: --root <dir> (default .), --preload <path>, --serve-plugin <path>.

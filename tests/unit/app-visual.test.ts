@@ -174,6 +174,8 @@ function fakeDeps(
     interfaces: unused,
     readPackageVersion: unused,
     scanManifest: unused,
+    platform: "darwin",
+    capture: unused,
     visual: async () => ({
       parseVisualArgv,
       runVisualTests: (setup, tests, options = {}) => {
