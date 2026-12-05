@@ -147,7 +147,7 @@ describe("resolveConfig", () => {
 
     expect(() => resolveConfig(config)).toThrow(
       new Error(
-        '[game] config.system names "tray", which the game shell does not wire.\n  Use lifecycle, back, haptics, keepAwake or store.'
+        '[game] config.system names "tray", which the game shell does not wire.\n  Use lifecycle, back, haptics, keepAwake, store or purchases.'
       )
     );
   });

@@ -93,8 +93,14 @@ type Held = {
   written: Promise<string | undefined> | undefined;
 };
 
-/** A system plugin the bridge reads: every name but the store. */
-type CapabilityName = Exclude<SystemName, "store">;
+/**
+ * A name the shell loads a `@moku-labs/system` module for: every name but `"purchases"`, which only
+ * the native build reads.
+ */
+type ShellName = Exclude<SystemName, "purchases">;
+
+/** A system plugin the bridge reads: every shell name but the store. */
+type CapabilityName = Exclude<ShellName, "store">;
 
 /**
  * What the shell takes of `@moku-labs/system`: its `createApp`, the capability plugins of the
@@ -109,7 +115,7 @@ type Loaded = {
 };
 
 /** The system plugins in the order the shell composes them, whatever the order of `config.ts`. */
-const systemOrder: readonly SystemName[] = ["lifecycle", "back", "haptics", "keepAwake", "store"];
+const systemOrder: readonly ShellName[] = ["lifecycle", "back", "haptics", "keepAwake", "store"];
 
 /** The store namespace of a game with no native identifier. */
 const defaultNamespace = "moku-game";
@@ -215,7 +221,7 @@ export function fromSystem(system: SystemSlice): PlatformProvider {
  * @param modules - The loaders of the page.
  * @throws {Error} When a name has no loader.
  */
-function checkLoaders(names: readonly SystemName[], modules: SystemModules): void {
+function checkLoaders(names: readonly ShellName[], modules: SystemModules): void {
   const missing = names.find(name => modules[name] === undefined);
 
   if (missing !== undefined) {
@@ -246,7 +252,7 @@ const capabilityPlugins: Readonly<
  *   the store plugin when the names hold it.
  * @throws {Error} When a name has no loader, or a loader rejects: the package is not installed.
  */
-async function loadSystem(names: readonly SystemName[], modules: SystemModules): Promise<Loaded> {
+async function loadSystem(names: readonly ShellName[], modules: SystemModules): Promise<Loaded> {
   checkLoaders(names, modules);
 
   const capabilities = names.filter((name): name is CapabilityName => name !== "store");

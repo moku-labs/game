@@ -25,15 +25,17 @@ import type { memory } from "../plugins/model/store/providers/memory";
 // ─── config.ts: the page, the native app, the shell ───────────
 
 /**
- * The name of a `@moku-labs/system` plugin the game shell wires, as the system package names it.
- * Only the five a game shell uses.
+ * The name of a system capability the game shell wires. Five are `@moku-labs/system` plugins, as the
+ * system package names them. `"purchases"` is not one: it turns on store purchases (Google Play
+ * Billing) in the native Android build, iOS later, and the page loads no module for it. The game
+ * builds the provider itself with `storePurchases(table)` from the root `@moku-labs/game`.
  *
  * @example
  * ```ts
- * const wanted: SystemName[] = ["lifecycle", "back", "haptics", "keepAwake"];
+ * const wanted: SystemName[] = ["lifecycle", "back", "haptics", "keepAwake", "purchases"];
  * ```
  */
-export type SystemName = "lifecycle" | "back" | "haptics" | "keepAwake" | "store";
+export type SystemName = "lifecycle" | "back" | "haptics" | "keepAwake" | "store" | "purchases";
 
 /**
  * Where the player's save lives: in memory for this page only, in `localStorage`, or in the
