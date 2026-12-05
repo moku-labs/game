@@ -19,7 +19,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { appIdOf, buildIdOf, definesOf, editorReadsOff } from "../../src/app/build";
 import type { CliDeps } from "../../src/app/cli";
 import { runCommand } from "../../src/app/cli";
-import { copyMiniGame, removeCopies } from "../integration/app-helpers";
+import { copyMiniGame, freshPipelines, removeCopies } from "../integration/app-helpers";
 
 /** What the stub seams saw. */
 type Seen = { info: string[]; warnings: string[]; errors: string[]; scans: string[][] };
@@ -154,7 +154,8 @@ async function build(
     interfaces: unused,
     readPackageVersion: unused,
     scanManifest: unused,
-    platform: "darwin",
+    // Off a Mac the build records nothing: a game with no pipeline file builds as it always did (F258, R15).
+    platform: "linux",
     capture: unused,
     ...change(seen)
   };
@@ -541,10 +542,8 @@ describe.skipIf(typeof Bun === "undefined")("moku-game build, pipelines.json", (
   // Bug: the pipeline file stays in the game, so the built page fetches a 404 and never warms.
   it("copies generated/pipelines.json beside index.html, byte for byte", async () => {
     const root = game();
-    const text = '{ "version": 1, "pipelines": [] }\n';
-
-    put(path.join(root, "generated", "pipelines.json"), text);
-
+    // A fresh file: the stale check (F258, R15) ships only a file of this engine and Pixi.
+    const text = freshPipelines(root);
     const { code, seen } = await build([], root);
     const out = path.join(root, "dist", "web");
 
@@ -568,7 +567,7 @@ describe.skipIf(typeof Bun === "undefined")("moku-game build, pipelines.json", (
   it("refuses a packed asset named pipelines.json instead of replacing the copy", async () => {
     const root = game();
 
-    put(path.join(root, "generated", "pipelines.json"), "{}\n");
+    freshPipelines(root);
 
     const { code, seen } = await build([], root, {
       "manifest.json": "{}\n",
@@ -581,6 +580,197 @@ describe.skipIf(typeof Bun === "undefined")("moku-game build, pipelines.json", (
     ]);
   });
 });
+
+/** What the probe of `probePipelines` leaves in a bundle when the page defines the flag true, and when false. */
+const PIPELINES_ON = "pipelines-probe-on-4d1f";
+const PIPELINES_OFF = "pipelines-probe-off-9b2c";
+
+/**
+ * Makes the page of a game read `__MOKU_GAME_PIPELINES__`: a flag defined true keeps one marker in the bundle, a flag
+ * defined false the other.
+ *
+ * @param root - The game folder.
+ */
+function probePipelines(root: string): void {
+  const entry = path.join(root, "index.ts");
+
+  writeFileSync(
+    entry,
+    `${readFileSync(entry, "utf8")}\n(globalThis as { probe?: string }).probe = __MOKU_GAME_PIPELINES__ ? "${PIPELINES_ON}" : "${PIPELINES_OFF}";\n`
+  );
+}
+
+/**
+ * Writes the fresh file of a game, then stamps it with an engine that is not the one the game builds with.
+ *
+ * @param root - The game folder.
+ * @returns The engine id of the stamp.
+ */
+function staleEngineFile(root: string): string {
+  const file = path.join(root, "generated", "pipelines.json");
+  const stale = "0.0.1+old";
+  const parsed = JSON.parse(freshPipelines(root)) as { stamp: { engine: string } };
+
+  parsed.stamp.engine = stale;
+  writeFileSync(file, `${JSON.stringify(parsed)}\n`);
+
+  return stale;
+}
+
+/** The remover of a signal listener the stub never keeps. */
+function noListener(): void {
+  // Nothing was listening.
+}
+
+/** The seams of a build on a Mac whose recorder is a stub: it never reaches a window or WebKit. */
+type StubRecorder = { commands: string[][]; seams: () => Partial<CliDeps> };
+
+/**
+ * A Mac build whose `moku-game pipelines` child is a stub spawn: it records the command, writes what `writes` says into
+ * the game (as a recording would) and exits with `code`. No `capture` is wired, so the Swift host can never start.
+ *
+ * @param root - The game folder.
+ * @param code - The exit code of the stub child.
+ * @param writes - Writes the file the recording leaves, or nothing.
+ * @returns The commands the build spawned and the seams to give `build`.
+ */
+function stubRecorder(root: string, code: number, writes?: (root: string) => void): StubRecorder {
+  const commands: string[][] = [];
+
+  return {
+    commands,
+    seams: () => ({
+      platform: "darwin",
+      onSignal: () => noListener,
+      spawn: command => {
+        commands.push(command);
+        writes?.(root);
+
+        return { exited: Promise.resolve(code), kill: () => undefined };
+      }
+    })
+  };
+}
+
+describe.skipIf(typeof Bun === "undefined")(
+  "moku-game build, the stale check of pipelines.json (F258, R15)",
+  () => {
+    // Bug: a file recorded by another engine ships and the page fetches a Worker's worth of programs it can never use.
+    it("off a Mac a file of another engine is not copied, the page defines the flag false, one warning names both engines", async () => {
+      const root = game();
+
+      probePipelines(root);
+
+      const stale = staleEngineFile(root);
+      const { code, seen } = await build([], root);
+      const out = path.join(root, "dist", "web");
+
+      expect(code).toBe(0);
+      expect(seen.errors).toEqual([]);
+      expect(seen.warnings).toEqual([
+        `generated/pipelines.json is stale (engine ${stale}, building ${VERSION}+src): building without it`
+      ]);
+      expect(existsSync(path.join(out, "pipelines.json"))).toBe(false);
+      expect(outputText(out)).toContain(PIPELINES_OFF);
+      expect(outputText(out)).not.toContain(PIPELINES_ON);
+    });
+
+    // Bug: the flag stays false for a fresh file (the Worker never starts), or true for one that was not copied.
+    it("a fresh file is copied and the page defines the flag true, with no word said", async () => {
+      const root = game();
+
+      probePipelines(root);
+
+      const text = freshPipelines(root);
+      const { code, seen } = await build([], root);
+      const out = path.join(root, "dist", "web");
+
+      expect(code).toBe(0);
+      expect(seen.warnings).toEqual([]);
+      expect(seen.info).toEqual([expect.stringMatching(/^built /)]);
+      expect(readFileSync(path.join(out, "pipelines.json"), "utf8")).toBe(text);
+      expect(outputText(out)).toContain(PIPELINES_ON);
+      expect(outputText(out)).not.toContain(PIPELINES_OFF);
+    });
+
+    // Bug: the Mac build ships a stale file, or records again with a command no one can find, or never calls the recorder.
+    it("on a Mac a stale file is recorded again first, and the build ships what the recording wrote", async () => {
+      const root = game();
+
+      probePipelines(root);
+      staleEngineFile(root);
+
+      const recorder = stubRecorder(root, 0, freshPipelines);
+      const { code, seen } = await build([], root, MANIFEST_ONLY, 0, recorder.seams);
+      const out = path.join(root, "dist", "web");
+
+      expect(code).toBe(0);
+      expect(seen.errors).toEqual([]);
+      expect(seen.warnings).toEqual([]);
+      expect(seen.info[0]).toBe("↻ pipelines: recording again (WebKit)…");
+      expect(recorder.commands).toHaveLength(1);
+      expect(recorder.commands[0]?.slice(-3)).toEqual(["pipelines", "--root", root]);
+      expect(readFileSync(path.join(out, "pipelines.json"), "utf8")).toBe(
+        readFileSync(path.join(root, "generated", "pipelines.json"), "utf8")
+      );
+      expect(JSON.parse(readFileSync(path.join(out, "pipelines.json"), "utf8"))).toMatchObject({
+        stamp: { engine: `${VERSION}+src` }
+      });
+      expect(outputText(out)).toContain(PIPELINES_ON);
+    });
+
+    // Bug: a Mac without WebGPU or a host that times out fails every release build.
+    it("on a Mac a recording that fails prints why and builds without the file, exit 0", async () => {
+      const root = game();
+
+      probePipelines(root);
+      staleEngineFile(root);
+
+      const recorder = stubRecorder(root, 3);
+      const { code, seen } = await build([], root, MANIFEST_ONLY, 0, recorder.seams);
+      const out = path.join(root, "dist", "web");
+
+      expect(code).toBe(0);
+      expect(seen.errors).toEqual([]);
+      expect(seen.warnings).toEqual([
+        "pipelines: recording failed (exit 3): building without generated/pipelines.json"
+      ]);
+      expect(recorder.commands).toHaveLength(1);
+      expect(existsSync(path.join(out, "pipelines.json"))).toBe(false);
+      expect(outputText(out)).toContain(PIPELINES_OFF);
+    });
+
+    // Bug: Ctrl+C or SIGTERM during the recording goes on to bundle the page and ends 0.
+    it("on a Mac a recording a signal stopped stops the build with its code and writes no page", async () => {
+      const root = game();
+
+      staleEngineFile(root);
+
+      const recorder = stubRecorder(root, 143);
+      const { code, seen } = await build([], root, MANIFEST_ONLY, 0, recorder.seams);
+
+      expect(code).toBe(143);
+      expect(seen.warnings).toEqual([]);
+      expect(recorder.commands).toHaveLength(1);
+      expect(existsSync(path.join(root, "dist", "web"))).toBe(false);
+    });
+
+    // Bug: a fresh file starts a recording (up to 240 s) on every Mac build.
+    it("on a Mac a fresh file is shipped with no recording", async () => {
+      const root = game();
+
+      freshPipelines(root);
+
+      const recorder = stubRecorder(root, 0);
+      const { code, seen } = await build([], root, MANIFEST_ONLY, 0, recorder.seams);
+
+      expect(code).toBe(0);
+      expect(recorder.commands).toEqual([]);
+      expect(seen.info).toEqual([expect.stringMatching(/^built /)]);
+      expect(existsSync(path.join(root, "dist", "web", "pipelines.json"))).toBe(true);
+    });
+  }
+);
 
 /** A string only the fake editor agent holds: a page that bundles it carries it. */
 const AGENT_MARKER = "fake-editor-agent-3c9e1f";

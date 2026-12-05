@@ -4,8 +4,12 @@
  * it resolves the engine through the root tsconfig `paths` exactly as the fixture does.
  */
 import { type ChildProcess, spawn } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { engineFingerprint } from "../../src/app/engine";
+import { pixiVersionOf } from "../../src/app/pipelines-stale";
+import { hotPluginOf } from "../../src/app/serve";
+import { hashCodes } from "../../src/plugins/renderer/pipelines/format";
 
 /** The engine repo. */
 export const REPO = path.resolve(import.meta.dirname, "../..");
@@ -58,6 +62,49 @@ export function copyMiniGame(prefix: string): string {
   });
 
   return copy;
+}
+
+/**
+ * Bun's resolver, as the real bin gives it to the build.
+ *
+ * @param specifier - The module specifier.
+ * @param from - The folder to resolve from.
+ * @returns The absolute path of the file.
+ */
+function bunResolve(specifier: string, from: string): string {
+  return Bun.resolveSync(specifier, from);
+}
+
+/**
+ * Writes a fresh, empty `generated/pipelines.json` into a game: stamped with the engine id and the Pixi the game's
+ * build resolves, so `moku-game build` ships it as it is and, on a Mac, never records it again. Every test that
+ * builds a copy through the real bin calls it first: without a fresh file a build on macOS starts the WebKit
+ * recorder of `moku-game pipelines` (F258, R15).
+ *
+ * @param root - The game folder.
+ * @returns The text of the file.
+ */
+export function freshPipelines(root: string): string {
+  const text = `${JSON.stringify({
+    version: 1,
+    stamp: {
+      engine: engineFingerprint(root, hotPluginOf(root, bunResolve)).id,
+      pixi: pixiVersionOf(root, bunResolve) ?? "unknown",
+      samplers: 22,
+      canvas: "bgra8unorm",
+      hash: hashCodes([])
+    },
+    prefix: 0,
+    modules: [],
+    bindGroupLayouts: [],
+    pipelineLayouts: [],
+    pipelines: []
+  })}\n`;
+
+  mkdirSync(path.join(root, "generated"), { recursive: true });
+  writeFileSync(path.join(root, "generated", "pipelines.json"), text);
+
+  return text;
 }
 
 /**
