@@ -12,7 +12,8 @@
  * keyed by the cell of the item, and the JSX projection `orders.row` over it. The popup `Shop`
  * opens from the ward and over the board. `order.overlap`, mounted by hand, holds two overlapping
  * buttons, the first one shown by a local flag; `drawn.shelf`, mounted by hand, an x scroll with a
- * shop button inside a y scroll; `drawn.lock`, mounted by hand, the lock strip of F177, an x scroll
+ * shop button inside a y scroll; `drawn.listInPage`, mounted by hand, a y scroll inside a y scroll
+ * (F299); `drawn.lock`, mounted by hand, the lock strip of F177, an x scroll
  * of cards a test renders again with any `locked`.
  *
  * The app draws on the fake Pixi, or on the real one with a stand-in GPU (`startDrawnApp({ stage })`),
@@ -339,6 +340,30 @@ export const shelfScreen = projection({
 });
 
 /**
+ * A list in a page on the same axis (F299), mounted by hand: a y scroll of 600 u at (0, 100) whose
+ * first child is a y scroll of 1080 × 300 over 900 u of rows, `max` 600 each.
+ */
+export const listInPageScreen = projection({
+  name: "drawn.listInPage",
+  layer: "ui",
+  from: (): ScreenItem => ({ id: "listInPage" }),
+  view: () => (
+    <stack key="listInPageRoot" style={{ width: 1080, height: 1920 }}>
+      <scroll
+        key="outerPage"
+        style={{ position: "absolute", top: 100, left: 0, width: 1080, height: 600 }}
+      >
+        <column key="outerPageBody" style={{ width: 1080, height: 1200 }}>
+          <scroll key="innerList" style={{ width: 1080, height: 300 }}>
+            <column key="innerListRows" style={{ width: 1080, height: 900 }} />
+          </scroll>
+        </column>
+      </scroll>
+    </stack>
+  )
+});
+
+/**
  * A strip, mounted by hand, as A Memory Missing's night strip: a JSX root in layer `ui` whose
  * child `stripHeld`, 200 × 200 at (100, 1000), is a `Draggable` with no drop target under it.
  * Its sibling `stripHooked`, at (600, 1000), brings itself home with its own `settle` hook.
@@ -599,6 +624,7 @@ export const drawnFeature = defineFeature("drawn", {
     ordersRow,
     overlapScreen,
     shelfScreen,
+    listInPageScreen,
     stripScreen,
     lockScreen
   ],

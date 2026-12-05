@@ -62,7 +62,7 @@ export type ImageFit = ("contain" | "cover" | "fill") & Brand<"ImageFit">;
  * <scroll key="strip" axis="x" style={{ width: 306, height: 120 }}>
  *   <row key="track" style={{ width: 696, height: 120 }} />
  * </scroll>;
- * // ScrollState of the strip: { offset: 0, max: 390, moving: false }
+ * // ScrollState of the strip: { offset: 0, max: 390, moving: false, over: 0 }
  * ```
  */
 export type ScrollAxis = ("x" | "y") & Brand<"ScrollAxis">;
@@ -115,13 +115,13 @@ export type ScrollOffset = number & Brand<"ScrollOffset">;
  * <scroll key="strip" axis="x" offset={82} jump style={{ width: 306, height: 120 }}>
  *   <row key="track" style={{ width: 778, height: 120 }} />
  * </scroll>;
- * // the frame of that render: ScrollState { offset: 82, max: 472, moving: false }
+ * // the frame of that render: ScrollState { offset: 82, max: 472, moving: false, over: 0 }
  *
  * // The strip glides 0 to 390 in 620 ms; 150 ms in, the player skips: the same offset with jump.
  * <scroll key="strip" axis="x" offset={390} jump style={{ width: 306, height: 120 }}>
  *   <row key="track" style={{ width: 696, height: 120 }} />
  * </scroll>;
- * // the frame of that render: ScrollState { offset: 390, max: 390, moving: false }
+ * // the frame of that render: ScrollState { offset: 390, max: 390, moving: false, over: 0 }
  * ```
  */
 export type ScrollJump = boolean & Brand<"ScrollJump">;
@@ -140,8 +140,8 @@ export type ScrollJump = boolean & Brand<"ScrollJump">;
  * <scroll key="strip" axis="x" offset={390} glideMs={150} style={{ width: 306, height: 120 }}>
  *   <row key="track" style={{ width: 696, height: 120 }} />
  * </scroll>;
- * // 75 ms in: ScrollState { offset: 381, max: 390, moving: true }
- * // 150 ms in: ScrollState { offset: 390, max: 390, moving: false }
+ * // 75 ms in: ScrollState { offset: 381, max: 390, moving: true, over: 0 }
+ * // 150 ms in: ScrollState { offset: 390, max: 390, moving: false, over: 0 }
  * ```
  */
 export type ScrollGlideMs = number & Brand<"ScrollGlideMs">;
@@ -172,7 +172,8 @@ export type ScrollAim = (string | number) & Brand<"ScrollAim">;
  * snaps, and a finger that lands while it glides or flings does not stop it. The views inside keep
  * their taps: a press that drifts past the tap slop answers none. A finger that holds the scroll
  * when the lock comes is let go with no velocity: with `snap` it glides to the stop nearest to
- * where it stands, and the finger takes it again only after a new press. `offset`, `aim`, `jump`
+ * where it stands, pulled past a soft end it springs back from there, and the finger takes it
+ * again only after a new press. `offset`, `aim`, `jump`
  * and `glideMs` move it as before. A scroll of the same axis around it does not take the pan.
  *
  * @example
@@ -190,11 +191,37 @@ export type ScrollAim = (string | number) & Brand<"ScrollAim">;
  * >
  *   <row key="track" style={{ width: 696, height: 120 }} />
  * </scroll>;
- * // 150 ms in: ScrollState { offset: 390, max: 390, moving: false }
+ * // 150 ms in: ScrollState { offset: 390, max: 390, moving: false, over: 0 }
  * // a drag on the strip after that: the same ScrollState in every frame, and no tap
  * ```
  */
 export type ScrollLocked = boolean & Brand<"ScrollLocked">;
+
+/**
+ * How the ends of a scroll without `snap` feel (F299). `"soft"`, the default, is a phone's: a drag
+ * past an end follows the finger through a rubber band, `(1 − 1/(d·0.55/w + 1))·w` for a finger `d`
+ * past it in a window of `w`, and springs back when let go (critically damped, ω 0.018 a ms); a
+ * fling that reaches an end runs past it by at most `w/8` and springs back. `ScrollState.over` says
+ * how far. `"hard"` stops at the ends, as a scroll did before. A scroll with `snap` and a scroll
+ * with `max` 0 always stop hard; any other value counts as left out.
+ *
+ * @example
+ * ```tsx
+ * // The order strip without snap: the finger holds it 100 u past its end.
+ * <scroll key="strip" axis="x" style={{ width: 306, height: 120 }}>
+ *   <row key="track" style={{ width: 696, height: 120 }} />
+ * </scroll>;
+ * // ScrollState { offset: 390, max: 390, moving: true, over: 47 }
+ * // about 360 ms after a still release: { offset: 390, max: 390, moving: false, over: 0 }
+ *
+ * // The shelves keep the old stop: the same drag stands at the end.
+ * <scroll key="shelves" axis="x" edges="hard" style={{ width: 306, height: 120 }}>
+ *   <row key="shelfTrack" style={{ width: 696, height: 120 }} />
+ * </scroll>;
+ * // ScrollState { offset: 390, max: 390, moving: true, over: 0 }
+ * ```
+ */
+export type ScrollEdges = ("soft" | "hard") & Brand<"ScrollEdges">;
 /** How many rows a windowed scroll has. */
 export type ScrollRows = number & Brand<"ScrollRows">;
 /** The height of every row, in reference units; above 0. */
@@ -393,8 +420,8 @@ type ScrollWindowForm = {
  * What a scroll container takes: children for a short list, or `rows`, `rowHeight` and `row` for
  * a long one, whose rows exist only in the window; the `axis` it moves on, the `snap` stops a
  * release glides to, the `offset` it stands at, how long a glide to it lasts (`glideMs`), what it
- * aims at (`aim`), whether a new `offset` stands there at once (`jump`), and whether the finger
- * is kept from moving it (`locked`).
+ * aims at (`aim`), whether a new `offset` stands there at once (`jump`), whether the finger
+ * is kept from moving it (`locked`), and whether its ends give like a phone's or stop (`edges`).
  *
  * @example
  * ```ts
@@ -409,6 +436,8 @@ type ScrollWindowForm = {
  * const next: ScrollProps = { axis: "x", offset: 0, aim: "order-7" };
  * // A delivery plays: the strip stands on 390 and no finger moves it.
  * const delivering: ScrollProps = { axis: "x", offset: 390, locked: true };
+ * // The shelves stop at their ends instead of giving like a phone's.
+ * const shelves: ScrollProps = { axis: "x", edges: "hard" };
  * // 1000 orders of 120 u in a 1600 u list: rows 0 to 18 exist at offset 0.
  * const orders: ScrollProps = {
  *   style: { height: 1600 },
@@ -426,6 +455,7 @@ export type ScrollProps = CommonProperties & {
   aim?: ScrollAim;
   jump?: ScrollJump;
   locked?: ScrollLocked;
+  edges?: ScrollEdges;
 } & (ScrollChildForm | ScrollWindowForm);
 
 /**

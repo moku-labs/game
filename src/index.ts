@@ -447,6 +447,7 @@ export type {
 // ui: components, styles, tokens, the popup effect and the ui-owned components
 export { Box, DebugTrigger, LocalWrite, popup, ScrollState } from "./plugins/ui/components";
 export { defineComponent } from "./plugins/ui/jsx/component";
+export type { ScrollEdges } from "./plugins/ui/jsx/intrinsics";
 export { defineStyle } from "./plugins/ui/styles/define";
 export type { TextTagStyle } from "./plugins/ui/styles/types";
 export { resolve } from "./plugins/ui/styles/resolve";
@@ -504,3 +505,16 @@ export { Emitter } from "./plugins/effects/particles/component";
 export { defineEmitter } from "./plugins/effects/particles/define";
 // platform: the provider seam a game fills, and what one Back press ends in
 export type { BackResult, PlatformProvider } from "./plugins/platform/types";
+// purchases: the in-app purchase provider over the native shell, for the game's own `purchases` plugin
+export { DEFAULT_HOLD_MS, storePurchases } from "./purchases/provider";
+export { STORE_ID_PATTERN, validatePurchasesTable } from "./purchases/table";
+export type {
+  Delivery,
+  ProductId,
+  ProductKind,
+  PurchaseAnswer,
+  PurchasesProvider,
+  PurchasesTable,
+  StoreProduct,
+  StorePurchasesOptions
+} from "./purchases/types";
