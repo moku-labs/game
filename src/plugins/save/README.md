@@ -2,7 +2,7 @@
 
 > Standard plugin — the save as a whole: `reset` starts the game over on a new player, with a fresh seed and a fresh id, on every platform, with no cloud.
 
-Every app has it, headless and screen: it is one of the core plugins of `createCore`, after `flow`.
+Every app has it, headless and screen: it is one of the default plugins of `createCore`, after `flow`.
 The first slice of cloud save (E15). Later slices add the cloud, the reset mark and the merge to
 this plugin.
 
@@ -53,6 +53,8 @@ None.
 |---|---|---|
 | `save:replaced` | `{ cause: "reset" }` | after a reset entered the start and the store flushed |
 
+No engine plugin listens to it: it is a notification for a game plugin with `depends: [savePlugin]`.
+
 ## Hooks
 
 | Event | What |
@@ -66,7 +68,8 @@ None.
 
 ## Testing
 
-`__tests__/unit/api.test.ts` covers the refusal before `flow.run()`. `__tests__/integration/save.test.ts`
+`__tests__/unit/api.test.ts` covers the refusal before `flow.run()`. `__tests__/types/save.test-d.ts`
+pins the answer type and rejects a wrong `player` argument (`tsc --noEmit` runs it). `__tests__/integration/save.test.ts`
 resets the mini game headless: a played save replaced and handed over, the argument's player, a stop
 before the start was entered, a second reset while the first runs, a provider that throws on the new
 document, a reset after a fatal loop error, and a reset from the effect handler of a transit node

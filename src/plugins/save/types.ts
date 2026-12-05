@@ -26,7 +26,8 @@ export type Events = {
  *
  * @example
  * ```ts
- * const answer: ResetAnswer = "handed";
+ * // A game plugin reads what the reset answered.
+ * const answer: ResetAnswer = await ctx.require(savePlugin).reset(); // "handed"
  * ```
  */
 export type ResetAnswer = "handed" | "waiting";

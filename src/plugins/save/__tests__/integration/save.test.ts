@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { infoFeature } from "../../../../../tests/fixtures/mini-game/features/info";
 import { mainFlow } from "../../../../../tests/fixtures/mini-game/flows/main";
 import { startingPlayer, startingSession } from "../../../../../tests/fixtures/mini-game/state";
@@ -25,7 +25,7 @@ import { memory } from "../../../model/store/providers/memory";
  * @returns The plugin and what it kept.
  */
 function watcher() {
-  const replaced: unknown[] = [];
+  const replaced: { cause: "reset" }[] = [];
   const plugin = createPlugin("watch", {
     depends: [savePlugin],
     hooks: () => ({
@@ -281,6 +281,11 @@ const wipeFlow = defineFlow("main", {
 
 /** The reset the handler started, for the test to await. */
 const handler: { reset: Promise<string> | undefined } = { reset: undefined };
+
+beforeEach(() => {
+  reached.length = 0;
+  handler.reset = undefined;
+});
 
 /** A game plugin that owns the popup's effect: its handler resets and answers when it is done. */
 const wiperPlugin = createPlugin("wiper", {

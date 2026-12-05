@@ -4,6 +4,27 @@
  * and the dev page on a phone over the LAN is plain http.
  */
 
+/** The count of new players is written in 4 hex digits, so it wraps at 0x10000. */
+const COUNT_MODULO = 0x1_00_00;
+
+/** The byte of a UUID that holds the version nibble. */
+const VERSION_BYTE = 6;
+
+/** The byte of a UUID that holds the variant bits. */
+const VARIANT_BYTE = 8;
+
+/** Keeps the low nibble of a byte: the high nibble is replaced by the version. */
+const LOW_NIBBLE_MASK = 0x0f;
+
+/** The version nibble 4, in the high nibble of its byte. */
+const VERSION_4 = 0x40;
+
+/** Keeps the low 6 bits of a byte: the top 2 bits are replaced by the variant. */
+const LOW_SIX_BITS_MASK = 0x3f;
+
+/** The variant bits 10, in the top 2 bits of their byte. */
+const VARIANT_10 = 0x80;
+
 /**
  * Writes a number as lowercase hex of a fixed width.
  *
@@ -32,7 +53,7 @@ function hex(value: number, width: number): string {
  * ```
  */
 export function pinnedId(seed: number, count: number): string {
-  return `00000000-0000-4000-8000-${hex(seed >>> 0, 8)}${hex(count % 0x1_00_00, 4)}`;
+  return `00000000-0000-4000-8000-${hex(seed >>> 0, 8)}${hex(count % COUNT_MODULO, 4)}`;
 }
 
 /**
@@ -44,8 +65,8 @@ export function pinnedId(seed: number, count: number): string {
 export function randomId(): string {
   const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
 
-  bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x40;
-  bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
+  bytes[VERSION_BYTE] = ((bytes[VERSION_BYTE] ?? 0) & LOW_NIBBLE_MASK) | VERSION_4;
+  bytes[VARIANT_BYTE] = ((bytes[VARIANT_BYTE] ?? 0) & LOW_SIX_BITS_MASK) | VARIANT_10;
 
   const digits = Array.from(bytes, byte => hex(byte, 2)).join("");
 

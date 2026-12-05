@@ -280,7 +280,7 @@ export type StoreState = {
  */
 export type StoreApi = {
   /**
-   * Loads the save. A new player gets the initial player and a seed, through the path of
+   * Loads the save. A new player gets the initial player and a seed, through the same builder as
    * `fresh()`: a function `initialPlayer` is called with the first id; a stored save runs through
    * the migration chain and never calls it. Nothing is written until the document is complete, so a failure leaves
    * the state exactly as it was and the app can show a clear screen. A document the provider has

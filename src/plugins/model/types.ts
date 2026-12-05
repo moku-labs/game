@@ -68,8 +68,9 @@ export type Config = {
 };
 
 /**
- * model plugin state: one branch per module.
- *
+ * model plugin state: one branch per module. `store` holds the save document, the session tree,
+ * the open transaction, the provider and the count of new players; `rng` is empty, its streams
+ * live in the save document.
  */
 export type State = { store: StoreState; rng: Record<string, never> };
 

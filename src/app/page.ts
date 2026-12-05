@@ -358,7 +358,7 @@ function openStartOverlay(app: PageApp, overlay: OverlayStart): void {
  * @param options - What the CLI found: scenarios, the shell factory, agents, `.dev` modules.
  * @returns The running screen app, and the system app for `globalThis.system`.
  * @throws {Error} When `config.ts` holds a value TypeScript would refuse, or the save is `"store"`
- * and the page has no system shell.
+ *   and the page has no system shell.
  * @example
  * ```ts
  * // Written by moku-game dev. Do not edit.

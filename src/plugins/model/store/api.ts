@@ -36,7 +36,7 @@ function drawSeed(): number {
 }
 
 /**
- * Builds the player of a new player: the caller's function first, then `initialPlayer`, called
+ * Builds the player tree of a new save: the caller's function first, then `initialPlayer`, called
  * with the id when it is a function. The id is made only for a function, so an object player
  * draws no random bytes. Not cloned here.
  *
@@ -111,8 +111,8 @@ export function createStoreApi(ctx: ModelCtx, deps: { createRngView: CreateRngVi
 
   /**
    * Builds the document of a brand-new player and counts it: the seed, the id, and the player
-   * the id is handed to. A function's result and an object are both cloned, so the game's own
-   * objects are never frozen.
+   * tree of a new save, built from the id. A function's result and an object are both cloned, so
+   * the game's own objects are never frozen.
    *
    * @param player - Builds the player from its id. Left out: `initialPlayer`.
    * @returns The document of a player who has never played.
