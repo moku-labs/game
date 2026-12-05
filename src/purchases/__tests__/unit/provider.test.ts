@@ -11,6 +11,8 @@ import { type FakeShell, flush, record, stubShell, stubWindow, table } from "./f
 // ---------------------------------------------------------------------------
 
 const PAID = "GPA.0001";
+const ONCE_NOT_READY =
+  'purchases: kind "once" is not ready: an acknowledged purchase comes back after a relaunch and stays in pending()';
 const HOUR = 60 * 60 * 1000;
 
 afterEach(() => {
@@ -430,7 +432,25 @@ describe("store ids not in the table", () => {
     await provider.pending();
 
     expect(warn.mock.calls).toEqual([
+      [ONCE_NOT_READY, { ids: ["noAds"] }],
       ["purchases: store id not in the table", { store: "crystals.999", transactionId: "GPA.0901" }]
     ]);
+  });
+
+  it("tells warn the once rows, even without a shell (bug: a once product ships and stays pending after a relaunch)", () => {
+    const warn = vi.fn();
+
+    expect(storePurchases(table, { warn })).toBeNull();
+    expect(warn.mock.calls).toEqual([[ONCE_NOT_READY, { ids: ["noAds"] }]]);
+  });
+
+  it("tells warn nothing for a table of consumables only (bug: a false alarm on every launch)", () => {
+    const warn = vi.fn();
+    const consumables = {
+      c100: { store: "crystals.100", kind: "consumable" }
+    } satisfies PurchasesTable;
+
+    expect(storePurchases(consumables, { warn })).toBeNull();
+    expect(warn).not.toHaveBeenCalled();
   });
 });
