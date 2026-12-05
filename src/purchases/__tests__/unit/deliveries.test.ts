@@ -213,7 +213,11 @@ describe("deliveries: a listener that throws", () => {
     dispatch({ store: "no_ads", transactionId: PAID });
     dispatch({ store: "no_ads", transactionId: PAID });
 
-    expect(warn).toHaveBeenCalledTimes(1);
+    const threw = warn.mock.calls.filter(
+      ([message]) => message === "purchases: an onDelivered listener threw"
+    );
+
+    expect(threw).toHaveLength(1);
     expect(listen(provider).got).toEqual([{ transactionId: PAID, product: "noAds" }]);
     expect(listen(provider).got).toEqual([]);
   });
