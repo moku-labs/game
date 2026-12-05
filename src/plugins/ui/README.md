@@ -454,14 +454,14 @@ apply.
   once with `moving: false` when the scroll stops; a still frame writes nothing.
 - **`ScrollState.rests`** (F300) counts the times a motion the finger started came to rest: `0` on a
   new scroll, one more per gesture, in the write that says `moving: false`. A motion is the finger's
-  once the finger drew the content on another whole unit (`round(offset + over)` off where the
-  press began; it stays the finger's when the finger comes back), or when the press caught the scroll
+  once the finger moved the drawn content half a unit or more (`offset + over` off the exact point the
+  press began at, so a tremble across a whole unit counts nothing; it stays the finger's when the finger comes back), or when the press caught the scroll
   flinging, gliding or springing. It counts when a drag ends in a still release, a fling stops, a
   spring back from a soft end rests (also one that crosses its end and flings on), a `snap` glide
   ends, a lock lets the finger go and that motion rests, a render makes the ends of a finger's spring
   hard, and when a fling goes on over a track that shrank. It does not count a glide or `jump` to an
   `offset` prop or a new `aim`, `app.ui.scroll`, the clamp to a shorter track or to fewer rows, a still
-  tap on a still scroll, a press that leaves it on the whole unit it began on, a finger motion the game takes
+  tap on a still scroll, a press that moves it less than half a unit, a finger motion the game takes
   over (prop, aim, `jump`, `app.ui.scroll`), nor a scroll not on the screen yet stood at its target.
   A game keeps the count it saw last and acts when `rests` differs, so two gestures between two reads
   still read `+2`:

@@ -228,7 +228,7 @@ export type ScrollWindow = {
  * press. `locked` is the `locked` prop of the last place or settle, true only for the value `true`
  * (F177): the finger neither moves nor stops the scroll, the program still does. `finger` is
  * true while the motion running now was started by a finger (F300): one that moved the drawn
- * content, `round(offset + over)` off `pressedAt` where the press began, or caught a fling, a glide
+ * content half a unit or more from `pressedAt` (the exact `offset + over` where the press began), or caught a fling, a glide
  * or a spring; the game taking the scroll over (a new prop or aim, `app.ui.scroll`, a hidden stand)
  * clears it. `rests` counts the times such a motion came to rest, what `ScrollState.rests` shows.
  * Plain values written in place: a frame allocates nothing.

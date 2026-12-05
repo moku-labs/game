@@ -64,6 +64,9 @@ const SPRING_PER_MS = 0.018;
 /** The pull past an end under which a slow spring comes to rest, in reference units. */
 const REST_OVER = 0.5;
 
+/** How far the finger moves the drawn content from where the press began before the motion is its own (F300), in reference units. */
+const FINGER_MOVE = 0.5;
+
 /** The share of the window a fling runs past an end at most. */
 const OVERSHOOT_SHARE = 1 / 8;
 
@@ -531,8 +534,9 @@ function caughtAt(motion: ScrollMotion, window: number): number {
  * the scroll's standing at its `offset` prop; the offset then moves against the finger, inside 0
  * to `max`, and a soft end follows the finger past it through the rubber band, in `over`. Every
  * frame adds the finger's sample to the ring. The motion is the finger's (F300) from a new press
- * that caught it moving, or from the first frame the drawn content stands on another whole unit
- * than where the press began; a hand-off keeps the mark it had.
+ * that caught it moving, or from the first frame the drawn content stands half a unit or more from
+ * where the press began (measured exactly, so a tremble across a whole unit counts nothing); a
+ * hand-off keeps the mark it had.
  *
  * @param state - The layout state, which keeps the samples of the press.
  * @param container - The held scroll.
@@ -560,7 +564,7 @@ function hold(
     // waits for the finger to move it. A hand-off, held already, keeps its mark.
     if (motion.mode !== "held") motion.finger = motion.mode !== "still";
 
-    motion.pressedAt = Math.round(motion.offset + motion.over);
+    motion.pressedAt = motion.offset + motion.over;
     motion.mode = "held";
     motion.velocity = 0;
     motion.pointer = at;
@@ -578,7 +582,7 @@ function hold(
   motion.over = window > 0 ? pulledPast(raw, motion.max, window) : 0;
 
   // The first frame the finger drew the content on another whole unit marks the motion its own.
-  if (Math.round(motion.offset + motion.over) !== motion.pressedAt) motion.finger = true;
+  if (Math.abs(motion.offset + motion.over - motion.pressedAt) >= FINGER_MOVE) motion.finger = true;
 
   // Per frame: the sample goes into the ring in place; the finger moved when it left the last one.
   if (state.scrollSamples > 0 && ring[slotBefore(state, 0)] !== at) {
@@ -1202,7 +1206,7 @@ function settle(
 
 /**
  * Ends a glide at its target at once, where its `offset` prop puts it, or a spring at its end,
- * its pull dropped. Nobody saw it rest, so a finger's mark goes without a count (F300).
+ * its pull dropped. The game took the scroll over, as a new prop does: a finger's mark goes without a count (F300).
  *
  * @param ctx - Domain context of the ui plugin.
  * @param state - The layout state, which keeps the patches.

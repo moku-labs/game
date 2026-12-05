@@ -611,6 +611,44 @@ describe("N5: a tap and a nudge", () => {
     });
   });
 
+  it("N5: counts nothing for a tap that trembles 0.2 u across a whole unit", async () => {
+    // Bug caught: the mark compares rounded positions, so from 317.6 (seen as 318) a tremble of
+    // 0.2 u draws 317 and a tap with no move counts a rest.
+    const app = await start("glide");
+
+    app.ui.scroll("glider", 317.6);
+    press(app, "glider", 500, 900);
+    moveTo(app, 500.2, 900);
+    frames(app, 3);
+    release(app, "glider");
+    frames(app, 3);
+
+    expect(stateOf(app, "glider")).toMatchObject({ offset: 317, moving: false, rests: 0 });
+  });
+
+  it("N5: counts nothing for a still tap that starts the snap glide of a strip off its stops", async () => {
+    // Bug caught: the release of a still tap glides to the nearest stop, and that glide counts as
+    // the finger's rest.
+    const app = await start("glide");
+
+    tell(app, { at: 318, snap: [0, GLIDE_MAX] });
+    press(app, "glider", 500, 900);
+    frames(app, 3);
+    release(app, "glider");
+
+    expect(stateOf(app, "glider")).toMatchObject({ moving: true, rests: 0 });
+
+    frames(app, 60);
+
+    expect(stateOf(app, "glider")).toEqual({
+      offset: GLIDE_MAX,
+      max: GLIDE_MAX,
+      moving: false,
+      over: 0,
+      rests: 0
+    });
+  });
+
   it("N5: counts nothing under half a unit, and one rest from half a unit on", async () => {
     // Bug caught: the mark compares the exact offset, so a finger that trembles a tenth of a unit
     // counts a rest; or it compares the offset alone and misses a drawn move.
@@ -650,6 +688,29 @@ describe("N6, N7: the game takes over a finger fling", () => {
 
     expect(stateOf(app, "glider")).toEqual({
       offset: 0,
+      max: FREE_MAX,
+      moving: false,
+      over: 0,
+      rests: 0
+    });
+  });
+
+  it("N6: counts nothing when a new aim takes over the fling, also after the glide ends", async () => {
+    // Bug caught: only a new prop value clears the mark, so a new aim with the same offset lets the
+    // game's glide count as a player's rest.
+    const app = await start("glide");
+
+    tell(app, { at: 318, track: FREE_TRACK });
+    flick(app, "glider");
+    frames(app, 2);
+    tell(app, { at: 318, aim: "order-2", track: FREE_TRACK });
+
+    expect(stateOf(app, "glider")).toMatchObject({ moving: true, rests: 0 });
+
+    frames(app, 60);
+
+    expect(stateOf(app, "glider")).toEqual({
+      offset: 318,
       max: FREE_MAX,
       moving: false,
       over: 0,
