@@ -1,17 +1,23 @@
 /**
  * @file platform plugin — lifecycle: the subscriptions to the provider, the haptic handler and
- * keep-awake on start, and the teardown that removes exactly what was opened.
+ * keep-awake on start, the wait for the shell's languages, and the teardown that removes exactly
+ * what was opened.
  */
 import { flowPlugin } from "../flow";
 import { lifecyclePlugin } from "../lifecycle";
 import { modelPlugin } from "../model";
+import { whenShellReady } from "../time/native";
 import { runBack } from "./api";
 import { kindOf, playHaptic } from "./haptic";
+import { unlistedShell } from "./languages";
 import { safely, setAwake } from "./provider";
-import type { KernelSlice, ProviderMethod, State } from "./types";
+import type { KernelSlice, PlatformProvider, ProviderMethod, State } from "./types";
 
 /** The pause reason the provider's pause pushes. `renderer` pushes the same one; lifecycle dedupes. */
 const BACKGROUND = "background";
+
+/** How long start waits for a shell to list the phone's languages. A proposed bound, not measured. */
+const LANGUAGES_WAIT_MS = 500;
 
 /**
  * Opens one provider subscription and keeps its remover, guarded, for the stop. A subscription
@@ -28,19 +34,14 @@ function subscribe(ctx: KernelSlice, method: ProviderMethod, open: () => () => v
 }
 
 /**
- * Starts the plugin in `onStart`. With a provider: the pause and the resume become the
- * `"background"` reason of `lifecycle`, the Back press runs the Back chain, the `haptic` effect
- * reaches the provider (never in a fast walk), and with `keepAwake` the screen stays on while the
- * game is not paused. Without a provider nothing happens, so a `haptic` effect resolves at once.
+ * Connects the provider: the pause and the resume become the `"background"` reason of `lifecycle`,
+ * the Back press runs the Back chain, the `haptic` effect reaches the provider (never in a fast
+ * walk), and with `keepAwake` the screen stays on while the game is not paused.
  *
  * @param ctx - Kernel context of the platform plugin.
+ * @param provider - The provider of the config.
  */
-export function startPlatform(ctx: KernelSlice): void {
-  const provider = ctx.config.provider;
-
-  // Inert without a provider: a haptic effect then resolves at once.
-  if (provider === undefined) return;
-
+function connectProvider(ctx: KernelSlice, provider: PlatformProvider): void {
   const lifecycle = ctx.require(lifecyclePlugin);
   const fx = ctx.require(flowPlugin).fx;
   const store = ctx.require(modelPlugin).store;
@@ -62,6 +63,26 @@ export function startPlatform(ctx: KernelSlice): void {
 
   // Keep the screen on from the start, unless the game starts paused.
   if (ctx.config.keepAwake && !lifecycle.isPaused()) setAwake(ctx, provider, true);
+}
+
+/**
+ * Starts the plugin in `onStart`. With a provider it is connected, synchronously; without one a
+ * `haptic` effect has no handler and resolves at once. Then, with or without a provider, a native
+ * shell that has not listed the phone's languages yet is waited for, at most 500 ms, so the first
+ * node already reads its list.
+ *
+ * @param ctx - Kernel context of the platform plugin.
+ * @returns The wait for the shell, which never rejects; `undefined` when there is nothing to wait
+ *   for.
+ */
+export function startPlatform(ctx: KernelSlice): Promise<void> | undefined {
+  const provider = ctx.config.provider;
+
+  if (provider !== undefined) connectProvider(ctx, provider);
+
+  const shell = unlistedShell(ctx.config);
+
+  return shell === undefined ? undefined : whenShellReady(shell, LANGUAGES_WAIT_MS);
 }
 
 /**

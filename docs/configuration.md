@@ -16,7 +16,7 @@ createApp({ config: { orientation: "landscape", referenceSide: 1080, referenceLo
 
 ## Per plugin
 
-Set with `defineGameApp({ pluginConfigs: { <plugin>: { ... } } })`, or `createApp({ pluginConfigs })` for an app made by hand. `defineGameApp` does not take the keys the shell writes from the seams: `model.playerProvider`, `initialPlayer`, `initialSession`, `seed`, all of `clock` and `platform`, `flow.mainFlow`, `safeNode`, `renderer.mount`, `assets.manifest`, `io` and `audio.context`. See [The game shell](./shell.md#indexts-the-game).
+Set with `defineGameApp({ pluginConfigs: { <plugin>: { ... } } })`, or `createApp({ pluginConfigs })` for an app made by hand. `defineGameApp` does not take the keys the shell writes from the seams: `model.playerProvider`, `initialPlayer`, `initialSession`, `seed`, all of `clock`, `platform.provider` and `keepAwake`, `flow.mainFlow`, `safeNode`, `renderer.mount`, `assets.manifest`, `io` and `audio.context`. See [The game shell](./shell.md#indexts-the-game).
 
 | Plugin | Key | Type | Default | Meaning |
 |---|---|---|---|---|
@@ -81,6 +81,8 @@ Set with `defineGameApp({ pluginConfigs: { <plugin>: { ... } } })`, or `createAp
 | `effects` | `blur` | `{ quality, phoneResolution }` | `{ quality: 2, phoneResolution: 0.5 }` | What a `Blur` with `quality: 0` and `resolution: 0` resolves to |
 | `platform` | `provider` | `PlatformProvider \| undefined` | `undefined` | The engine page passes the system shell's provider when `config.ts` names `system` plugins. Absent: the plugin is inert and `back()` answers `"none"` |
 | `platform` | `keepAwake` | `boolean` | `false` | Keep the screen on while the game runs; released while it is paused and on stop |
+| `platform` | `haptics` | `Haptics \| undefined` | `undefined` | The player's haptics switch, read on every tick; `false` plays no tick |
+| `platform` | `languages` | `readonly string[] \| undefined` | `undefined` | The tags `app.platform.languages()` answers instead of the phone's, for a test or a preview |
 
 ## config.ts of a game
 

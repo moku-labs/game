@@ -19,6 +19,8 @@ expectTypeOf<PlatformApi["exit"]>().toEqualTypeOf<() => void>();
 expectTypeOf(app.platform.exit()).toEqualTypeOf<void>();
 expectTypeOf(app.platform.open("https://kitto.studio/")).toEqualTypeOf<void>();
 expectTypeOf(app.platform.copy("7f3kQ2")).toEqualTypeOf<Promise<boolean>>();
+expectTypeOf(app.platform.languages()).toEqualTypeOf<readonly string[]>();
+expectTypeOf<Config["languages"]>().toEqualTypeOf<readonly string[] | undefined>();
 expectTypeOf<PlatformProvider["open"]>().toEqualTypeOf<((url: string) => void) | undefined>();
 expectTypeOf<PlatformProvider["copy"]>().toEqualTypeOf<
   ((text: string) => Promise<boolean>) | undefined
@@ -67,4 +69,10 @@ createApp({
   plugins: [...screen, platformPlugin],
   // @ts-expect-error — keepAwake is a boolean.
   pluginConfigs: { platform: { keepAwake: "yes" } }
+});
+
+createApp({
+  plugins: [...screen, platformPlugin],
+  // @ts-expect-error — languages is a list of tags, not one tag.
+  pluginConfigs: { platform: { languages: "ru-UA" } }
 });

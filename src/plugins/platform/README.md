@@ -1,6 +1,6 @@
 # platform
 
-> Standard plugin — the phone is a provider. A game passes a `PlatformProvider`; the plugin turns its pause and resume into the `"background"` reason of `lifecycle`, its Back press into the Back chain, the `haptic` effect into a tick, and `keepAwake: true` into a screen that stays on while the game runs. `open(url)` and `copy(text)` reach outside the game, through the provider or the page. Opt-in and last in the array: `[...screen, effectsPlugin, audioPlugin, platformPlugin]`.
+> Standard plugin — the phone is a provider. A game passes a `PlatformProvider`; the plugin turns its pause and resume into the `"background"` reason of `lifecycle`, its Back press into the Back chain, the `haptic` effect into a tick, and `keepAwake: true` into a screen that stays on while the game runs. `open(url)` and `copy(text)` reach outside the game, through the provider or the page. `languages()` lists the phone's languages, with or without a provider. Opt-in and last in the array: `[...screen, effectsPlugin, audioPlugin, platformPlugin]`.
 
 ```ts
 // config.ts of a game: name the capabilities; the engine page builds the provider from them
@@ -89,6 +89,33 @@ await app.platform.copy("7f3kQ2xLm9PbR4tVw8Yz1A"); // true: the player id is on 
 app.platform.open("tel:+100"); // nothing opens; warns "platform: open refuses the url" { scheme: "tel:" }
 ```
 
+## Languages
+
+`languages()` answers the phone's languages as BCP 47 tags, the most wanted first. The first source that has a tag after cleaning wins:
+
+| Order | Source | Read when |
+|---|---|---|
+| 1 | `config.languages` | Always: a test or a preview names the list |
+| 2 | `__MOKU_NATIVE__.languages` | The global is a native shell of `version: 1`. The field is `null` or absent until the shell filled it |
+| 3 | `navigator.languages` | In a page only, that is with a `document` |
+| 4 | `navigator.language`, as a list of one | In a page only |
+| 5 | `[]` | Nothing named a language |
+
+The `navigator` is not read without a `document`: Node reports the host machine's locale there, and a headless app must not depend on the host.
+
+Cleaning keeps strings only, drops empty ones and drops a tag already listed in another case, so the first spelling stays; no tag is changed otherwise. Matching a tag to a language of the game (`ru-UA` to `ru`) is the game's rule. Every call reads the sources anew and returns a new array, so call it when a screen needs it, not every frame.
+
+**The wait.** A native shell may not have its list when the page starts. When `config.languages` has no tag, the global is a shell of `version: 1` with a `ready` promise, and the shell has listed no language yet, `onStart` returns a promise that settles with `ready`, or after 500 ms (a proposed bound, not measured); a `ready` that rejects settles it at once. `app.start()` awaits it, so the first node already reads the shell's list. It waits with and without a provider. A shell that answers later is seen by the next call. No event announces a change of language.
+
+```ts
+// A game's env.read handler, on a phone set to Russian (Ukraine), Ukrainian, then English.
+ctx.require(platformPlugin).languages(); // ["ru-UA", "uk-UA", "en-US"]
+
+// A headless test names the list itself.
+createApp({ plugins: [...screen, platformPlugin], pluginConfigs: { platform: { languages: ["ru-UA", "ru-ua", "en-US"] } } });
+app.platform.languages(); // ["ru-UA", "en-US"]
+```
+
 ## Haptics
 
 `haptic(kind)` is `anim`'s: a descriptor a node awaits with `fx(...)` and a step a timeline reaches through `flow.fx.dispatch`. This plugin registers the handler of the kind `"haptic"` on start, with `runInFast: false`: a fast walk is silent. The handler resolves at once. The payload is plain JSON, so the kind is checked against `HAPTIC_KINDS` before it reaches the provider; an unknown or missing kind plays nothing and, in a dev build (`__MOKU_GAME_DEV__`), warns once per kind with `platform: unknown haptic kind`.
@@ -97,13 +124,14 @@ app.platform.open("tel:+100"); // nothing opens; warns "platform: open refuses t
 
 | Key | Default | Meaning |
 |---|---|---|
-| `provider` | `undefined` | The provider. Absent: the plugin is inert, as on the web without a bridge and in headless tests |
+| `provider` | `undefined` | The provider. Absent: the provider part of the plugin is inert, as on the web without a bridge and in headless tests |
 | `keepAwake` | `false` | Keep the screen on while the game runs |
 | `haptics` | `undefined` | The player's haptics switch: a reader of the committed player. Absent: every tick plays. `false` plays no tick |
+| `languages` | `undefined` | BCP 47 tags `languages()` answers instead of the phone's. Absent, or a list with no tag: the shell, else the page |
 
 ## Player switch
 
-`haptics` reads the committed player on every tick, so a commit that flips the switch takes effect on the next tick. Strictly `false` plays no tick and the provider is not called; any other answer plays. A reader that throws never mutes the phone: the tick plays and `platform: the haptics function failed` is logged once per app. The kit of `defineGame` hands `haptics` typed with the game's player, and `defineGameApp` lets a game write it under `pluginConfigs.platform` (`provider` and `keepAwake` stay the shell's).
+`haptics` reads the committed player on every tick, so a commit that flips the switch takes effect on the next tick. Strictly `false` plays no tick and the provider is not called; any other answer plays. A reader that throws never mutes the phone: the tick plays and `platform: the haptics function failed` is logged once per app. The kit of `defineGame` hands `haptics` typed with the game's player, and `defineGameApp` lets a game write it under `pluginConfigs.platform`, as it does `languages` (`provider` and `keepAwake` stay the shell's).
 
 ```ts
 // kit.ts of a game
@@ -115,15 +143,15 @@ pluginConfigs: { platform: { haptics: haptics(player => player.settings.vibratio
 
 ## Inert without a provider
 
-No subscription, no haptic handler, no keep-awake: a `haptic` effect has no handler, so `flow` resolves it at once and the same node code runs on the web. `back()` answers `"none"`. `open` and `copy` still work through the page.
+No subscription, no haptic handler, no keep-awake: a `haptic` effect has no handler, so `flow` resolves it at once and the same node code runs on the web. `back()` answers `"none"`. `open` and `copy` still work through the page, and `languages()` works as with a provider, the wait for a native shell included.
 
 ## Lifecycle
 
-`onStart` subscribes to the provider, registers the haptic handler and, with `keepAwake` and the game not paused, keeps the screen on. `onStop` calls every remover in that order, then lets the screen sleep when it was kept on. The `lifecycle:changed` hook acts only between the two.
+`onStart` subscribes to the provider, registers the haptic handler and, with `keepAwake` and the game not paused, keeps the screen on, all synchronously. Then it returns the [wait for the shell's languages](#languages) when there is something to wait for, and nothing otherwise. `onStop` calls every remover in that order, then lets the screen sleep when it was kept on. The `lifecycle:changed` hook acts only between the two.
 
 ## Dependencies
 
-`lifecycle` (`push`, `pop`, `isPaused`, the hook), `flow` (`gate.answer`, `fx.handle`), `input` (`pressKey`), `model` (`store.snapshot`, for `haptics`). All four sit below `platform` in the array. No package dependency: lint rule L13 refuses `@moku-labs/system`, `@moku-labs/native` and `@tauri-apps/*` anywhere under `src/`.
+`lifecycle` (`push`, `pop`, `isPaused`, the hook), `flow` (`gate.answer`, `fx.handle`), `input` (`pressKey`), `model` (`store.snapshot`, for `haptics`). All four sit below `platform` in the array. The wait for the shell is `whenShellReady` of `time/native.ts`. No package dependency: lint rule L13 refuses `@moku-labs/system`, `@moku-labs/native` and `@tauri-apps/*` anywhere under `src/`.
 
 ## Events
 

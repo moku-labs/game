@@ -98,23 +98,28 @@ export type HapticsFor<Player> = (read: (player: Player) => boolean) => Haptics;
 
 /**
  * What a game sets on `pluginConfigs.platform`: the provider seam its application layer fills
- * from the native shell, whether the screen stays on while the game runs, and the player's
- * haptics switch.
+ * from the native shell, whether the screen stays on while the game runs, the player's haptics
+ * switch, and a language list that stands in for the phone's.
  *
  * @example
  * ```ts
  * // app.ts of a game in the native shell; `provider` is the game's own bridge to the shell.
- * const config: Platform.Config = { provider, keepAwake: true, haptics: undefined };
+ * const config: Platform.Config = { provider, keepAwake: true, haptics: undefined, languages: undefined };
  * config.keepAwake; // true
  * ```
  */
 export type Config = {
-  /** The provider. `undefined`, the default: the plugin is inert, as on the web without a bridge and in headless tests. */
+  /** The provider. `undefined`, the default: no pause, Back, haptics or keep-awake, as on the web without a bridge and in headless tests. */
   provider: PlatformProvider | undefined;
   /** Keep the screen on while the game runs. Default `false`. */
   keepAwake: boolean;
   /** The player's haptics switch, read on every tick. `undefined`, the default: every tick plays. */
   haptics: Haptics | undefined;
+  /**
+   * BCP 47 tags `languages()` answers instead of the phone's, the most wanted first: a test or a
+   * preview sets it. `undefined`, the default, and a list with no tag: the shell, else the page.
+   */
+  languages: readonly string[] | undefined;
 };
 
 /**
@@ -135,9 +140,9 @@ export type State = {
 };
 
 /**
- * platform plugin API, `app.platform`: the Back chain, the exit, and the two calls outside the
- * game, `open` and `copy`. The rest of the plugin runs on its own: the provider's pause, resume
- * and Back press, the `haptic` effect and keep-awake need no call.
+ * platform plugin API, `app.platform`: the Back chain, the exit, the two calls outside the game,
+ * `open` and `copy`, and the phone's language list. The rest of the plugin runs on its own: the
+ * provider's pause, resume and Back press, the `haptic` effect and keep-awake need no call.
  *
  * @example
  * ```ts
@@ -218,6 +223,23 @@ export type PlatformApi = {
    * ```
    */
   copy(text: string): Promise<boolean>;
+  /**
+   * The phone's languages as BCP 47 tags, the most wanted first, in the source's order. The first
+   * source with a tag answers: `config.languages`, else the `languages` of the native shell, else,
+   * in a page, `navigator.languages`, else `navigator.language`. Headless without a config list or
+   * a shell it is empty. No entry is empty or repeated: a tag listed again in another case is
+   * dropped. Matching a tag to a language of the game (`ru-UA` to `ru`) is the game's rule. Each
+   * call reads anew and returns a new array, so it is not for every frame. `app.start()` waits at
+   * most 500 ms for a shell that has not listed its languages yet. Works without a provider.
+   *
+   * @returns The tags; empty when no source names one.
+   * @example
+   * ```ts
+   * // A game's env.read handler, on a phone set to Russian (Ukraine), Ukrainian, then English.
+   * ctx.require(platformPlugin).languages(); // ["ru-UA", "uk-UA", "en-US"]
+   * ```
+   */
+  languages(): readonly string[];
 };
 
 /**
