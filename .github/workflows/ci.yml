@@ -28,6 +28,9 @@ jobs:
       # This pin is the real guard: Bun does not enforce `engines.bun`, and 1.3.14 freezes
       # the dev server.
       bun_version: "1.4.3"
+      # A red test run gets the whole suite once more, in the same order: green then is a flaky
+      # file, logged in the run summary and as a warning; red again fails (moku-labs/ci#41).
+      retry_failed_files: true
 
   # Starts beside `ci`, not after it: demos.yml waits for this commit's pkg.pr.new preview itself
   # (the preview job of `ci` publishes it in about a minute). A `/demos full` comment can come at once too.
