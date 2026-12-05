@@ -394,6 +394,17 @@ describe("moku-game pipelines, the recording child", () => {
 });
 
 describe("moku-game pipelines, the WebKit host", () => {
+  // Bug: the host shows a window over the person's apps and takes the focus (Anya's Mac, 2026-12-05).
+  it("never shows itself: no activation, no key window, a transparent window off every screen", () => {
+    expect(PIPELINES_HOST).toContain("app.setActivationPolicy(.prohibited)");
+    expect(PIPELINES_HOST).not.toMatch(
+      /\.regular|\.accessory|activate\(|makeKeyAndOrderFront|orderFront\(|makeKey\(|makeMain\(/
+    );
+    expect(PIPELINES_HOST).toContain("window.alphaValue = 0");
+    expect(PIPELINES_HOST).toContain("window.ignoresMouseEvents = true");
+    expect(PIPELINES_HOST).toMatch(/contentRect: NSRect\(x: -30000, y: -30000/);
+  });
+
   // Bug: every run compiles the host again (seconds), or a changed source runs the old binary.
   it("compiles the host into the cache of the home folder once, named by its source", async () => {
     const root = makeGame();

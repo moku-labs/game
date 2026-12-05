@@ -66,22 +66,34 @@ guard arguments.count == 4, let url = URL(string: arguments[1]), let seconds = D
 
 let out = URL(fileURLWithPath: arguments[2])
 let app = NSApplication.shared
-app.setActivationPolicy(.accessory)
+// Never on screen, never in front: no Dock icon, no menu, no activation (Anya's Mac, 2026-12-05).
+app.setActivationPolicy(.prohibited)
 
 // A fresh store every run, and no sound: media waits for a gesture that never comes.
 let config = WKWebViewConfiguration()
 config.websiteDataStore = .nonPersistent()
 config.mediaTypesRequiringUserActionForPlayback = .all
 
+// A transparent borderless window far off every screen, that takes no clicks and is never key or main. It is ordered
+// in (not activated) only so WebKit draws frames for the page.
 let window = NSWindow(
-  contentRect: NSRect(x: 0, y: 0, width: 430, height: 932),
+  contentRect: NSRect(x: -30000, y: -30000, width: 430, height: 932),
   styleMask: [.borderless],
   backing: .buffered,
   defer: false
 )
-let view = WKWebView(frame: window.contentView!.bounds, configuration: config)
+window.alphaValue = 0
+window.ignoresMouseEvents = true
+window.isExcludedFromWindowsMenu = true
+window.collectionBehavior = [.transient, .ignoresCycle, .stationary]
+window.setFrameOrigin(NSPoint(x: -30000, y: -30000))
+let view = WKWebView(frame: NSRect(x: 0, y: 0, width: 430, height: 932), configuration: config)
+// An off-screen window counts as occluded, and WebKit stops the frames of an occluded page: turn that detection off
+// where WebKit has the switch (a nil argument is NO).
+let occlusion = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")
+if view.responds(to: occlusion) { _ = view.perform(occlusion, with: nil) }
 window.contentView!.addSubview(view)
-window.orderFront(nil)
+window.orderBack(nil)
 view.load(URLRequest(url: url))
 
 // The take through the doors of the page: the JSON of the answer once it is ready, else "".
