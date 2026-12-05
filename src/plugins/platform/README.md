@@ -96,7 +96,7 @@ app.platform.open("tel:+100"); // nothing opens; warns "platform: open refuses t
 | Order | Source | Read when |
 |---|---|---|
 | 1 | `config.languages` | Always: a test or a preview names the list |
-| 2 | `__MOKU_NATIVE__.languages` | The global is a native shell of `version: 1`. The field is `null` or absent until the shell filled it |
+| 2 | `__MOKU_NATIVE__.languages` | The global is a native shell of `version: 1`. A shell that lists languages declares the field as `null` and fills it by `ready`; a shell without the field never lists any |
 | 3 | `navigator.languages` | In a page only, that is with a `document` |
 | 4 | `navigator.language`, as a list of one | In a page only |
 | 5 | `[]` | Nothing named a language |
@@ -105,7 +105,7 @@ The `navigator` is not read without a `document`: Node reports the host machine'
 
 Cleaning keeps strings only, drops empty ones and drops a tag already listed in another case, so the first spelling stays; no tag is changed otherwise. Matching a tag to a language of the game (`ru-UA` to `ru`) is the game's rule. Every call reads the sources anew and returns a new array, so call it when a screen needs it, not every frame.
 
-**The wait.** A native shell may not have its list when the page starts. When `config.languages` has no tag, the global is a shell of `version: 1` with a `ready` promise, and the shell has listed no language yet, `onStart` returns a promise that settles with `ready`, or after 500 ms (a proposed bound, not measured); a `ready` that rejects settles it at once. `app.start()` awaits it, so the first node already reads the shell's list. It waits with and without a provider. A shell that answers later is seen by the next call. No event announces a change of language.
+**The wait.** A native shell may not have its list when the page starts. When `config.languages` has no tag, the global is a shell of `version: 1` with a `ready` promise, and the shell declares `languages` as `null`, a list not filled yet, `onStart` returns a promise that settles with `ready`, or after 500 ms (a proposed bound, not measured); a `ready` that rejects settles it at once. `app.start()` awaits it, so the first node already reads the shell's list. A shell without the field, or with a list already there, even an empty one, is not waited for. It waits with and without a provider. A shell that answers later is seen by the next call. No event announces a change of language.
 
 ```ts
 // A game's env.read handler, on a phone set to Russian (Ukraine), Ukrainian, then English.

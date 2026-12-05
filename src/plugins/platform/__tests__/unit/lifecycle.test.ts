@@ -136,8 +136,16 @@ describe("startPlatform and the shell's languages", () => {
     expect(mock.start()).toBeUndefined();
   });
 
+  // Bug: every cold start of a shell that never sends a list waits for its `ready`.
+  it("returns nothing to wait for with a shell that has ready and no languages field", () => {
+    vi.stubGlobal("__MOKU_NATIVE__", { version: 1, ready: silent() });
+
+    expect(createMockPlatform().start()).toBeUndefined();
+  });
+
   it.each([
     { shell: "that already lists languages", version: 1, languages: ["ru-UA"], ready: silent() },
+    { shell: "that filled an empty list", version: 1, languages: [], ready: silent() },
     { shell: "of another version", version: 2, languages: null, ready: silent() },
     { shell: "without a ready promise", version: 1, languages: null, ready: undefined }
   ])("returns nothing to wait for with a shell $shell", ({ version, languages, ready }) => {
@@ -167,7 +175,7 @@ describe("startPlatform and the shell's languages", () => {
 
   it("gives up on a ready that never answers after 500 ms", async () => {
     vi.useFakeTimers();
-    vi.stubGlobal("__MOKU_NATIVE__", { version: 1, languages: [], ready: silent() });
+    vi.stubGlobal("__MOKU_NATIVE__", { version: 1, languages: null, ready: silent() });
 
     const seen = follow(createMockPlatform().start());
 

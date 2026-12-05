@@ -28,7 +28,7 @@ const config: Config = {
 /**
  * Platform plugin: `app.platform`, the handler of the effect kind `haptic`, and the provider's
  * pause, resume and Back press, all three inert without a provider. `app.platform.languages()`
- * needs none; `app.start()` waits briefly for a native shell that has not listed them yet.
+ * needs none; `app.start()` waits briefly for a native shell whose list is declared but not filled.
  *
  * @example
  * ```ts

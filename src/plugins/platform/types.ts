@@ -230,7 +230,7 @@ export type PlatformApi = {
    * a shell it is empty. No entry is empty or repeated: a tag listed again in another case is
    * dropped. Matching a tag to a language of the game (`ru-UA` to `ru`) is the game's rule. Each
    * call reads anew and returns a new array, so it is not for every frame. `app.start()` waits at
-   * most 500 ms for a shell that has not listed its languages yet. Works without a provider.
+   * most 500 ms for a shell whose `languages` is still `null`. Works without a provider.
    *
    * @returns The tags; empty when no source names one.
    * @example

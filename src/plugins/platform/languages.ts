@@ -92,7 +92,8 @@ export function readLanguages(config: Config): string[] {
 
 /**
  * Finds the shell a start has to wait for: the config names no language, and a shell of version 1
- * has a `ready` promise and has listed no language yet.
+ * has a `ready` promise and declares `languages` as `null`, a list it has not filled yet. A shell
+ * without the field never sends a list, so a start never waits for it.
  *
  * @param config - The plugin config.
  * @returns The shell's `ready`, or `undefined` when there is nothing to wait for.
@@ -105,7 +106,8 @@ export function unlistedShell(config: Config): Pick<NativeShell, "ready"> | unde
 
   if (!(ready instanceof Promise)) return undefined;
 
-  if (cleaned(field(shell, "languages")).length > 0) return undefined;
+  // Only a declared, unfilled field: a missing one and a filled one have nothing to wait for.
+  if (field(shell, "languages") !== null) return undefined;
 
   return { ready };
 }
