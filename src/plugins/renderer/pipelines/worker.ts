@@ -1,5 +1,6 @@
 /**
- * @file renderer/pipelines — the Worker entry of the runner (F258, R4). It runs in a Worker of its own, made from the
+ * @file renderer/pipelines — the Worker entry of the runner (F258, R4). No `reference lib="webworker"`: next to the dom
+ * lib its globals clash, and the Worker uses only what the dom lib types too (`self`, `postMessage`, WebGPU). It runs in a Worker of its own, made from the
  * bundled source of `worker-source.generated.ts` (`scripts/build-pipelines-worker.ts`), never in the page bundle. Given
  * the file and the page's canvas format it asks for an adapter as Pixi does, compiles nothing when the adapter's sampler
  * limit is not the file's, and otherwise asks for Pixi's release device and compiles every pipeline of the file, one at

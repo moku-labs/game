@@ -8,9 +8,18 @@ import { GENERATED, workerSourceModule } from "../../../../../scripts/build-pipe
 // old Worker while every test of the entry is green.
 // ---------------------------------------------------------------------------
 
+/** The committed source, and the Bun that bundled it: another Bun minifies to other text (CI pins this one). */
+const committed = readFileSync(GENERATED, "utf8");
+const bundledBy = /Bundled by Bun (\S+)\./.exec(committed)?.[1];
+
 describe("worker-source.generated.ts", () => {
+  // Bug: the generated source does not say which Bun bundled it, so the check below never runs anywhere.
+  it("names the Bun that bundled it", () => {
+    expect(bundledBy).toMatch(/^\d+\.\d+\.\d+/);
+  });
+
   // Bug: a change of worker.ts (or of what it imports) was not written into the generated source.
-  it("equals a fresh bundle of the Worker entry", async () => {
-    expect(readFileSync(GENERATED, "utf8")).toBe(await workerSourceModule());
+  it.skipIf(bundledBy !== Bun.version)("equals a fresh bundle of the Worker entry", async () => {
+    expect(committed).toBe(await workerSourceModule());
   });
 });

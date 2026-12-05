@@ -1,5 +1,6 @@
 /* eslint-disable unicorn/no-null -- a log line is JSON: a moment that never came is null. */
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Api as FlowApi } from "../../../flow/types";
 import { FETCH_CAP_MS, PREFIX_CAP_MS, RUN_CAP_MS } from "../../pipelines/runner";
 import type { Config } from "../../types";
 import { createMockRenderer, type MockRenderer } from "../mock-renderer";
@@ -250,6 +251,26 @@ describe("a run", () => {
     expect(lines(mock)[0]?.[1]).toMatchObject({ state: "failed", reason: "worker" });
   });
 
+  // Bug: a throw after the fetch leaves the run "starting" with the probes held and no cap armed: a stuck splash.
+  it("fails with reason error when the start throws after the fetch: the probes are let go", async () => {
+    const { mock, page } = await started({ hold: true });
+
+    const flow = (mock.ctx.require as unknown as (plugin: { name: string }) => FlowApi)({
+      name: "flow"
+    });
+
+    vi.spyOn(flow.features, "all").mockImplementation(() => {
+      throw new Error("no features");
+    });
+    page.release();
+    await settlePage();
+
+    expect(mock.ctx.state.pipelines.state).toBe("failed");
+    expect(mock.ctx.state.pipelines.holding).toBe(false);
+    expect(page.workers).toEqual([]);
+    expect(lines(mock)[0]?.[1]).toMatchObject({ state: "failed", reason: "error" });
+  });
+
   // Bug: `renderer:late-pipeline` cannot say whether a late program was in the file (R8), or a release build keeps
   // every module's code in memory for nothing.
   it.each([
@@ -319,6 +340,38 @@ describe("the start and the ready of the host", () => {
 
     expect(opening.mock.ctx.state.pipelines.reason).toBe("webgl");
     expect(opening.page.worker().terminated).toBe(true);
+  });
+
+  // Bug: a prefix the Worker reached before ready survives a WebGL fallback: `ready` posts with the probes undrawn.
+  it("drops the latch when a misfit is found at ready after the prefix", async () => {
+    const opening = await beforeReady({}, "webgl");
+
+    opening.page.worker().send({ prefix: true });
+    expect(opening.mock.ctx.state.pipelines.prefixReached).toBe(true);
+
+    opening.load();
+    await opening.starting;
+
+    expect(opening.mock.ctx.state.pipelines.prefixReached).toBe(false);
+    expect(opening.mock.ctx.state.pipelines.reason).toBe("webgl");
+  });
+
+  // Bug: a Worker done before ready logs "done" on a page that can never use its programs, and keeps the latch.
+  it("turns a run done before ready into failed on a misfit, with one more warning", async () => {
+    const opening = await beforeReady({}, "webgl");
+
+    opening.page.worker().send({ end: "done", failed: 0 });
+    opening.load();
+    await opening.starting;
+
+    expect(opening.mock.ctx.state.pipelines.state).toBe("failed");
+    expect(opening.mock.ctx.state.pipelines.prefixReached).toBe(false);
+    expect(
+      lines(opening.mock).map(([level, detail]) => [level, (detail as { state: string }).state])
+    ).toEqual([
+      ["info", "done"],
+      ["warn", "failed"]
+    ]);
   });
 
   // Bug: a file that comes after ready is not checked, and a WebGL page holds its probes for the whole Worker.

@@ -401,12 +401,18 @@ export function startPipelines(ctx: RendererCtx, deps: PipelineDeps): void {
   run.state = "starting";
   run.holding = true;
   run.startedAt = ctx.deps.clock.now();
-  void loadAndRun(ctx, deps);
+  // A throw after the fetch would hold the warm-up forever: no caps are armed before the Worker exists.
+  const generation = run.generation;
+
+  loadAndRun(ctx, deps).catch(() => {
+    if (run.generation === generation) endRun(ctx, deps, "failed", "error");
+  });
 }
 
 /**
  * The check at the host's ready: an application that drew with WebGL, or with another Pixi than the recording one,
- * cannot use the programs: the run fails. A run whose file has not come yet is checked when it comes.
+ * cannot use the programs: the run fails, also one already done, and its prefix no longer ends `warming()`. A run
+ * whose file has not come yet is checked when it comes.
  *
  * @param ctx - Domain context of the renderer plugin.
  * @param deps - The host and the wake.
@@ -414,11 +420,26 @@ export function startPipelines(ctx: RendererCtx, deps: PipelineDeps): void {
 export function checkPipelines(ctx: RendererCtx, deps: PipelineDeps): void {
   const run = ctx.state.pipelines;
 
-  if (run.worker === undefined || run.pixi === undefined) return;
+  if (run.pixi === undefined || (!run.holding && run.state !== "done")) return;
 
   const unfit = misfit(deps.host, run.pixi);
 
-  if (unfit !== undefined) endRun(ctx, deps, "failed", unfit);
+  if (unfit === undefined) return;
+
+  // The Worker's programs never fit this page: its prefix proves nothing, the probes warm as without the file.
+  run.prefixReached = false;
+  if (run.holding) {
+    endRun(ctx, deps, "failed", unfit);
+    return;
+  }
+  run.state = "failed";
+  run.reason = unfit;
+  ctx.log.warn("renderer:pipelines", {
+    state: "failed",
+    reason: unfit,
+    total: run.total,
+    failed: run.failed
+  });
 }
 
 /**
