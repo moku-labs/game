@@ -16,6 +16,9 @@ const marker = "moku:dev";
 /** The frame history logs this once when it starts, so a bundle that has it kept the recorder. */
 const historyMarker = "world:history-on";
 
+/** A text only the pipeline recorder carries: the label of the engine's SDF text batcher it moves first. */
+const recorderMarker = "PIXI Pipeline (moku-sdf-batch)";
+
 /**
  * Strings only the telemetry of a debug build carries (0.15, U3 to U6): the reasons of the problem rules (the rule
  * names are the root export `PROBLEM_RULES`, which a bundle of the whole root keeps), the count registry and input's
@@ -165,5 +168,11 @@ describe("the dev flag in a Bun build of src/index.ts", () => {
 
     expect(telemetryMarkers.filter(marker => release.includes(marker))).toEqual([]);
     expect(telemetryMarkers.filter(marker => !read.includes(marker))).toEqual([]);
+  });
+
+  // F258 R12: the recorder of `moku-game pipelines` never ships; a read-only debug page records like the dev page.
+  it("drops the pipeline recorder when the three flags are defined false, and a read-only debug page keeps it", () => {
+    expect(bundle("index.ts", "release")).not.toContain(recorderMarker);
+    expect(bundle("index.ts", "read")).toContain(recorderMarker);
   });
 });
