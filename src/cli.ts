@@ -10,7 +10,7 @@ import { existsSync, readdirSync, statSync, watch } from "node:fs";
 import { homedir, networkInterfaces } from "node:os";
 import path from "node:path";
 import { createBrandConsole } from "@moku-labs/common/cli";
-import { type CliDeps, type ListedFile, runCommand, type Watcher } from "./app/cli";
+import { type Captured, type CliDeps, type ListedFile, runCommand, type Watcher } from "./app/cli";
 import { type EngineFingerprint, engineFingerprint, packageVersionOf } from "./app/engine";
 import { type EngineChange, engineChangeLines, watchEngineAt } from "./app/engine-watch";
 import {
@@ -176,6 +176,38 @@ function keysSeams(ui: KeysUi): KeysSeams {
 }
 
 /**
+ * Runs a command to its end and answers its exit code and what it printed: the `capture` seam of the bin, which
+ * `moku-game pipelines` runs swiftc and its WebKit host with. An aborted `signal` kills the command (SIGTERM), and the
+ * answer comes once it exited, so a stopped recording leaves no host behind.
+ *
+ * @param command - The command and its arguments.
+ * @param options - Where it runs, and the signal that stops it.
+ * @param options.cwd - The working directory.
+ * @param options.signal - Kills the command once aborted.
+ * @returns The exit code and what it printed on stdout and stderr.
+ */
+export async function captureCommand(
+  command: string[],
+  { signal, ...options }: { cwd?: string; signal?: AbortSignal }
+): Promise<Captured> {
+  const child = Bun.spawn(command, { ...options, stdout: "pipe", stderr: "pipe" });
+  const kill = (): void => child.kill();
+
+  if (signal?.aborted === true) kill();
+  signal?.addEventListener("abort", kill, { once: true });
+
+  const [stdout, stderr, exitCode] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited
+  ]);
+
+  signal?.removeEventListener("abort", kill);
+
+  return { exitCode, stdout, stderr };
+}
+
+/**
  * The real process behind the command line: the branded console, the environment the bin
  * started with, Bun's spawn and resolver, the signals, `fs.watch`, the keys watch, the asset
  * scanner with the string tools, native, the visual test runner, loaded only by
@@ -227,7 +259,9 @@ function processDeps(): CliDeps {
     exists: existsSync,
     listFiles,
     interfaces: () => networkInterfaces(),
-    readPackageVersion: packageVersionOf
+    readPackageVersion: packageVersionOf,
+    platform: process.platform,
+    capture: captureCommand
   };
 }
 

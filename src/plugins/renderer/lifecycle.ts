@@ -14,6 +14,7 @@ import { stopHost } from "./host/init";
 import { stopKept } from "./kept/state";
 import { leaveAfterLoss, reportLosses } from "./loss";
 import { stopMonitor } from "./monitor/api";
+import { abandonRecording, startRecording, stopRecording } from "./pipelines/recording";
 import {
   abandonPipelines,
   checkPipelines,
@@ -256,6 +257,11 @@ export async function startRenderer(ctx: KernelSlice): Promise<void> {
   // F258: first, so the Worker compiles while Pixi loads.
   startPipelines(rendererCtx, pipelines);
 
+  // F258: a `?record-pipelines` page of an agent build records the programs instead. Folded away in a release build.
+  if (typeof __MOKU_GAME_AGENT__ !== "undefined" && __MOKU_GAME_AGENT__) {
+    startRecording(rendererCtx);
+  }
+
   let started = false;
 
   try {
@@ -267,8 +273,14 @@ export async function startRenderer(ctx: KernelSlice): Promise<void> {
     await modules.host.init();
     started = true;
   } finally {
+    const up = started && modules.host.ready();
+
+    // A recording whose renderer did not come up records nothing and holds nothing.
+    if (typeof __MOKU_GAME_AGENT__ !== "undefined" && __MOKU_GAME_AGENT__ && !up) {
+      abandonRecording(rendererCtx.state.pipelines);
+    }
     if (!started) abandonPipelines(rendererCtx, pipelines, "start-failed");
-    else if (!modules.host.ready()) abandonPipelines(rendererCtx, pipelines, "inert");
+    else if (!up) abandonPipelines(rendererCtx, pipelines, "inert");
   }
 }
 
@@ -284,7 +296,11 @@ export async function startRenderer(ctx: KernelSlice): Promise<void> {
 export function stopRenderer(scope: TeardownScope): void {
   // First: the trail is closed from its own state, before any module lets go.
   stopTrail(scope.state.trail);
-  // F258: the Worker of the programs, its timers and a fetch still running.
+  // F258: the recorder's wraps, then the Worker of the programs, its timers and a fetch still running.
+  if (typeof __MOKU_GAME_AGENT__ !== "undefined" && __MOKU_GAME_AGENT__) {
+    stopRecording(scope.state.pipelines);
+  }
+
   stopPipelines(scope.state.pipelines);
   stopMonitor(scope.state.monitor);
   // After the monitor, so a captured or verified frame never outlives the app.

@@ -28,6 +28,7 @@ export function createPipelinesState(): PipelinesState {
     endMs: Number.NaN,
     spent: 0,
     since: Number.NaN,
-    unwatch: undefined
+    unwatch: undefined,
+    recorder: undefined
   };
 }

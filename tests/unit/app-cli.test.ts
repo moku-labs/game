@@ -196,6 +196,8 @@ function fakeDeps(
     interfaces: () => LAN_TABLE,
     readPackageVersion: () => undefined,
     scanManifest: () => Promise.reject(new Error("the scanner is not loaded here")),
+    platform: "darwin",
+    capture: () => Promise.reject(new Error("nothing is captured here")),
     ...change
   };
 
@@ -1098,7 +1100,7 @@ describe("the command line", () => {
     expect(code).toBe(1);
     expect(seen.out[0]).toBe("moku-game <command> [options]");
     expect(seen.errors).toEqual([
-      "[game] moku-game: name a command: dev, build, native, keys, pack, astc, sizes, visual, help."
+      "[game] moku-game: name a command: dev, build, native, keys, pack, astc, sizes, visual, pipelines, help."
     ]);
   });
 
@@ -1108,7 +1110,7 @@ describe("the command line", () => {
 
     expect(code).toBe(1);
     expect(seen.errors).toEqual([
-      '[game] moku-game: no command "serve". Name one of dev, build, native, keys, pack, astc, sizes, visual, help.'
+      '[game] moku-game: no command "serve". Name one of dev, build, native, keys, pack, astc, sizes, visual, pipelines, help.'
     ]);
   });
 
@@ -1132,6 +1134,7 @@ describe("the command line", () => {
       "  visual [--update] [--only <name>]     run tests/visual/index.ts: headless, pixels on a Mac",
       "    [--no-pixels | --pixels] [--webgl] [--packed] [--no-verify-frames] [--no-log-errors] [--dir tests/visual/baselines]",
       "    [--tests tests/visual/index.ts] [--url <url>]",
+      "  pipelines [--out generated/pipelines.json]  record the GPU programs in WebKit (macOS) for the start's Worker",
       "  help                                  print this text",
       "",
       "Every command: --root <dir> (default .), --preload <path>, --serve-plugin <path>."

@@ -154,6 +154,8 @@ async function build(
     interfaces: unused,
     readPackageVersion: unused,
     scanManifest: unused,
+    platform: "darwin",
+    capture: unused,
     ...change(seen)
   };
   const exit = await runCommand(["build", "--root", root, ...argv], deps);

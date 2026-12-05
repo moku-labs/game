@@ -11,6 +11,7 @@ import { createKeptApi } from "./kept/api";
 import { resolveDeps } from "./lifecycle";
 import { createMonitorApi } from "./monitor/api";
 import { installCounting, installPassCounting } from "./monitor/draw-calls";
+import { registerTake, takeRecording } from "./pipelines/recording";
 import { createShotsApi } from "./shots/api";
 import { createSyncApi } from "./sync/api";
 import { applyFilters, clearFilters, renderPassesOf } from "./sync/filters";
@@ -143,7 +144,8 @@ function exposeSync(sync: SyncModule): SyncApi {
 
 /**
  * Creates the renderer API: `app.renderer.host`, `.viewport`, `.sync`, `.shots` and `.monitor`, and
- * `stats()` and `capture()` of `monitor` on the plugin itself.
+ * `stats()` and `capture()` of `monitor` on the plugin itself. In an agent build the API object also leads the door
+ * command `game.pipelinesTake` to the recording of the programs (F258), with no member of its own.
  *
  * @param ctx - Kernel context of the renderer plugin.
  * @returns The plugin API.
@@ -157,7 +159,7 @@ export function createRendererApi(ctx: KernelSlice): Api {
     size: viewport.size
   };
 
-  return {
+  const api: Api = {
     host: exposeHost(host),
     viewport: publicViewport,
     sync: exposeSync(sync),
@@ -177,4 +179,11 @@ export function createRendererApi(ctx: KernelSlice): Api {
     stats: monitor.stats,
     capture: monitor.capture
   };
+
+  // F258: the door command `game.pipelinesTake` reaches the recording through `app.renderer`. Folded away in a release.
+  if (typeof __MOKU_GAME_AGENT__ !== "undefined" && __MOKU_GAME_AGENT__) {
+    registerTake(api, () => takeRecording(rendererCtx, { host, wake: demand.request }));
+  }
+
+  return api;
 }

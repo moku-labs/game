@@ -3,8 +3,8 @@
  * @file renderer/monitor — pipeline compiles of an agent build (R5). Pixi creates its WebGPU pipelines in a private
  * method, so no subclass sees a creation; the count is taken one level lower, on GPU objects that belong to this
  * application, never on a prototype and never on a Pixi object (OQ4): own properties on the engine's own device, and
- * `linkProgram` on this application's WebGL context. The remover deletes the own property, so the prototype's method
- * shows through again. A restore attaches to the new device or context. Each record also notes where it happened:
+ * `linkProgram` on this application's WebGL context. The remover puts back the own property it found (the wrap of the
+ * recorder of the programs, F258), or deletes it, so the prototype's method shows through again. A restore attaches to the new device or context. Each record also notes where it happened:
  * the pass of the frame, and the filter kind and its owner while a filter applies; a compile of a plain batch has
  * none. The flush turns the records into `shader` events. On WebGPU a pipeline costs its frame on the GPU queue, not in
  * its call (F258: ~370 ms of queue wait for a 0–1 ms call on an iPhone): a pipeline made in a frame waits for the
@@ -13,6 +13,7 @@
  * warm-up is over, is one it missed: `renderer:late-pipeline`, once per label and filter, with whether its modules are in
  * the file the Worker of the runner compiled (F258).
  */
+import { restoreOwn } from "../pipelines/own";
 import { warmUpRuns } from "../pipelines/warming";
 import { pageNow } from "./clock";
 import { SHADER_WHATS, type ShaderEventDetail } from "./log-types";
@@ -318,12 +319,14 @@ function noteLate(
   const warm = sinks.warm;
   const run = sinks.pipelines;
 
-  // Judge only a play frame of a renderer that warms, once its warm-up has finished and expects nothing more.
+  // Judge only a play frame of a renderer that warms, once its warm-up has finished and expects nothing more. A page
+  // that records the programs compiles them on purpose: nothing is late there.
   const cannotJudge =
     !sinks.inFrame ||
     sinks.probed ||
     warm === undefined ||
     run === undefined ||
+    run.state === "recording" ||
     sinks.canWarm?.() !== true;
 
   if (cannotJudge || warmUpRuns(warm, run)) return;
@@ -354,6 +357,9 @@ function wrapDevice(pc: PerfCtx, device: GPUDevice): () => void {
   const ring = sinks.compiles;
   const createRenderPipeline = device.createRenderPipeline;
   const createShaderModule = device.createShaderModule;
+  // F258: the recorder of the programs may have wrapped them first; the remover puts its wraps back.
+  const ownPipeline = Reflect.getOwnPropertyDescriptor(device, "createRenderPipeline");
+  const ownModule = Reflect.getOwnPropertyDescriptor(device, "createShaderModule");
   const queued =
     typeof (device.queue as Partial<GPUQueue> | undefined)?.onSubmittedWorkDone === "function";
 
@@ -414,8 +420,8 @@ function wrapDevice(pc: PerfCtx, device: GPUDevice): () => void {
   });
 
   return (): void => {
-    Reflect.deleteProperty(device, "createRenderPipeline");
-    Reflect.deleteProperty(device, "createShaderModule");
+    restoreOwn(device, "createRenderPipeline", ownPipeline);
+    restoreOwn(device, "createShaderModule", ownModule);
     // A detach, a restore or a stop: the old queue's answer is not waited for.
     for (let index = 0; index < ring.records.length; index += 1) {
       const record = ring.records[index];
