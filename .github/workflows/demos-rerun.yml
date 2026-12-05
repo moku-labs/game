@@ -1,13 +1,13 @@
 name: Demos rerun
 
-# Reruns a `/demos full` run whose jobs got no runner. GitHub cancels a job that no hosted runner
+# Reruns a `/demos full` run, or a night (night.yml), whose jobs got no runner. GitHub cancels a job that no hosted runner
 # takes in 15 minutes; such a job has no step and the annotation matched below. A real failure, next
 # to it or alone, is never retried. At most two retries, counted by `run_attempt`.
 #
 # `workflow_run` is privileged and runs from main: no checkout, no PR code, API calls only.
 on:
   workflow_run:
-    workflows: ["Demos on comment"]
+    workflows: ["Demos on comment", "Night"]
     types: [completed]
 
 permissions: {}
@@ -31,12 +31,12 @@ jobs:
           ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         run: |
           set -euo pipefail
-          # The failed jobs, without the aggregators, which only repeat the others' result. A job
-          # that ran is written with `ran`: its own failure, or a person's cancel.
+          # The failed jobs, without the aggregators and the night's report, which only repeat the
+          # others' result. A job that ran is written with `ran`: its own failure, or a person's cancel.
           gh api --paginate "repos/$REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" --jq '
             .jobs[]
             | select(.conclusion != "success" and .conclusion != "skipped")
-            | select(.name != "demos / fast" and .name != "demos / full")
+            | select(.name != "demos / fast" and .name != "demos / full" and .name != "report")
             | [.id, (if .conclusion == "cancelled" and (.steps | length) == 0 and (.runner_name // "") == "" then "idle" else "ran" end), .name]
             | @tsv' > failed.tsv
           if [ ! -s failed.tsv ]; then
