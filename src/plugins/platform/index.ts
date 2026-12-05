@@ -1,7 +1,8 @@
 /**
  * Platform plugin — Standard tier.
  *
- * The phone as a provider: pause and resume, the Back chain, haptic ticks and keep-awake.
+ * The phone as a provider: pause and resume, the Back chain, haptic ticks and keep-awake. And the
+ * phone's language list, from the config, the native shell or the page.
  * Emits no events.
  *
  * @see README.md
@@ -17,11 +18,17 @@ import { startPlatform, stopPlatform } from "./lifecycle";
 import { createPlatformState } from "./state";
 import type { Config } from "./types";
 
-const config: Config = { provider: undefined, keepAwake: false, haptics: undefined };
+const config: Config = {
+  provider: undefined,
+  keepAwake: false,
+  haptics: undefined,
+  languages: undefined
+};
 
 /**
  * Platform plugin: `app.platform`, the handler of the effect kind `haptic`, and the provider's
- * pause, resume and Back press. Inert without a provider.
+ * pause, resume and Back press, all three inert without a provider. `app.platform.languages()`
+ * needs none; `app.start()` waits briefly for a native shell whose list is declared but not filled.
  *
  * @example
  * ```ts

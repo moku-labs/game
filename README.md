@@ -240,7 +240,7 @@ createApp({ plugins: [...screen, effectsPlugin, audioPlugin, platformPlugin] });
 | [`ui`](./src/plugins/ui/README.md) | screen | Screens in JSX, Yoga layout, popups, styles |
 | [`effects`](./src/plugins/effects/README.md) | opt-in | Particles and filters as components, WGSL and GLSL; the effect set `Flash`, `Grade`, `Vignette`, `RevealLine`, `RevealRound`, `Dissolve`, `Shine`, `Aura`, `Fold`, `Bloom`, `Pixelate`, `GradientMap`, `Wave`, `Mirror`, `Shadow` ready to list ([set](./src/plugins/effects/set/README.md)) |
 | [`audio`](./src/plugins/audio/README.md) | opt-in | Music and sound effects on three buses |
-| [`platform`](./src/plugins/platform/README.md) | opt-in | The phone: Back button, haptics, keep-awake; `open(url)` for `https:` and `mailto:`, `copy(text)` |
+| [`platform`](./src/plugins/platform/README.md) | opt-in | The phone: Back button, haptics, keep-awake; `open(url)` for `https:` and `mailto:`, `copy(text)`; `languages()`, the phone's language list |
 
 `log` and `env` come from [`@moku-labs/common`](https://github.com/moku-labs/common). The dependency graph and every root export are in [docs/plugins.md](./docs/plugins.md).
 

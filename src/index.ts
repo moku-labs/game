@@ -90,9 +90,10 @@
  * | effects | maxPasses | 24, render passes per frame above which one dev warning fires once they stay over it 60 frames in a row |
  * | effects | phone | "auto", a coarse pointer and a short side of at most 820 CSS px |
  * | effects | blur | { quality: 2, phoneResolution: 0.5 }, what a Blur with quality 0 and resolution 0 resolves to; shallow merge: a game that sets `blur` gives both fields |
- * | platform | provider | undefined, inert: no subscription, no haptic handler, `back()` answers "none", `open()` and `copy()` go through the page; the engine page passes the system shell's provider |
+ * | platform | provider | undefined, inert: no subscription, no haptic handler, `back()` answers "none", `open()` and `copy()` go through the page, `languages()` works the same; the engine page passes the system shell's provider |
  * | platform | keepAwake | false |
  * | platform | haptics | undefined, every tick plays; a reader of the committed player, false plays no tick |
+ * | platform | languages | undefined; BCP 47 tags `app.platform.languages()` answers instead of the native shell's and the page's |
  *
  * Subpaths next to the root:
  *

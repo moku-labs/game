@@ -2,9 +2,10 @@
 /**
  * @file time — the engine's reader of the native shell (`__MOKU_NATIVE__`): the frame-rate requests, the one thermal
  * listener, and the shell's readiness. The renderer's performance header reads the shell through `nativeShell()` too;
- * time and purchases (`src/purchases/shell.ts`, its `purchases` member) are the only readers of the global, and the
- * engine declares no global of the native package. Only the talk to the shell lives here: what the adaptive rate makes
- * of an answer or a reading is `rate.ts`'s.
+ * time, purchases (`src/purchases/shell.ts`, its `purchases` member) and platform (`src/plugins/platform/languages.ts`,
+ * its `languages` and `ready` members) are the only readers of the global, and the engine declares no global of the
+ * native package. Only the talk to the shell lives here: what the adaptive rate makes of an answer or a reading is
+ * `rate.ts`'s.
  */
 import type { State, ThermalReading, TimeCtx } from "./types";
 
@@ -145,7 +146,10 @@ export function nativeShell(): NativeShell | undefined {
  * @param timeoutMs - How long to wait at most.
  * @returns Resolves, never rejects.
  */
-export function whenShellReady(shell: NativeShell, timeoutMs: number): Promise<void> {
+export function whenShellReady(
+  shell: Pick<NativeShell, "ready">,
+  timeoutMs: number
+): Promise<void> {
   const { ready } = shell;
 
   if (ready === undefined) return Promise.resolve();

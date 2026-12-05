@@ -43,7 +43,8 @@ export type MockPlatform = {
   /** The committed player the fake model store answers; a test sets it as a commit would. */
   model: { player: Json };
   hooks: ReturnType<typeof createHandlers>;
-  start(): void;
+  /** Starts the plugin; answers the wait for the shell's languages when there is one. */
+  start(): Promise<void> | undefined;
   stop(): void;
   /** Calls the registered `haptic` handler the way `flow` does. */
   fx(descriptor: Descriptor | Hint): unknown;
@@ -80,6 +81,7 @@ export function createMockPlatform(
     provider: options.provider === false ? undefined : fake.provider,
     keepAwake: false,
     haptics: undefined,
+    languages: undefined,
     ...options.config
   };
   const state = createPlatformState();
@@ -168,7 +170,7 @@ export function createMockPlatform(
     flow,
     model,
     hooks: createHandlers(ctx),
-    start: (): void => startPlatform(ctx),
+    start: (): Promise<void> | undefined => startPlatform(ctx),
     stop: (): void => stopPlatform(state),
     fx: (descriptor: Descriptor | Hint): unknown => {
       const entry = flow.registered.find(registration => registration.kind === "haptic");

@@ -243,7 +243,7 @@ describe("pluginConfigs", () => {
     type Configs = GamePluginConfigs<readonly [typeof scorePlugin]>;
 
     expectTypeOf<Configs>().not.toHaveProperty("clock");
-    expectTypeOf<keyof NonNullable<Configs["platform"]>>().toEqualTypeOf<"haptics">();
+    expectTypeOf<keyof NonNullable<Configs["platform"]>>().toEqualTypeOf<"haptics" | "languages">();
     expectTypeOf<keyof NonNullable<Configs["model"]>>().toEqualTypeOf<
       "schemaVersion" | "migrations"
     >();
@@ -253,15 +253,20 @@ describe("pluginConfigs", () => {
     expectTypeOf<NonNullable<Configs["audio"]>>().not.toHaveProperty("context");
   });
 
-  it("pluginConfigs accepts platform.haptics and refuses the seam-owned provider and keepAwake", () => {
+  it("pluginConfigs accepts platform.haptics and platform.languages and refuses the seam-owned provider and keepAwake", () => {
     const base = { flow: mainFlow, player, session } as const;
 
     const accepted = defineGameApp({
       ...base,
       pluginConfigs: { platform: { haptics: () => true } }
     });
+    const listed = defineGameApp({
+      ...base,
+      pluginConfigs: { platform: { languages: ["ru-UA", "en-US"] } }
+    });
 
     expectTypeOf(accepted.screen).toBeFunction();
+    expectTypeOf(listed.screen).toBeFunction();
     defineGameApp({
       ...base,
       // @ts-expect-error -- the shell writes the platform provider from the seams

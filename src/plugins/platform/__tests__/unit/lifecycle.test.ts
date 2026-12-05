@@ -1,5 +1,34 @@
-import { describe, expect, it } from "vitest";
+/* eslint-disable unicorn/no-null -- the shell's fields are JSON-shaped: a list it has not filled yet is `null`. */
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMockPlatform } from "./mock-platform";
+
+/** A `ready` of the shell that never answers. */
+function silent(): Promise<void> {
+  return new Promise<void>(() => undefined);
+}
+
+/**
+ * Follows a start that has to wait.
+ *
+ * @param waiting - What `start` returned.
+ * @returns Whether it has settled, read at any moment.
+ */
+function follow(waiting: Promise<void> | undefined): { settled: boolean } {
+  if (waiting === undefined) throw new Error("start returned nothing to wait for");
+
+  const seen = { settled: false };
+
+  waiting.then(() => {
+    seen.settled = true;
+  });
+
+  return seen;
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 describe("startPlatform", () => {
   it("is inert without a provider: no subscription, no haptic handler", () => {
@@ -91,6 +120,115 @@ describe("startPlatform", () => {
     );
     expect(mock.fake.provider.onResume).toHaveBeenCalledTimes(1);
     expect(mock.fake.provider.onBack).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("startPlatform and the shell's languages", () => {
+  it("returns nothing to wait for without a shell", () => {
+    expect(createMockPlatform().start()).toBeUndefined();
+  });
+
+  it("returns nothing to wait for when the config lists languages", () => {
+    vi.stubGlobal("__MOKU_NATIVE__", { version: 1, languages: null, ready: silent() });
+
+    const mock = createMockPlatform({ config: { languages: ["en-US"] } });
+
+    expect(mock.start()).toBeUndefined();
+  });
+
+  // Bug: every cold start of a shell that never sends a list waits for its `ready`.
+  it("returns nothing to wait for with a shell that has ready and no languages field", () => {
+    vi.stubGlobal("__MOKU_NATIVE__", { version: 1, ready: silent() });
+
+    expect(createMockPlatform().start()).toBeUndefined();
+  });
+
+  it.each([
+    { shell: "that already lists languages", version: 1, languages: ["ru-UA"], ready: silent() },
+    { shell: "that filled an empty list", version: 1, languages: [], ready: silent() },
+    { shell: "of another version", version: 2, languages: null, ready: silent() },
+    { shell: "without a ready promise", version: 1, languages: null, ready: undefined }
+  ])("returns nothing to wait for with a shell $shell", ({ version, languages, ready }) => {
+    vi.stubGlobal("__MOKU_NATIVE__", { version, languages, ready });
+
+    expect(createMockPlatform().start()).toBeUndefined();
+  });
+
+  // Bug: the wait goes through `nativeShell()`, which refuses a shell without `display`, or it sits
+  // behind the provider's early return.
+  it("waits for the ready of a shell with no display, also without a provider", async () => {
+    vi.useFakeTimers();
+
+    const answer = Promise.withResolvers<void>();
+
+    vi.stubGlobal("__MOKU_NATIVE__", { version: 1, languages: null, ready: answer.promise });
+
+    const seen = follow(createMockPlatform({ provider: false }).start());
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seen.settled).toBe(false);
+
+    answer.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seen.settled).toBe(true);
+  });
+
+  it("gives up on a ready that never answers after 500 ms", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("__MOKU_NATIVE__", { version: 1, languages: null, ready: silent() });
+
+    const seen = follow(createMockPlatform().start());
+
+    await vi.advanceTimersByTimeAsync(499);
+    expect(seen.settled).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(seen.settled).toBe(true);
+  });
+
+  // Bug: the config check turns into `config.languages !== undefined`.
+  it("waits when the config list is empty", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("__MOKU_NATIVE__", { version: 1, languages: null, ready: silent() });
+
+    const seen = follow(createMockPlatform({ config: { languages: [] } }).start());
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seen.settled).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(500);
+  });
+
+  // Bug: `whenShellReady` drops the rejection handler.
+  it("ends the wait at once when ready rejects", async () => {
+    vi.useFakeTimers();
+
+    const answer = Promise.withResolvers<void>();
+
+    vi.stubGlobal("__MOKU_NATIVE__", { version: 1, languages: null, ready: answer.promise });
+
+    const seen = follow(createMockPlatform().start());
+
+    answer.reject(new Error("no bridge"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seen.settled).toBe(true);
+  });
+
+  it("subscribes to the provider before the wait ends", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("__MOKU_NATIVE__", { version: 1, languages: null, ready: silent() });
+
+    const mock = createMockPlatform({ config: { keepAwake: true } });
+    const seen = follow(mock.start());
+
+    expect(seen.settled).toBe(false);
+    expect(mock.fake.provider.onPause).toHaveBeenCalledTimes(1);
+    expect(mock.fake.provider.onResume).toHaveBeenCalledTimes(1);
+    expect(mock.fake.provider.onBack).toHaveBeenCalledTimes(1);
+    expect(mock.flow.registered.map(entry => entry.kind)).toEqual(["haptic"]);
+    expect(mock.state.awake).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(500);
   });
 });
 
