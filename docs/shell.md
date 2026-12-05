@@ -301,10 +301,12 @@ A store save that cannot be read rejects the load: `[game] The save could not be
 
 | Package | When | Install |
 |---|---|---|
-| `@moku-labs/system` | `config.ts` names a `system` plugin, or `save` is `"store"` | `bun add @moku-labs/system@^0.3.1` |
+| `@moku-labs/system` | `config.ts` names a `system` plugin, or `save` is `"store"` | `bun add @moku-labs/system@^0.3.9` |
+
+`clipboard` needs `@tauri-apps/plugin-clipboard-manager` and `opener` needs `@tauri-apps/plugin-opener` in the game's `package.json` (`bun add @tauri-apps/plugin-clipboard-manager @tauri-apps/plugin-opener` for the ones named). Their loaders reach those packages through a dynamic import, and `Bun.build` fails on an unresolved import even for a web build.
 | `@moku-labs/native` | `moku-game native …` | `bun add -d @moku-labs/native@^0.3.18` |
 
-The page imports the shell only when the game needs it. The generated `main.ts` then imports `systemShellOf` from `@moku-labs/game/app/system` and passes `systemShellOf({ ... })` to `startPage`. It writes one `import()` for the package and one per named plugin, in the order `lifecycle`, `back`, `haptics`, `keepAwake`, `store`; the store when `system` names it or `save` is `"store"`. The engine holds no `import()` of the package, so the page bundles only the named plugins. A game with `system: ["haptics"]` and a memory save builds without `@tauri-apps/plugin-store`.
+The page imports the shell only when the game needs it. The generated `main.ts` then imports `systemShellOf` from `@moku-labs/game/app/system` and passes `systemShellOf({ ... })` to `startPage`. It writes one `import()` for the package and one per named plugin, in the order `lifecycle`, `back`, `haptics`, `keepAwake`, `clipboard`, `opener`, `store`; the store when `system` names it or `save` is `"store"`. The engine holds no `import()` of the package, so the page bundles only the named plugins. A game with `system: ["haptics"]` and a memory save builds without `@tauri-apps/plugin-store`. The page fallback of `open` and `copy` (`window.open`, `navigator.clipboard`) is for the web page and the editor only; in the native shell name `opener` and `clipboard` in `config.system`.
 
 ```ts
 // .moku/build/main.ts of a game whose config.ts names haptics, with a memory save

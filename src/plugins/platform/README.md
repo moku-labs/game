@@ -33,7 +33,7 @@ Six members, and two optional ones. The engine owns the type; a game fills it, u
 | `open?(url)` | Optional. `open()` hands it an `https:` or `mailto:` URL it already checked. Absent: the page opens it |
 | `copy?(text)` | Optional. `copy()` awaits it; only `true` counts as copied. Absent: the page's clipboard copies |
 
-`fromSystem` fills `open` only when `config.ts` names `opener`, and `copy` only when it names `clipboard`; otherwise it leaves them out, so the page path below runs.
+`fromSystem` fills `open` only when `config.ts` names `opener`, and `copy` only when it names `clipboard`; otherwise it leaves them out, so the page path below runs. The page fallback (`window.open`, `navigator.clipboard`) is for the web page and the editor only; in the native shell name `opener` and `clipboard` in `config.system`, or the first call warns `platform: name opener in config.system` (or `clipboard`) once.
 
 A provider method that throws is caught and logged with `ctx.log.error("platform: the provider failed", { method })`; it never throws into the frame. A failed `keepAwake` leaves the plugin's flag where it was.
 

@@ -50,6 +50,25 @@ function parseUrl(url: string): URL | undefined {
 }
 
 /**
+ * Warns once per app that the native shell fell back to the page because the game did not name
+ * the system plugin. The page fallback is for the web page and the editor only. The log carries
+ * the plugin name, never the URL or the text.
+ *
+ * @param ctx - Kernel context of the platform plugin.
+ * @param plugin - The system plugin the game should name in `config.system`.
+ */
+function warnNativeFallback(ctx: KernelSlice, plugin: "opener" | "clipboard"): void {
+  if (!("__TAURI_INTERNALS__" in globalThis)) return;
+
+  const key = `system:${plugin}`;
+
+  if (ctx.state.warned.has(key)) return;
+
+  ctx.state.warned.add(key);
+  ctx.log.warn(`platform: name ${plugin} in config.system`);
+}
+
+/**
  * Opens a checked URL in the page: a web page in a new tab, a letter in the same window, which
  * hands it to the mail app and leaves the page in place. Headless, it only logs.
  *
@@ -94,6 +113,7 @@ export function openUrl(ctx: KernelSlice, url: string): void {
   const provider = ctx.config.provider;
 
   if (provider?.open === undefined) {
+    warnNativeFallback(ctx, "opener");
     openInPage(ctx.log, href, scheme);
 
     return;
@@ -182,6 +202,8 @@ export function copyText(ctx: KernelSlice, text: string): Promise<boolean> {
   const provider = ctx.config.provider;
 
   if (provider?.copy !== undefined) return copyThroughProvider(ctx.log, provider, text);
+
+  warnNativeFallback(ctx, "clipboard");
 
   const clipboard = pageClipboard();
 

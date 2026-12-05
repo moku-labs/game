@@ -211,6 +211,56 @@ describe("open — through the page", () => {
   });
 });
 
+describe("the native shell without opener or clipboard", () => {
+  it("warns once to name opener, and still opens through the page", () => {
+    const mock = createMockPlatform({ config: { provider: bareProvider() } });
+    const open = stubOpen();
+
+    vi.stubGlobal("__TAURI_INTERNALS__", {});
+    mock.api.open(PRIVACY);
+    mock.api.open(PRIVACY);
+
+    expect(mock.log.warn).toHaveBeenCalledExactlyOnceWith("platform: name opener in config.system");
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  it("warns once to name clipboard, and still copies through the page", async () => {
+    const mock = createMockPlatform({ config: { provider: bareProvider() } });
+    const write = stubClipboard(async () => undefined);
+
+    vi.stubGlobal("__TAURI_INTERNALS__", {});
+    await mock.api.copy(PLAYER_ID);
+    await mock.api.copy(PLAYER_ID);
+
+    expect(mock.log.warn).toHaveBeenCalledExactlyOnceWith(
+      "platform: name clipboard in config.system"
+    );
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(logged(mock)).not.toContain(PLAYER_ID);
+  });
+
+  it("does not warn in a web page", async () => {
+    const mock = createMockPlatform({ config: { provider: bareProvider() } });
+
+    stubOpen();
+    stubClipboard(async () => undefined);
+    mock.api.open(PRIVACY);
+    await mock.api.copy(PLAYER_ID);
+
+    expect(mock.log.warn).not.toHaveBeenCalled();
+  });
+
+  it("does not warn when the provider has open and copy", async () => {
+    const mock = createMockPlatform();
+
+    vi.stubGlobal("__TAURI_INTERNALS__", {});
+    mock.api.open(PRIVACY);
+    await mock.api.copy(PLAYER_ID);
+
+    expect(mock.log.warn).not.toHaveBeenCalled();
+  });
+});
+
 describe("copy — through the provider", () => {
   it("answers true when the provider put the text on the clipboard", async () => {
     const mock = createMockPlatform();

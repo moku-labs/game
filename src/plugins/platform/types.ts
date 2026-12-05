@@ -125,7 +125,10 @@ export type State = {
   awake: boolean;
   /** Removers of the provider subscriptions and of the haptic handler, called on stop. */
   offs: Array<() => void>;
-  /** Haptic kinds already warned about in a dev build, so each warns once. */
+  /**
+   * What already warned, so each warns once: unknown haptic kinds in a dev build, and
+   * `"system:opener"` / `"system:clipboard"` when the native shell falls back to the page.
+   */
   warned: Set<string>;
   /** Whether the `haptics` function already warned that it threw, so it warns once per app. */
   warnedHaptics: boolean;
