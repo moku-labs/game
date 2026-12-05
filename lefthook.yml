@@ -1,8 +1,7 @@
-# Pre-commit checks only what a commit touched, in seconds: format and lint of the staged files, the types
-# (incremental), and the unit tests of the plugins it touched. The full gate (build, validate, every unit and
-# integration test, perf) is CI's: `ci / lint`, `ci / types`, `ci / test`, `ci / build`, `perf`.
-# Before, the hook ran build, validate and the whole suite (~10 min); with several sessions committing at once it
-# failed on tests the commit never touched.
+# Pre-commit checks only the staged files, in seconds: format and lint. Pre-push checks the types of the whole
+# project. Tests, build and validate are CI's: `ci / lint`, `ci / types`, `ci / test`, `ci / build`, `perf`.
+# Before (until 2026-12-05) the commit also ran tsc and the unit tests of the touched plugins: 18 s for a small
+# plugin, over 2 min for renderer. Dev-loop plan v2: commit = format + lint, push = typecheck, the rest in CI.
 pre-commit:
   jobs:
     - name: biome-format
@@ -12,15 +11,8 @@ pre-commit:
     - name: eslint-check
       glob: "*.{ts,tsx,js,mjs,cjs}"
       run: bunx eslint --no-fix {staged_files}
-    - name: types
-      glob: "*.{ts,tsx}"
-      # Incremental: a commit after the first one re-checks only what changed (~5 s).
-      run: bunx tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/moku-precommit.tsbuildinfo
-    - name: unit-tests-touched
-      glob: "{src/plugins/**,tests/unit/**}"
-      # A staged file of src/plugins/<name>/ runs that plugin's unit tests; a staged root unit test runs itself.
-      run: |
-        targets=$(printf '%s\n' {staged_files} | sed -nE \
-          -e 's#^src/plugins/([^/]+)/.*#src/plugins/\1/__tests__/unit/#p' \
-          -e 's#^(tests/unit/.*\.test\.tsx?)$#\1#p' | sort -u)
-        if [ -n "$targets" ]; then bun --bun vitest run --project unit --passWithNoTests $targets; fi
+
+pre-push:
+  jobs:
+    - name: typecheck
+      run: bun run typecheck
