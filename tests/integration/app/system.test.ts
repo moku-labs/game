@@ -21,6 +21,8 @@ const modules: SystemModules = {
   back: () => import("@moku-labs/system/back"),
   haptics: () => import("@moku-labs/system/haptics"),
   keepAwake: () => import("@moku-labs/system/keep-awake"),
+  clipboard: () => import("@moku-labs/system/clipboard"),
+  opener: () => import("@moku-labs/system/opener"),
   store: () => import("@moku-labs/system/store")
 };
 
@@ -75,7 +77,12 @@ function fakeSystem(): FakeSystem {
       notify: vi.fn(async () => done),
       selection: vi.fn(async () => done)
     },
-    keepAwake: { set: vi.fn(async () => done) }
+    keepAwake: { set: vi.fn(async () => done) },
+    clipboard: {
+      readText: vi.fn(async () => ({ ok: true, value: "", provider: "web" }) as const),
+      writeText: vi.fn(async () => done)
+    },
+    opener: { open: vi.fn(async () => done) }
   };
 
   return {
@@ -161,6 +168,21 @@ describe("fromSystem — the mini game on Home over the bridge", () => {
 
     expect(vi.mocked(fake.system.keepAwake.set).mock.calls).toEqual([[true], [false]]);
   });
+
+  it("app.platform.copy and open of the game reach clipboard.writeText and opener.open", async () => {
+    const fake = fakeSystem();
+    const app = await homeOver(fake);
+
+    await expect(app.platform.copy("7f3kQ2")).resolves.toBe(true);
+    app.platform.open("https://kitto.studio/en/privacy/");
+
+    expect(fake.system.clipboard.writeText).toHaveBeenCalledExactlyOnceWith("7f3kQ2");
+    expect(fake.system.opener.open).toHaveBeenCalledExactlyOnceWith(
+      "https://kitto.studio/en/privacy/"
+    );
+
+    await app.stop();
+  });
 });
 
 describe("systemShellOf — over the real @moku-labs/system, outside Tauri", () => {
@@ -185,6 +207,19 @@ describe("systemShellOf — over the real @moku-labs/system, outside Tauri", () 
       ok: false,
       reason: "unsupported"
     });
+
+    await shell.stop();
+  });
+
+  it("a page naming clipboard and opener outside Tauri copies through the system web provider", async () => {
+    const config = resolveConfig({ page: { title: "T" }, system: ["clipboard", "opener"] });
+    const shell = await systemShellOf(modules)(config, vi.fn());
+
+    await shell.start();
+
+    // Bun and Node have no navigator.clipboard: the web provider answers no, and copy says false.
+    await expect(shell.platform.copy?.("7f3kQ2")).resolves.toBe(false);
+    expect(shell.platform.open?.("https://kitto.studio/")).toBeUndefined();
 
     await shell.stop();
   });

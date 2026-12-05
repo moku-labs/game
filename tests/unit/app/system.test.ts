@@ -32,6 +32,8 @@ const systemModule = (() => {
       selection: vi.fn(async () => done)
     }),
     keepAwake: () => ({ set: vi.fn(async () => done) }),
+    clipboard: () => ({ writeText: vi.fn(async () => done) }),
+    opener: () => ({ open: vi.fn(async () => done) }),
     store: () => ({ get: vi.fn(async () => absent), set: vi.fn(async () => done) })
   };
   const createApp = vi.fn(
@@ -66,13 +68,15 @@ function fakeModules(): FakeModules {
     back: vi.fn(async () => ({ backPlugin: { name: "back" } })),
     haptics: vi.fn(async () => ({ hapticsPlugin: { name: "haptics" } })),
     keepAwake: vi.fn(async () => ({ keepAwakePlugin: { name: "keepAwake" } })),
+    clipboard: vi.fn(async () => ({ clipboardPlugin: { name: "clipboard" } })),
+    opener: vi.fn(async () => ({ openerPlugin: { name: "opener" } })),
     store: vi.fn(async () => ({ storePlugin: { name: "store" } }))
   };
 }
 
 /** The install message of a loader that rejects. */
 const INSTALL =
-  "[game] config.system needs @moku-labs/system.\n  Install it: bun add @moku-labs/system@^0.3.1.";
+  "[game] config.system needs @moku-labs/system.\n  Install it: bun add @moku-labs/system@^0.3.9.";
 
 /** What the last `createApp` call of the fake system was given. */
 type SystemOptions = { plugins: readonly { name: string }[]; pluginConfigs?: object };
@@ -150,7 +154,12 @@ function fakeSystem(): FakeSystem {
       notify: vi.fn(async () => done),
       selection: vi.fn(async () => done)
     },
-    keepAwake: { set: vi.fn(async () => done) }
+    keepAwake: { set: vi.fn(async () => done) },
+    clipboard: {
+      readText: vi.fn(async () => ({ ok: true, value: "", provider: "web" }) as const),
+      writeText: vi.fn(async () => done)
+    },
+    opener: { open: vi.fn(async () => done) }
   };
 
   return {
@@ -265,6 +274,46 @@ describe("fromSystem — the provider over the four capabilities", () => {
   });
 });
 
+describe("fromSystem — open and copy", () => {
+  it("copy answers the ok of clipboard.writeText (bug: a refused write reported as copied)", async () => {
+    const fake = fakeSystem();
+    const provider = fromSystem({ clipboard: fake.system.clipboard });
+
+    await expect(provider.copy?.("7f3kQ2")).resolves.toBe(true);
+    expect(fake.system.clipboard.writeText).toHaveBeenCalledExactlyOnceWith("7f3kQ2");
+
+    vi.mocked(fake.system.clipboard.writeText).mockResolvedValueOnce({
+      ok: false,
+      provider: "web",
+      reason: "denied"
+    });
+
+    await expect(provider.copy?.("7f3kQ2")).resolves.toBe(false);
+  });
+
+  it("open hands the url to opener.open and never waits (bug: open lost in the shell)", () => {
+    const fake = fakeSystem();
+    const never = new Promise<SystemResult<void>>(() => undefined);
+
+    vi.mocked(fake.system.opener.open).mockReturnValue(never);
+
+    expect(
+      fromSystem({ opener: fake.system.opener }).open?.("https://kitto.studio/")
+    ).toBeUndefined();
+    expect(fake.system.opener.open).toHaveBeenCalledExactlyOnceWith("https://kitto.studio/");
+  });
+
+  it("leaves out open and copy when the game names neither, so the plugin's web path runs (bug: a dead copy in the shell)", () => {
+    const fake = fakeSystem();
+    const provider = fromSystem({ haptics: fake.system.haptics });
+
+    expect("open" in provider).toBe(false);
+    expect("copy" in provider).toBe(false);
+    expect(Object.keys(fromSystem({ opener: fake.system.opener }))).not.toContain("copy");
+    expect(Object.keys(fromSystem({ clipboard: fake.system.clipboard }))).not.toContain("open");
+  });
+});
+
 describe("fromSystem — a capability the game did not list", () => {
   it("fromSystem is inert for a capability the slice lacks", () => {
     const provider = fromSystem({});
@@ -296,12 +345,20 @@ describe("fromSystem — a capability the game did not list", () => {
 describe("createSystemApp — the system app of the named plugins", () => {
   it("createSystemApp composes the named plugins in the fixed order", async () => {
     await createSystemApp(
-      ["store", "haptics", "lifecycle", "keepAwake", "back", "haptics"],
+      ["store", "opener", "haptics", "lifecycle", "clipboard", "keepAwake", "back", "haptics"],
       "g",
       fakeModules()
     );
 
-    expect(composed()).toEqual(["lifecycle", "back", "haptics", "keepAwake", "store"]);
+    expect(composed()).toEqual([
+      "lifecycle",
+      "back",
+      "haptics",
+      "keepAwake",
+      "clipboard",
+      "opener",
+      "store"
+    ]);
   });
 
   it("createSystemApp calls the loaders of the named plugins and no other", async () => {
@@ -477,6 +534,23 @@ describe("systemShellOf — the shell the page starts", () => {
 
     expect(app.start).toHaveBeenCalledOnce();
     expect(app.stop).toHaveBeenCalledOnce();
+  });
+
+  it("config.system clipboard and opener load their plugins and fill copy and open (bug: the shell copies nothing)", async () => {
+    const config = resolveConfig({ page: { title: "T" }, system: ["opener", "clipboard"] });
+    const modules = fakeModules();
+    const shell = await systemShellOf(modules)(config, vi.fn());
+    const app = vi.mocked(systemModule.createApp).mock.results.at(-1)?.value as {
+      clipboard: { writeText: (text: string) => Promise<SystemResult<void>> };
+      opener: { open: (url: string) => Promise<SystemResult<void>> };
+    };
+
+    expect(composed()).toEqual(["clipboard", "opener"]);
+    expect(modules.haptics).not.toHaveBeenCalled();
+    await expect(shell.platform.copy?.("id")).resolves.toBe(true);
+    shell.platform.open?.("mailto:help@kitto.studio");
+    expect(app.clipboard.writeText).toHaveBeenCalledExactlyOnceWith("id");
+    expect(app.opener.open).toHaveBeenCalledExactlyOnceWith("mailto:help@kitto.studio");
   });
 
   it("reads the save of a store save from the store under the key save", async () => {

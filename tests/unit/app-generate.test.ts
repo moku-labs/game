@@ -406,6 +406,22 @@ describe("devMain", () => {
     expect(text).not.toContain("haptics");
   });
 
+  it("devMain writes the clipboard and opener loaders before the store (bug: config.system names them, main.ts loads nothing)", () => {
+    const text = devMain(settingsWith({ system: ["opener", "clipboard"], save: "store" }), {
+      scenarios: [],
+      devModules: []
+    });
+
+    expect(text).toContain(
+      [
+        '    system: () => import("@moku-labs/system"),',
+        '    clipboard: () => import("@moku-labs/system/clipboard"),',
+        '    opener: () => import("@moku-labs/system/opener"),',
+        '    store: () => import("@moku-labs/system/store")'
+      ].join("\n")
+    );
+  });
+
   it("devMain writes the store loader once when config.system names it for a store save", () => {
     const text = devMain(settingsWith({ system: ["store"], save: "store" }), {
       scenarios: [],

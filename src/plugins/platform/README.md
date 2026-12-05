@@ -1,6 +1,6 @@
 # platform
 
-> Standard plugin — the phone is a provider. A game passes a `PlatformProvider`; the plugin turns its pause and resume into the `"background"` reason of `lifecycle`, its Back press into the Back chain, the `haptic` effect into a tick, and `keepAwake: true` into a screen that stays on while the game runs. Opt-in and last in the array: `[...screen, effectsPlugin, audioPlugin, platformPlugin]`.
+> Standard plugin — the phone is a provider. A game passes a `PlatformProvider`; the plugin turns its pause and resume into the `"background"` reason of `lifecycle`, its Back press into the Back chain, the `haptic` effect into a tick, and `keepAwake: true` into a screen that stays on while the game runs. `open(url)` and `copy(text)` reach outside the game, through the provider or the page. Opt-in and last in the array: `[...screen, effectsPlugin, audioPlugin, platformPlugin]`.
 
 ```ts
 // config.ts of a game: name the capabilities; the engine page builds the provider from them
@@ -20,7 +20,7 @@ defineAnimation("board.merge", { slots: {}, build: () => sequence(tween(...), ha
 
 ## The provider
 
-Six members. The engine owns the type; a game fills it, usually from `@moku-labs/system`. Every `on*` returns its remover, and the plugin calls each remover on stop.
+Six members, and two optional ones. The engine owns the type; a game fills it, usually from `@moku-labs/system`. Every `on*` returns its remover, and the plugin calls each remover on stop.
 
 | Member | What the plugin does with it |
 |---|---|
@@ -30,6 +30,10 @@ Six members. The engine owns the type; a game fills it, usually from `@moku-labs
 | `haptic(kind)` | Called with one of the seven `HAPTIC_KINDS` of `anim`: `light`, `medium`, `heavy`, `selection`, `success`, `warning`, `error` |
 | `keepAwake(on)` | `true` on start and on every resume, `false` on a push that pauses and on stop. Only with `keepAwake: true` in config |
 | `exit()` | The last step of the Back chain |
+| `open?(url)` | Optional. `open()` hands it an `https:` or `mailto:` URL it already checked. Absent: the page opens it |
+| `copy?(text)` | Optional. `copy()` awaits it; only `true` counts as copied. Absent: the page's clipboard copies |
+
+`fromSystem` fills `open` only when `config.ts` names `opener`, and `copy` only when it names `clipboard`; otherwise it leaves them out, so the page path below runs.
 
 A provider method that throws is caught and logged with `ctx.log.error("platform: the provider failed", { method })`; it never throws into the frame. A failed `keepAwake` leaves the plugin's flag where it was.
 
@@ -63,6 +67,28 @@ app.platform.back(); // "intent": Home rests and lists "back"
 ctx.require(flowPlugin).fx.handle("exit", () => ctx.require(platformPlugin).exit());
 ```
 
+## Open and copy
+
+`open(url)` opens a page in the system browser or a letter in the mail app. Only `https:` and `mailto:` open; any other scheme (`http:`, `tel:`, `javascript:`, `file:`, `data:`, …) or a string that is no URL opens nothing and warns `platform: open refuses the url` with `{ scheme }`, the scheme as `new URL` parses it (`" javascript:x"` reads `javascript:`), `"unknown"` for no URL. The URL itself is never logged: a letter's body can carry the player id.
+
+| Where | `open(url)` | `copy(text)` |
+|---|---|---|
+| Provider with the method (the native shell) | `provider.open(url)`; a throw is logged like every provider call | `await provider.copy(text)`, `true` only when it answers `true`; a throw or a rejection logs `platform: the provider failed` `{ method: "copy" }` and answers `false` |
+| The page | `https:` in a new tab, `window.open(url, "_blank", "noopener,noreferrer")`; `mailto:` in the same window, `window.open(url, "_self")`, which hands the letter to the mail app and leaves the page in place. A throw logs `platform: open failed` `{ scheme }` | `navigator.clipboard.writeText(text)`: `true` once written; a refusal (`NotAllowedError`: no tap activation, denied) warns `platform: copy was refused` `{ name }` and answers `false` |
+| Headless, no provider method | `platform: nothing opens urls here` (info) | `false` |
+
+Neither throws, `copy` never rejects, and the copied text is never logged.
+
+**Call them from the tap.** On the web a browser lets a page open a tab or write the clipboard only shortly after a tap. Call `open` and `copy` from the intent handler of the tap, or an fx handler it runs, in the same frame or the next. A spike on 2026-12-05 found WebKit still takes a copy one and two frames after the tap, and refuses it about a second after; a call after a long `await` may be refused.
+
+```ts
+// The Settings screen of a game: privacy, support mail and «Copy ID».
+app.platform.open("https://kitto.studio/en/privacy/"); // the system browser opens the page
+app.platform.open("mailto:help@kitto.studio?subject=Support"); // the mail app opens a letter
+await app.platform.copy("7f3kQ2xLm9PbR4tVw8Yz1A"); // true: the player id is on the clipboard
+app.platform.open("tel:+100"); // nothing opens; warns "platform: open refuses the url" { scheme: "tel:" }
+```
+
 ## Haptics
 
 `haptic(kind)` is `anim`'s: a descriptor a node awaits with `fx(...)` and a step a timeline reaches through `flow.fx.dispatch`. This plugin registers the handler of the kind `"haptic"` on start, with `runInFast: false`: a fast walk is silent. The handler resolves at once. The payload is plain JSON, so the kind is checked against `HAPTIC_KINDS` before it reaches the provider; an unknown or missing kind plays nothing and, in a dev build (`__MOKU_GAME_DEV__`), warns once per kind with `platform: unknown haptic kind`.
@@ -89,7 +115,7 @@ pluginConfigs: { platform: { haptics: haptics(player => player.settings.vibratio
 
 ## Inert without a provider
 
-No subscription, no haptic handler, no keep-awake: a `haptic` effect has no handler, so `flow` resolves it at once and the same node code runs on the web. `back()` answers `"none"`.
+No subscription, no haptic handler, no keep-awake: a `haptic` effect has no handler, so `flow` resolves it at once and the same node code runs on the web. `back()` answers `"none"`. `open` and `copy` still work through the page.
 
 ## Lifecycle
 

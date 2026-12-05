@@ -35,6 +35,12 @@ const STORE_OUT = "dist-native";
 /** Where the test apps land: native delivers one to `<outDir>/<target>`, as it does a store app. */
 const DEV_OUT = "dist-native-dev";
 
+/**
+ * The system names whose native row is named otherwise: native names the clipboard row after the
+ * Tauri plugin, `clipboard-manager`. Every other name is its own row.
+ */
+const rowNames: Readonly<Partial<Record<string, string>>> = { clipboard: "clipboard-manager" };
+
 /** A native verb of `moku-game native`. */
 export type NativeVerb = "build" | "dev" | "doctor" | "clean";
 
@@ -559,7 +565,8 @@ export function storeProblems(input: StoreInput): readonly string[] {
  * The system rows native packages: one per system plugin that needs a Tauri capability. The
  * webview's own events and wake lock serve `lifecycle` and `keepAwake`, so they need no row.
  * `purchases` is a row like `back`: it is how native compiles Play Billing into the Android app. A
- * `"store"` save needs the store row even when `system` leaves it out.
+ * `"store"` save needs the store row even when `system` leaves it out. A name goes to native as it
+ * is, except those of `rowNames`.
  *
  * @param settings - The resolved `config.ts` of the game.
  * @returns The rows, in the order of `config.system`.
@@ -573,7 +580,7 @@ function systemRowsOf(settings: ResolvedGameConfig): Config["system"] {
     names.push("store");
   }
 
-  return names.map(name => ({ name }));
+  return names.map(name => ({ name: rowNames[name] ?? name }));
 }
 
 /**

@@ -47,6 +47,16 @@ export type PlatformProvider = {
   keepAwake(on: boolean): void;
   /** Leaves the app. */
   exit(): void;
+  /**
+   * Opens a URL the plugin already checked (`https:` or `mailto:`) in the system browser or mail
+   * app. Optional: without it the plugin opens it with `window.open`.
+   */
+  open?(url: string): void;
+  /**
+   * Puts the text on the clipboard; `true` once it is there. Optional: without it the plugin
+   * writes through `navigator.clipboard`.
+   */
+  copy?(text: string): Promise<boolean>;
 };
 
 /**
@@ -122,8 +132,9 @@ export type State = {
 };
 
 /**
- * platform plugin API, `app.platform`. The rest of the plugin runs on its own: the provider's
- * pause, resume and Back press, the `haptic` effect and keep-awake need no call.
+ * platform plugin API, `app.platform`: the Back chain, the exit, and the two calls outside the
+ * game, `open` and `copy`. The rest of the plugin runs on its own: the provider's pause, resume
+ * and Back press, the `haptic` effect and keep-awake need no call.
  *
  * @example
  * ```ts
@@ -169,6 +180,41 @@ export type PlatformApi = {
    * ```
    */
   exit(): void;
+  /**
+   * Opens a page in the system browser or a letter in the mail app. Only `https:` and `mailto:`
+   * open: any other scheme, or a string that is no URL, opens nothing and warns
+   * `platform: open refuses the url` with the scheme only, never the URL. The provider's `open`
+   * opens it in the native shell; without one the page opens it, `https:` in a new tab
+   * (`noopener,noreferrer`), `mailto:` in the same window, which hands the letter to the mail app;
+   * headless, it only logs. A failure is logged, never thrown. On the web call it from the tap's
+   * intent handler, in the same frame or the next: a browser refuses a popup long after the tap.
+   *
+   * @param url - The `https:` or `mailto:` URL.
+   * @example
+   * ```ts
+   * // The Privacy button of a Settings screen.
+   * app.platform.open("https://kitto.studio/en/privacy/"); // the system browser opens the page
+   * app.platform.open("tel:+100"); // nothing opens; warns "platform: open refuses the url" { scheme: "tel:" }
+   * ```
+   */
+  open(url: string): void;
+  /**
+   * Puts the text on the clipboard: through the provider's `copy` in the native shell, else
+   * through `navigator.clipboard`, else nowhere. Answers `true` only when the text reached the
+   * clipboard and `false` otherwise; it never rejects. A refusal of the browser (no tap
+   * activation, denied) warns `platform: copy was refused` with the error name. The text is never
+   * logged. On the web call it from the tap's intent handler: WebKit refuses a copy about a second
+   * after the tap.
+   *
+   * @param text - The text to copy.
+   * @returns Whether the text reached the clipboard.
+   * @example
+   * ```ts
+   * // The Copy ID button of a Settings screen.
+   * await app.platform.copy("7f3kQ2xLm9PbR4tVw8Yz1A"); // true: the player id is on the clipboard
+   * ```
+   */
+  copy(text: string): Promise<boolean>;
 };
 
 /**

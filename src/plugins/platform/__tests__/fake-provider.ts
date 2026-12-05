@@ -1,7 +1,8 @@
 /**
  * @file platform plugin — the fake provider of the unit and integration tests. Not a test file:
- * the projects only collect `*.test.ts`. Six `vi.fn`s; the three `on*` keep the callback they got
- * so a test can play the press, and hand back a remover spy.
+ * the projects only collect `*.test.ts`. Eight `vi.fn`s; the three `on*` keep the callback they got
+ * so a test can play the press, and hand back a remover spy. `open` records the url, `copy`
+ * answers `true`.
  */
 import { vi } from "vitest";
 import type { HapticKind } from "../types";
@@ -39,7 +40,9 @@ export function createFakeProvider() {
     }),
     haptic: vi.fn((_kind: HapticKind): void => undefined),
     keepAwake: vi.fn((_on: boolean): void => undefined),
-    exit: vi.fn((): void => undefined)
+    exit: vi.fn((): void => undefined),
+    open: vi.fn((_url: string): void => undefined),
+    copy: vi.fn(async (_text: string): Promise<boolean> => true)
   };
 
   return {

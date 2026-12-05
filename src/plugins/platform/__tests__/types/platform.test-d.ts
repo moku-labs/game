@@ -17,6 +17,15 @@ expectTypeOf<BackResult>().toEqualTypeOf<"popup" | "intent" | "exit" | "none">()
 expectTypeOf<PlatformApi["back"]>().toEqualTypeOf<() => BackResult>();
 expectTypeOf<PlatformApi["exit"]>().toEqualTypeOf<() => void>();
 expectTypeOf(app.platform.exit()).toEqualTypeOf<void>();
+expectTypeOf(app.platform.open("https://kitto.studio/")).toEqualTypeOf<void>();
+expectTypeOf(app.platform.copy("7f3kQ2")).toEqualTypeOf<Promise<boolean>>();
+expectTypeOf<PlatformProvider["open"]>().toEqualTypeOf<((url: string) => void) | undefined>();
+expectTypeOf<PlatformProvider["copy"]>().toEqualTypeOf<
+  ((text: string) => Promise<boolean>) | undefined
+>();
+
+// @ts-expect-error — open takes the URL as a string, not a URL object.
+app.platform.open(new URL("https://kitto.studio/"));
 expectTypeOf<Config["provider"]>().toEqualTypeOf<PlatformProvider | undefined>();
 expectTypeOf<Config["keepAwake"]>().toEqualTypeOf<boolean>();
 expectTypeOf<PlatformProvider["haptic"]>().parameter(0).toEqualTypeOf<HapticKind>();
@@ -40,7 +49,7 @@ const quiet: PlatformProvider = {
 
 expectTypeOf(quiet).toMatchTypeOf<Config["provider"]>();
 
-// @ts-expect-error — `exit` is missing: a provider fills all six members.
+// @ts-expect-error — `exit` is missing: a provider fills all six required members.
 const partial: PlatformProvider = {
   onPause: subscribe,
   onResume: subscribe,

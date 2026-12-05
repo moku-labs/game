@@ -25,17 +25,26 @@ import type { memory } from "../plugins/model/store/providers/memory";
 // ─── config.ts: the page, the native app, the shell ───────────
 
 /**
- * The name of a system capability the game shell wires. Five are `@moku-labs/system` plugins, as the
- * system package names them. `"purchases"` is not one: it turns on store purchases (Google Play
- * Billing) in the native Android build, iOS later, and the page loads no module for it. The game
- * builds the provider itself with `storePurchases(table)` from the root `@moku-labs/game`.
+ * The name of a system capability the game shell wires. Seven are `@moku-labs/system` plugins, as
+ * the system package names them; `clipboard` and `opener` carry `app.platform.copy` and
+ * `app.platform.open` in the native shell. `"purchases"` is not one: it turns on store purchases
+ * (Google Play Billing) in the native Android build, iOS later, and the page loads no module for it.
+ * The game builds the provider itself with `storePurchases(table)` from the root `@moku-labs/game`.
  *
  * @example
  * ```ts
- * const wanted: SystemName[] = ["lifecycle", "back", "haptics", "keepAwake", "purchases"];
+ * const wanted: SystemName[] = ["lifecycle", "back", "haptics", "keepAwake", "clipboard", "opener", "purchases"];
  * ```
  */
-export type SystemName = "lifecycle" | "back" | "haptics" | "keepAwake" | "store" | "purchases";
+export type SystemName =
+  | "lifecycle"
+  | "back"
+  | "haptics"
+  | "keepAwake"
+  | "store"
+  | "clipboard"
+  | "opener"
+  | "purchases";
 
 /**
  * Where the player's save lives: in memory for this page only, in `localStorage`, or in the
@@ -929,6 +938,10 @@ export type SystemModules = {
   haptics?: () => Promise<{ hapticsPlugin: unknown }>;
   /** `@moku-labs/system/keep-awake`, when the game names `keepAwake`. */
   keepAwake?: () => Promise<{ keepAwakePlugin: unknown }>;
+  /** `@moku-labs/system/clipboard`, when the game names `clipboard`. */
+  clipboard?: () => Promise<{ clipboardPlugin: unknown }>;
+  /** `@moku-labs/system/opener`, when the game names `opener`. */
+  opener?: () => Promise<{ openerPlugin: unknown }>;
   /** `@moku-labs/system/store`, when the game names `store` or its save is `"store"`. */
   store?: () => Promise<{ storePlugin: unknown }>;
 };

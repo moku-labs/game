@@ -177,7 +177,7 @@ The engine bin `moku-game` serves, builds and packs a game folder. A game writes
 
 Every command takes `--root <dir>`, `--preload <path>` and `--serve-plugin <path>`.
 
-`config.ts` names the system plugins the page wires, `system: ["lifecycle", "back", "haptics", "keepAwake"]` (and `"purchases"`, which turns on store purchases through Google Play Billing in the native Android build: no page module, the game builds the provider with `storePurchases(table)`), and the save, `save: "memory" | "local" | "store"`. A `system` list and the `"store"` save need the optional peer `@moku-labs/system`; `moku-game native` needs `@moku-labs/native`. The game imports neither. The `native` keys are `name`, `identifier`, `icon`, `targets`, `signing` (`android`, `apple`: env var names and identifiers, never a secret), `ios` (`minimumVersion`, `"26.0"` by default, `infoPlist`, `privacyManifest`) and `dev` (`identifier`, ending in `.dev`, `name`, `icon`: the test app of `--store --dev`). The whole shell is in [docs/shell.md](./docs/shell.md).
+`config.ts` names the system plugins the page wires, `system: ["lifecycle", "back", "haptics", "keepAwake"]` (`"clipboard"` and `"opener"` carry `app.platform.copy` and `app.platform.open` in the native shell; and `"purchases"`, which turns on store purchases through Google Play Billing in the native Android build: no page module, the game builds the provider with `storePurchases(table)`), and the save, `save: "memory" | "local" | "store"`. A `system` list and the `"store"` save need the optional peer `@moku-labs/system`; `moku-game native` needs `@moku-labs/native`. The game imports neither. The `native` keys are `name`, `identifier`, `icon`, `targets`, `signing` (`android`, `apple`: env var names and identifiers, never a secret), `ios` (`minimumVersion`, `"26.0"` by default, `infoPlist`, `privacyManifest`) and `dev` (`identifier`, ending in `.dev`, `name`, `icon`: the test app of `--store --dev`). The whole shell is in [docs/shell.md](./docs/shell.md).
 
 ## How it works
 
@@ -239,7 +239,7 @@ createApp({ plugins: [...screen, effectsPlugin, audioPlugin, platformPlugin] });
 | [`ui`](./src/plugins/ui/README.md) | screen | Screens in JSX, Yoga layout, popups, styles |
 | [`effects`](./src/plugins/effects/README.md) | opt-in | Particles and filters as components, WGSL and GLSL; the effect set `Flash`, `Grade`, `Vignette`, `RevealLine`, `RevealRound`, `Dissolve`, `Shine`, `Aura`, `Fold`, `Bloom`, `Pixelate`, `GradientMap`, `Wave`, `Mirror`, `Shadow` ready to list ([set](./src/plugins/effects/set/README.md)) |
 | [`audio`](./src/plugins/audio/README.md) | opt-in | Music and sound effects on three buses |
-| [`platform`](./src/plugins/platform/README.md) | opt-in | The phone: Back button, haptics, keep-awake |
+| [`platform`](./src/plugins/platform/README.md) | opt-in | The phone: Back button, haptics, keep-awake; `open(url)` for `https:` and `mailto:`, `copy(text)` |
 
 `log` and `env` come from [`@moku-labs/common`](https://github.com/moku-labs/common). The dependency graph and every root export are in [docs/plugins.md](./docs/plugins.md).
 

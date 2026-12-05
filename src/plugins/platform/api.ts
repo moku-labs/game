@@ -2,10 +2,11 @@
  * @file platform plugin — API factory, the Back chain and the exit. One press runs three steps and
  * the first that takes it wins: the Escape button of the top popup, the intent `back` of the
  * resting node, the provider leaving the app. A guide that narrows the open gate takes it first.
- * `exit()` is that last step alone.
+ * `exit()` is that last step alone. `open()` and `copy()` live in `outside.ts`.
  */
 import { flowPlugin } from "../flow";
 import { inputPlugin } from "../input";
+import { copyText, openUrl } from "./outside";
 import { safely } from "./provider";
 import type { BackResult, KernelSlice, PlatformApi } from "./types";
 
@@ -62,7 +63,7 @@ export function runBack(ctx: KernelSlice): BackResult {
 }
 
 /**
- * Creates the platform API: the Back chain and the exit on demand.
+ * Creates the platform API: the Back chain and the exit on demand, and the URL and clipboard calls.
  *
  * @param ctx - Kernel context of the platform plugin.
  * @returns The plugin API.
@@ -70,6 +71,8 @@ export function runBack(ctx: KernelSlice): BackResult {
 export function createPlatformApi(ctx: KernelSlice): PlatformApi {
   return {
     back: (): BackResult => runBack(ctx),
-    exit: (): void => leave(ctx)
+    exit: (): void => leave(ctx),
+    open: (url: string): void => openUrl(ctx, url),
+    copy: (text: string): Promise<boolean> => copyText(ctx, text)
   };
 }

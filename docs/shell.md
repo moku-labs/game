@@ -210,7 +210,7 @@ export default {
 | `page.head` | none | Raw tags for `<head>`, verbatim, in order |
 | `page.boot` | none | `{ image, width?, fadeMs?, frame?, rect?, aspect?, orientation? }`: the boot picture, shown from the first paint until the first scene drew. `image` is a file relative to the game; `width` its CSS width, `"40vmin"`; `fadeMs` the fade, `300` (`0` removes it in that frame). The page writes `<img id="moku-boot">` before `#game`, centred, above the canvas; the build copies it beside the page like the icons. With `frame: { width, height }` and `rect: { x, y, width, height }` the picture stands where the game draws it instead: `frame` is the canvas the place is given in, laid over the game frame like CSS `cover`, `rect` the picture on it; the game frame is fitted with `aspect` (`{ min: 4 / 3, max: 21 / 9 }`, the renderer's default: a game with its own `renderer.aspect` repeats it here) and `orientation` (`page.orientation` when it is `"portrait"` or `"landscape"`, else `"portrait"`: a landscape game with `"any"` sets it). `width` is not read then, and `image` must be a `.png` or `.webp`. The CSS reads the window as `100vw` × `100vh`, the box the renderer measures in a native WebView and a desktop window; in a mobile browser tab with a collapsing toolbar `100vh` can be taller, and the picture stands a little off. A native build with a placement gets `app.launch`: the shell shows the same picture at the same place before the page exists (Android 11 and later, with no system splash icon; not yet iOS) and drops it when the page calls `globalThis.__mokuLaunch.ready()` in the first scene frame |
 | `native` | none | `{ name, identifier, icon?, targets?, signing?, ios?, dev? }`. Left out, the game has no native build. See [Store builds](#store-builds) and [The test app](#the-test-app) |
-| `system` | `[]` | The system plugins the shell wires: `lifecycle`, `back`, `haptics`, `keepAwake`, `store`; and `purchases`, which turns on store purchases (Google Play Billing) in the native Android build, iOS later, and loads no page module: the game builds its provider with `storePurchases(table)` |
+| `system` | `[]` | The system plugins the shell wires: `lifecycle`, `back`, `haptics`, `keepAwake`, `store`, `clipboard`, `opener`; and `purchases`, which turns on store purchases (Google Play Billing) in the native Android build, iOS later, and loads no page module: the game builds its provider with `storePurchases(table)` |
 | `save` | `"memory"` | `"memory"`, `"local"` or `"store"` |
 | `assets.layers` | `{}` | Asset layers by folder: `{ shared: "ui" }` becomes `--layer shared=ui` |
 | `debug.overlay` | `"closed"` | How the editor's overlay shows when a debug page starts: `"closed"`, the `"pill"` or `"open"` (the card). The page calls `app.debug.overlay.open({ mode })` right after the agents started; only a page with the agent reads it |
@@ -325,6 +325,8 @@ Without the package, a loader rejects: `[game] config.system needs @moku-labs/sy
 | `haptics` | The `haptic` effect |
 | `keepAwake` | The screen wake lock while the game runs |
 | `store` | The store save |
+| `clipboard` | `app.platform.copy(text)` through the system clipboard. Without it `copy` writes through `navigator.clipboard` |
+| `opener` | `app.platform.open(url)` in the system browser or mail app. Without it `open` uses `window.open` |
 
 A game that builds its own shell takes the parts from `@moku-labs/game/app/system`:
 
@@ -355,7 +357,7 @@ const { app } = game.screen({ platform: fromSystem(system) }); // Back, pause, h
 | `web.build` | `moku-game build`, with the runner flags; a debug app's adds `--debug` (or `--debug=read` for the read-only profile), and `--editor host:port` when one was given; a test app's adds `--debug` |
 | `web.devCommand`, `web.devUrl` | `moku-game dev --port 5173`, `http://127.0.0.1:5173` |
 | `web.dist` | `<game>/dist/web` |
-| `system` | One row per name that needs a Tauri capability: `back`, `haptics`, `store`. A `"store"` save adds `store` |
+| `system` | One row per name that needs a Tauri capability: `back`, `haptics`, `store`, `opener`, and `clipboard` as native's `clipboard-manager` row. A `"store"` save adds `store` |
 | `targets` | `native.targets`, else the target of the command |
 | `projectDir`, `outDir` | `<game>/.moku/tauri`, `<game>/dist-native`. An iOS debug app: `<game>/.moku/tauri-debug`, and native delivers to `dist-native/ios-debug`. A test app: `<game>/.moku/tauri-dev`, `<game>/dist-native-dev`. Each extra project is a full Rust build of its own |
 | `signing.android` | `native.signing.android` with an absolute keystore path. A debug app leaves it out and keeps the SDK key. A plain `native build android` with a password variable unset leaves it out too and warns: an unsigned `.apk`, no failure after the compile |
