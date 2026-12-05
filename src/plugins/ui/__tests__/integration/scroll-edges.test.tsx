@@ -269,7 +269,8 @@ describe("E1: drag past an end", () => {
       offset: FREE_MAX,
       max: FREE_MAX,
       moving: true,
-      over: past
+      over: past,
+      rests: 0
     });
     expect(poseOf(app, "free")?.x).toBe(-(FREE_MAX + past));
 
@@ -279,13 +280,20 @@ describe("E1: drag past an end", () => {
       offset: FREE_MAX - 100,
       max: FREE_MAX,
       moving: true,
-      over: 0
+      over: 0,
+      rests: 0
     });
 
     // 100 u before the start: the whole range against the finger, and 100 more.
     moveTo(app, 500 + FREE_MAX + 100, 900);
 
-    expect(stateOf(app, "free")).toEqual({ offset: 0, max: FREE_MAX, moving: true, over: -past });
+    expect(stateOf(app, "free")).toEqual({
+      offset: 0,
+      max: FREE_MAX,
+      moving: true,
+      over: -past,
+      rests: 0
+    });
     expect(poseOf(app, "free")?.x).toBe(past);
   });
 });
@@ -370,7 +378,8 @@ describe("E3: release past an end", () => {
       offset: GLIDE_MAX,
       max: GLIDE_MAX,
       moving: false,
-      over: 0
+      over: 0,
+      rests: 1
     });
 
     const set = vi.spyOn(app.world.ecs, "set");
@@ -408,7 +417,8 @@ describe("E3: release past an end", () => {
       offset: FREE_MAX,
       max: FREE_MAX,
       moving: false,
-      over: 0
+      over: 0,
+      rests: 1
     });
   });
 
@@ -473,7 +483,8 @@ describe("E4: a fling reaches an end", () => {
       offset: FREE_MAX,
       max: FREE_MAX,
       moving: false,
-      over: 0
+      over: 0,
+      rests: 1
     });
   });
 
@@ -486,7 +497,13 @@ describe("E4: a fling reaches an end", () => {
 
     expect(peak).toBeLessThan(0);
     expect(peak).toBeGreaterThanOrEqual(-OVERSHOOT);
-    expect(stateOf(app, "free")).toEqual({ offset: 0, max: FREE_MAX, moving: false, over: 0 });
+    expect(stateOf(app, "free")).toEqual({
+      offset: 0,
+      max: FREE_MAX,
+      moving: false,
+      over: 0,
+      rests: 1
+    });
   });
 });
 
@@ -538,18 +555,18 @@ describe("E5: the spring step", () => {
 
 describe("E6: what drops the pull", () => {
   it.each([
-    { what: "a new offset prop", told: { at: 0 }, moving: true, rests: 0 },
-    { what: "a new aim", told: { at: 318, aim: "order-7" }, moving: true, rests: 318 },
+    { what: "a new offset prop", told: { at: 0 }, moving: true, restsAt: 0 },
+    { what: "a new aim", told: { at: 318, aim: "order-7" }, moving: true, restsAt: 318 },
     {
       what: "a new offset prop with jump",
       told: { at: 100, jump: true },
       moving: false,
-      rests: 100
+      restsAt: 100
     }
   ])("E6a: drops the pull of a spring at once for $what, then glides or stands as before", async ({
     told,
     moving,
-    rests
+    restsAt
   }) => {
     // Bug caught: the glide to the prop starts from the end with the pull still added, so the
     // content jumps by the pull; or the spring and the glide both run.
@@ -566,10 +583,11 @@ describe("E6: what drops the pull", () => {
     frames(app, 40);
 
     expect(stateOf(app, "glider")).toEqual({
-      offset: rests,
+      offset: restsAt,
       max: GLIDE_MAX,
       moving: false,
-      over: 0
+      over: 0,
+      rests: 0
     });
   });
 
@@ -580,12 +598,24 @@ describe("E6: what drops the pull", () => {
     springGlide(app);
 
     expect(app.ui.scroll("glider", 200)).toBe(true);
-    expect(stateOf(app, "glider")).toEqual({ offset: 200, max: GLIDE_MAX, moving: false, over: 0 });
+    expect(stateOf(app, "glider")).toEqual({
+      offset: 200,
+      max: GLIDE_MAX,
+      moving: false,
+      over: 0,
+      rests: 0
+    });
     expect(poseOf(app, "glider")?.x).toBe(-200);
 
     frames(app, 5);
 
-    expect(stateOf(app, "glider")).toEqual({ offset: 200, max: GLIDE_MAX, moving: false, over: 0 });
+    expect(stateOf(app, "glider")).toEqual({
+      offset: 200,
+      max: GLIDE_MAX,
+      moving: false,
+      over: 0,
+      rests: 0
+    });
   });
 
   it("E6c: drops the pull of a spring whose content no longer runs past the window", async () => {
@@ -596,7 +626,7 @@ describe("E6: what drops the pull", () => {
     springGlide(app);
     tell(app, { at: 318, track: PINNED });
 
-    expect(stateOf(app, "glider")).toEqual({ offset: 0, max: 0, moving: false, over: 0 });
+    expect(stateOf(app, "glider")).toEqual({ offset: 0, max: 0, moving: false, over: 0, rests: 1 });
     expect(poseOf(app, "glider")?.x).toBe(0);
   });
 
@@ -612,12 +642,19 @@ describe("E6: what drops the pull", () => {
       offset: GLIDE_MAX,
       max: GLIDE_MAX,
       moving: true,
-      over: 0
+      over: 0,
+      rests: 0
     });
 
     frames(app, 40);
 
-    expect(stateOf(app, "glider")).toEqual({ offset: 318, max: GLIDE_MAX, moving: false, over: 0 });
+    expect(stateOf(app, "glider")).toEqual({
+      offset: 318,
+      max: GLIDE_MAX,
+      moving: false,
+      over: 0,
+      rests: 1
+    });
   });
 
   it('E6c: stands a springing strip a render gives edges="hard" on its end at once', async () => {
@@ -631,7 +668,8 @@ describe("E6: what drops the pull", () => {
       offset: GLIDE_MAX,
       max: GLIDE_MAX,
       moving: false,
-      over: 0
+      over: 0,
+      rests: 1
     });
     expect(poseOf(app, "glider")?.x).toBe(-GLIDE_MAX);
   });
@@ -647,7 +685,8 @@ describe("E6: what drops the pull", () => {
       offset: GLIDE_MAX,
       max: GLIDE_MAX,
       moving: true,
-      over: 0
+      over: 0,
+      rests: 0
     });
 
     moveTo(app, 228, 900);
@@ -656,7 +695,8 @@ describe("E6: what drops the pull", () => {
       offset: GLIDE_MAX,
       max: GLIDE_MAX,
       moving: true,
-      over: 0
+      over: 0,
+      rests: 0
     });
   });
 
@@ -684,7 +724,8 @@ describe("E6: what drops the pull", () => {
       offset: GLIDE_MAX,
       max: GLIDE_MAX,
       moving: false,
-      over: 0
+      over: 0,
+      rests: 1
     });
   });
 
@@ -707,7 +748,8 @@ describe("E6: what drops the pull", () => {
       offset: GLIDE_MAX,
       max: GLIDE_MAX,
       moving: false,
-      over: 0
+      over: 0,
+      rests: 1
     });
   });
 
@@ -735,7 +777,8 @@ describe("E6: what drops the pull", () => {
       offset: GLIDE_MAX,
       max: GLIDE_MAX,
       moving: false,
-      over: 0
+      over: 0,
+      rests: 0
     });
     expect(app.time.wakes()).toBe(wakes);
   });
@@ -764,7 +807,8 @@ describe("E6: what drops the pull", () => {
       offset: GLIDE_MAX,
       max: GLIDE_MAX + 300,
       moving: false,
-      over: 0
+      over: 0,
+      rests: 1
     });
   });
 });
@@ -852,7 +896,13 @@ describe("E9: nested scrolls", () => {
 
     expect(drawnState(app, "shelf")).toMatchObject({ offset: 600, max: 600, moving: true });
     expect(drawnState(app, "shelf")?.over).toBeGreaterThan(0);
-    expect(drawnState(app, "shelfPage")).toEqual({ offset: 0, max: 600, moving: false, over: 0 });
+    expect(drawnState(app, "shelfPage")).toEqual({
+      offset: 0,
+      max: 600,
+      moving: false,
+      over: 0,
+      rests: 0
+    });
     expect(app.world.ecs.has(app.ui.find("shelfPage") ?? 0, Pressed)).toBe(false);
   });
 
@@ -865,7 +915,13 @@ describe("E9: nested scrolls", () => {
 
     expect(drawnState(app, "innerList")).toMatchObject({ offset: 600, max: 600, moving: true });
     expect(drawnState(app, "innerList")?.over).toBeGreaterThan(0);
-    expect(drawnState(app, "outerPage")).toEqual({ offset: 0, max: 600, moving: false, over: 0 });
+    expect(drawnState(app, "outerPage")).toEqual({
+      offset: 0,
+      max: 600,
+      moving: false,
+      over: 0,
+      rests: 0
+    });
     expect(app.world.ecs.has(app.ui.find("outerPage") ?? 0, Pressed)).toBe(false);
   });
 });
@@ -878,7 +934,13 @@ describe("E10: hard ends as before", () => {
     press(app, "strip", 500, 900);
     moveTo(app, 328, 900);
 
-    expect(stateOf(app, "strip")).toEqual({ offset: 390, max: 390, moving: true, over: 0 });
+    expect(stateOf(app, "strip")).toEqual({
+      offset: 390,
+      max: 390,
+      moving: true,
+      over: 0,
+      rests: 0
+    });
     expect(poseOf(app, "strip")?.x).toBe(-390);
   });
 
@@ -894,7 +956,8 @@ describe("E10: hard ends as before", () => {
       offset: FREE_MAX,
       max: FREE_MAX,
       moving: true,
-      over: 0
+      over: 0,
+      rests: 0
     });
     expect(poseOf(app, "hardFree")?.x).toBe(-FREE_MAX);
   });
@@ -907,7 +970,7 @@ describe("E10: hard ends as before", () => {
     press(app, "glider", 500, 900);
     moveTo(app, 400, 900);
 
-    expect(stateOf(app, "glider")).toEqual({ offset: 0, max: 0, moving: true, over: 0 });
+    expect(stateOf(app, "glider")).toEqual({ offset: 0, max: 0, moving: true, over: 0, rests: 0 });
     expect(poseOf(app, "glider")?.x).toBe(0);
   });
 });
@@ -927,7 +990,8 @@ describe("T1: the tree", () => {
       offset: FREE_MAX,
       max: FREE_MAX,
       moving: true,
-      over: 47
+      over: 47,
+      rests: 0
     });
 
     const motion = elementOf(app, "free").scroll;

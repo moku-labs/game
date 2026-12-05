@@ -224,6 +224,9 @@ function motionOf(patch: Partial<ScrollMotion>): ScrollMotion {
     locked: false,
     placed: true,
     atProp: true,
+    finger: false,
+    pressedAt: 0,
+    rests: 0,
     ...patch
   };
 }
@@ -266,6 +269,7 @@ describe("readTree scroll", () => {
       max: 390,
       moving: true,
       over: 0,
+      rests: 0,
       snap: [0, 318, 390]
     });
   });
@@ -285,11 +289,12 @@ describe("readTree scroll", () => {
       over: 5,
       max: 77,
       mode: "glide",
-      axis: "y"
+      axis: "y",
+      rests: 2
     });
     const tree = withStops(stateWith(stripOf(unplaced, {})));
 
-    expect(tree.scroll).toEqual({ axis: "y", offset: 0, max: 0, moving: false, over: 0 });
+    expect(tree.scroll).toEqual({ axis: "y", offset: 0, max: 0, moving: false, over: 0, rests: 0 });
   });
 
   it("clamps the stops into 0 to max, keeps Infinity as max and drops NaN and non-numbers, in prop order", () => {

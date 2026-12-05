@@ -254,8 +254,10 @@ export type UiApi = {
   /**
    * Scrolls a `scroll` element to an offset from its start, at once: the offset is kept inside 0
    * to `max`, a fling, a glide or a spring stops, a pull past a soft end is dropped, and
-   * `ScrollState` reads the new offset with `moving: false, over: 0`. A finger that holds the scroll goes on from there. Works headless, for a
-   * test, an agent or a visual test (the `game.scroll` command, the step `{ scroll: { key, to } }`).
+   * `ScrollState` reads the new offset with `moving: false, over: 0`. A finger's fling or spring it
+   * stops counts no rest: `rests` stays as it was. A finger that holds the scroll goes on from there.
+   * Works headless, for a test, an agent or a visual test (the `game.scroll` command, the step
+   * `{ scroll: { key, to } }`).
    *
    * @param key - The `key` prop of the `scroll` element.
    * @param to - How far from the start, in reference units. `NaN` leaves the scroll where it is.
@@ -267,7 +269,8 @@ export type UiApi = {
    * ```ts
    * // A test shows the order strip on its events: the strip is 306 u over a 696 u track.
    * app.ui.scroll("strip", 0); // true
-   * app.world.ecs.get(app.ui.find("strip") ?? 0, ScrollState); // { offset: 0, max: 390, moving: false, over: 0 }
+   * app.world.ecs.get(app.ui.find("strip") ?? 0, ScrollState);
+   * // { offset: 0, max: 390, moving: false, over: 0, rests: 0 }
    * app.ui.scroll("strip", 999); // true: it stands on the end, offset 390
    * app.ui.scroll("nothing", 0); // false, with the warning "ui:scroll-without-scroll"
    * ```

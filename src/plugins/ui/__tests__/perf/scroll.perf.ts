@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Time } from "../../../time/types";
+import { ScrollState } from "../../components";
 import type { Element } from "../../jsx/types";
 import type * as ScrollModule from "../../layout/scroll";
 import type { ElementLookup, LayoutState } from "../../layout/types";
@@ -20,6 +21,7 @@ import {
   lockedStillFrame,
   numberAimSettle,
   resizeReaimSettle,
+  restFrame,
   type ScrollCall,
   springFrame,
   startScrollPerf,
@@ -181,6 +183,19 @@ describe("scroll step: heap per frame of one x strip", () => {
     // The window measured the rubber band: the strip on its end, pulled past it.
     expect(scroll.motion.offset).toBe(scroll.motion.max);
     expect(scroll.motion.over).toBeGreaterThan(0);
+  });
+
+  it("F300: a frame where a finger fling rests stays within budget", async ({ annotate }) => {
+    const before = scroll.motion.rests;
+    const rest = bytesPerCall(restFrame(scroll));
+
+    await annotate(`stepScroll, finger fling rests: ${rest} B a frame`);
+    expect(rest).toBeLessThanOrEqual(BUDGET.scrollRest + NOISE_BYTES);
+    // The window measured rests: every frame stood the fling and counted it.
+    expect(scroll.motion.mode).toBe("still");
+    expect(scroll.motion.finger).toBe(false);
+    expect(scroll.motion.rests).toBeGreaterThan(before);
+    expect(scroll.ui.app.world.ecs.get(scroll.strip, ScrollState)?.rests).toBe(scroll.motion.rests);
   });
 
   // The lock tests run last: they leave the strip locked.

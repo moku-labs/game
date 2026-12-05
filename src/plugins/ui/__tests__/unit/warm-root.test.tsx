@@ -607,9 +607,9 @@ describe("a scroll of a window held warm", () => {
 
     expect(heldTrees(warm)).toHaveLength(1);
     expect(stood.slice(1)).toEqual([
-      { offset: 160, max: 600, moving: false, over: 0 },
-      { offset: 160, max: 600, moving: false, over: 0 },
-      { offset: 160, max: 600, moving: false, over: 0 }
+      { offset: 160, max: 600, moving: false, over: 0, rests: 0 },
+      { offset: 160, max: 600, moving: false, over: 0, rests: 0 },
+      { offset: 160, max: 600, moving: false, over: 0, rests: 0 }
     ]);
 
     await warm.answer("openList");

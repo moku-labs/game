@@ -11,8 +11,8 @@
  * it when the lock comes is let go with no velocity, and the props still move it. The content
  * moves by one `Transform` write on the axis: no solve, no motion, the children keep their rects.
  * `Scroll` holds the offset the way the windowed range is cut with (0 and below), `ScrollState`
- * the way a game reads it (0 to `max`, and `over`), `Scrollable` whether it moves and whether it
- * is locked, for `input`.
+ * the way a game reads it (0 to `max`, `over`, and `rests`: how many motions a finger started came
+ * to rest, F300), `Scrollable` whether it moves and whether it is locked, for `input`.
  * The exact numbers live on the element's `scroll` record and the samples of the press in the
  * layout state, written in place; the components get whole reference units. A frame allocates
  * nothing.
@@ -530,7 +530,9 @@ function caughtAt(motion: ScrollMotion, window: number): number {
  * finger where it is as the start, stops a fling, a glide or a spring where it is seen, and ends
  * the scroll's standing at its `offset` prop; the offset then moves against the finger, inside 0
  * to `max`, and a soft end follows the finger past it through the rubber band, in `over`. Every
- * frame adds the finger's sample to the ring.
+ * frame adds the finger's sample to the ring. The motion is the finger's (F300) from a new press
+ * that caught it moving, or from the first frame the drawn content stands on another whole unit
+ * than where the press began; a hand-off keeps the mark it had.
  *
  * @param state - The layout state, which keeps the samples of the press.
  * @param container - The held scroll.
@@ -554,6 +556,11 @@ function hold(
   const startsNewPress = motion.mode !== "held" || state.scrolling !== container.entity;
 
   if (startsNewPress) {
+    // A press that catches the scroll moving makes the motion the finger's; one on a still scroll
+    // waits for the finger to move it. A hand-off, held already, keeps its mark.
+    if (motion.mode !== "held") motion.finger = motion.mode !== "still";
+
+    motion.pressedAt = Math.round(motion.offset + motion.over);
     motion.mode = "held";
     motion.velocity = 0;
     motion.pointer = at;
@@ -569,6 +576,9 @@ function hold(
 
   motion.offset = within(raw, motion.max);
   motion.over = window > 0 ? pulledPast(raw, motion.max, window) : 0;
+
+  // The first frame the finger drew the content on another whole unit marks the motion its own.
+  if (Math.round(motion.offset + motion.over) !== motion.pressedAt) motion.finger = true;
 
   // Per frame: the sample goes into the ring in place; the finger moved when it left the last one.
   if (state.scrollSamples > 0 && ring[slotBefore(state, 0)] !== at) {
@@ -874,8 +884,10 @@ function writeScrollable(
 
 /**
  * Writes what changed of a scroll, in whole units: `Scroll` when its offset or range moved,
- * `ScrollState` when the offset, `max`, `moving` or `over` changed, `Scrollable` when `moving` or
- * `locked` did, and the content's pose. A frame where nothing changed writes nothing.
+ * `ScrollState` when the offset, `max`, `moving`, `over` or `rests` changed, `Scrollable` when
+ * `moving` or `locked` did, and the content's pose. A finger's motion that stands now counts its
+ * rest first (F300), so the count rides the write that says `moving: false`. A frame where nothing
+ * changed writes nothing.
  *
  * @param ctx - Domain context of the ui plugin.
  * @param state - The layout state, which keeps the patches.
@@ -892,6 +904,13 @@ function show(
 ): void {
   const ecs = ctx.deps.world.ecs;
   const patches = state.scrollPatches;
+
+  // A finger's motion that stands now has rested once: the mark goes, the count grows.
+  if (motion.mode === "still" && motion.finger) {
+    motion.finger = false;
+    motion.rests += 1;
+  }
+
   const offset = Math.round(motion.offset);
   // A pull of less than half a unit before the start rounds to -0: + 0 makes it 0.
   const over = Math.round(motion.over) + 0;
@@ -905,7 +924,8 @@ function show(
     (shown.offset !== offset ||
       shown.max !== motion.max ||
       shown.moving !== moving ||
-      (shown.over ?? 0) !== over);
+      (shown.over ?? 0) !== over ||
+      (shown.rests ?? 0) !== motion.rests);
 
   // The windowed range is cut from `Scroll`, in offsets of 0 and below.
   if (rangeMoved) {
@@ -920,6 +940,7 @@ function show(
     patches.state.max = motion.max;
     patches.state.moving = moving;
     patches.state.over = over;
+    patches.state.rests = motion.rests;
     ecs.set(container.entity, ScrollState, patches.state);
   }
 
@@ -1055,7 +1076,8 @@ function resize(motion: ScrollMotion, max: number): void {
 /**
  * Puts a scroll the solve just spawned at its `offset` prop, inside its range, and lets it follow
  * the prop from there. Its `aim`, `glideMs` and `locked` are recorded: the first `aim` moves
- * nothing more, and the first `Scrollable` already carries the lock. Its spawn waits in the queue
+ * nothing more, and the first `Scrollable` already carries the lock; its first `ScrollState` reads
+ * `rests: 0`. Its spawn waits in the queue
  * of the phase: these values replace the queued ones at the flush, before the first draw.
  *
  * @param ctx - Domain context of the ui plugin.
@@ -1083,7 +1105,10 @@ function place(ctx: UiCtx, container: Element, content: Element, motion: ScrollM
       : { ...rest, y: content.rect.y - container.rect.y - offset };
 
   ecs.add(container.entity, Scroll({ axis: motion.axis, offset: 0 - offset, min: 0 - motion.max }));
-  ecs.add(container.entity, ScrollState({ offset, max: motion.max, moving: false, over: 0 }));
+  ecs.add(
+    container.entity,
+    ScrollState({ offset, max: motion.max, moving: false, over: 0, rests: 0 })
+  );
   ecs.add(content.entity, Transform(pose));
 }
 
@@ -1091,8 +1116,8 @@ function place(ctx: UiCtx, container: Element, content: Element, motion: ScrollM
  * Follows the `offset` prop again, after a new prop or a new `aim`: with `jump` the scroll stands
  * at it at once and stops, without it glides there from where it stands, over `glideMs`, even out
  * of a running glide, fling, spring or snap glide; a pull past a soft end is dropped at once.
- * Either way it follows the prop from then on. A scroll the finger holds only remembers it, and
- * keeps its pull.
+ * Either way it follows the prop from then on, and the game's motion is no finger's: its rest
+ * counts nothing (F300). A scroll the finger holds only remembers it, and keeps its pull.
  *
  * @param motion - The motion of the scroll, its range and `glideMs` already the ones of this solve.
  * @param container - The scroll element.
@@ -1102,6 +1127,7 @@ function followOffset(motion: ScrollMotion, container: Element, asked: number): 
   if (motion.mode === "held") return;
 
   motion.over = 0;
+  motion.finger = false;
 
   // After the resize: a jump wins over the glide a new range re-aimed at the earlier prop.
   if (jumpsOf(container)) {
@@ -1176,7 +1202,7 @@ function settle(
 
 /**
  * Ends a glide at its target at once, where its `offset` prop puts it, or a spring at its end,
- * its pull dropped.
+ * its pull dropped. Nobody saw it rest, so a finger's mark goes without a count (F300).
  *
  * @param ctx - Domain context of the ui plugin.
  * @param state - The layout state, which keeps the patches.
@@ -1194,6 +1220,7 @@ function standAtTarget(
   if (motion.mode === "glide") motion.offset = motion.to;
 
   motion.over = 0;
+  motion.finger = false;
   stop(motion);
   show(ctx, state, container, content, motion);
 }
@@ -1292,7 +1319,7 @@ export function clampScroll(
 /**
  * Puts a placed scroll at an offset at once, inside its range: a fling, a glide or a spring stops,
  * a pull past a soft end is dropped, the scroll no longer follows its `offset` prop, and
- * `ScrollState` says it stands. A finger that
+ * `ScrollState` says it stands; a finger's motion it stops counts no rest (F300). A finger that
  * holds it goes on from there.
  *
  * @param ctx - Domain context of the ui plugin.
@@ -1317,6 +1344,7 @@ export function scrollTo(
   motion.offset = within(Number.isNaN(to) ? motion.offset : to, motion.max);
   motion.over = 0;
   motion.atProp = false;
+  motion.finger = false;
   stop(motion);
   show(ctx, state, container, content, motion);
   ctx.deps.time.wake();
