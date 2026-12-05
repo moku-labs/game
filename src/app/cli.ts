@@ -155,8 +155,14 @@ export type CliDeps = {
   readPackageVersion: (root: string) => string | undefined;
   /** The operating system, `process.platform`: `moku-game pipelines` records in WebKit, on a Mac only. */
   platform: string;
-  /** Runs a command to its end and answers its exit code and what it printed; `pipelines` runs swiftc and its host. */
-  capture: (command: string[], options: { cwd?: string }) => Promise<Captured>;
+  /**
+   * Runs a command to its end and answers its exit code and what it printed; `pipelines` runs swiftc and its host. An
+   * aborted `signal` kills the command, and the answer comes once it exited.
+   */
+  capture: (
+    command: string[],
+    options: { cwd?: string; signal?: AbortSignal }
+  ) => Promise<Captured>;
 };
 
 /** What a command run to its end by `CliDeps.capture` gave. */

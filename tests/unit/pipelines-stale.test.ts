@@ -432,7 +432,7 @@ describe("settlePipelines on a Mac", () => {
 });
 
 describe("settlePipelines, a file that is fresh", () => {
-  // Bug: a fresh file starts a recording (150 s, a WebKit host) on every Mac build, or is called stale on Linux.
+  // Bug: a fresh file starts a recording (up to 240 s, a WebKit host) on every Mac build, or is called stale on Linux.
   it.each(["darwin", "linux"])("is shipped on %s with no recording and no word", async platform => {
     const root = makeGame();
     const { deps, seen } = fakeDeps(root, { platform });
