@@ -32,19 +32,20 @@ jobs:
       # file, logged in the run summary and as a warning; red again fails (moku-labs/ci#41).
       retry_failed_files: true
 
+  # Starts beside `ci`, not after it: demos.yml waits for this commit's pkg.pr.new preview itself
+  # (the preview job of `ci` publishes it in about a minute). A `/demos full` comment can come at once too.
   demos:
-    needs: ci
     if: github.event_name == 'pull_request'
     uses: moku-labs/ci/.github/workflows/demos.yml@v1
     with:
-      # The preview job of `ci` published this commit; a full sha resolves on pkg.pr.new.
+      # The preview job of `ci` publishes this commit; a full sha resolves on pkg.pr.new.
       game: https://pkg.pr.new/@moku-labs/game@${{ github.event.pull_request.head.sha }}
       tier: ${{ contains(github.event.pull_request.labels.*.name, 'demos:full') && 'full' || 'fast' }}
       bun_version: "1.4.3"
 
-  # Heap bytes per call against the budgets (`*.perf.ts`) and time per call (`*.bench.ts`, reported
-  # only, its table in the run's summary). Node, not Bun: `alloc` needs `--expose-gc`. Make the
-  # check "perf" required in the GitHub settings: this repo has no rulesets/ folder.
+  # Heap bytes per call against the budgets (`*.perf.ts`): the real perf gate, on every PR. Node, not
+  # Bun: `alloc` needs `--expose-gc`. Make the check "perf" required in the GitHub settings: this repo
+  # has no rulesets/ folder.
   perf:
     runs-on: ubuntu-latest
     steps:
@@ -57,6 +58,21 @@ jobs:
           bun-version: "1.4.3"
       - run: bun install --frozen-lockfile
       - run: bun run test:perf
+
+  # Time per call (`*.bench.ts`): reported only, its table in the run's summary, so it gates nothing
+  # and runs on main after a merge, not on the PR (4.7 min off the PR's longest job).
+  bench:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.3"
+      - run: bun install --frozen-lockfile
       - name: bench:perf
         run: |
           {
