@@ -441,7 +441,7 @@ export type ChromePage = {
 };
 
 /** The call the leg makes on a Playwright browser context. */
-export type ChromeContext = { newPage(): Promise<ChromePage> };
+export type ChromeContext = { newPage(): Promise<ChromePage>; close(): Promise<void> };
 
 /** The calls the leg makes on a Playwright browser. */
 export type ChromeBrowser = {

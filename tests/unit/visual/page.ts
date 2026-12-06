@@ -243,6 +243,7 @@ export type BrowserLog = {
   urls: string[];
   loads: string[];
   pagesClosed: number;
+  contextsClosed: number;
   browsersClosed: number;
 };
 
@@ -325,13 +326,21 @@ export function fakeChromium(faults: BrowserFaults = {}) {
     urls: [],
     loads: [],
     pagesClosed: 0,
+    contextsClosed: 0,
     browsersClosed: 0
   };
   const browser: ChromeBrowser = {
     newContext: options => {
       log.contexts.push(options);
 
-      return Promise.resolve({ newPage: () => Promise.resolve(inProcessPage(log, faults)) });
+      return Promise.resolve({
+        newPage: () => Promise.resolve(inProcessPage(log, faults)),
+        close: () => {
+          log.contextsClosed += 1;
+
+          return Promise.resolve();
+        }
+      });
     },
     close: () => {
       log.browsersClosed += 1;

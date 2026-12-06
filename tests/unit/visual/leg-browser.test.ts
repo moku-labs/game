@@ -562,6 +562,18 @@ describe("runBrowserLeg", () => {
     });
   });
 
+  // F308: one context for every test kept the local storage, so with save "local" a test booted on the last one's save.
+  it("plays each test in a browser context of its own and closes it after the test", async () => {
+    await pageGame({ screen: () => pngOf(2, 2) });
+
+    const { chromium, log } = fakeChromium();
+
+    await bothLegs([openPopup(7, "first"), openPopup(7, "second")], chromium);
+
+    expect(log.contexts).toHaveLength(2);
+    expect(log.contextsClosed).toBe(2);
+  });
+
   it("ends a test whose page gives no picture, and plays the next one", async () => {
     const shots = [undefined, pngOf(2, 2)];
 
@@ -771,6 +783,7 @@ describe("runBrowserLeg", () => {
       `[game] The page at ${URL} did not stop loading in 15 s.\n  Let it finish its requests: the leg pauses the game once nothing loads.`
     );
     expect(log.pagesClosed).toBe(1);
+    expect(log.contextsClosed).toBe(1);
     expect(log.browsersClosed).toBe(1);
   });
 
