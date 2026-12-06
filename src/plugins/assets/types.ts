@@ -1364,7 +1364,8 @@ export type BundleRelease = "budget" | "leave";
  * `unload` is synchronous; it is called once when the bundle's textures are destroyed (budget,
  * request, leave), and also after a load that failed or was aborted, so it must be safe for a
  * bundle the companion holds nothing of. `load` can come from `assets`' own `onStart` (the boot and
- * core tiers), before the companion's plugin ran its `onStart`.
+ * core tiers), before the companion's plugin ran its `onStart`. The optional `holds` keeps a loaded bundle from the
+ * budget and from a `"leave"` release while the companion still draws with it.
  *
  * @example
  * ```ts
@@ -1380,4 +1381,24 @@ export type BundleCompanion = {
   load(bundle: string): Promise<void>;
   /** Drops what travels with the bundle. */
   unload(bundle: string): void;
+  /**
+   * Tells whether something the companion draws still uses a texture of a loaded bundle. While it answers true the
+   * budget passes the bundle over and a `"leave"` bundle waits, as for a view that draws it, and is asked again in
+   * every `sync` (F310). A request (`assets.unload`) does not ask. Called on every budget pass and release check, so it
+   * must be cheap and allocate nothing.
+   *
+   * @param bundle - Name of the bundle.
+   * @param keys - Its asset keys, frozen; the same array on every call.
+   * @returns True while the bundle must stay.
+   * @example
+   * ```ts
+   * // effects: a confetti burst of the "win" bundle still flies after the win screen left.
+   * ctx.require(assetsPlugin).companions.add({
+   *   load: () => Promise.resolve(),
+   *   unload: () => undefined,
+   *   holds: (bundle, keys) => keys.includes("win.confetti") // true for "win" until the last particle landed
+   * });
+   * ```
+   */
+  holds?(bundle: string, keys: readonly string[]): boolean;
 };
