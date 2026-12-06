@@ -67,9 +67,9 @@ function connectProvider(ctx: KernelSlice, provider: PlatformProvider): void {
 
 /**
  * Starts the plugin in `onStart`. With a provider it is connected, synchronously; without one a
- * `haptic` effect has no handler and resolves at once. Then, with or without a provider, a native
- * shell whose `languages` is still `null` is waited for, at most 500 ms, so the first node already
- * reads its list.
+ * `haptic` effect has no handler and resolves at once. Then, with or without a provider and only
+ * when `config.languages` names no tag, a native shell of version 1 with a `ready` promise and
+ * `languages` still `null` is waited for, at most 500 ms, so the first node already reads its list.
  *
  * @param ctx - Kernel context of the platform plugin.
  * @returns The wait for the shell, which never rejects; `undefined` when there is nothing to wait
