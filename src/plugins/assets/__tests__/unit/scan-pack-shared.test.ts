@@ -7,7 +7,7 @@ import { parseManifest } from "../../manifest";
 import { runCli, type ScanUi } from "../../scan/cli";
 import type { LooseHashes } from "../../scan/pack/copy";
 import { type PackResult, packAssets } from "../../scan/pack/pack";
-import { markShared, sharedId } from "../../scan/pack/shared";
+import { type MarkedShared, markShared, sharedId } from "../../scan/pack/shared";
 import { scanAssets } from "../../scan/scan";
 import type { Manifest, ManifestBundle, ManifestFile } from "../../types";
 import { makeTree, removeTree, stringsTools } from "./scan-fixtures";
@@ -65,72 +65,107 @@ function twinOf(bundles: Record<string, ManifestBundle>, key: string): string | 
   throw new Error(`no file "${key}"`);
 }
 
+/** An atlas frame of the unit cases: the same 64×32 picture cut out of a page, no `path`. */
+const FRAME: ManifestFile = {
+  key: "frame",
+  width: 64,
+  height: 32,
+  mb: 0,
+  atlas: { page: "f/main-0", x: 0, y: 0, width: 64, height: 32 }
+};
+
+/** One unit case: two pictures in two bundles and what each of them wrote. */
+type Pair = {
+  first: ManifestFile;
+  second: ManifestFile;
+  names?: [string, string];
+  hashes?: [LooseHashes, LooseHashes];
+};
+
+/**
+ * Marks two pictures, each in a bundle of its own.
+ *
+ * @param pair - The pictures, their bundle names (`one`, `two` by default) and their hashes (`SAME` by default).
+ * @returns What `markShared` gave back.
+ */
+function markPair(pair: Pair): MarkedShared {
+  const [firstName, secondName] = pair.names ?? ["one", "two"];
+  const [firstHashes, secondHashes] = pair.hashes ?? [SAME, SAME];
+  const first = { ...pair.first, key: `${firstName}.${pair.first.key}` };
+  const second = { ...pair.second, key: `${secondName}.${pair.second.key}` };
+  const bundles = { [firstName]: bundleOf([first]), [secondName]: bundleOf([second]) };
+
+  return markShared(
+    bundles,
+    new Map([
+      [first, firstHashes],
+      [second, secondHashes]
+    ])
+  );
+}
+
 describe("T1: markShared", () => {
-  // Bug caught: textures with other load options share one texture (a nine-slice drawn as a plain picture, a picture
-  // without its mips, at another size); a sharer draws the other key's large copy; a frame of a page gets a twin.
-  it("marks the same loose picture of two bundles alike, and nothing that differs in an option or is no plain loose file", () => {
-    // Each pair below differs in one option only, and from the room in another, so it pairs with nothing.
-    const one = bundleOf([
-      loose("one.room"),
-      loose("one.panel", { nine: { left: 8, top: 8, right: 8, bottom: 8 } }),
-      loose("one.cup", { height: 31, mips: true }),
-      loose("one.wide", { width: 128 }),
-      loose("one.bow", { drawn: 42 }),
-      loose("one.ktx", { height: 30 }),
-      loose("one.pair", { drawn: 42, drawnLarge: 128 }),
-      {
-        key: "one.frame",
-        width: 64,
-        height: 32,
-        mb: 0,
-        atlas: { page: "one/main-0", x: 0, y: 0, width: 64, height: 32 }
-      }
-    ]);
-    const two = bundleOf([
-      loose("two.room"),
-      loose("two.panel", { nine: { left: 9, top: 8, right: 8, bottom: 8 } }),
-      loose("two.cup", { height: 31 }),
-      loose("two.wide", { width: 96 }),
-      loose("two.bow", { drawn: 56 }),
-      loose("two.ktx", { height: 30 }),
-      loose("two.pair", { drawn: 42, drawnLarge: 128 }),
-      {
-        key: "two.frame",
-        width: 64,
-        height: 32,
-        mb: 0,
-        atlas: { page: "two/main-0", x: 0, y: 0, width: 64, height: 32 }
-      }
-    ]);
-    const largeOne = bundleOf([loose("one.pair#large")]);
-    const largeTwo = bundleOf([loose("two.pair#large")]);
-    const bundles = { one, two, "one@large": largeOne, "two@large": largeTwo };
-    const hashes = new Map<ManifestFile, LooseHashes>();
-
-    for (const bundle of Object.values(bundles)) {
-      for (const file of bundle.files) hashes.set(file, SAME);
-    }
-
-    // The same WebP, but two different KTX2 files.
-    hashes.set(one.files[5] as ManifestFile, { ...SAME, ktx2: "7d2c90f1ab" });
-    hashes.set(two.files[5] as ManifestFile, { ...SAME, ktx2: "8e3d01a2bc" });
-
-    const marked = markShared(bundles, hashes);
+  // Bug caught: two bundles with the same loose picture load it twice; or each gets an id of its own.
+  it("marks the same loose picture of two bundles with one twin id", () => {
+    const marked = markPair({ first: loose("room"), second: loose("room") });
     const room = twinOf(marked.bundles, "one.room");
 
-    expect(room).toMatch(/^[\da-f]{10}$/);
-    expect(room).toBe(sharedId(loose("one.room"), SAME));
+    expect(room).toBe(sharedId(loose("room"), SAME));
     expect(twinOf(marked.bundles, "two.room")).toBe(room);
-
-    for (const key of ["panel", "cup", "wide", "bow", "ktx", "pair", "frame", "pair#large"]) {
-      expect(twinOf(marked.bundles, `one.${key}`), key).toBeUndefined();
-      expect(twinOf(marked.bundles, `two.${key}`), key).toBeUndefined();
-    }
-
     expect({ pictures: marked.pictures, textures: marked.textures }).toEqual({
       pictures: 2,
       textures: 1
     });
+  });
+
+  // Bug caught: textures that load differently share one texture: a nine-slice drawn as a plain picture, a picture
+  // without its mips, at another size, of another drawn size, with another KTX2; a sharer draws the other key's large
+  // copy; a frame of a page or a copy in a `<bundle>@large` gets a twin.
+  it.each<[string, Pair]>([
+    [
+      "another nine",
+      {
+        first: loose("panel", { nine: { left: 8, top: 8, right: 8, bottom: 8 } }),
+        second: loose("panel", { nine: { left: 9, top: 8, right: 8, bottom: 8 } })
+      }
+    ],
+    ["mips on one only", { first: loose("cup", { mips: true }), second: loose("cup") }],
+    ["another source size", { first: loose("wide", { width: 128 }), second: loose("wide") }],
+    [
+      "another drawn size",
+      { first: loose("bow", { drawn: 42 }), second: loose("bow", { drawn: 56 }) }
+    ],
+    [
+      "another KTX2",
+      {
+        first: loose("ktx"),
+        second: loose("ktx"),
+        hashes: [
+          { ...SAME, ktx2: "7d2c90f1ab" },
+          { ...SAME, ktx2: "8e3d01a2bc" }
+        ]
+      }
+    ],
+    [
+      "a large copy (drawnLarge)",
+      {
+        first: loose("pair", { drawn: 42, drawnLarge: 128 }),
+        second: loose("pair", { drawn: 42, drawnLarge: 128 })
+      }
+    ],
+    [
+      "a <bundle>@large",
+      { first: loose("pair#large"), second: loose("pair#large"), names: ["one@large", "two@large"] }
+    ],
+    ["an atlas frame", { first: FRAME, second: FRAME }]
+  ])("marks nothing for %s", (_name, pair) => {
+    const marked = markPair(pair);
+
+    for (const bundle of Object.values(marked.bundles)) {
+      for (const file of bundle.files) expect(file.twin, file.key).toBeUndefined();
+    }
+
+    expect(marked.pictures).toBe(0);
   });
 
   // Bug caught: a lone picture gets a twin of its own, so every manifest changes; or a pack without pairs builds new
@@ -147,6 +182,16 @@ describe("T1: markShared", () => {
 
     expect(marked).toEqual({ bundles, pictures: 0, textures: 0 });
     expect(marked.bundles).toBe(bundles);
+  });
+
+  // Bug caught: the documented example of sharedId names a digest the code does not give.
+  it("gives the id of its JSDoc example", () => {
+    expect(
+      sharedId(
+        { key: "ep01.ward-room", width: 64, height: 32, mb: 0.008 },
+        { webp: "5e0a71bd42", ktx2: undefined }
+      )
+    ).toBe("8438a63186");
   });
 
   // Bug caught: the id ignores a field it is built from, so two pictures that load differently share.

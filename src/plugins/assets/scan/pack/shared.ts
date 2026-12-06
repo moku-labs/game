@@ -12,8 +12,12 @@ import type { LooseHashes } from "./copy";
 /** How many hex characters of the SHA-256 a twin id carries. */
 const ID_LENGTH = 10;
 
+/** How many loose pictures must write one id before it is a `twin`: a picture alone shares with nobody. */
+const MIN_SHARERS = 2;
+
 /** The bundles with their `twin` ids, and how many pictures share how many textures. */
 export type MarkedShared = {
+  /** The packed bundles by name, `twin` written on every picture that has a partner; the input itself when none has. */
   bundles: Record<string, ManifestBundle>;
   /** The loose pictures that got a `twin`. */
   pictures: number;
@@ -28,7 +32,7 @@ export type MarkedShared = {
  *
  * @param file - The packed entry: its source size, `drawn`, `mips` and `nine`.
  * @param hashes - The content hashes of the WebP and the KTX2 it wrote.
- * @returns The id.
+ * @returns The ten-hex-char twin id; equal ids mean the same bytes and options.
  * @example
  * ```ts
  * sharedId({ key: "ep01.ward-room", width: 64, height: 32, mb: 0.008 }, { webp: "5e0a71bd42", ktx2: undefined });
@@ -83,7 +87,9 @@ export function markShared(
 ): MarkedShared {
   const ids = new Map<ManifestFile, string>();
   const counts = new Map<string, number>();
+  const hasPartner = (id: string): boolean => (counts.get(id) ?? 0) >= MIN_SHARERS;
 
+  // Count how many loose pictures write each id.
   for (const [name, bundle] of Object.entries(bundles)) {
     for (const file of bundle.files) {
       const written = hashes.get(file);
@@ -97,10 +103,12 @@ export function markShared(
     }
   }
 
-  const textures = [...counts.values()].filter(count => count > 1).length;
+  const textures = [...counts.keys()].filter(id => hasPartner(id)).length;
 
+  // Nothing is shared: hand the bundles back untouched.
   if (textures === 0) return { bundles, pictures: 0, textures: 0 };
 
+  // Write twin on every picture whose id has a partner.
   const marked: Record<string, ManifestBundle> = {};
   let pictures = 0;
 
@@ -108,7 +116,7 @@ export function markShared(
     const files = bundle.files.map(file => {
       const id = ids.get(file);
 
-      if (id === undefined || (counts.get(id) ?? 0) < 2) return file;
+      if (id === undefined || !hasPartner(id)) return file;
 
       pictures += 1;
 

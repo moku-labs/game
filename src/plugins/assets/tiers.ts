@@ -18,6 +18,7 @@ import {
   sliceOptionsOf,
   textureOptionsOf
 } from "./manifest";
+import { repointTaken, sharedMbOf, shareOwnCopies, takeShared } from "./shared";
 import {
   clockOf,
   type FileAs,
@@ -525,33 +526,9 @@ async function loadLoose(run: Loading, file: ManifestFile): Promise<Texture> {
 }
 
 /**
- * Takes the shared texture of a loose picture with `twin` when one is loaded (F302): one more owner, the key answers
- * it, and nothing is fetched, decoded or uploaded. The record counts it at the MB its creator uploaded.
- *
- * @param run - The running load.
- * @param file - The loose texture.
- * @returns True when the picture took a shared texture; false when it loads its own.
- */
-function takeShared(run: Running, file: ManifestFile): boolean {
-  const id = file.twin;
-  const held = id === undefined ? undefined : run.shared.get(id);
-
-  if (id === undefined || held === undefined) return false;
-
-  held.owners += 1;
-  run.assets.textures.set(file.key, held.texture);
-  run.assets.sharedKeys.set(file.key, id);
-  run.assets.twinMb.set(file.key, held.mb);
-  // As if it had gone up the way its creator did: a KTX2 counts its ASTC MB here too.
-  run.astcSavedMb += file.mb - held.mb;
-
-  return true;
-}
-
-/**
  * Re-points, before the publish, every key whose shared texture the entry of its id no longer holds (F302): a device
- * loss forgot the entry while this load ran, so the key holds a texture of the lost device. Its count is undone; it
- * takes the live entry when a reload registered one, else loads its own copy, which `shareOwnCopies` registers.
+ * loss forgot the entry while this load ran, so the key holds a texture of the lost device. It takes the live entry
+ * when a reload registered one (`repointTaken`), else loads its own copy, which `shareOwnCopies` registers.
  *
  * @param run - The running load.
  * @param entry - The manifest entry of the bundle.
@@ -559,97 +536,17 @@ function takeShared(run: Running, file: ManifestFile): boolean {
  * @throws {Error} When an own copy fails to load, or the load was aborted.
  */
 async function refreshTaken(run: Running, entry: ManifestBundle): Promise<boolean> {
-  const { assets } = run;
-  const missing: ManifestFile[] = [];
-
-  for (const file of entry.files) {
-    const id = assets.sharedKeys.get(file.key);
-    const taken = assets.textures.get(file.key);
-    const counted = assets.twinMb.get(file.key);
-
-    if (id === undefined || counted === undefined) continue;
-    if (run.shared.get(id)?.texture === taken) continue;
-
-    // What it took is of the lost device: its owner, its texture and its count go.
-    run.astcSavedMb -= file.mb - counted;
-    assets.sharedKeys.delete(file.key);
-    assets.twinMb.delete(file.key);
-    assets.textures.delete(file.key);
-
-    if (!takeShared(run, file)) missing.push(file);
-  }
+  const missing = repointTaken(run, entry);
 
   if (missing.length === 0) return false;
 
   await Promise.all(
     missing.map(async file => {
-      assets.textures.set(file.key, await loadLoose(run, file));
+      run.assets.textures.set(file.key, await loadLoose(run, file));
     })
   );
 
   return true;
-}
-
-/**
- * Shares the own copies a finished load made of its pictures with `twin`, in manifest order, before it is published
- * (F302). An id nobody holds is registered with this copy; an id another load (or an earlier file of this bundle)
- * registered first takes this key as one more owner, and the own copy, never drawn, is destroyed.
- *
- * @param io - The I/O seam.
- * @param shared - `state.shared`.
- * @param entry - The manifest entry of the bundle.
- * @param assets - What the load made.
- * @returns How many MB the record's count changes by: each swapped copy counts the shared texture's MB instead.
- */
-function shareOwnCopies(
-  io: AssetsIo,
-  shared: Map<string, SharedTexture>,
-  entry: ManifestBundle,
-  assets: LoadedAssets
-): number {
-  let change = 0;
-
-  for (const file of entry.files) {
-    const id = file.twin;
-    const texture = assets.textures.get(file.key);
-    const uploadedMb = assets.twinMb.get(file.key);
-
-    // Not a picture with `twin` that made its own copy: a took one, an atlas frame, a font or a sound.
-    if (id === undefined || texture === undefined || uploadedMb === undefined) continue;
-    if (assets.sharedKeys.has(file.key)) continue;
-
-    assets.sharedKeys.set(file.key, id);
-
-    const held = shared.get(id);
-
-    if (held === undefined) {
-      shared.set(id, { texture, owners: 1, mb: uploadedMb });
-      continue;
-    }
-
-    held.owners += 1;
-    assets.textures.set(file.key, held.texture);
-    assets.twinMb.set(file.key, held.mb);
-    io.destroyTexture(texture);
-    change += held.mb - uploadedMb;
-  }
-
-  return change;
-}
-
-/**
- * Adds up the MB of a load's keys held through `state.shared`: the part of the record's `mb` the budget counts by the
- * entries instead (F302).
- *
- * @param assets - What the load made.
- * @returns The MB.
- */
-function sharedMbOf(assets: LoadedAssets): number {
-  let mb = 0;
-
-  for (const key of assets.sharedKeys.keys()) mb += assets.twinMb.get(key) ?? 0;
-
-  return mb;
 }
 
 /**
@@ -1057,6 +954,20 @@ function fail(ctx: AssetsCtx, load: Attempt, assets: LoadedAssets, error: unknow
 }
 
 /**
+ * Tells whether a load was overtaken while it awaited: a stop (the io changed) or an unload of its bundle (the count of
+ * `unload` calls grew). Either is the last word: the load ends as an abort.
+ *
+ * @param ctx - Domain context of the plugin.
+ * @param io - The io the load started with.
+ * @param bundle - Name of the bundle.
+ * @param unloads - The bundle's `unloads` when the load started.
+ * @returns True when the load is superseded.
+ */
+function isSuperseded(ctx: AssetsCtx, io: AssetsIo, bundle: string, unloads: number): boolean {
+  return ctx.state.io !== io || recordOf(ctx.state, bundle).unloads !== unloads;
+}
+
+/**
  * Runs one load to its end. It never rejects: the error is stored on the inflight record, so a
  * load nobody waits for any more cannot become an unhandled rejection. Every settled file sends
  * `assets:bundle-progress`; the last one comes before `assets:bundle-loaded`. The companions
@@ -1127,7 +1038,7 @@ async function runLoad(
 
     // An unload or a stop is the last word, also after the last fetch, and a file that failed because of it is no
     // failure. A load only its last waiter left is done anyway: it stays for the next caller.
-    if (ctx.state.io !== io || recordOf(ctx.state, bundle).unloads !== unloads) throw abortError();
+    if (isSuperseded(ctx, io, bundle, unloads)) throw abortError();
 
     throwFirstFailure(files);
     throwFirstFailure(pages);
@@ -1137,7 +1048,7 @@ async function runLoad(
     const awaited = await refreshTaken(run, entry);
 
     // It fetched: a stop or an unload that came meanwhile is the last word, as above.
-    if (awaited && (ctx.state.io !== io || recordOf(ctx.state, bundle).unloads !== unloads)) {
+    if (awaited && isSuperseded(ctx, io, bundle, unloads)) {
       throw abortError();
     }
 
@@ -1270,7 +1181,7 @@ export async function loadBundle(
 
     await race(record.inflight.promise, signal);
 
-    if (state.io !== io || record.unloads !== unloads) throw abortError();
+    if (isSuperseded(ctx, io, bundle, unloads)) throw abortError();
   }
 
   if (record.status === "loaded") {

@@ -58,8 +58,8 @@ describe("T3: the twin of a manifest file", () => {
   it.each([
     ["an empty string", ""],
     ["upper case", "4E1C09B7A2"],
-    ["nine chars", "4e1c09b7a"],
-    ["eleven chars", "4e1c09b7a21"],
+    ["a wrong length: nine chars", "4e1c09b7a"],
+    ["a wrong length: eleven chars", "4e1c09b7a21"],
     ["a non-hex char", "4e1c09b7ag"],
     ["a number", 4_109_772],
     ["an object", { id: "4e1c09b7a2" }]

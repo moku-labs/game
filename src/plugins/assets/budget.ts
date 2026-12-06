@@ -7,6 +7,7 @@
 import type { TexturesApi as SyncTextures } from "../renderer/types";
 import { unloadCompanions } from "./companions";
 import { LARGE_BUNDLE } from "./manifest";
+import { giveBack } from "./shared";
 import { isPermanent } from "./tiers";
 import type {
   AssetsCtx,
@@ -15,8 +16,7 @@ import type {
   LoadedAssets,
   ManifestBundle,
   SharedTexture,
-  State,
-  Texture
+  State
 } from "./types";
 
 /** How many of the heaviest entries the over-budget warning names. */
@@ -167,34 +167,6 @@ export function pickVictim(ctx: AssetsCtx, except?: string): string | undefined 
   }
 
   return victim;
-}
-
-/**
- * Gives one owner of a shared texture back (F302), but only while the entry of its id still holds that very texture:
- * at the last owner the texture is destroyed and the entry leaves. An id the map no longer has (a stop, a device loss
- * forgot it) or an entry with another texture under it (registered again after a device loss) is left alone.
- *
- * @param io - The I/O seam.
- * @param shared - `state.shared`.
- * @param id - The twin id the key holds its texture by.
- * @param texture - The texture the key holds.
- */
-function giveBack(
-  io: AssetsIo,
-  shared: Map<string, SharedTexture>,
-  id: string,
-  texture: Texture
-): void {
-  const entry = shared.get(id);
-
-  if (entry?.texture !== texture) return;
-
-  entry.owners -= 1;
-
-  if (entry.owners > 0) return;
-
-  shared.delete(id);
-  io.destroyTexture(texture);
 }
 
 /**
