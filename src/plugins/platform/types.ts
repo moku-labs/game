@@ -229,8 +229,9 @@ export type PlatformApi = {
    * in a page, `navigator.languages`, else `navigator.language`. Headless without a config list or
    * a shell it is empty. No entry is empty or repeated: a tag listed again in another case is
    * dropped. Matching a tag to a language of the game (`ru-UA` to `ru`) is the game's rule. Each
-   * call reads anew and returns a new array, so it is not for every frame. `app.start()` waits at
-   * most 500 ms for a shell whose `languages` is still `null`. Works without a provider.
+   * call reads anew and returns a new array, so it is not for every frame. When `config.languages`
+   * names no tag, `app.start()` waits at most 500 ms for a native shell of version 1 with a `ready`
+   * promise whose `languages` is still `null`. Works without a provider.
    *
    * @returns The tags; empty when no source names one.
    * @example
