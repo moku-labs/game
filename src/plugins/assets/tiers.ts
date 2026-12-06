@@ -48,6 +48,7 @@ import type {
   Manifest,
   ManifestBundle,
   ManifestFile,
+  SharedTexture,
   State,
   Texture,
   Tier
@@ -87,8 +88,14 @@ export type Loading = {
   astcSavedMb: number;
 };
 
-/** A running load once its atlas pages are on the way: the promise of each page by its id. */
-type Running = Loading & { pages: ReadonlyMap<string, Promise<Texture>> };
+/**
+ * A running load once its atlas pages are on the way: the promise of each page by its id, and `state.shared`, where a
+ * loose picture with `twin` finds a texture it takes instead of loading its own (F302).
+ */
+type Running = Loading & {
+  pages: ReadonlyMap<string, Promise<Texture>>;
+  shared: Map<string, SharedTexture>;
+};
 
 /** One load attempt as its rollback sees it: the io, the bundle, its record and its companions. */
 type Attempt = {
@@ -264,7 +271,8 @@ function recordOf(state: State, bundle: string): BundleRecord {
     inflight: undefined,
     unloads: 0,
     lastUsed: 0,
-    mb: 0
+    mb: 0,
+    sharedMb: 0
   };
 
   state.records.set(bundle, created);
@@ -285,16 +293,23 @@ export function touch(state: State, record: BundleRecord): void {
 }
 
 /**
- * Creates the four empty maps a bundle's assets live in: the home of a running load.
+ * Creates the empty maps a bundle's assets live in: the home of a running load.
  *
- * @returns Empty maps for textures, fonts, audio and atlas pages.
+ * @returns Empty maps for textures, fonts, audio, atlas pages and the shared pictures (F302).
  * @example
  * ```ts
  * emptyAssets().textures.size; // 0
  * ```
  */
 export function emptyAssets(): LoadedAssets {
-  return { textures: new Map(), fonts: new Map(), audio: new Map(), pages: new Map() };
+  return {
+    textures: new Map(),
+    fonts: new Map(),
+    audio: new Map(),
+    pages: new Map(),
+    sharedKeys: new Map(),
+    twinMb: new Map()
+  };
 }
 
 /**
@@ -478,7 +493,7 @@ function hasKtx2(
 
 /**
  * Loads one loose texture: its KTX2 when the run draws ASTC and the file has one, else, or when the KTX2 did not
- * load, its WebP.
+ * load, its WebP. A picture with `twin` notes the MB it went up at, for `finish` (F302).
  *
  * @param run - The running load.
  * @param file - The loose texture.
@@ -489,19 +504,110 @@ async function loadLoose(run: Loading, file: ManifestFile): Promise<Texture> {
   const compressed = hasKtx2(run, file)
     ? await loadCompressed(run, file.key, file.astc, textureOptionsOf(file))
     : undefined;
+  let uploadedMb = file.mb;
 
   // The GPU holds the KTX2, not the RGBA the manifest's `mb` counts (F273).
   if (compressed !== undefined && typeof file.astc === "object") {
     run.astcSavedMb += file.mb - file.astc.mb;
+    uploadedMb = file.astc.mb;
   }
 
-  return (
+  const texture =
     compressed ??
     (await loadImage(run, pathOf(run.bundle, file), textureOptionsOf(file), {
       key: file.key,
       kind: "image"
-    }))
-  );
+    }));
+
+  if (file.twin !== undefined) run.assets.twinMb.set(file.key, uploadedMb);
+
+  return texture;
+}
+
+/**
+ * Takes the shared texture of a loose picture with `twin` when one is loaded (F302): one more owner, the key answers
+ * it, and nothing is fetched, decoded or uploaded. The record counts it at the MB its creator uploaded.
+ *
+ * @param run - The running load.
+ * @param file - The loose texture.
+ * @returns True when the picture took a shared texture; false when it loads its own.
+ */
+function takeShared(run: Running, file: ManifestFile): boolean {
+  const id = file.twin;
+  const held = id === undefined ? undefined : run.shared.get(id);
+
+  if (id === undefined || held === undefined) return false;
+
+  held.owners += 1;
+  run.assets.textures.set(file.key, held.texture);
+  run.assets.sharedKeys.set(file.key, id);
+  run.assets.twinMb.set(file.key, held.mb);
+  // As if it had gone up the way its creator did: a KTX2 counts its ASTC MB here too.
+  run.astcSavedMb += file.mb - held.mb;
+
+  return true;
+}
+
+/**
+ * Shares the own copies a finished load made of its pictures with `twin`, in manifest order, before it is published
+ * (F302). An id nobody holds is registered with this copy; an id another load (or an earlier file of this bundle)
+ * registered first takes this key as one more owner, and the own copy, never drawn, is destroyed.
+ *
+ * @param io - The I/O seam.
+ * @param shared - `state.shared`.
+ * @param entry - The manifest entry of the bundle.
+ * @param assets - What the load made.
+ * @returns How many MB the record's count changes by: each swapped copy counts the shared texture's MB instead.
+ */
+function shareOwnCopies(
+  io: AssetsIo,
+  shared: Map<string, SharedTexture>,
+  entry: ManifestBundle,
+  assets: LoadedAssets
+): number {
+  let change = 0;
+
+  for (const file of entry.files) {
+    const id = file.twin;
+    const texture = assets.textures.get(file.key);
+    const uploadedMb = assets.twinMb.get(file.key);
+
+    // Not a picture with `twin` that made its own copy: a took one, an atlas frame, a font or a sound.
+    if (id === undefined || texture === undefined || uploadedMb === undefined) continue;
+    if (assets.sharedKeys.has(file.key)) continue;
+
+    assets.sharedKeys.set(file.key, id);
+
+    const held = shared.get(id);
+
+    if (held === undefined) {
+      shared.set(id, { texture, owners: 1, mb: uploadedMb });
+      continue;
+    }
+
+    held.owners += 1;
+    assets.textures.set(file.key, held.texture);
+    assets.twinMb.set(file.key, held.mb);
+    io.destroyTexture(texture);
+    change += held.mb - uploadedMb;
+  }
+
+  return change;
+}
+
+/**
+ * Adds up the MB of a load's keys held through `state.shared`: the part of the record's `mb` the budget counts by the
+ * entries instead (F302).
+ *
+ * @param assets - What the load made.
+ * @returns The MB.
+ */
+function sharedMbOf(assets: LoadedAssets): number {
+  let mb = 0;
+
+  for (const key of assets.sharedKeys.keys()) mb += assets.twinMb.get(key) ?? 0;
+
+  return mb;
 }
 
 /**
@@ -735,6 +841,9 @@ async function loadFile(run: Running, file: ManifestFile): Promise<void> {
     return;
   }
 
+  // A loose picture whose twin is loaded takes that texture (F302).
+  if (file.atlas === undefined && takeShared(run, file)) return;
+
   const texture =
     file.atlas === undefined ? await loadLoose(run, file) : await sliceFile(run, file, file.atlas);
 
@@ -799,6 +908,9 @@ function finish(
   record.fonts = assets.fonts;
   record.audio = assets.audio;
   record.pages = assets.pages;
+  record.sharedKeys = assets.sharedKeys;
+  record.twinMb = assets.twinMb;
+  record.sharedMb = sharedMbOf(assets);
   record.status = "loaded";
   record.inflight = undefined;
   touch(ctx.state, record);
@@ -866,7 +978,8 @@ function askAgain(ctx: AssetsCtx, bundle: string): void {
 function fail(ctx: AssetsCtx, load: Attempt, assets: LoadedAssets, error: unknown): void {
   const { io, bundle, inflight } = load;
 
-  releaseAssets(io, assets);
+  // Every owner the load took goes back; a texture another bundle holds is never destroyed by a rollback (F302).
+  releaseAssets(io, ctx.state.shared, assets);
   inflight.error = error;
 
   // A stop came first: the records are gone, and every companion's plugin stopped before this one.
@@ -952,7 +1065,11 @@ async function runLoad(
       trace,
       astcSavedMb: 0
     };
-    const run: Running = { ...loading, pages: startPages(loading, entry.pages ?? []) };
+    const run: Running = {
+      ...loading,
+      pages: startPages(loading, entry.pages ?? []),
+      shared: ctx.state.shared
+    };
     // Load every file in parallel; each one that settles moves the progress on.
     const progress: Progress = { bundle, loaded: 0, total: entry.files.length };
     const files = await Promise.allSettled(
@@ -981,7 +1098,10 @@ async function runLoad(
     return;
   }
 
-  finish(ctx, bundle, entry, assets, reason, trace, entry.mb - astcSavedMb);
+  // Before the publish: an own copy of a loaded twin goes, so the bundle is published with the shared texture (F302).
+  const sharedChange = shareOwnCopies(io, ctx.state.shared, entry, assets);
+
+  finish(ctx, bundle, entry, assets, reason, trace, entry.mb - astcSavedMb + sharedChange);
 }
 
 /**

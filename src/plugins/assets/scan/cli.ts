@@ -705,6 +705,25 @@ function largePart(result: PackResult): string {
 }
 
 /**
+ * The line of a pack about the loose pictures that share one texture at runtime (`twin`, F302). No line for a pack
+ * that marked none.
+ *
+ * @param result - What the pack wrote.
+ * @returns The line, or `undefined`.
+ * @example
+ * ```ts
+ * sharedLine({ ...result, shared: { pictures: 3, textures: 1 } }); // "3 loose pictures share 1 texture (twin)"
+ * ```
+ */
+function sharedLine(result: PackResult): string | undefined {
+  const shared = result.shared;
+
+  if (shared === undefined || shared.pictures === 0) return undefined;
+
+  return `${shared.pictures} loose pictures share ${plural(shared.textures, "texture")} (twin)`;
+}
+
+/**
  * The line of a pack about ASTC: the pictures and MB of KTX2 it wrote, or, after `--no-astc`, how many marked
  * pictures went out as WebP only. No line for a pack that marks nothing.
  *
@@ -1094,6 +1113,10 @@ async function runPack(
   warnAtlas(result, ui);
   if (options.astcTry !== undefined) reportTried(result, options.astcTry.edge, ui);
   for (const note of result.notes) ui.warn(note);
+
+  const shared = sharedLine(result);
+
+  if (shared !== undefined) ui.info(shared);
 
   return 0;
 }

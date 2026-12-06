@@ -27,6 +27,9 @@ const BYTES_PER_PIXEL = 4;
 /** Megabytes are kept to three decimals: a value is rounded to a whole number of these parts. */
 const PARTS_PER_MB = 1000;
 
+/** A twin id of a packed manifest (F302): ten lower-case hex chars. */
+const TWIN = /^[\da-f]{10}$/;
+
 /**
  * The suffix of the bundle the scan generates for the large copies of a bundle's pictures with two drawn sizes:
  * `board` gets `board@large`. Its twin is `LARGE_BUNDLE` of `scan/keys.ts`, which the build side reads (the scanner
@@ -337,15 +340,32 @@ function parseAstc(value: unknown): ManifestFile["astc"] {
 }
 
 /**
+ * Reads the twin id of a file (F302): kept only in a packed manifest and only as ten lower-case hex chars, so a
+ * malformed id or one in a dev manifest never makes two pictures share a texture.
+ *
+ * @param value - What the `twin` field carried.
+ * @param version - The version of the manifest.
+ * @returns The id, or `undefined`.
+ * @example
+ * ```ts
+ * twinAt("4e1c09b7a2", 2); // "4e1c09b7a2"
+ * ```
+ */
+function twinAt(value: unknown, version: Manifest["version"]): string | undefined {
+  return version === 2 && typeof value === "string" && TWIN.test(value) ? value : undefined;
+}
+
+/**
  * Reads one file entry. Unknown fields are dropped. A `path` that is not a string is absent, as on
  * a texture packed in an atlas. `mips` is kept only when it is `true`. `astc` is kept only as
  * `parseAstc` reads it. `drawn` is kept only when it is a number above 0. `drawnLarge` is kept only
- * when it is a number above `drawn`.
+ * when it is a number above `drawn`. `twin` is kept only as `twinAt` reads it.
  *
  * @param raw - One element of the `files` array.
+ * @param version - The version of the manifest.
  * @returns The file, or `undefined` when the element is not an object.
  */
-function parseFile(raw: unknown): ManifestFile | undefined {
+function parseFile(raw: unknown, version: Manifest["version"]): ManifestFile | undefined {
   if (!isRecord(raw)) return undefined;
 
   const kind = parseKind(raw.kind);
@@ -355,6 +375,7 @@ function parseFile(raw: unknown): ManifestFile | undefined {
   const drawn = drawnAt(raw.drawn);
   const drawnLarge = drawnLargeAt(raw.drawnLarge, drawn);
   const astc = parseAstc(raw.astc);
+  const twin = twinAt(raw.twin, version);
   const path = typeof raw.path === "string" ? raw.path : undefined;
 
   return {
@@ -365,6 +386,7 @@ function parseFile(raw: unknown): ManifestFile | undefined {
     mb: numberAt(raw, "mb"),
     ...(raw.mips === true ? { mips: true } : {}),
     ...(astc === undefined ? {} : { astc }),
+    ...(twin === undefined ? {} : { twin }),
     ...(kind === undefined ? {} : { kind }),
     ...(pages === undefined ? {} : { pages }),
     ...(nine === undefined ? {} : { nine }),
@@ -430,10 +452,11 @@ function textAt(source: Record<string, unknown>, key: string): string | undefine
  *
  * @param name - Bundle name.
  * @param raw - What the manifest carried under that name.
+ * @param version - The version of the manifest.
  * @returns The bundle.
  * @throws {Error} When the entry is not an object or its tier is unknown.
  */
-function parseBundle(name: string, raw: unknown): ManifestBundle {
+function parseBundle(name: string, raw: unknown, version: Manifest["version"]): ManifestBundle {
   if (!isRecord(raw)) {
     throw new Error(
       `[game] assets: bundle "${name}" of the manifest is not an object.\n` +
@@ -442,7 +465,7 @@ function parseBundle(name: string, raw: unknown): ManifestBundle {
   }
 
   const files = (Array.isArray(raw.files) ? raw.files : [])
-    .map(entry => parseFile(entry))
+    .map(entry => parseFile(entry, version))
     .filter((file): file is ManifestFile => file !== undefined)
     .toSorted((left, right) => left.key.localeCompare(right.key));
 
@@ -504,7 +527,7 @@ export function parseManifest(raw: unknown): Manifest {
   const bundles: Record<string, ManifestBundle> = {};
 
   for (const name of Object.keys(source).toSorted((left, right) => left.localeCompare(right))) {
-    bundles[name] = parseBundle(name, source[name]);
+    bundles[name] = parseBundle(name, source[name], version);
   }
 
   return { version, bundles };

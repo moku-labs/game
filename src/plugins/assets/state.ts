@@ -71,6 +71,7 @@ export function createAssetsState(): State {
     stackFeaturesOf: undefined,
     runningMb: new Float64Array(1),
     records: emptyMap(),
+    shared: emptyMap(),
     pinned: emptySet(),
     sceneId: undefined,
     queue: undefined,

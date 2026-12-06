@@ -1,0 +1,122 @@
+/**
+ * @file assets packer, build time — the loose pictures that share one texture at runtime (F302). Two loose textures
+ * whose written WebP and KTX2 and load options are the same get the same `twin` id in the packed manifest, in any
+ * bundle; the runtime then uploads that texture once. Not the `Twins` of `notes.ts`, which are the same source bytes
+ * under two keys, for the notes of a pack.
+ */
+import { createHash } from "node:crypto";
+import type { ManifestBundle, ManifestFile } from "../../types";
+import { LARGE_BUNDLE } from "../keys";
+import type { LooseHashes } from "./copy";
+
+/** How many hex characters of the SHA-256 a twin id carries. */
+const ID_LENGTH = 10;
+
+/** The bundles with their `twin` ids, and how many pictures share how many textures. */
+export type MarkedShared = {
+  bundles: Record<string, ManifestBundle>;
+  /** The loose pictures that got a `twin`. */
+  pictures: number;
+  /** The textures they share: one per id. */
+  textures: number;
+};
+
+/**
+ * Builds the twin id of a loose texture: the first 10 lower-case hex chars of the SHA-256 over
+ * `<webp hash>|<ktx2 hash or "">|<width>x<height>|<drawn or "">|<mips ? 1 : 0>|<nine as l,t,r,b or "">`. Two textures
+ * with the same id load the same bytes with the same options.
+ *
+ * @param file - The packed entry: its source size, `drawn`, `mips` and `nine`.
+ * @param hashes - The content hashes of the WebP and the KTX2 it wrote.
+ * @returns The id.
+ * @example
+ * ```ts
+ * sharedId({ key: "ep01.ward-room", width: 64, height: 32, mb: 0.008 }, { webp: "5e0a71bd42", ktx2: undefined });
+ * // "8438a63186": the SHA-256 of "5e0a71bd42||64x32||0|", cut to 10 chars
+ * ```
+ */
+export function sharedId(file: ManifestFile, hashes: LooseHashes): string {
+  const { nine } = file;
+  const borders = nine === undefined ? "" : `${nine.left},${nine.top},${nine.right},${nine.bottom}`;
+  const text = [
+    hashes.webp,
+    hashes.ktx2 ?? "",
+    `${file.width}x${file.height}`,
+    file.drawn ?? "",
+    file.mips === true ? 1 : 0,
+    borders
+  ].join("|");
+
+  return createHash("sha256").update(text).digest("hex").slice(0, ID_LENGTH);
+}
+
+/**
+ * Tells whether a packed file may share its texture: a loose texture (a `path`, no atlas frame, no kind) without a
+ * large copy (`drawnLarge`: a sharer would draw the other key's large copy), outside a `<bundle>@large`.
+ *
+ * @param bundle - Name of its bundle.
+ * @param file - The packed entry.
+ * @returns True when it may get a `twin`.
+ */
+function mayShare(bundle: string, file: ManifestFile): boolean {
+  return (
+    !bundle.endsWith(LARGE_BUNDLE) &&
+    file.path !== undefined &&
+    file.atlas === undefined &&
+    file.kind === undefined &&
+    file.drawnLarge === undefined
+  );
+}
+
+/**
+ * Writes `twin` on every loose picture whose id another loose picture of the pack has too, the same bundle included.
+ * A picture with no partner gets nothing, so a pack without such pictures keeps its bytes; with none the bundles come
+ * back as they were given.
+ *
+ * @param bundles - The packed bundles, by name.
+ * @param hashes - Every packed loose texture to the hashes of what it wrote.
+ * @returns The bundles with their `twin` ids, and the counts for the summary.
+ */
+export function markShared(
+  bundles: Record<string, ManifestBundle>,
+  hashes: ReadonlyMap<ManifestFile, LooseHashes>
+): MarkedShared {
+  const ids = new Map<ManifestFile, string>();
+  const counts = new Map<string, number>();
+
+  for (const [name, bundle] of Object.entries(bundles)) {
+    for (const file of bundle.files) {
+      const written = hashes.get(file);
+
+      if (written === undefined || !mayShare(name, file)) continue;
+
+      const id = sharedId(file, written);
+
+      ids.set(file, id);
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+  }
+
+  const textures = [...counts.values()].filter(count => count > 1).length;
+
+  if (textures === 0) return { bundles, pictures: 0, textures: 0 };
+
+  const marked: Record<string, ManifestBundle> = {};
+  let pictures = 0;
+
+  for (const [name, bundle] of Object.entries(bundles)) {
+    const files = bundle.files.map(file => {
+      const id = ids.get(file);
+
+      if (id === undefined || (counts.get(id) ?? 0) < 2) return file;
+
+      pictures += 1;
+
+      return { ...file, twin: id };
+    });
+
+    marked[name] = { ...bundle, files };
+  }
+
+  return { bundles: marked, pictures, textures };
+}

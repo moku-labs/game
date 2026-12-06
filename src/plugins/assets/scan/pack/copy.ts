@@ -12,8 +12,17 @@ import { audioName, contentHash, fontName, fontPageName, looseName } from "./nam
 /** One file of the pack folder: where it goes and what it holds. */
 export type PackOutput = { path: string; bytes: Uint8Array };
 
-/** A copied asset: its entry of the packed manifest and the files it writes. */
-export type Copied = { file: ManifestFile; outputs: readonly PackOutput[] };
+/**
+ * The content hashes of what one loose texture wrote: its WebP and, for a picture packed with ASTC, its KTX2. Kept with
+ * the packed entry, never parsed back from its name: `markShared` builds the twin id from them (F302).
+ */
+export type LooseHashes = { webp: string; ktx2: string | undefined };
+
+/**
+ * A copied asset: its entry of the packed manifest and the files it writes. A loose texture also carries the hashes of
+ * what it wrote.
+ */
+export type Copied = { file: ManifestFile; outputs: readonly PackOutput[]; hashes?: LooseHashes };
 
 /**
  * Reads one source file of the scan.
@@ -108,10 +117,15 @@ export async function copyAudio(
  * @param bundle - Name of the bundle.
  * @param file - The texture of the scanned manifest.
  * @param bytes - Its WebP bytes, as read from the source.
- * @returns The packed entry and the file to write.
+ * @returns The packed entry, the file to write and its content hash.
  */
 export function copyLoose(bundle: string, file: ManifestFile, bytes: Uint8Array): Copied {
-  const name = looseName(bundle, file.key, contentHash(bytes), "webp");
+  const hash = contentHash(bytes);
+  const name = looseName(bundle, file.key, hash, "webp");
 
-  return { file: { ...file, path: name }, outputs: [{ path: name, bytes }] };
+  return {
+    file: { ...file, path: name },
+    outputs: [{ path: name, bytes }],
+    hashes: { webp: hash, ktx2: undefined }
+  };
 }

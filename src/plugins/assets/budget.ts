@@ -8,7 +8,16 @@ import type { TexturesApi as SyncTextures } from "../renderer/types";
 import { unloadCompanions } from "./companions";
 import { LARGE_BUNDLE } from "./manifest";
 import { isPermanent } from "./tiers";
-import type { AssetsCtx, AssetsIo, Events, LoadedAssets, ManifestBundle, State } from "./types";
+import type {
+  AssetsCtx,
+  AssetsIo,
+  Events,
+  LoadedAssets,
+  ManifestBundle,
+  SharedTexture,
+  State,
+  Texture
+} from "./types";
 
 /** How many of the heaviest entries the over-budget warning names. */
 const HEAVIEST = 5;
@@ -27,7 +36,8 @@ type UnloadReason = Events["assets:bundle-unloaded"]["reason"];
 
 /**
  * Adds up the texture memory every loaded bundle uploaded: a picture that went up as its KTX2 counts its ASTC size,
- * every other one its RGBA `mb` (F273).
+ * every other one its RGBA `mb` (F273). A texture loose pictures share (`twin`) counts once, by its entry in
+ * `state.shared`, not once per bundle that holds it (F302).
  *
  * @param state - The plugin state.
  * @returns The used megabytes.
@@ -38,8 +48,13 @@ export function usedMb(state: State): number {
   for (const [name, record] of state.records) {
     // A bundle a dev manifest change dropped costs nothing.
     if (record.status === "loaded" && state.manifest.bundles[name] !== undefined) {
-      total += record.mb;
+      total += record.mb - record.sharedMb;
     }
+  }
+
+  // Read only when something is shared: a game without twins walks nothing more.
+  if (state.shared.size > 0) {
+    for (const entry of state.shared.values()) total += entry.mb;
   }
 
   return total;
@@ -155,15 +170,54 @@ export function pickVictim(ctx: AssetsCtx, except?: string): string | undefined 
 }
 
 /**
- * Gives every texture, every atlas page and every font page of a bundle back to the GPU. The
- * textures go first, because a slice of a packed file frees only itself and its page frees the
- * source they share; then the pages, then the font pages.
+ * Gives one owner of a shared texture back (F302), but only while the entry of its id still holds that very texture:
+ * at the last owner the texture is destroyed and the entry leaves. An id the map no longer has (a stop, a device loss
+ * forgot it) or an entry with another texture under it (registered again after a device loss) is left alone.
  *
  * @param io - The I/O seam.
+ * @param shared - `state.shared`.
+ * @param id - The twin id the key holds its texture by.
+ * @param texture - The texture the key holds.
+ */
+function giveBack(
+  io: AssetsIo,
+  shared: Map<string, SharedTexture>,
+  id: string,
+  texture: Texture
+): void {
+  const entry = shared.get(id);
+
+  if (entry?.texture !== texture) return;
+
+  entry.owners -= 1;
+
+  if (entry.owners > 0) return;
+
+  shared.delete(id);
+  io.destroyTexture(texture);
+}
+
+/**
+ * Gives every texture, every atlas page and every font page of a bundle back to the GPU. The
+ * textures go first, because a slice of a packed file frees only itself and its page frees the
+ * source they share; then the pages, then the font pages. A texture held through `state.shared` gives an owner back
+ * instead (F302).
+ *
+ * @param io - The I/O seam.
+ * @param shared - `state.shared`.
  * @param assets - The maps of a loaded bundle, or of a load that broke half way.
  */
-function destroyGpuAssets(io: AssetsIo, assets: LoadedAssets): void {
-  for (const texture of assets.textures.values()) io.destroyTexture(texture);
+function destroyGpuAssets(
+  io: AssetsIo,
+  shared: Map<string, SharedTexture>,
+  assets: LoadedAssets
+): void {
+  for (const [key, texture] of assets.textures) {
+    const id = assets.sharedKeys.get(key);
+
+    if (id === undefined) io.destroyTexture(texture);
+    else giveBack(io, shared, id, texture);
+  }
 
   for (const page of assets.pages.values()) io.destroyTexture(page);
 
@@ -173,20 +227,27 @@ function destroyGpuAssets(io: AssetsIo, assets: LoadedAssets): void {
 }
 
 /**
- * Frees what a bundle brought and empties its four maps: the textures and pages go back to the
- * GPU, the audio bytes go to the garbage collector. Headless there is no io and nothing to
- * destroy, so only the maps are emptied.
+ * Frees what a bundle brought and empties its maps: the textures and pages go back to the
+ * GPU, a shared texture gives an owner back (F302), the audio bytes go to the garbage collector. Headless there is no
+ * io and nothing to destroy, so only the maps are emptied.
  *
  * @param io - The I/O seam, or `undefined` while headless.
+ * @param shared - `state.shared`, where a shared texture's owners are counted.
  * @param assets - The maps of a loaded bundle, or of a load that broke half way.
  */
-export function releaseAssets(io: AssetsIo | undefined, assets: LoadedAssets): void {
-  if (io !== undefined) destroyGpuAssets(io, assets);
+export function releaseAssets(
+  io: AssetsIo | undefined,
+  shared: Map<string, SharedTexture>,
+  assets: LoadedAssets
+): void {
+  if (io !== undefined) destroyGpuAssets(io, shared, assets);
 
   assets.textures.clear();
   assets.pages.clear();
   assets.fonts.clear();
   assets.audio.clear();
+  assets.sharedKeys.clear();
+  assets.twinMb.clear();
 }
 
 /**
@@ -224,10 +285,11 @@ export function unloadBundle(ctx: AssetsCtx, bundle: string, reason: UnloadReaso
 
   if (record === undefined || entry === undefined || record.status !== "loaded") return;
 
-  releaseAssets(state.io, record);
+  releaseAssets(state.io, state.shared, record);
 
   record.status = "idle";
   record.lastUsed = 0;
+  record.sharedMb = 0;
   // Its textures are gone from the GPU: a reload warms again (F60).
   state.warmed.delete(bundle);
 

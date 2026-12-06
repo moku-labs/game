@@ -38,6 +38,7 @@ type PlainFile = {
   mb: number;
   mips?: true;
   astc?: ManifestFile["astc"];
+  twin?: string;
   pages?: FontPage[];
   nine?: NineSlice;
   drawn?: number;
@@ -83,7 +84,7 @@ function byName(left: string, right: string): number {
 
 /**
  * Writes one file entry in the field order of the manifest: `key`, `path`, `kind`, `width`,
- * `height`, `mb`, `mips`, `astc`, `pages`, `nine`, `drawn`, `drawnLarge`, `atlas`. A field the
+ * `height`, `mb`, `mips`, `astc`, `twin`, `pages`, `nine`, `drawn`, `drawnLarge`, `atlas`. A field the
  * file does not carry is left out: a texture says nothing about its kind, which keeps a manifest
  * written before fonts and audio readable, and a texture packed in an atlas has no `path`. A font
  * and a sound carry no size.
@@ -113,6 +114,7 @@ function plainFile(file: ManifestFile): PlainFile {
     mb: file.mb,
     ...(file.mips === true ? { mips: true } : {}),
     ...(file.astc === undefined ? {} : { astc: file.astc === true ? true : { ...file.astc } }),
+    ...(file.twin === undefined ? {} : { twin: file.twin }),
     ...(file.nine === undefined ? {} : { nine: file.nine }),
     ...(file.drawn === undefined ? {} : { drawn: file.drawn }),
     ...(file.drawnLarge === undefined ? {} : { drawnLarge: file.drawnLarge }),

@@ -332,7 +332,7 @@ export async function startAssets(ctx: KernelSlice): Promise<void> {
 
 /**
  * Frees everything in `onStop`: the preload and every running load are aborted, every texture is
- * destroyed, the nine registrations are removed and the registries are emptied, the companions
+ * destroyed, a shared one once (F302), the nine registrations are removed and the registries are emptied, the companions
  * too. A teardown context carries the state and nothing else, so no other plugin is called here:
  * no companion's `unload` either, its plugin stopped before this one.
  *
@@ -344,11 +344,15 @@ export function releaseAll(state: State): void {
 
   for (const record of state.records.values()) {
     record.inflight?.controller.abort();
-    releaseAssets(state.io, record);
+    releaseAssets(state.io, state.shared, record);
 
     record.status = "idle";
     record.inflight = undefined;
   }
+
+  // What is still shared, running loads hold: each texture goes once, and their rollback finds no id (F302).
+  for (const entry of state.shared.values()) state.io?.destroyTexture(entry.texture);
+  state.shared.clear();
 
   for (const remove of state.removers) remove();
   state.removers.length = 0;
