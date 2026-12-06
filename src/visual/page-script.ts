@@ -463,6 +463,9 @@ export async function pageStart(argument: {
  * command: its reason `devtools` makes every `game.step` move the clock with the frames (F169),
  * and the headless leg's clock never moves, so the page's clock ran ahead of it, by the frames up
  * to the start time and by every frame after (F227). Under `visual` the clock stands, as there.
+ * The look of a scene switch the page made before the hold (a veil fading out, a loader, a
+ * transition) steps on that clock, so it would stand over every picture of the test: the hold
+ * takes it off at once (F301). The headless leg draws none, and no game time moves for it.
  *
  * @param argument - The test and the step, and the game time a test starts at.
  * @param argument.startMs - The game time a test starts at, in milliseconds; a page whose clock
@@ -479,6 +482,8 @@ export async function pagePause(
     const frameMs = 1000 / 60;
 
     game.lifecycle.push("visual");
+    // The look of the page's last switch steps on the clock, which stands from here on (F301).
+    game.renderer.sync.leave.drop();
 
     const start = Math.max(startMs, Math.ceil(game.time.snapshot().elapsed / startMs) * startMs);
 

@@ -15,7 +15,7 @@ import { read, sources } from "@moku-labs/game/inspect";
 import { fakeClock } from "@moku-labs/game/testing";
 import * as pixi from "pixi.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { pageStep } from "../../src/visual/page-script";
+import { pagePause, pageStep } from "../../src/visual/page-script";
 import { openPage, type Watched, watch } from "./drawn-helpers";
 
 const { defineNode, defineFlow, defineFeature, defineScene, projection } = defineGame<{
@@ -663,6 +663,47 @@ describe("the next scene built aside, across the engine", () => {
     await arrive(fixture, "ward");
     await fixture.frames(1);
 
+    expect(veiled(fixture)).toBe(false);
+  });
+});
+
+describe("the hold of a visual test's pixel leg over a veil still fading out (F301)", () => {
+  // Bug: the leg holds the game while the veil of the page's last switch still fades out; under the hold the clock
+  // stands, the veil steps on the clock, so it stays over every picture of the test, the board drawn darker.
+  it("takes the veil off at the hold, and no stepped frame after it brings it back", async () => {
+    vi.stubGlobal("__MOKU_GAME_DEV__", true);
+
+    const fixture = await open({ leave: true });
+    const { app } = fixture;
+
+    app.flow.gate.answer({ intent: "board" });
+    await arrive(fixture, "board");
+    await fixture.frames(1);
+
+    // The page rests at the board's gate, the veil a frame into its fade-out of 150 ms.
+    expect(veiled(fixture)).toBe(true);
+
+    vi.stubGlobal("game", app);
+    vi.stubGlobal("doors", { run, commands, read, sources });
+    vi.stubGlobal("requestAnimationFrame", (callback: (time: number) => void) => {
+      setTimeout(() => callback(0), 0);
+
+      return 0;
+    });
+
+    const held = await pagePause({ test: "board", where: "the start", startMs: 1000 });
+    const stepped = await pageStep({
+      test: "board",
+      where: "step 1 (step)",
+      name: "step",
+      input: { frames: 30 },
+      settleFrames: 120
+    });
+
+    expect([held, stepped]).toEqual([
+      { ok: true, value: 1000 },
+      { ok: true, value: undefined }
+    ]);
     expect(veiled(fixture)).toBe(false);
   });
 });
