@@ -367,7 +367,8 @@ export function createMockEffects(
   } as unknown as RendererApi;
 
   const assetsApi = {
-    texture: (key: string) => textures.get(key)
+    texture: (key: string) => textures.get(key),
+    companions: { add: () => noRemover }
   } as unknown as AssetsApi;
 
   const animApi = { reducedMotion: () => animState.reducedMotion } as unknown as AnimApi;

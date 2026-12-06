@@ -485,6 +485,47 @@ export function retireParticleKeys(ectx: EffectsCtx, keys: readonly string[]): v
 }
 
 /**
+ * Tells whether a baked effect draws with a texture `assets` destroyed.
+ *
+ * @param baked - The baked effect.
+ * @returns True when one of its textures is destroyed.
+ */
+function drawsDestroyed(baked: BakedEmitter): boolean {
+  return baked.textures.some(texture => texture.destroyed);
+}
+
+/**
+ * Destroys every instance and orphan that draws with a destroyed texture, and drops every such bake. `assets` calls it
+ * through its companion inside the unload, right after the textures went: no frame draws a particle of a destroyed
+ * texture in between (F309). The keys of the bundle are not needed: the textures themselves tell.
+ *
+ * @param ectx - Domain context of the effects plugin.
+ */
+export function retireDestroyedParticles(ectx: EffectsCtx): void {
+  const { state } = ectx;
+  const ecs = ectx.deps.world.ecs;
+
+  for (const [host, instance] of state.instances) {
+    if (!drawsDestroyed(instance.baked)) continue;
+
+    state.instances.delete(host);
+    destroyInstance(ecs, instance);
+  }
+
+  for (const orphan of state.orphans) {
+    if (!drawsDestroyed(orphan.baked)) continue;
+
+    // A Set walk survives the delete of the entry it stands on.
+    state.orphans.delete(orphan);
+    destroyInstance(ecs, orphan);
+  }
+
+  for (const [id, baked] of state.baked) {
+    if (drawsDestroyed(baked)) state.baked.delete(id);
+  }
+}
+
+/**
  * Destroys every instance and orphan: the teardown, while `world` still runs.
  *
  * @param ectx - Domain context of the effects plugin.

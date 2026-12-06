@@ -5,6 +5,7 @@
  */
 import { animPlugin } from "../anim";
 import { assetsPlugin } from "../assets";
+import type { BundleCompanion } from "../assets/types";
 import { flowPlugin } from "../flow";
 import { rendererPlugin } from "../renderer";
 import { worldPlugin } from "../world";
@@ -16,6 +17,7 @@ import {
   createFilterSystem,
   forgetFilter,
   retireAllFilters,
+  retireDestroyedMaps,
   startFilterWork,
   trackFilter
 } from "./filters/system";
@@ -26,11 +28,15 @@ import {
   createOrphanSystem,
   createParticleSystem,
   forgetEmitter,
-  retireAllParticles
+  retireAllParticles,
+  retireDestroyedParticles
 } from "./particles/system";
 import type { EmitterDefinition } from "./particles/types";
 import { createFilterSync, NO_KINDS, resetChecks } from "./state";
 import type { EffectsCtx, KernelSlice, State } from "./types";
+
+/** What the companion's `load` answers: effects brings nothing with a bundle. */
+const NOTHING_TO_LOAD: Promise<void> = Promise.resolve();
 
 /** The short side, in CSS pixels, at or under which a coarse pointer is a phone. */
 const PHONE_SIDE = 820;
@@ -343,12 +349,31 @@ export function startEffects(ctx: KernelSlice): void {
   registerEmitters(ectx);
   openWorld(ectx, state.kindList);
   openTransitionBodies(ectx);
-  state.removers.push(warnUnserved(ectx));
+  state.removers.push(warnUnserved(ectx), ectx.deps.assets.companions.add(unloadCompanion(ectx)));
 
   // `pixi()` answers `undefined` until the host is ready.
   const pixi = ectx.deps.renderer.host.pixi();
 
   if (pixi !== undefined) startFilterWork(ectx, pixi);
+}
+
+/**
+ * The companion effects registers with `assets`: its `unload` runs inside the unload, right after the textures of the
+ * bundle were destroyed and before anything can draw, and retires every particle instance and `Displacement` drawn
+ * with one of them. The `assets:bundle-unloaded` hook comes too late for that: the event bus awaits each handler in
+ * turn, so behind the hooks of `text` and `audio` it runs after the frame that drew the destroyed textures (F309).
+ *
+ * @param ectx - Domain context of the effects plugin.
+ * @returns The companion.
+ */
+function unloadCompanion(ectx: EffectsCtx): BundleCompanion {
+  return {
+    load: (): Promise<void> => NOTHING_TO_LOAD,
+    unload: (): void => {
+      retireDestroyedParticles(ectx);
+      retireDestroyedMaps(ectx);
+    }
+  };
 }
 
 /**

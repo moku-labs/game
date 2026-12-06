@@ -1306,6 +1306,24 @@ export function retireFilterMaps(ectx: EffectsCtx, keys: readonly string[]): voi
 }
 
 /**
+ * Retires every `Displacement` whose map sprite shows a texture `assets` destroyed, as `retireFilterMaps` does for
+ * named keys. `assets` calls it through its companion inside the unload, right after the textures went (F309).
+ *
+ * @param ectx - Domain context of the effects plugin.
+ */
+export function retireDestroyedMaps(ectx: EffectsCtx): void {
+  for (const view of ectx.state.views.values()) {
+    for (const [id, instance] of view.instances) {
+      if (instance.kind !== "displacement" || !instance.sprite.texture.destroyed) continue;
+
+      view.instances.delete(id);
+      view.retired.push(instance);
+      markDirty(ectx, view);
+    }
+  }
+}
+
+/**
  * Takes every filter and filter area off every view that holds some, destroys every instance and every probe of the
  * warm-up: the teardown, while `renderer` still runs.
  *
