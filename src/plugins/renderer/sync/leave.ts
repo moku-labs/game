@@ -34,10 +34,7 @@ const TURN_MS = 1000;
 /** A whole turn, in radians. */
 const TURN = 2 * Math.PI;
 
-/** The most clock milliseconds `time` counts for one frame (its default `maxDeltaMs`). */
-const MAX_DELTA_MS = 50;
-
-/** The frames a parked layer waits beyond the veil's fade-out: the frame `scenes` starts counting in, and its last. */
+/** The frames a parked layer waits once the veil's fade-out ran out: the frame `scenes` unmounts the loader in, and the next. */
 const SPARE_FRAMES = 2;
 
 /** The engine's ring: three quarters of a white circle 96 u across, 10 u wide, round ends, turned about its centre. */
@@ -160,35 +157,21 @@ function putBack(sctx: SyncCtx, container: PixiContainer, name: string | undefin
 }
 
 /**
- * The frames a loader layer waits at most after the veil's fade-out of `outMs`: `scenes` unmounts the loader once the
- * frame deltas it counts reach `outMs`, and `time` caps a delta at its `maxDeltaMs` (50 by default), so after a run of
- * long frames it counts at least 50 ms a frame; two frames more cover the frame it starts counting in and its last.
- *
- * @param outMs - The veil's fade-out.
- * @returns The frames.
- * @example
- * ```ts
- * parkFrames(300); // 8
- * ```
- */
-function parkFrames(outMs: number): number {
-  return Math.ceil(outMs / MAX_DELTA_MS) + SPARE_FRAMES;
-}
-
-/**
- * Leaves a loader layer waiting where it hangs, at alpha 0, until the loader's views left it, or for `framesLeft`
- * frames at most: one layer at a time, so an older one goes back now.
+ * Leaves a loader layer waiting where it hangs, at alpha 0, until the loader's views left it, or at most until `outMs`
+ * of the frames' unscaled game time passed and two frames more: `scenes` unmounts the loader once its fade counted
+ * `outMs` of that time from the swap, which came no later than this (F301b). One layer at a time, so an older one goes
+ * back now.
  *
  * @param sctx - Domain context of the sync module.
  * @param container - The layer's container.
  * @param name - The layer.
- * @param framesLeft - The frames it waits at most.
+ * @param outMs - The veil's fade-out.
  */
 function park(
   sctx: SyncCtx,
   container: PixiContainer,
   name: string | undefined,
-  framesLeft: number
+  outMs: number
 ): void {
   const state = sctx.ctx.state.sync;
   const before = state.leave.parked;
@@ -198,7 +181,7 @@ function park(
   }
 
   container.alpha = 0;
-  state.leave.parked = { container, layer: name, framesLeft };
+  state.leave.parked = { container, layer: name, msLeft: outMs, spareFrames: SPARE_FRAMES };
   // The walks of `shown` see its views unseen.
   state.passesVersion += 1;
 }
@@ -222,14 +205,14 @@ function unlift(sctx: SyncCtx, run: LeaveRun, outMs: number): void {
   delete run.lifted;
 
   if (run.landed && lifted.children.length > 0) {
-    park(sctx, lifted, run.layer, parkFrames(outMs));
+    park(sctx, lifted, run.layer, outMs);
   } else {
     putBack(sctx, lifted, run.layer);
   }
 }
 
 /**
- * Puts a layer that waits for the loader's views back once they left it, or once it waited its frames: views another
+ * Puts a layer that waits for the loader's views back once they left it, or once it waited its time: views another
  * owner draws there stay, and are drawn whole again. A frame is asked for while it waits, so the wait ends.
  *
  * @param sctx - Domain context of the sync module.
@@ -237,8 +220,10 @@ function unlift(sctx: SyncCtx, run: LeaveRun, outMs: number): void {
  */
 function stepParked(sctx: SyncCtx, parked: LeaveParked): void {
   // per frame while it waits: one length read and a count.
-  if (parked.container.children.length > 0 && parked.framesLeft > 0) {
-    parked.framesLeft -= 1;
+  if (parked.container.children.length > 0 && (parked.msLeft > 0 || parked.spareFrames > 0)) {
+    if (parked.msLeft > 0) parked.msLeft -= sctx.ctx.state.sync.frameMs;
+    else parked.spareFrames -= 1;
+
     sctx.deps.demand.request();
 
     return;
@@ -487,8 +472,8 @@ function paintLoader(sctx: SyncCtx, objects: LeaveObjects, run: LeaveRun, now: n
  * Shows a look from now, in place of one that runs: the veil fades in from where it stands (0, or the level of a veil
  * still fading out after the last swap), the loader waits for its `afterMs`. A layer the last loader faded out with
  * waits unseen for its views to leave. A transition still playing ends at once, its picture freed, so the new look's
- * own picture is the screen as it stands; with reduced motion on, a transition cut then is dropped. Inert, nothing is
- * kept.
+ * own picture is the screen as it stands; with reduced motion on, a transition cut then is dropped. Inert, or while a
+ * visual test's pixel leg holds the game, nothing is kept.
  *
  * @param sctx - Domain context of the sync module.
  * @param look - The veil, the loader and the transition, resolved.
@@ -496,7 +481,8 @@ function paintLoader(sctx: SyncCtx, objects: LeaveObjects, run: LeaveRun, now: n
 export function showLeave(sctx: SyncCtx, look: LeaveLook): void {
   const state = sctx.ctx.state.sync;
 
-  if (state.root === undefined) return;
+  // Under a visual test's hold the clock stands: a look would stand over every picture (F301b).
+  if (state.root === undefined || state.leave.held) return;
 
   endTransition(sctx);
 

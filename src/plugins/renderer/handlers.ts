@@ -71,6 +71,9 @@ export function createHandlers(ctx: KernelSlice): {
         servePaused(ctx.state.monitor, ctx.require(timePlugin));
       }
 
+      // A visual test's pixel leg holds the game: its clock stands, so no look shows until it lets go (F301b).
+      ctx.state.sync.leave.held = payload.reasons.includes("visual");
+
       // Every build: a game in the background holds no render target it does not need (C14).
       if (payload.paused && ctx.config.poolTrim !== false) trimOnPause(withDeps(ctx));
 

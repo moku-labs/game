@@ -242,8 +242,9 @@ export function createSyncState(debug: Readonly<Partial<DebugSwitches>>): SyncSt
     hudLayer: undefined,
     aside: createAsideQueue(),
     heldViews: { entities: [], count: 0, version: 0, reported: false },
-    leave: { bodies: emptyMap(), reduced: false, warnedKinds: emptySet() },
+    leave: { bodies: emptyMap(), reduced: false, warnedKinds: emptySet(), held: false },
     frameDelta: 0,
+    frameMs: 0,
     frameIdle: false,
     cleanups: []
   };

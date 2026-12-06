@@ -72,6 +72,18 @@ function checkDrawnSizes(ctx: RendererCtx, modules: Modules): void {
 }
 
 /**
+ * The unscaled game time of a frame, as `scenes` counts the fade of a loader (F301b): its delta before the time scale,
+ * or one frame of the loop's rate while the scale is 0.
+ *
+ * @param ctx - Domain context of the renderer plugin.
+ * @param time - The frame's `Time`.
+ * @returns The milliseconds.
+ */
+function unscaledMs(ctx: RendererCtx, time: Readonly<Time>): number {
+  return time.scale > 0 ? time.delta / time.scale : 1000 / ctx.deps.time.rate().fps;
+}
+
+/**
  * The draw callback of the renderer: a pending resize is applied first (a pending resolution
  * takes the same path: the backing store changes, the frame and the scale do not), then the
  * overlay step (spec 22), then `kept` reads the marks before `demand` decides whether the frame is
@@ -102,6 +114,7 @@ function checkDrawnSizes(ctx: RendererCtx, modules: Modules): void {
 function renderFrame(ctx: RendererCtx, modules: Modules, time: Readonly<Time>): void {
   // F240: read from the frame the phase hands over; `time.snapshot()` would copy it.
   ctx.state.sync.frameDelta = time.delta;
+  ctx.state.sync.frameMs = unscaledMs(ctx, time);
   ctx.state.sync.frameIdle = time.idle;
 
   if (modules.host.resolutionPending()) ctx.state.viewport.resizePending = true;

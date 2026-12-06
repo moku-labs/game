@@ -465,7 +465,9 @@ export async function pageStart(argument: {
  * to the start time and by every frame after (F227). Under `visual` the clock stands, as there.
  * The look of a scene switch the page made before the hold (a veil fading out, a loader, a
  * transition) steps on that clock, so it would stand over every picture of the test: the hold
- * takes it off at once (F301). The headless leg draws none, and no game time moves for it.
+ * takes it off at once (F301), and while the hold lasts the renderer shows no look and captures no
+ * transition for a switch a step makes (F301b). The headless leg draws none, and no game time
+ * moves for it.
  *
  * @param argument - The test and the step, and the game time a test starts at.
  * @param argument.startMs - The game time a test starts at, in milliseconds; a page whose clock
