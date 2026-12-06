@@ -519,7 +519,9 @@ KTX2, else the file's `mb`).
   is destroyed once; their rollback finds no id.
 - **Device loss.** The reload unloads every bundle with pictures, then forgets what is still in `state.shared` (held by
   a load that was running at the loss) without destroying it, so no reload takes a texture of the lost device; the
-  reloads share again. The running load's later give-back finds another texture under the id and does nothing.
+  reloads share again. A load that was running at the loss and took a shared texture before it is re-pointed at its
+  publish: a key whose texture the entry of its id no longer holds takes the live entry a reload registered, or, with
+  none, loads its own copy, which it then registers. It never publishes a texture of the lost device.
 - **Budget.** `usedMb` is `Σ (record.mb − record.sharedMb)` over the loaded bundles plus `Σ entry.mb` over
   `state.shared`: a shared texture counts once. Evicting a bundle whose shared texture another bundle holds frees
   nothing for it, and the pass takes the next victim. `usage().bundles` rows keep `record.mb`.

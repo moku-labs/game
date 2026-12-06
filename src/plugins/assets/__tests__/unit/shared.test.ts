@@ -449,8 +449,9 @@ describe("T10: a lost device", () => {
     expect(mock.api.usage().textureMb).toBeCloseTo(0.25 + 2 * 0.063, 6);
   });
 
-  // Bug caught: the reload of A takes the dead device's room from the map; or B, in flight at the loss, gives its
-  // owner back by the id alone when it is unloaded and destroys the room A was reloaded with.
+  // Bug caught: the reload of A takes the dead device's room from the map; B, in flight at the loss, is published with
+  // the dead device's room (a transparent picture, never destroyed, not in the budget); or it gives its owner back by
+  // the id alone when it is unloaded and destroys the room A was reloaded with.
   it("never shares the old texture with the reload, and B's later unload leaves A's new texture alone", async () => {
     const mock = await started();
 
@@ -477,6 +478,12 @@ describe("T10: a lost device", () => {
 
     mock.io.releaseAll();
     await loadB;
+
+    // B is re-pointed at publish: it shares A's new room, which counts once.
+    expect(mock.api.texture("b.room")).not.toBe(old);
+    expect(mock.api.texture("b.room")).toBe(fresh);
+    expect(mock.api.usage().textureMb).toBeCloseTo(0.25 + 2 * 0.063, 6);
+
     mock.api.unload("b");
 
     expect(destroyedTimes(mock.io, fresh)).toBe(0);
@@ -486,5 +493,43 @@ describe("T10: a lost device", () => {
     mock.api.unload("a");
 
     expect(destroyedTimes(mock.io, fresh)).toBe(1);
+  });
+
+  // Bug caught: B, in flight at the loss, finishes before any reload registered the room and is published with the dead
+  // device's room; or its own copy is not registered, so A's reload keeps a second texture.
+  it("loads B's own room when nothing live holds the id at its publish, and A's reload then shares it", async () => {
+    const mock = await started();
+
+    await mock.api.load("a");
+
+    const old = mock.api.texture("a.room");
+
+    mock.io.control.gated = true;
+
+    const loadB = mock.api.load("b");
+
+    await vi.waitFor(() => expect(mock.io.held).toHaveLength(1));
+
+    mock.renderer.ready = true;
+    noteLoss(mock.ctx.state);
+    stepRestore(mock.assetsCtx);
+    await vi.waitFor(() => expect(mock.io.held).toHaveLength(3));
+    mock.io.release(target => target.startsWith("/b/"));
+    await vi.waitFor(() =>
+      expect(mock.io.held.map(entry => entry.url)).toContain(url(roomPath("b")))
+    );
+    mock.io.release(target => target.startsWith("/b/"));
+    await loadB;
+
+    const own = mock.api.texture("b.room");
+
+    expect(own).not.toBe(old);
+    expect((own as unknown as { from: string }).from).toBe(url(roomPath("b")));
+
+    mock.io.releaseAll();
+    await mock.api.load("a");
+
+    expect(mock.api.texture("a.room")).toBe(own);
+    expect(mock.api.usage().textureMb).toBeCloseTo(0.25 + 2 * 0.063, 6);
   });
 });

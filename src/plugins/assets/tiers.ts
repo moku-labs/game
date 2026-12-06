@@ -549,6 +549,48 @@ function takeShared(run: Running, file: ManifestFile): boolean {
 }
 
 /**
+ * Re-points, before the publish, every key whose shared texture the entry of its id no longer holds (F302): a device
+ * loss forgot the entry while this load ran, so the key holds a texture of the lost device. Its count is undone; it
+ * takes the live entry when a reload registered one, else loads its own copy, which `shareOwnCopies` registers.
+ *
+ * @param run - The running load.
+ * @param entry - The manifest entry of the bundle.
+ * @returns True when an own copy was loaded, so the load awaited and a stop or an unload may have come meanwhile.
+ * @throws {Error} When an own copy fails to load, or the load was aborted.
+ */
+async function refreshTaken(run: Running, entry: ManifestBundle): Promise<boolean> {
+  const { assets } = run;
+  const missing: ManifestFile[] = [];
+
+  for (const file of entry.files) {
+    const id = assets.sharedKeys.get(file.key);
+    const taken = assets.textures.get(file.key);
+    const counted = assets.twinMb.get(file.key);
+
+    if (id === undefined || counted === undefined) continue;
+    if (run.shared.get(id)?.texture === taken) continue;
+
+    // What it took is of the lost device: its owner, its texture and its count go.
+    run.astcSavedMb -= file.mb - counted;
+    assets.sharedKeys.delete(file.key);
+    assets.twinMb.delete(file.key);
+    assets.textures.delete(file.key);
+
+    if (!takeShared(run, file)) missing.push(file);
+  }
+
+  if (missing.length === 0) return false;
+
+  await Promise.all(
+    missing.map(async file => {
+      assets.textures.set(file.key, await loadLoose(run, file));
+    })
+  );
+
+  return true;
+}
+
+/**
  * Shares the own copies a finished load made of its pictures with `twin`, in manifest order, before it is published
  * (F302). An id nobody holds is registered with this copy; an id another load (or an earlier file of this bundle)
  * registered first takes this key as one more owner, and the own copy, never drawn, is destroyed.
@@ -1090,6 +1132,15 @@ async function runLoad(
     throwFirstFailure(files);
     throwFirstFailure(pages);
     throwFirstFailure(companionsDone);
+
+    // A texture taken before a device loss is of the lost device: take the live one, or load the own copy (F302).
+    const awaited = await refreshTaken(run, entry);
+
+    // It fetched: a stop or an unload that came meanwhile is the last word, as above.
+    if (awaited && (ctx.state.io !== io || recordOf(ctx.state, bundle).unloads !== unloads)) {
+      throw abortError();
+    }
+
     // The pages land on `loading`, the files on its copy `run`.
     astcSavedMb = run.astcSavedMb + loading.astcSavedMb;
   } catch (error) {
