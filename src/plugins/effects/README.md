@@ -364,7 +364,7 @@ app.effects.stats().renderPasses; // 9; stats().filters stays 8
 
 ## Hooks
 
-`assets:bundle-unloaded` retires every particle instance and every `Displacement` drawn with one of its keys, whatever their space, drops their bakes, and lets the keys warn again. An effect is baked again once its bundle is back.
+An unload retires every particle instance (orphans included) and every `Displacement` drawn with one of the bundle's textures, whatever their space, and drops their bakes, inside the unload itself: effects registers an `assets` companion whose `unload` runs right after the textures were destroyed, so no frame draws a particle of a destroyed texture (F309). The `assets:bundle-unloaded` hook would come too late for that: the event bus awaits each handler in turn, and behind the hooks of `text` and `audio` it runs after the frame. The hook still retires by key and lets the keys warn again. An effect is baked again once its bundle is back.
 
 `assets:replaced` (dev only) does the same for the keys a hot swap gave new bytes: the next frame starts each emitter and builds each `Displacement` again from the new texture, so live particles of a replaced key are gone and a burst plays again.
 
@@ -392,4 +392,4 @@ None. Nothing above `effects` needs to know a particle died or a filter was assi
 
 ## Dependencies
 
-`flow` (`features.all()`, `onEnter("load", …)` for the gate of the shader checks), `world` (systems, hooks, spawn and despawn, `Layer`, `Order`), `renderer` (`host.ready()`, `host.pixi()`, `host.kind()`, `host.device()`, `host.gl()`, `host.resolution()`, `sync.filters.set`, `sync.filters.area`, `sync.filters.warm`, `sync.leave.body`, `sync.renderPasses()`, `viewport.size()`, `Display`, `Transform`, `rootPoseOf`, `rootPoseInto`), `assets` (`texture(key)`, the `assets:bundle-unloaded` and `assets:replaced` hooks), `anim` (`reducedMotion()`). No package dependency: every Pixi class comes from `renderer.host.pixi()`.
+`flow` (`features.all()`, `onEnter("load", …)` for the gate of the shader checks), `world` (systems, hooks, spawn and despawn, `Layer`, `Order`), `renderer` (`host.ready()`, `host.pixi()`, `host.kind()`, `host.device()`, `host.gl()`, `host.resolution()`, `sync.filters.set`, `sync.filters.area`, `sync.filters.warm`, `sync.leave.body`, `sync.renderPasses()`, `viewport.size()`, `Display`, `Transform`, `rootPoseOf`, `rootPoseInto`), `assets` (`texture(key)`, `companions.add`, the `assets:bundle-unloaded` and `assets:replaced` hooks), `anim` (`reducedMotion()`). No package dependency: every Pixi class comes from `renderer.host.pixi()`.

@@ -1,0 +1,223 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createApp, createPlugin, defineGame, exit, type } from "../../../../index";
+import { animPlugin } from "../../../anim";
+import { assetsPlugin } from "../../../assets";
+import type {
+  AssetsIo,
+  DecodedImage,
+  Manifest,
+  ManifestFile,
+  Texture
+} from "../../../assets/types";
+import { rendererPlugin } from "../../../renderer";
+import { installFakeDom } from "../../../renderer/__tests__/fake-dom";
+import { FakeRectangle, FakeTexture } from "../../../renderer/__tests__/fake-pixi";
+import { Sprite, Transform } from "../../../renderer/components";
+import { worldPlugin } from "../../../world";
+import { Layer } from "../../../world/ecs/define";
+import { Displacement } from "../../filters/builtins";
+import { effectsPlugin } from "../../index";
+import { Emitter } from "../../particles/component";
+import { defineEmitter } from "../../particles/define";
+import { createFakeEffectsPixi, FakeFxParticleContainer } from "../fake-effects-pixi";
+
+// ---------------------------------------------------------------------------
+// Integration: a bundle that goes while its particles fly. The real world,
+// renderer (fake Pixi, fake DOM), assets (inline manifest, in-memory io that
+// really destroys), anim and effects. A probe hook stands before effects on
+// `assets:bundle-unloaded`, as `text` and `audio` do in a game: effects' own
+// handler then runs a microtask later, after the frame that drew (F309).
+// ---------------------------------------------------------------------------
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+const { defineNode, defineFlow, defineFeature } = defineGame<{
+  player: Record<string, never>;
+  session: Record<string, never>;
+  assets: string;
+  strings: Record<string, unknown>;
+}>();
+
+const confetti = defineEmitter("fx.confetti", {
+  textures: ["win.confetti"],
+  burst: 20,
+  lifeMs: [500, 500],
+  speed: [100, 200]
+});
+
+const home = defineNode({ outcomes: { quit: type() }, rest: true });
+const main = defineFlow("main", {
+  nodes: { home },
+  start: "home",
+  outcomes: { over: type() },
+  edges: { home: { quit: exit("over") } }
+});
+
+const winFeature = defineFeature("win", { flows: [main], emitters: [confetti] });
+
+/**
+ * One texture file.
+ *
+ * @param key - The asset key.
+ * @returns The manifest entry.
+ */
+function file(key: string): ManifestFile {
+  return { key, path: `features/win/assets/${key}.png`, width: 32, height: 32, mb: 0.004 };
+}
+
+const manifest: Manifest = {
+  version: 1,
+  bundles: {
+    win: { feature: "win", tier: "scene", mb: 0.004, files: [file("win.confetti")] },
+    other: { feature: "win", tier: "scene", mb: 0.004, files: [file("other.leaf")] }
+  }
+};
+
+/**
+ * The in-memory io: each file is a texture over a source of its own, and an unload destroys it as Pixi does.
+ *
+ * @returns The io.
+ */
+function createIo(): AssetsIo {
+  return {
+    fetch: () =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        // eslint-disable-next-line unicorn/no-null -- a Response answers a missing header with null.
+        headers: { get: () => null },
+        json: () => Promise.resolve({}),
+        blob: () => Promise.resolve(new Blob(["png"])),
+        text: () => Promise.resolve(""),
+        arrayBuffer: () => Promise.resolve(new ArrayBuffer(8))
+      }),
+    decode: () => Promise.resolve({ width: 32, height: 32 } as unknown as DecodedImage),
+    createTexture: () =>
+      new FakeTexture({
+        source: { width: 32, height: 32, destroyed: false },
+        frame: new FakeRectangle(0, 0, 32, 32)
+      }) as unknown as Texture,
+    sliceTexture: () => ({ label: "slice" }) as unknown as Texture,
+    destroyTexture: texture => {
+      (texture as unknown as FakeTexture).destroy(true);
+    }
+  };
+}
+
+/** A hook on the unload that runs before effects' own, as `text` and `audio` do in a game. */
+const earlierHook = createPlugin("unloadLiveProbe", {
+  depends: [assetsPlugin],
+  hooks: () => ({ "assets:bundle-unloaded": (): void => undefined })
+});
+
+/** Yields the microtask queue to the flow loop. */
+async function tick(times = 60): Promise<void> {
+  for (let index = 0; index < times; index += 1) await Promise.resolve();
+}
+
+/**
+ * Starts the game with both bundles loaded and a confetti burst flying in the `fx` layer.
+ *
+ * @returns The app and the host of the burst.
+ */
+async function startBurst() {
+  installFakeDom({ width: 1080, height: 1920 });
+
+  const pixi = createFakeEffectsPixi({ kind: "webgpu" });
+  const app = createApp({
+    plugins: [
+      worldPlugin,
+      rendererPlugin,
+      assetsPlugin,
+      animPlugin,
+      earlierHook,
+      effectsPlugin,
+      winFeature
+    ],
+    pluginConfigs: {
+      flow: { mainFlow: main },
+      model: { initialPlayer: {}, initialSession: {}, seed: 1 },
+      renderer: { mount: "#game", loadPixi: () => Promise.resolve(pixi.module), warm: 0 },
+      assets: { manifest, io: createIo() }
+    }
+  });
+
+  await app.start();
+  app.flow.run().catch(() => undefined);
+  await tick();
+  await app.assets.load("win");
+  await app.assets.load("other");
+
+  app.world.projection.setLayers([{ name: "fx", sort: "order" }]);
+
+  const host = app.world.ecs.spawn({ kind: "plugin", name: "test" }, [
+    Emitter({ effect: "fx.confetti" }),
+    Transform({ x: 540, y: 900 }),
+    Layer({ name: "fx" })
+  ]);
+
+  app.time.step(16);
+  app.time.step(16);
+
+  return { app, host };
+}
+
+describe("a bundle that goes while its particles fly", () => {
+  it("retires the burst before unload returns, so no frame draws its destroyed texture (F309)", async () => {
+    const { app } = await startBurst();
+    const burst = FakeFxParticleContainer.made.at(-1);
+
+    expect(burst?.particleChildren.length).toBeGreaterThan(0);
+    expect(burst?.destroyed).toBe(false);
+
+    app.assets.unload("win");
+
+    // No microtask has run: the hook of effects is still waiting behind the probe's.
+    expect(burst?.destroyed).toBe(true);
+    expect(app.effects.stats().emitters).toBe(0);
+
+    await app.stop();
+  });
+
+  it("takes the orphan of the bundle too, and an unload of another bundle leaves the burst flying", async () => {
+    const { app, host } = await startBurst();
+    const burst = FakeFxParticleContainer.made.at(-1);
+
+    // The host goes: the burst flies on as an orphan.
+    app.world.ecs.despawn(host);
+    app.time.step(16);
+    app.assets.unload("other");
+
+    expect(burst?.destroyed).toBe(false);
+    expect(app.effects.stats().particles).toBeGreaterThan(0);
+
+    app.assets.unload("win");
+
+    expect(burst?.destroyed).toBe(true);
+
+    await app.stop();
+  });
+
+  it("retires a Displacement whose map texture went before unload returns", async () => {
+    const { app } = await startBurst();
+
+    app.world.ecs.spawn({ kind: "plugin", name: "test" }, [
+      Sprite({ texture: "other.leaf" }),
+      Transform({ x: 100, y: 100 }),
+      Layer({ name: "fx" }),
+      Displacement({ map: "win.confetti" })
+    ]);
+    app.time.step(16);
+    app.time.step(16);
+
+    expect(app.effects.stats().filters).toBe(1);
+
+    app.assets.unload("win");
+
+    expect(app.effects.stats().filters).toBe(0);
+
+    await app.stop();
+  });
+});

@@ -648,6 +648,29 @@ async function browserTest(
 }
 
 /**
+ * Plays one test in a browser context of its own, closed after it: no test boots on the local storage, the cookies or
+ * the caches a test before it left (F308: with save `"local"` the second test started on the first one's save).
+ *
+ * @param browser - The browser of the leg.
+ * @param options - The options of every context: the size of the page.
+ * @param play - Plays the test in the context.
+ * @returns What `play` answers.
+ */
+async function inFreshContext<Result>(
+  browser: ChromeBrowser,
+  options: ContextOptions,
+  play: (context: ChromeContext) => Promise<Result>
+): Promise<Result> {
+  const context = await browser.newContext(options);
+
+  try {
+    return await play(context);
+  } finally {
+    await context.close();
+  }
+}
+
+/**
  * Runs the browser leg over the tests the headless leg played, one page per test, and answers
  * their results with the pixel fields and the log of both legs. The page opens with `?renderer=webgl` in the WebGL leg. A
  * test the headless leg failed is left as it is. The browser closes at the end, also after an
@@ -685,7 +708,6 @@ export async function runBrowserLeg(
   const browser = await launchChrome(chromium, page.browser);
 
   try {
-    const context = await browser.newContext(options);
     const results: VisualTestResult[] = [];
 
     for (const test of tests) {
@@ -696,7 +718,9 @@ export async function runBrowserLeg(
 
       results.push(
         before.error === undefined
-          ? await browserTest(context, { test, run }, target, before)
+          ? await inFreshContext(browser, options, context =>
+              browserTest(context, { test, run }, target, before)
+            )
           : before
       );
     }
