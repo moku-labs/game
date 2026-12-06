@@ -686,3 +686,53 @@ describe("runs that meet", () => {
     expect(mock.ctx.state.sync.leave.playing).toBeUndefined();
   });
 });
+
+/**
+ * Tells the renderer the pause stack, as the kernel's `lifecycle:changed` does.
+ *
+ * @param mock - The mock.
+ * @param reasons - The stack after the change.
+ */
+function stack(mock: MockRenderer, reasons: Array<"visual" | "background">): void {
+  mock.hooks["lifecycle:changed"]({
+    reason: "visual",
+    action: reasons.includes("visual") ? "push" : "pop",
+    reasons,
+    paused: reasons.length > 0,
+    resumed: reasons.length === 0
+  });
+}
+
+describe("the hold of a visual test's pixel leg (F301b)", () => {
+  // Bug: under the hold the clock stands, so a transition of a switch a step makes plays from t 0 and stays there:
+  // the left scene's picture covers the next one in every picture after it, and the swap waits a frame for the
+  // picture that the headless leg, which draws nothing, never waits for.
+  it("lets a switch swap at once and shows nothing of its look while the hold lasts", async () => {
+    const { mock } = await drawing();
+
+    stack(mock, ["visual"]);
+    mock.setNow(0);
+    mock.api.sync.leave.show({ cover: VEIL, transition: FADE });
+
+    expect(mock.api.sync.leave.capture()).toBe("none");
+
+    frameAt(mock, 0);
+
+    expect(stageOf(mock).children).not.toContain(mock.ctx.state.sync.leave.objects?.top);
+    expect([mock.ctx.state.sync.leave.run, mock.ctx.state.sync.leave.playing]).toEqual([
+      undefined,
+      undefined
+    ]);
+  });
+
+  // Bug: the hold's rule outlives it, and a game paused for another reason, or let go, never shows a look again.
+  it("shows the look again once the hold is let go, and under any other pause", async () => {
+    const { mock } = await drawing();
+
+    stack(mock, ["visual"]);
+    stack(mock, ["background"]);
+    taken(mock, { cover: VEIL, transition: FADE });
+
+    expect(mock.api.sync.leave.capture()).toBe("ready");
+  });
+});

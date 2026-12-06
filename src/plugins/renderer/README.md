@@ -1201,8 +1201,9 @@ README). The renderer's part, `sync.leave`:
   unmounts the loader projection in the first frame `outMs` has passed in, which can come a frame after the veil is
   gone, and under the root the layer would draw the loader whole for that frame. Until then it waits above the veil at
   alpha 0, unseen; a look with `outMs: 0`, or no veil, leaves it waiting the same at `land`. The wait is bounded:
-  `outMs / 50 + 2` frames at most (50 ms is the cap of a `time` delta, which `scenes` counts in), and a frame is asked
-  for each of them. Views another owner draws in that layer, the scene that stands or a loader the game mounted, never
+  `outMs` of the frames' unscaled game time, the time `scenes` counts the fade in, and 2 frames more (F301b: a frame
+  count missed it under a visual test's hold, whose clock stands and whose frames are 1000/60 ms), and a frame is
+  asked for each of them. Views another owner draws in that layer, the scene that stands or a loader the game mounted, never
   leave it: after the bound the layer goes back whole, views and all. One layer waits at a time
   (an older one goes back when another starts waiting), a look shown meanwhile whose `due` answers that layer takes it
   over at alpha 1, and a lost device or a stop forgets it. `drop` puts a lifted layer back at once, views and all:

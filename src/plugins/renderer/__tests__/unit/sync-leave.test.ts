@@ -22,9 +22,9 @@ const owner = { kind: "plugin", name: "test" } as const;
 
 /**
  * The leave state with no look, no objects and no transition: what stays of it is the transition bodies, the reduced
- * motion switch and the kinds warned of (spec 36), none of them set by these tests.
+ * motion switch and the kinds warned of (spec 36), and the hold of a visual test (F301b), none of them set by these tests.
  */
-const LEFT_ALONE = { bodies: new Map(), reduced: false, warnedKinds: new Set() };
+const LEFT_ALONE = { bodies: new Map(), reduced: false, warnedKinds: new Set(), held: false };
 
 /** A veil that fades in over 100 ms to 0.6 and out over 200 ms. */
 const VEIL = { color: 0x10_20_30, alpha: 0.6, inMs: 100, outMs: 200 };
@@ -476,15 +476,39 @@ describe("a layer loader at the swap", () => {
     landLifted(mock);
     frameAt(mock, 350);
 
-    // outMs 200: 200 / 50 + 2 frames of wait.
-    for (let frame = 1; frame <= 6; frame += 1) frameAt(mock, 350 + frame * 16);
+    // outMs 200 of frames of 16 ms (13 frames), and 2 frames more.
+    for (let frame = 1; frame <= 15; frame += 1) frameAt(mock, 350 + frame * 16);
 
     expect([loading.parent === objectOf(mock, "held"), loading.alpha]).toEqual([true, 0]);
 
-    frameAt(mock, 350 + 7 * 16);
+    frameAt(mock, 350 + 16 * 16);
 
     expect([loading.parent === rootOf(mock), loading.alpha]).toEqual([true, 1]);
     expect(mock.ctx.state.sync.leave.parked).toBeUndefined();
+  });
+
+  // Bug (F301b): the hold of a visual test's pixel leg drops the look a frame after the swap, on a clock that stands
+  // and frames of 1000/60. The switch unmounts the loader after outMs of those frames, 12 of them for 200 ms; a wait
+  // counted as frames of 50 ms puts the layer back after 6, and the loader is drawn whole over the board until then.
+  it("waits at a drop after the swap until outMs of the frames' game time passed, the clock standing", async () => {
+    const mock = await drawing();
+    const loading = layerOf(mock, "loading");
+    const view = spawnLoaderView(mock);
+
+    landLifted(mock);
+    frameAt(mock, 166);
+    mock.api.sync.leave.drop();
+    mock.setFrameDelta(1000 / 60);
+
+    for (let frame = 0; frame < 11; frame += 1) frameAt(mock, 166);
+
+    expect([loading.parent === objectOf(mock, "held"), loading.alpha]).toEqual([true, 0]);
+
+    mock.world.ecs.despawn(view);
+    mock.modules.sync.pass();
+    frameAt(mock, 166);
+
+    expect([loading.parent === rootOf(mock), loading.alpha]).toEqual([true, 1]);
   });
 
   // Bug: a loader shown before the veil is full drops from whole to the veil's level at the swap.

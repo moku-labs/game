@@ -1950,7 +1950,7 @@ export async function fadingLoader(phase: "fade" | "wait"): Promise<FadingLoader
     step();
     const parked = mock.ctx.state.sync.leave.parked;
 
-    if (parked !== undefined) parked.framesLeft = Number.MAX_SAFE_INTEGER;
+    if (parked !== undefined) parked.msLeft = Number.MAX_SAFE_INTEGER;
   }
 
   return { mock, step };

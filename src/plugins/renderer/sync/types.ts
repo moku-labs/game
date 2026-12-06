@@ -1630,10 +1630,13 @@ export type LeaveParked = {
   /** The layer, whose place in the layer list it goes back to. */
   layer: string | undefined;
   /**
-   * Frames it waits at most: views another owner draws in the layer (the scene that stands, a loader the game mounted)
-   * never leave it, and the layer goes back whole then.
+   * Game time it still waits, ms, counted on the frames' unscaled time as `scenes` counts the loader's fade (F301b):
+   * views another owner draws in the layer (the scene that stands, a loader the game mounted) never leave it, and the
+   * layer goes back whole then.
    */
-  framesLeft: number;
+  msLeft: number;
+  /** Frames it waits once `msLeft` ran out: the frame `scenes` unmounts the loader in, and the one after. */
+  spareFrames: number;
 };
 
 /**
@@ -1651,6 +1654,11 @@ export type LeaveState = {
   bodies: Map<TransitionBodyKind, FilterSlotQuad>;
   reduced: boolean;
   warnedKinds: Set<TransitionBodyKind>;
+  /**
+   * True while a visual test's pixel leg holds the game (the pause reason `visual`, F301b): its clock stands, so a look
+   * would stand too; none shows and no transition is captured, as in the headless leg, which draws none.
+   */
+  held: boolean;
 };
 
 /**
@@ -2852,6 +2860,11 @@ export type SyncState = {
   leave: LeaveState;
   /** The game time of this frame, ms: `Time.delta` of the render phase, written before the overlay step (F240). */
   frameDelta: number;
+  /**
+   * The unscaled game time of this frame, ms: `Time.delta / Time.scale`, one frame of the loop's rate at scale 0. The
+   * wait of a loader layer counts it, as `scenes` counts the loader's fade (F301b).
+   */
+  frameMs: number;
   /** `Time.idle` of this frame: the loop is about to drop to its idle rate unless something wakes it. */
   frameIdle: boolean;
   cleanups: Array<() => void>;
