@@ -4,6 +4,7 @@ import { BUDGET } from "./budgets";
 import {
   bornRestFixture,
   colourTracksFixture,
+  delayedTracksFixture,
   heldLoopsFixture,
   partialTracksFixture,
   sampledStepFixture,
@@ -21,6 +22,12 @@ describe("anim tracks: heap bytes per frame step", () => {
   it("walks 50 loops of views nobody sees and allocates nothing", () => {
     expect(alloc(heldLoopsFixture(), IDLE_CALLS)).toBeLessThanOrEqual(
       BUDGET.animTracksHeld + NOISE
+    );
+  });
+
+  it("waits out the delay of 50 tracks of live entities and allocates nothing (F305)", () => {
+    expect(alloc(delayedTracksFixture(), IDLE_CALLS)).toBeLessThanOrEqual(
+      BUDGET.animTracksDelayed + NOISE
     );
   });
 

@@ -346,6 +346,28 @@ export function heldLoopsFixture(): () => void {
   });
 }
 
+/**
+ * The track table with 50 tweens still in a delay no window reaches the end of, on 50 live entities: each frame step
+ * asks the world whether the entity of each track is still there (F305).
+ *
+ * @returns One frame step of the 50 waiting tracks.
+ */
+export function delayedTracksFixture(): () => void {
+  const mock = createMockAnim();
+  const driver = createDriver(mock.actx);
+
+  for (let index = 0; index < TRACKS; index++) {
+    const entity = spawnTestEntity(mock, [Transform({ x: index, y: index })]);
+
+    driver.track(entity, Transform, { x: 500 }, { ms: 100, delayMs: FOREVER_MS }, nothingMuted);
+  }
+
+  return warmed((): void => {
+    beginFrame(mock.actx);
+    advanceTracks(mock.actx, FRAME_MS);
+  });
+}
+
 /** One slot: the target a timeline moves. */
 const slots = { it: type<Target>() };
 

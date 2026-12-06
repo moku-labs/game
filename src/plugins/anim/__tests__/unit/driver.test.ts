@@ -122,6 +122,39 @@ describe("anim/tween driver", () => {
     expect(mock.log.error).not.toHaveBeenCalled();
   });
 
+  it("ends a track in its delay on the frame after its entity died (F305)", () => {
+    const { mock, driver, entity } = setup();
+    const handle = driver.track(entity, Transform, { x: 100 }, { ms: 100, delayMs: 500 }, open);
+
+    step(mock, 50);
+    mock.world.ecs.despawn(entity);
+    step(mock, 50);
+
+    expect(handle.active()).toBe(false);
+    expect(mock.api.active()).toBe(0);
+  });
+
+  it("keeps a track in its delay while its entity lives without the component", () => {
+    const { mock, driver, entity } = setup();
+    const handle = driver.track(
+      entity,
+      Transform,
+      { x: 100 },
+      { ms: 100, ease: "linear", delayMs: 100 },
+      open
+    );
+
+    mock.world.ecs.remove(entity, Transform);
+    step(mock, 50);
+
+    expect(handle.active()).toBe(true);
+
+    mock.world.ecs.add(entity, Transform());
+    step(mock, 100);
+
+    expect(mock.world.ecs.get(entity, Transform)?.x).toBe(50);
+  });
+
   it("cancels the older owner of a field, field by field", () => {
     const { mock, driver, entity } = setup();
     const first = driver.track(entity, Transform, { x: 100, y: 100 }, { ms: 100 }, open);

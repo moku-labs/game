@@ -1183,7 +1183,13 @@ export function advanceTrack(actx: AnimCtx, track: Track, deltaMs: number): numb
   // per frame: the clock is a cell, written in place.
   clock[0] = (clock[0] ?? 0) + deltaMs;
 
-  if ((clock[0] ?? 0) - track.delayMs < 0) return 0;
+  if ((clock[0] ?? 0) - track.delayMs < 0) {
+    // per frame: one map lookup. A track whose entity was despawned in its delay ends now and leaves
+    // `active()`; one whose entity lives without the component waits on, and its first write decides.
+    if (actx.deps.world.ecs.ownerOf(track.entity) === undefined) endTrack(actx, track);
+
+    return 0;
+  }
 
   if (holdsFirstKey(actx, track)) {
     holdFirstKey(actx, track);
