@@ -34,6 +34,8 @@ const STILL_FIELD = 16;
 export const BUDGET = {
   /** 50 bobbing loops of views nobody sees, walked and held. Before: 1 707 B. Now 0. */
   animTracksHeld: 0,
+  /** 50 tweens in their delay, each asking whether its entity lives (F305). 0. */
+  animTracksDelayed: 0,
   /**
    * 50 tracks running, 75 fields moved per frame. Before: 13 306 B. Now 75 × 16 = 1 200 B, all of
    * it the numbers handed to world (`MOVED_FIELD`).
