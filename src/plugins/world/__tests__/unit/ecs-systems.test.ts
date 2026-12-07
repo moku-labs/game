@@ -43,6 +43,44 @@ describe("ecs systems", () => {
     expect(order).toEqual(["input-b", "input-a", "animate-a", "layout-a", "sync-a"]);
   });
 
+  // Bug (0.15.250, «Behind the Pact» hud-room): a game system of `sync` (the panorama's settle of a paused room) added
+  // `Parent` to the point's views. The add was queued and applied after `renderer.sync`, and `signals` cleared the
+  // change at once: the renderer never saw it and drew the views in their layer, off screen.
+  it("applies what a sync system queued before the tail, so renderer.sync sees it and its change", () => {
+    const world = createMockWorld();
+    const Child = component("Child", { of: 0 });
+    const seen: string[] = [];
+    const host = world.api.ecs.spawn(test, [Marker()]);
+
+    world.api.ecs.system(
+      system({
+        name: "game.settle",
+        phase: "sync",
+        query: [],
+        run: () => {
+          if (!world.api.ecs.has(host, Child)) world.api.ecs.add(host, Child({ of: 7 }));
+        }
+      })
+    );
+    world.api.ecs.system(
+      system({
+        name: DRAWS_SYSTEM,
+        phase: "sync",
+        query: [],
+        run: () => {
+          for (const entity of world.api.ecs.changed(Child)) {
+            seen.push(`${entity === host} ${world.api.ecs.get(entity, Child)?.of}`);
+          }
+        }
+      })
+    );
+    world.start();
+    world.frame();
+    world.frame();
+
+    expect(seen).toEqual(["true 7"]);
+  });
+
   // Bug (F48): a sync system registered after the renderer started ran after `renderer.sync`, so what it wrote (the
   // start pose of a ui enter hook) was drawn a frame late.
   it("keeps renderer.sync the last system of phase sync", () => {

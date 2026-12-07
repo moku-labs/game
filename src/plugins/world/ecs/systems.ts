@@ -248,6 +248,7 @@ export function registerSystem(
     skipped: false,
     entry: -1,
     hidesAside,
+    tail: definition.phase === "sync" && TAIL.includes(definition.name),
     walk: plan.names.length === 0 ? undefined : new SystemWalk(ctx, plan, hidesAside)
   };
   const list = state.systems[definition.phase];
@@ -435,8 +436,7 @@ export function runPhase(
     for (let index = 0; index < entries.length; index += 1) {
       const entry = entries[index];
 
-      if (entry === undefined || entry.frame >= time.frame) continue;
-      if (wakes(state, entry, context)) guardedRun(ctx, entry, context, phase);
+      if (entry !== undefined && entry.frame < time.frame) runEntry(ctx, entry, context, phase);
     }
   } else {
     runTimed(ctx, state.timing, entries, context, phase, time);
@@ -444,6 +444,36 @@ export function runPhase(
 
   state.running = undefined;
   flushCommands(ctx);
+}
+
+/**
+ * Runs one system of a phase in its slot: a system of the tail first applies what the systems before it queued, then
+ * it runs unless its query or its scenes skip it.
+ *
+ * @param ctx - Domain context of the world plugin.
+ * @param entry - The system.
+ * @param context - What its `run` receives.
+ * @param phase - The phase.
+ */
+function runEntry(
+  ctx: WorldCtx,
+  entry: SystemEntry,
+  context: PhaseContext,
+  phase: WorldPhase
+): void {
+  if (entry.tail === true) applyQueued(ctx);
+  if (wakes(ctx.state.ecs, entry, context)) guardedRun(ctx, entry, context, phase);
+}
+
+/**
+ * Applies what the systems that ran before a system of the tail of phase `sync` queued: a spawn, an add, a remove of
+ * a game system of `sync` (a paused room's `Parent`) is drawn in this frame, and its change reaches `renderer.sync`
+ * before `signals` clears it. One length read when nothing waits.
+ *
+ * @param ctx - Domain context of the world plugin.
+ */
+function applyQueued(ctx: WorldCtx): void {
+  if (ctx.state.ecs.commands.length > 0) flushCommands(ctx);
 }
 
 /**
@@ -474,6 +504,7 @@ function runTimed(
     const entry = entries[index];
 
     if (entry === undefined || entry.frame >= time.frame) continue;
+    if (entry.tail === true) applyQueued(ctx);
     // Before the first clock read: a skipped system is not timed, its row keeps the frame's 0.
     if (!wakes(state, entry, context)) continue;
 
