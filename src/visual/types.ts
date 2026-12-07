@@ -314,6 +314,11 @@ export type LoggedError = {
  * when the test logged an error it does not allow, or never logged one it allows. It holds both legs: an error the page
  * of the browser leg logged as well is listed once, as the headless leg's, and an allowed error is unused when neither
  * leg logged it. A test that ended early in either leg has no `unused`: the steps left out could have logged them.
+ * `timings`, only after the pixel leg played the test (F311), is the real time of its phases in milliseconds: `totalMs`
+ * the whole test; `openMs` a fresh context and page, the load and the boot of the game up to its first gate; `stepMs`
+ * the `steps` frames stepped; `frameMs` the yields after them; `loadMs` the waits for a warm that loads; `captureMs`
+ * the pictures taken and encoded; `compareMs` the baselines read, compared and written. What is left of `totalMs` went
+ * to the calls between Bun and the page.
  *
  * @example
  * ```ts
@@ -328,11 +333,21 @@ export type VisualTestResult = {
   checkpoints: readonly CheckpointResult[];
   error?: string;
   log?: { errors: readonly LoggedError[]; unused: readonly AllowedError[] };
+  timings?: {
+    totalMs: number;
+    openMs: number;
+    steps: number;
+    stepMs: number;
+    frameMs: number;
+    loadMs: number;
+    captureMs: number;
+    compareMs: number;
+  };
 };
 
 /**
  * What `runVisualTests` answers: `ok` is true when no test failed, no outcome is `"different"` and, unless `logErrors`
- * is false, no test has a `log`.
+ * is false, no test has a `log`. `timings`, only after the pixel leg, sums the `timings` of every test (F311).
  *
  * @example
  * ```ts
@@ -340,7 +355,11 @@ export type VisualTestResult = {
  * process.exitCode = report.ok ? 0 : 1;
  * ```
  */
-export type VisualReport = { ok: boolean; tests: readonly VisualTestResult[] };
+export type VisualReport = {
+  ok: boolean;
+  tests: readonly VisualTestResult[];
+  timings?: NonNullable<VisualTestResult["timings"]>;
+};
 
 /** The options of a run with every default filled in; `only` left out selects every test. */
 export type VisualRun = {

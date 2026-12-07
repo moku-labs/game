@@ -202,6 +202,7 @@ export async function startPageGame(options: PageGameOptions = {}) {
 
   // A page loads fresh: the kept log of the page before it is gone.
   Reflect.deleteProperty(globalThis, "__mokuVisualLog");
+  Reflect.deleteProperty(globalThis, "__mokuVisualTimes");
   vi.stubGlobal("__MOKU_GAME_DEV__", true);
   app.flow.setMode("live");
   await app.start();

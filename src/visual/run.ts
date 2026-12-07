@@ -6,7 +6,7 @@
  */
 import { createBrandConsole } from "@moku-labs/common/cli";
 import { checkVisualTest } from "./define";
-import { runBrowserLeg } from "./leg-browser";
+import { runBrowserLeg, sumTimings } from "./leg-browser";
 import { runHeadlessLeg } from "./leg-headless";
 import { logMessages, withPageLog } from "./log-check";
 import type {
@@ -298,6 +298,52 @@ function testPassed(result: VisualTestResult, logErrors: boolean): boolean {
 }
 
 /**
+ * Writes milliseconds as seconds with one decimal.
+ *
+ * @param ms - The milliseconds.
+ * @returns The seconds.
+ * @example
+ * ```ts
+ * seconds(1250); // "1.3"
+ * ```
+ */
+function seconds(ms: number): string {
+  return (ms / 1000).toFixed(1);
+}
+
+/**
+ * Writes the times of the pixel leg for one line (F311): the whole, then each phase in seconds, and what is left of the
+ * whole as `calls`, the time between Bun and the page.
+ *
+ * @param label - The test, or `pixel leg` for the sum.
+ * @param timings - The times.
+ * @returns The line.
+ * @example
+ * ```ts
+ * timingsLine("home", { totalMs: 8000, openMs: 3000, steps: 285, stepMs: 400, frameMs: 4000, loadMs: 0, captureMs: 300, compareMs: 100 });
+ * // "home: 8.0 s · open 3.0 · 285 steps 0.4 · frames 4.0 · loads 0.0 · capture 0.3 · compare 0.1 · calls 0.2"
+ * ```
+ */
+export function timingsLine(
+  label: string,
+  timings: NonNullable<VisualTestResult["timings"]>
+): string {
+  const { totalMs, openMs, steps, stepMs, frameMs, loadMs, captureMs, compareMs } = timings;
+  const callsMs = totalMs - openMs - stepMs - frameMs - loadMs - captureMs - compareMs;
+
+  return [
+    `${label}: ${seconds(totalMs)} s`,
+    `open ${seconds(openMs)}`,
+    `${steps} steps ${seconds(stepMs)}`,
+    `frames ${seconds(frameMs)}`,
+    `loads ${seconds(loadMs)}`,
+    `capture ${seconds(captureMs)}`,
+    `compare ${seconds(compareMs)}`,
+    `calls ${seconds(Math.max(0, callsMs))}`
+  ].join(" · ");
+}
+
+/**
  * Prints one line per checkpoint, the error of a test that ended early, and what its log left to
  * report: as an error, or as a plain line when `logErrors` is off.
  *
@@ -315,6 +361,7 @@ function printResults(
       ui.check(passed(checkpoint), checkpointLine(result.name, checkpoint));
     }
 
+    if (result.timings !== undefined) ui.line(timingsLine(result.name, result.timings));
     if (result.error !== undefined) ui.error(result.error);
     if (result.log === undefined) continue;
 
@@ -383,7 +430,8 @@ async function withPixelLeg(
  * @param options - Overrides of the flags of `argv` and of the defaults.
  * @returns The report: `ok` when no test failed, nothing is `"different"` and no log failed a test.
  * @throws {Error} When a test is not well formed, two tests share a name, `only` names no test,
- *   a flag misses its value, `packed` comes with `update` or without the pixel leg, or the
+ *   a flag misses its value, `packed` comes with `update` or without the pixel leg, a picture baseline is a Git LFS
+ *   pointer (run `git lfs pull`), or the
  *   browser leg fails as a whole: no `page`, no
  *   `playwright-core`, no Chrome, or a page that does not open, expose `game` and `doors`, start,
  *   draw with the requested backend or stop loading. In the WebGL leg, also when `only` names a
@@ -412,6 +460,11 @@ export async function runVisualTests(
   printResults(ui, results, run.logErrors);
 
   const ok = results.every(result => testPassed(result, run.logErrors));
+  const timings = sumTimings(results);
 
-  return { ok, tests: results };
+  if (timings === undefined) return { ok, tests: results };
+
+  ui.line(timingsLine("pixel leg", timings));
+
+  return { ok, tests: results, timings };
 }
