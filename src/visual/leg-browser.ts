@@ -693,7 +693,7 @@ async function testTimes(play: Play): Promise<TestTimes | undefined> {
  * @returns The sums, or `undefined` when no test has times: the pixel leg did not run.
  * @example
  * ```ts
- * const timings = { totalMs: 10, openMs: 4, steps: 3, stepMs: 1, frameMs: 2, loadMs: 0, captureMs: 1, compareMs: 1 };
+ * const timings = { totalMs: 10, openMs: 4, steps: 3, commandMs: 0, stepMs: 1, frameMs: 2, loadMs: 0, captureMs: 1, compareMs: 1 };
  * sumTimings([{ name: "a", checkpoints: [], timings }, { name: "b", checkpoints: [], timings }])?.steps; // 6
  * ```
  */
@@ -709,6 +709,7 @@ export function sumTimings(
       totalMs: 0,
       openMs: 0,
       steps: 0,
+      commandMs: 0,
       stepMs: 0,
       frameMs: 0,
       loadMs: 0,

@@ -185,6 +185,7 @@ function pageYield(): Promise<void> {
 /** The real time the page spent in each phase of the pixel leg, and the frames it stepped (F311). */
 type PageTimes = {
   steps: number;
+  commandMs: number;
   stepMs: number;
   frameMs: number;
   loadMs: number;
@@ -202,7 +203,14 @@ function pageTimes(): PageTimes {
 
   if (typeof kept === "object" && kept !== null) return kept as PageTimes;
 
-  const times: PageTimes = { steps: 0, stepMs: 0, frameMs: 0, loadMs: 0, captureMs: 0 };
+  const times: PageTimes = {
+    steps: 0,
+    commandMs: 0,
+    stepMs: 0,
+    frameMs: 0,
+    loadMs: 0,
+    captureMs: 0
+  };
 
   Reflect.set(globalThis, "__mokuVisualTimes", times);
 
@@ -465,6 +473,7 @@ async function pageRun(
     done: false,
     failure: undefined
   };
+  const since = performance.now();
   const finished = doors.run(game, runners[command.name], command.input).then(
     () => {
       ran.done = true;
@@ -477,6 +486,8 @@ async function pageRun(
   let frames = 0;
 
   await pageTask();
+  // The command's own work: what it does before it waits for a frame, the restore of a start most of all.
+  pageTimes().commandMs += performance.now() - since;
 
   while (!ran.done) {
     if (frames === limit) {
@@ -791,12 +802,12 @@ export async function pageCheckpoint(
     const since = performance.now();
     const captured = await game.renderer.capture();
     const screen = captured === undefined ? undefined : await pageWebp(captured.png);
-
-    pageTimes().captureMs += performance.now() - since;
     const state = {
       path: doors.read(game, doors.sources.position).path,
       ...doors.read(game, doors.sources.model)
     };
+
+    pageTimes().captureMs += performance.now() - since;
     const missed = pageMissed(handles);
 
     if (missed !== undefined) return { ok: false, reason: missed };

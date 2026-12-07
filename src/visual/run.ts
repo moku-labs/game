@@ -320,20 +320,22 @@ function seconds(ms: number): string {
  * @returns The line.
  * @example
  * ```ts
- * timingsLine("home", { totalMs: 8000, openMs: 3000, steps: 285, stepMs: 400, frameMs: 4000, loadMs: 0, captureMs: 300, compareMs: 100 });
- * // "home: 8.0 s · open 3.0 · 285 steps 0.4 · frames 4.0 · loads 0.0 · capture 0.3 · compare 0.1 · calls 0.2"
+ * timingsLine("home", { totalMs: 8000, openMs: 2500, commandMs: 500, steps: 285, stepMs: 400, frameMs: 4000, loadMs: 0, captureMs: 300, compareMs: 100 });
+ * // "home: 8.0 s · open 2.5 · commands 0.5 · 285 steps 0.4 · frames 4.0 · loads 0.0 · capture 0.3 · compare 0.1 · calls 0.2"
  * ```
  */
 export function timingsLine(
   label: string,
   timings: NonNullable<VisualTestResult["timings"]>
 ): string {
-  const { totalMs, openMs, steps, stepMs, frameMs, loadMs, captureMs, compareMs } = timings;
-  const callsMs = totalMs - openMs - stepMs - frameMs - loadMs - captureMs - compareMs;
+  const { totalMs, openMs, commandMs, steps, stepMs, frameMs, loadMs, captureMs, compareMs } =
+    timings;
+  const callsMs = totalMs - openMs - commandMs - stepMs - frameMs - loadMs - captureMs - compareMs;
 
   return [
     `${label}: ${seconds(totalMs)} s`,
     `open ${seconds(openMs)}`,
+    `commands ${seconds(commandMs)}`,
     `${steps} steps ${seconds(stepMs)}`,
     `frames ${seconds(frameMs)}`,
     `loads ${seconds(loadMs)}`,

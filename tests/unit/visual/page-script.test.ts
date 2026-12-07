@@ -582,6 +582,7 @@ describe("the yield after a stepped frame (F311)", () => {
     expect(answer.value.frameMs).toBeGreaterThan(0);
     expect(answer.value).toEqual({
       steps: 2,
+      commandMs: expect.any(Number),
       stepMs: expect.any(Number),
       frameMs: expect.any(Number),
       loadMs: 0,

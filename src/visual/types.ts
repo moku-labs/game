@@ -315,10 +315,11 @@ export type LoggedError = {
  * of the browser leg logged as well is listed once, as the headless leg's, and an allowed error is unused when neither
  * leg logged it. A test that ended early in either leg has no `unused`: the steps left out could have logged them.
  * `timings`, only after the pixel leg played the test (F311), is the real time of its phases in milliseconds: `totalMs`
- * the whole test; `openMs` a fresh context and page, the load and the boot of the game up to its first gate; `stepMs`
- * the `steps` frames stepped; `frameMs` the yields after them; `loadMs` the waits for a warm that loads; `captureMs`
- * the pictures taken and encoded; `compareMs` the baselines read, compared and written. What is left of `totalMs` went
- * to the calls between Bun and the page.
+ * the whole test; `openMs` a fresh context and page, the load and the boot of the game up to its first gate;
+ * `commandMs` the commands' own work before their first frame (a restore, a tap); `stepMs` the `steps` frames stepped;
+ * `frameMs` the yields after them; `loadMs` the waits for a warm that loads; `captureMs` the pictures taken and
+ * encoded and the state read at the checkpoints; `compareMs` the baselines read, compared and written. What is left
+ * of `totalMs` went to the calls between Bun and the page.
  *
  * @example
  * ```ts
@@ -337,6 +338,7 @@ export type VisualTestResult = {
     totalMs: number;
     openMs: number;
     steps: number;
+    commandMs: number;
     stepMs: number;
     frameMs: number;
     loadMs: number;

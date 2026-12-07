@@ -339,6 +339,7 @@ describe("sumTimings (F311)", () => {
     totalMs: 10,
     openMs: 4,
     steps: 3,
+    commandMs: 2,
     stepMs: 1,
     frameMs: 2,
     loadMs: 0,
@@ -358,6 +359,7 @@ describe("sumTimings (F311)", () => {
       totalMs: 20,
       openMs: 10,
       steps: 8,
+      commandMs: 4,
       stepMs: 2,
       frameMs: 4,
       captureMs: 2,
@@ -474,7 +476,13 @@ describe("runBrowserLeg", () => {
 
     expect(timings?.steps).toBeGreaterThan(0);
 
-    for (const ms of [timings?.openMs, timings?.stepMs, timings?.frameMs, timings?.compareMs]) {
+    for (const ms of [
+      timings?.openMs,
+      timings?.commandMs,
+      timings?.stepMs,
+      timings?.frameMs,
+      timings?.compareMs
+    ]) {
       expect(ms).toBeGreaterThan(0);
     }
 

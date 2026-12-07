@@ -89,7 +89,8 @@ function pixelsAnswer(pixels: Partial<CheckpointResult>) {
 describe("the times of the pixel leg (F311)", () => {
   const timings = {
     totalMs: 8000,
-    openMs: 3000,
+    openMs: 2500,
+    commandMs: 500,
     steps: 285,
     stepMs: 400,
     frameMs: 4000,
@@ -112,7 +113,8 @@ describe("the times of the pixel leg (F311)", () => {
 
     expect(report.timings).toEqual({
       totalMs: 16_000,
-      openMs: 6000,
+      openMs: 5000,
+      commandMs: 1000,
       steps: 570,
       stepMs: 800,
       frameMs: 8000,
@@ -121,10 +123,10 @@ describe("the times of the pixel leg (F311)", () => {
       compareMs: 200
     });
     expect(lines).toContain(
-      "a: 8.0 s · open 3.0 · 285 steps 0.4 · frames 4.0 · loads 0.0 · capture 0.3 · compare 0.1 · calls 0.2"
+      "a: 8.0 s · open 2.5 · commands 0.5 · 285 steps 0.4 · frames 4.0 · loads 0.0 · capture 0.3 · compare 0.1 · calls 0.2"
     );
     expect(lines.at(-1)).toBe(
-      "pixel leg: 16.0 s · open 6.0 · 570 steps 0.8 · frames 8.0 · loads 0.0 · capture 0.6 · compare 0.2 · calls 0.4"
+      "pixel leg: 16.0 s · open 5.0 · commands 1.0 · 570 steps 0.8 · frames 8.0 · loads 0.0 · capture 0.6 · compare 0.2 · calls 0.4"
     );
   });
 
