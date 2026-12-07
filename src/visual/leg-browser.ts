@@ -624,6 +624,7 @@ async function playSteps(play: Play, found: Map<string, PixelFound>): Promise<vo
  * @param target.url - The URL.
  * @param target.moment - The moment, epoch milliseconds.
  * @param headless - The result of the test in the headless leg.
+ * @param opening - When the context of the test began to open, from `performance.now()`: its time counts as opening.
  * @returns The result of the test with its pixel fields and the log of both legs.
  * @throws {Error} When the page fails to open: that fails the leg.
  */
@@ -631,9 +632,9 @@ async function browserTest(
   context: ChromeContext,
   play: Omit<Play, "page" | "log" | "times">,
   target: { url: string; moment: number },
-  headless: VisualTestResult
+  headless: VisualTestResult,
+  opening: number
 ): Promise<VisualTestResult> {
-  const opening = performance.now();
   const page = await openPage(context, target.url, play.run, target.moment);
   const log = createLogCheck(play.test.allowErrors ?? []);
   const opened: Play = {
@@ -831,7 +832,7 @@ export async function runBrowserLeg(
 
       const since = performance.now();
       const played = await inFreshContext(browser, options, context =>
-        browserTest(context, { test, run }, target, before)
+        browserTest(context, { test, run }, target, before, since)
       );
 
       results.push(

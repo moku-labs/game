@@ -18,7 +18,15 @@ import {
   pageVerify
 } from "../../../src/visual/page-script";
 import type { VisualApp } from "../../../src/visual/types";
-import { enterPage, installCodec, pictureOf, pngOf, startPageGame, webpOf } from "./page";
+import {
+  enterPage,
+  forgetYielder,
+  installCodec,
+  pictureOf,
+  pngOf,
+  startPageGame,
+  webpOf
+} from "./page";
 
 // ---------------------------------------------------------------------------
 // Unit (no browser): the page functions run here against the tiny game, with
@@ -40,7 +48,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   // A page loads fresh for every run: the check's read mark never outlives its page.
   Reflect.deleteProperty(globalThis, "__mokuVisualTrace");
-  Reflect.deleteProperty(globalThis, "__mokuVisualTimes");
+  forgetYielder();
 });
 
 /**
@@ -565,6 +573,26 @@ describe("the yield after a stepped frame (F311)", () => {
     // Three stepped frames: the first leaves an upload owed, the second opens the gate, the third builds its ui.
     expect(page.steps).toBe(3);
     expect(counted.frames).toBe(1);
+  });
+
+  // Bug: every yield built a channel and a listener of its own, some 3000 a run.
+  it("yields through one channel for the whole page", async () => {
+    const page = coldWindow(3);
+    const made = { channels: 0 };
+
+    vi.stubGlobal(
+      "MessageChannel",
+      class extends MessageChannel {
+        constructor() {
+          super();
+          made.channels += 1;
+        }
+      }
+    );
+    page.released = true;
+
+    expect(await pageStep(openShop)).toEqual({ ok: true, value: undefined });
+    expect(made.channels).toBe(1);
   });
 
   // Bug: the leg could not tell where the time of a test went, so no later speed-up could be proven.

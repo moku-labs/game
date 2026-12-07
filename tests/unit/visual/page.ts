@@ -202,7 +202,7 @@ export async function startPageGame(options: PageGameOptions = {}) {
 
   // A page loads fresh: the kept log of the page before it is gone.
   Reflect.deleteProperty(globalThis, "__mokuVisualLog");
-  Reflect.deleteProperty(globalThis, "__mokuVisualTimes");
+  forgetYielder();
   vi.stubGlobal("__MOKU_GAME_DEV__", true);
   app.flow.setMode("live");
   await app.start();
@@ -360,4 +360,19 @@ export function fakeChromium(faults: BrowserFaults = {}) {
   };
 
   return { chromium, log };
+}
+
+/**
+ * Closes the one channel of the page's yields and forgets it and the page's times, as a fresh page would: an open port
+ * keeps the process alive.
+ */
+export function forgetYielder(): void {
+  const kept: unknown = Reflect.get(globalThis, "__mokuVisualYield");
+
+  if (typeof kept === "object" && kept !== null && "post" in kept) {
+    (kept as { post: MessagePort }).post.close();
+  }
+
+  Reflect.deleteProperty(globalThis, "__mokuVisualYield");
+  Reflect.deleteProperty(globalThis, "__mokuVisualTimes");
 }
