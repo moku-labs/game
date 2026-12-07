@@ -42,7 +42,8 @@ function holdsPictures(record: BundleRecord): boolean {
 /**
  * Loads every loaded bundle with pictures again: unloaded first, all of them, so the budget pass of each load sees the
  * others gone, then loaded with the reason `"request"`. A load that fails is logged by the load itself, and the next
- * use loads it.
+ * use loads it. A shared texture the unloads left (a load in flight at the loss holds it) is forgotten, not destroyed:
+ * no reload takes a texture of the lost device, and the in-flight load's later give-back finds another texture (F302).
  *
  * @param ctx - Domain context of the plugin.
  */
@@ -55,6 +56,8 @@ function reloadLoaded(ctx: AssetsCtx): void {
   }
 
   for (const name of names) unloadBundle(ctx, name, "request");
+
+  ctx.state.shared.clear();
 
   for (const name of names) loadBundle(ctx, name, undefined, "request").catch(loggedByTheLoad);
 }

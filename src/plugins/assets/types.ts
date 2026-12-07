@@ -400,6 +400,15 @@ export type ManifestFile = {
    * `{ path: "album.art.romance-01/album.art.romance-01.card-01-3b1d55a0c9.ktx2", mb: 0.473, width: 704, height: 704 }`.
    */
   astc?: true | { path: string; mb: number; width: number; height: number };
+  /**
+   * In a packed manifest only (F302): the id of the texture a loose picture shares with at least one other loose picture
+   * of the pack, in any bundle, whose written WebP and KTX2 and load options (`width`, `height`, `drawn`, `mips`,
+   * `nine`) are the same. 32 lower-case hex chars. While a texture of that id is loaded, the picture takes it and
+   * fetches nothing. Never on an atlas frame, a font, a sound, a picture with `drawnLarge` or in a `<bundle>@large`.
+   * Example: the ward room of two episodes, `ep01.ward-room` and `ep02.ward-room`, both written with
+   * `twin: "4e1c09b7a24e1c09b7a24e1c09b7a24e"`.
+   */
+  twin?: string;
   /** Set by the scan only: the picture is excepted from its bundle's `astcAtlas`. Never written to a manifest file. */
   astcPlain?: true;
 };
@@ -686,13 +695,32 @@ export type AudioAsset = { bytes: ArrayBuffer; mime: AudioMime };
 /**
  * What one bundle brought: textures by asset key (a packed file's is a slice of its page), fonts
  * with their pages, the undecoded sounds with their MIME types, and the atlas pages by page id. A
- * running load fills the same four maps before they are published.
+ * running load fills the same maps before they are published.
  */
 export type LoadedAssets = {
   textures: Map<string, Texture>;
   fonts: Map<string, LoadedFont>;
   audio: Map<string, AudioAsset>;
   pages: Map<string, Texture>;
+  /**
+   * The keys whose texture is held through `State.shared`, to their twin id (F302): a release gives an owner back
+   * instead of destroying the texture.
+   */
+  sharedKeys: Map<string, string>;
+  /**
+   * Every loose picture with `twin` that has a texture, to the MB counted for it: what its own copy went up at (the
+   * KTX2's `astc.mb`, else its `mb`), or the shared texture's `mb` once it holds that (F302).
+   */
+  twinMb: Map<string, number>;
+};
+
+/** One texture several loose pictures with the same `twin` hold (F302): the texture, its holders and its MB. */
+export type SharedTexture = {
+  texture: Texture;
+  /** How many keys, of loaded bundles and of running loads, hold it. At 0 it is destroyed. */
+  owners: number;
+  /** What it cost when it went up: the KTX2's `astc.mb` when it was loaded as one, else the file's `mb`. */
+  mb: number;
 };
 
 /**
@@ -707,9 +735,11 @@ export type BundleRecord = LoadedAssets & {
   lastUsed: number;
   /**
    * What the last load uploaded, in MB: the manifest's `mb`, less each picture that went up as its KTX2, which counts
-   * its `astc.mb` instead (F273). The budget and `usage()` sum it.
+   * its `astc.mb` instead (F273), and each shared picture at the MB its texture went up at (F302). `usage()` shows it.
    */
   mb: number;
+  /** The part of `mb` held through `State.shared`: the budget counts each shared texture once, by its entry (F302). */
+  sharedMb: number;
 };
 
 /**
@@ -874,6 +904,11 @@ export type State = {
   /** The flow stack and the graph `stackFeatures` was filled for. */
   stackFeaturesOf: { readonly stack: FlowState["stack"]; readonly graph: FlowGraph } | undefined;
   records: Map<string, BundleRecord>;
+  /**
+   * One entry per live shared texture, by twin id (F302): the loose pictures with that `twin` take it instead of
+   * loading their own. Destroyed when its last owner lets it go, by a stop, never by a device loss, which forgets it.
+   */
+  shared: Map<string, SharedTexture>;
   /** Bundles of the node entered last. They are never unloaded. */
   pinned: Set<string>;
   /** The scene of the node entered last. A node without `scene` keeps it. */
@@ -959,8 +994,9 @@ export type BundleUsage = { name: string; tier: Tier; mb: number; lastUsed: numb
 
 /**
  * What `usage()` reports: the numbers a dev overlay and the tests read. `textureMb` is the cost of the loaded bundles
- * by the manifest (each bundle's `mb`), counted from the load on, drawn or not; the budget evicts by it. It is not GPU
- * memory: `renderer.stats().textureMb` is.
+ * by the manifest (each bundle's `mb`), counted from the load on, drawn or not, with a texture loose pictures of two
+ * bundles share (`twin`, F302) counted once; the budget evicts by it. Each row's `mb` still counts that texture for its
+ * bundle. It is not GPU memory: `renderer.stats().textureMb` is.
  *
  * @example
  * ```ts
@@ -972,7 +1008,10 @@ export type BundleUsage = { name: string; tier: Tier; mb: number; lastUsed: numb
  * ```
  */
 export type Usage = {
-  /** The manifest megabytes of the loaded bundles, from load on, drawn or not: what the budget evicts by. */
+  /**
+   * The manifest megabytes of the loaded bundles, from load on, drawn or not, a shared texture once: what the budget
+   * evicts by.
+   */
   textureMb: number;
   /** `textureBudgetMb` of the config. */
   budgetMb: number;

@@ -39,7 +39,15 @@ import {
   judge,
   type TriedPage
 } from "./compress";
-import { type Copied, copyAudio, copyFont, copyLoose, extensionOf, readSource } from "./copy";
+import {
+  type Copied,
+  copyAudio,
+  copyFont,
+  copyLoose,
+  extensionOf,
+  type LooseHashes,
+  readSource
+} from "./copy";
 import { edgesOf } from "./edge";
 import { composePage, type Encoder, loadEncoder, type PagePart, type Pixels } from "./encode";
 import { type Group, planGroups } from "./groups";
@@ -53,9 +61,10 @@ import {
 } from "./large";
 import { type Boxed, type LayoutFrame, layoutGroup, type SourceSize, type Trim } from "./layout";
 import { type AstcRun, bytesToMb, packMarked, premultiply, roundMb } from "./marked";
-import { contentHash, looseName, pageId, pageName } from "./names";
+import { contentHash, fullHash, looseName, pageId, pageName } from "./names";
 import { recordTwin, type Twins, twinNotes } from "./notes";
 import { splitRepeats, withRepeats } from "./repeats";
+import { markShared } from "./shared";
 import { SCALE_PARTS, scaleOf, targetOf } from "./shrink";
 import { cropPixels, TRIM_MARGIN, trimBox } from "./trim";
 
@@ -184,6 +193,17 @@ export type PackResult = {
    * ```
    */
   largeMb: number;
+  /**
+   * The loose pictures the pack marked with a `twin` (F302) and the textures they share at runtime; absent in a result
+   * built before the field, `packAssets` always gives it.
+   *
+   * @example
+   * ```ts
+   * // The ward room, byte for byte the same loose picture in the bundles "ep01" and "ep02".
+   * (await packAssets(options)).shared; // { pictures: 2, textures: 1 }
+   * ```
+   */
+  shared?: { pictures: number; textures: number };
 };
 
 /**
@@ -238,6 +258,8 @@ type PackRun = {
   large: number;
   /** Their decoded MB, not rounded yet. */
   largeMb: number;
+  /** Every packed loose texture to the content hashes of what it wrote, for `markShared` (F302). */
+  looseHashes: Map<ManifestFile, LooseHashes>;
 };
 
 /** The pack folder keeps a file of this name even when the manifest goes elsewhere. */
@@ -971,7 +993,8 @@ async function looseTexture(run: PackRun, bundle: string, source: Source): Promi
 
   return {
     file: { ...webp.file, astc: marked.astc },
-    outputs: [...webp.outputs, marked.output]
+    outputs: [...webp.outputs, marked.output],
+    ...(webp.hashes === undefined ? {} : { hashes: { ...webp.hashes, ktx2: marked.fullHash } })
   };
 }
 
@@ -1024,12 +1047,14 @@ async function looseWebp(run: PackRun, bundle: string, source: Source): Promise<
     ]);
   }
 
-  const name = looseName(bundle, source.key, contentHash(bytes), "webp");
+  const hash = contentHash(bytes);
+  const name = looseName(bundle, source.key, hash, "webp");
   const mb = shrunk ? textureMb(source.width, source.height, source.mips === true) : source.file.mb;
 
   return {
     file: { ...withoutAstc(source.file), path: name, mb },
-    outputs: [{ path: name, bytes }]
+    outputs: [{ path: name, bytes }],
+    hashes: { webp: fullHash(bytes), ktx2: undefined }
   };
 }
 
@@ -1187,7 +1212,7 @@ async function packGroups(
 
 /**
  * Writes what stays a file of its own: the loose textures as WebP, the fonts and the sounds as
- * copies.
+ * copies. Each loose texture leaves the hashes of what it wrote in the run, for `markShared` (F302).
  *
  * @param run - The pack run, which collects the files to write.
  * @param bundle - Name of the bundle.
@@ -1208,6 +1233,7 @@ async function packLoose(
 
   for (const copy of copies) {
     for (const output of copy.outputs) run.outputs.set(output.path, output.bytes);
+    if (copy.hashes !== undefined) run.looseHashes.set(copy.file, copy.hashes);
   }
 
   return copies.map(copy => copy.file);
@@ -1843,7 +1869,8 @@ export async function packAssets(options: PackOptions): Promise<PackResult> {
       plainIds: [],
       largeCopies: emptyMap(),
       large: 0,
-      largeMb: 0
+      largeMb: 0,
+      looseHashes: emptyMap()
     };
 
     return await packRun(run, options, astcOn);
@@ -1941,14 +1968,17 @@ async function packRun(run: PackRun, options: PackOptions, astcOn: boolean): Pro
   }
 
   // The manifest lists them in name order.
-  const bundles: Record<string, ManifestBundle> = {};
+  const listed: Record<string, ManifestBundle> = {};
 
   for (const name of names) {
     const bundle = packed.get(name);
 
-    if (bundle !== undefined) bundles[name] = bundle;
+    if (bundle !== undefined) listed[name] = bundle;
   }
 
+  // Once every bundle is packed: the loose pictures that share one texture at runtime get their `twin` (F302).
+  const shared = markShared(listed, run.looseHashes);
+  const bundles = shared.bundles;
   const manifest: Manifest = { version: 2, bundles };
 
   run.problems.push(...askedProblems(options.astcTry, run.plainIds));
@@ -1984,6 +2014,7 @@ async function packRun(run: PackRun, options: PackOptions, astcOn: boolean): Pro
     astcTry: run.tried,
     astcAtlas: run.atlas,
     large: run.large,
-    largeMb: roundMb(run.largeMb)
+    largeMb: roundMb(run.largeMb),
+    shared: { pictures: shared.pictures, textures: shared.textures }
   };
 }

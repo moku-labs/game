@@ -23,7 +23,7 @@ only uses the texture *type*.
 | `texture(key): Texture \| undefined` | The texture of a loaded key; touches the use counter of its bundle. A key of a bundle that is not loaded: `undefined`, one dev warning naming key and bundle, and a background `load` of that bundle. The warning is once per key until its bundle loads: a miss after an unload warns again, so the early ask of a window held warm hides no later miss. Headless: `undefined`. |
 | `font(key): { fnt, texture } \| undefined` | The `.fnt` file as text and the texture of its first page; touches the use counter. `text` installs it with `renderer.sync.fonts.install`. A bundle that is not loaded, another kind and headless: `undefined`, silently — no warning and no background load. |
 | `audio(key): { bytes, mime } \| undefined` | A loaded sound: its bytes, undecoded, and the MIME type of its container, `"audio/mpeg"` for an `.mp3` and `"audio/mp4"` for an `.m4a`. `audio` decodes the bytes once, or streams them from a `blob:` URL built with `mime`, and drops them when `assets:bundle-unloaded` names the key. Same silent miss as `font`. |
-| `usage(): { textureMb, budgetMb, bundles }` | Loaded bundles only, sorted by name. `lastUsed` is the use counter, never a clock. `textureMb` is what the loaded bundles uploaded, counted from the load on, drawn or not: the manifest's RGBA `mb`, a picture loaded as its KTX2 at its `astc.mb` (F273); the budget evicts by it. It is not GPU memory: `renderer.stats().textureMb` is, split by kind in `textureMbSplit`. |
+| `usage(): { textureMb, budgetMb, bundles }` | Loaded bundles only, sorted by name. `lastUsed` is the use counter, never a clock. `textureMb` is what the loaded bundles uploaded, counted from the load on, drawn or not: the manifest's RGBA `mb`, a picture loaded as its KTX2 at its `astc.mb` (F273), and a texture loose pictures of two bundles share (`twin`) once (F302); the budget evicts by it. Each row's `mb` is what that bundle's load counts, a shared picture included at the MB its texture went up at, so the rows can add up to more than `textureMb`. It is not GPU memory: `renderer.stats().textureMb` is, split by kind in `textureMbSplit`. |
 | `has(bundle): boolean` | Whether the manifest carries the bundle, loaded or not; the same live and headless. A strings-only sub-feature has a file-less bundle, so `has` is true for it; a code-only sub-feature has none. |
 | `sceneBundles(named): void` | Called by `scenes` after every switch and every re-read whose list changed: the bundles the mounted scene names (its `bundle`, then its `bundles(state)`). Each call replaces the list. A listed bundle is held: never a budget victim, never released by `release: "leave"`. A bundle the list named before and names no more stays held until a phase `sync` finds nothing carrying `Exiting` (F51, F51b). It empties the coming list (`sceneComing`): the coming scene is the mounted one now. A game never calls it. |
 | `sceneComing(named): void` | Called by `scenes` at the build start of a live switch, while the scene before stays mounted (F61 S2): the bundles the scene being built names. Each call replaces the list. A listed bundle is held as a mounted scene's: never a budget victim, never released by `release: "leave"`. While the list is set, a bundle the scene on screen no longer names (a re-read before the switch) stays held too: the world keeps that scene as it stood until the swap, so its pictures still draw. The next `sceneBundles` empties it; a discarded build calls `sceneComing([])`. A game never calls it. |
@@ -300,8 +300,9 @@ it is.
 | `atlas.origWidth`, `atlas.origHeight` | Optional: the size of the original image (the file's own `width` and `height`). All four trim fields are there together or none is; none means the frame is the whole image, as in every manifest written before trim. The loader reads each as a finite number of 0 or more and keeps them only when all four pass: `offsetX: 0` is kept, three of four are all dropped. A `nine` texture never carries them. `renderer.sync.textures.slice` takes the frame as it is and answers the original size (`orig`) with the cut at its offset (`trim`), so a trimmed sprite keeps its size and its place. |
 | `atlas.sourceWidth`, `atlas.sourceHeight` | Optional, both or none: the size, in source px, of what the frame holds. Written only when the pack made the frame smaller (see "Drawn size"): then `width` and `height` are atlas px and smaller. A trimmed frame keeps `offsetX`, `offsetY`, `origWidth`, `origHeight` in source px, and `sourceWidth × sourceHeight` is the cut. An untrimmed one: the source size. The loader drops an incomplete pair, a value that is not a whole number above 0 and a value below the frame's own size, as it drops an incomplete trim. |
 | `file.mb` | `0` for a packed texture: its page carries the cost. A loose texture the pack shrank has the cost of the smaller image, and `width` and `height` stay the source size. |
+| `file.twin` | Optional, version 2 only (F302): 32 lower-case hex chars (128 bits). Written on a loose texture (`path`, no `atlas`, no `kind`, no `drawnLarge`, its bundle not a `<b>@large`) when at least one other such texture of the pack, in any bundle (the same one included), has the same id: the first 32 hex chars of SHA-256 over `<webp sha256>\|<ktx2 sha256 or "">\|<width>x<height>\|<drawn or "">\|<mips ? 1 : 0>\|<nine as l,t,r,b or "">`, from the full SHA-256 (64 hex chars, not the ten of a file name) of the files it wrote and its source size. A picture with no partner gets no field, so a pack without such pictures writes the bytes it wrote before. The loader keeps it only as 32 lower-case hex chars and drops it on a version 1 manifest. See "Shared pictures (F302)". |
 | `bundle.mb` | Pages + loose textures + font pages + audio bytes. `usage()` reports it unchanged. |
-| Order | Bundles by name, pages by id, files by key. Field order of a file: `key`, `path`, `kind`, `width`, `height`, `mb`, `pages`, `nine`, `atlas`. |
+| Order | Bundles by name, pages by id, files by key. Field order of a file: `key`, `path`, `kind`, `width`, `height`, `mb`, `mips`, `astc`, `twin`, `pages`, `nine`, `drawn`, `drawnLarge`, `atlas`. |
 
 ## Tiers and the boot sequence
 
@@ -493,6 +494,41 @@ The preload fetches a `"leave"` bundle only while it is held, so entering its fe
 waits for its load. `"leave"` adds a way out, never a protection: the budget may still evict the
 bundle, and `app.assets.unload` works as for any other.
 
+### Shared pictures (F302)
+
+The pack gives every loose picture whose written WebP and KTX2 and load options (`width`, `height`, `drawn`, `mips`,
+`nine`) equal another loose picture's the same `file.twin` (the ward room of two episodes, the window page of the
+memory and of the pages). At run time `state.shared` keeps one entry per live shared texture by its id:
+`{ texture, owners, mb }`, where `mb` is what the texture cost when it went up (its `astc.mb` when it was loaded as a
+KTX2, else the file's `mb`).
+
+- **Load.** A picture with `twin` whose id is in `state.shared` takes that texture: one more owner, nothing fetched,
+  decoded or uploaded, no monitor `file` line. Its bundle's `mb` counts it at the entry's `mb`, as if it had gone up
+  the way its creator did. Any other picture loads as before.
+- **Finish.** Before a load is published, each picture with `twin` that loaded its own copy, in manifest order,
+  registers it (`owners: 1`) when nobody holds its id, or, when a load that ran at the same time finished first (or an
+  earlier file of the same bundle registered it), becomes one more owner of the entry and its own copy is destroyed,
+  never drawn. Two twins in one bundle, boot tiers loaded together and a reload all end with one texture; the extra
+  fetch is the price, not memory. A shared texture keeps its creator's key as its label, so renderer upload records
+  name the creator.
+- **Unload** (request, budget, leave, restore) **and rollback.** A key held through `state.shared` gives its owner back,
+  but only while the entry of its id still holds that very texture; the last owner destroys it. A rollback never
+  destroys a texture another bundle holds. `renderer.sync.textures.invalidate` and the event name the bundle's own keys
+  as before.
+- **Stop.** After the loaded bundles are released, every texture left in `state.shared` (owners held by running loads)
+  is destroyed once; their rollback finds no id.
+- **Device loss.** The reload unloads every bundle with pictures, then forgets what is still in `state.shared` (held by
+  a load that was running at the loss) without destroying it, so no reload takes a texture of the lost device; the
+  reloads share again. A load that was running at the loss and took a shared texture before it is re-pointed at its
+  publish: a key whose texture the entry of its id no longer holds takes the live entry a reload registered, or, with
+  none, loads its own copy, which it then registers. It never publishes a texture of the lost device.
+- **Budget.** `usedMb` is `Σ (record.mb − record.sharedMb)` over the loaded bundles plus `Σ entry.mb` over
+  `state.shared`: a shared texture counts once. Evicting a bundle whose shared texture another bundle holds frees
+  nothing for it, and the pass takes the next victim. `usage().bundles` rows keep `record.mb`.
+
+The `--pack` summary prints `<n> loose pictures share <m> textures (twin)` when any were marked. Atlas frames, font
+pages, sounds and dev (v1) manifests never share; the pack still writes each file once per bundle.
+
 ## Companions
 
 A `BundleCompanion` is a `load(bundle): Promise<void>` and `unload(bundle): void` pair that loads
@@ -631,12 +667,13 @@ preload, no event and no budget work.
 | `paths.ts` | The paths of the manifest for the hot swap: `indexPaths`, `refusalOf` (why the page reloads instead) and `batchesOf` (the changed files by bundle). |
 | `swap.ts` | The replace itself: `createSwap` (the handler behind `ui:hot-swap`), one bundle after another. |
 | `preload.ts` | `bundlesOfNode`, `neighbourhood`, the background queue. |
-| `budget.ts` | `usedMb`, `bundleKeys` (the frozen key list of a bundle), `pickVictim` (skips a drawn or reload-held bundle), `enforceBudget`, `unloadBundle` (it forgets the bundle's warm), `releaseAssets` (slices, then pages, then font pages), `releaseLeftBundles` (the release a rest marked), `nameSceneBundles`, `nameComingBundles`, `isHeld`, `featuresOnStack`, and `releaseSceneLeft` (the body of the system `assets.leave`). |
+| `budget.ts` | `usedMb`, `bundleKeys` (the frozen key list of a bundle), `pickVictim` (skips a drawn or reload-held bundle), `enforceBudget`, `unloadBundle` (it forgets the bundle's warm), `releaseAssets` (slices, then pages, then font pages; a shared texture gives an owner back through `giveBack` of `shared.ts`, F302), `releaseLeftBundles` (the release a rest marked), `nameSceneBundles`, `nameComingBundles`, `isHeld`, `featuresOnStack`, and `releaseSceneLeft` (the body of the system `assets.leave`). |
+| `shared.ts` | The textures loose pictures with the same `twin` share (F302): `takeShared` (a picture whose twin is loaded takes it), `repointTaken` (a taken texture a device loss forgot, re-pointed at publish), `shareOwnCopies` (register or swap an own copy before publish), `sharedMbOf` and `giveBack` (an owner back only while the entry holds that very texture). Imports types only. |
 | `inspect.ts` | The `game.assets` and `game.warming` sources of the `/inspect` door. |
 | `warming.ts` | `warmingOf` (what the warms in flight of a state wait for), `shareWarming` (a dev build's API factory shares the reader, keyed by the API) and `readWarming` (the body of `game.warming`). |
 | `browser.ts` | The default io: the global `fetch`, `createImageBitmap`, `renderer.sync.textures` (`create`, `slice`, `destroy`). |
 | `scan/` | Build time only, reachable through `@moku-labs/game/assets`: the walk, the key rule, the image and font readers, the two emitters and the CLI. |
-| `scan/pack/` | Build time only: the production packer behind `--pack` (`pack`, `groups`, `layout`, `cells` (the layout of a compressed page), `compress` (its KTX2 and its report), `edge` (how it compares), `trim`, `shrink`, `large`, `encode`, `astc` (astcenc), `marked`, `ktx2`, `names`, `cache`, `copy`, `repeats`, `notes`). The only place that imports `sharp` and `maxrects-packer` (lint rule L11). |
+| `scan/pack/` | Build time only: the production packer behind `--pack` (`pack`, `groups`, `layout`, `cells` (the layout of a compressed page), `compress` (its KTX2 and its report), `edge` (how it compares), `trim`, `shrink`, `large`, `encode`, `astc` (astcenc), `marked`, `ktx2`, `names`, `cache`, `copy`, `repeats`, `notes`, `shared` (the `twin` ids of loose pictures, F302)). The only place that imports `sharp` and `maxrects-packer` (lint rule L11). |
 
 ## What the scanner reads
 

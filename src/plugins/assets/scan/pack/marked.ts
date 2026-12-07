@@ -12,7 +12,7 @@ import { type AstcEntry, astcCacheKey, readAstcCache, writeAstcCache } from "./c
 import type { PackOutput } from "./copy";
 import type { Encoder, Pixels } from "./encode";
 import { writeKtx2 } from "./ktx2";
-import { contentHash, looseName } from "./names";
+import { contentHash, fullHash, looseName } from "./names";
 
 /** Bytes per pixel of the decoded images: RGBA. */
 const CHANNELS = 4;
@@ -304,13 +304,14 @@ async function encodeMarked(
  * @param context - The pack run.
  * @param bundle - Name of the bundle.
  * @param source - The marked picture.
- * @returns The `astc` object of its entry and the file it writes, or `undefined` after a problem.
+ * @returns The `astc` object of its entry, the file it writes and the full SHA-256 of that file, or `undefined` after a
+ *   problem.
  */
 export async function packMarked(
   context: MarkedContext,
   bundle: string,
   source: MarkedSource
-): Promise<{ astc: PackedAstc; output: PackOutput } | undefined> {
+): Promise<{ astc: PackedAstc; output: PackOutput; fullHash: string } | undefined> {
   // Look the entry up in the cache, else encode it through the pack's one queue and store it.
   const key = astcCacheKey({
     sharp: context.encoder.version,
@@ -336,7 +337,8 @@ export async function packMarked(
 
   // Count the picture in the run and describe its entry.
   const { entry, ktx2 } = made;
-  const path = looseName(bundle, source.key, contentHash(ktx2), "ktx2");
+  const hash = contentHash(ktx2);
+  const path = looseName(bundle, source.key, hash, "ktx2");
   const bytes = entry.levels.reduce((sum, length) => sum + length, 0);
 
   context.astc.pictures += 1;
@@ -349,6 +351,7 @@ export async function packMarked(
       width: entry.contentWidth,
       height: entry.contentHeight
     },
-    output: { path, bytes: ktx2 }
+    output: { path, bytes: ktx2 },
+    fullHash: fullHash(ktx2)
   };
 }

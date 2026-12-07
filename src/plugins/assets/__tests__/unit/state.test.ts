@@ -34,10 +34,13 @@ describe("createAssetsState", () => {
       fonts: new Map(),
       audio: new Map(),
       pages: new Map(),
+      sharedKeys: new Map(),
+      twinMb: new Map(),
       inflight: undefined,
       unloads: 0,
       lastUsed: 0,
-      mb: 0
+      mb: 0,
+      sharedMb: 0
     });
 
     expect(second.records.size).toBe(0);
