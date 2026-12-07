@@ -5,6 +5,7 @@ import {
   exitEndNothingLeaves,
   exitEndStillExiting,
   leftStillDrawn,
+  restCompanionHeld,
   restStillDrawn
 } from "./fixtures";
 
@@ -28,5 +29,11 @@ describe("the end of an exit, heap bytes per call", () => {
 
   it("while a bundle a rest found drawn is still drawn and asked again (F295): nothing", async () => {
     expect(bytesPerCall(await restStillDrawn())).toBeLessThanOrEqual(BUDGET.restStillDrawn + NOISE);
+  });
+
+  it("while a companion still holds a bundle a rest let go, and is asked again (F310): nothing", async () => {
+    expect(bytesPerCall(await restCompanionHeld())).toBeLessThanOrEqual(
+      BUDGET.restCompanionHeld + NOISE
+    );
   });
 });

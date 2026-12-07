@@ -792,6 +792,37 @@ describe("a leave bundle drawn when its release comes (F246)", () => {
     expect(mock.ctx.state.leftDrawn).toEqual([]);
   });
 
+  // F310: a companion held the bundle (a burst of its texture flew on), and the warning said a view drew it.
+  it("names the companion, not a view, when only a companion holds the dropped bundle (F310)", async () => {
+    vi.stubGlobal("__MOKU_GAME_DEV__", true);
+
+    const mock = createMockAssets({ manifest: leaving(manifest, "board.chains") });
+    let flying = true;
+
+    mock.connect();
+    await mock.start();
+    await mock.api.load("board.chains");
+    mock.api.companions.add({
+      load: () => Promise.resolve(),
+      unload: () => undefined,
+      holds: (_bundle, keys) => flying && keys.includes("board.chain")
+    });
+    mock.api.sceneBundles(["board.chains"]);
+    mock.api.sceneBundles(["board"]);
+    mock.world.sync();
+
+    expect(mock.api.isLoaded("board.chains")).toBe(true);
+    expect(mock.log.warn).toHaveBeenCalledWith(
+      'assets: a "leave" bundle is held by a companion (a live effect) when it would be released; it goes once the companion lets it go',
+      { bundle: "board.chains" }
+    );
+
+    flying = false;
+    mock.world.sync();
+
+    expect(mock.api.isLoaded("board.chains")).toBe(false);
+  });
+
   // Bug (F250): the shop closed, its open view went, and the retry unloaded its bundles while the shop's warm record
   // waited for the close motion; the warm view built a moment later loaded them back, and every open uploaded them.
   it("keeps a dropped bundle nothing draws while a warm record waits to be built, and lets it go after (F250)", async () => {

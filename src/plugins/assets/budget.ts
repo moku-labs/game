@@ -73,8 +73,9 @@ export function bundleKeys(state: State, bundle: string): readonly string[] {
 }
 
 /**
- * Tells whether a view draws a bundle: one of its keys, or, for a `<bundle>@large` whose base bundle is not loaded,
- * one of the keys its copies stand in for (F262). Nothing is built per call.
+ * Tells whether a view draws a bundle: one of its keys, a companion that still draws with it (`holds`, F310), or, for a
+ * `<bundle>@large` whose base bundle is not loaded, one of the keys its copies stand in for (F262). Nothing is built
+ * per call.
  *
  * @param state - The plugin state.
  * @param textures - `renderer.sync.textures`.
@@ -82,7 +83,9 @@ export function bundleKeys(state: State, bundle: string): readonly string[] {
  * @returns True when a view draws it.
  */
 export function isDrawn(state: State, textures: SyncTextures, bundle: string): boolean {
-  if (textures.used(bundleKeys(state, bundle))) return true;
+  const keys = bundleKeys(state, bundle);
+
+  if (textures.used(keys) || isCompanionHeld(state, bundle, keys)) return true;
 
   const standIns = state.standIns.get(bundle);
 
@@ -91,6 +94,26 @@ export function isDrawn(state: State, textures: SyncTextures, bundle: string): b
     state.records.get(standIns.base)?.status !== "loaded" &&
     textures.used(standIns.keys)
   );
+}
+
+/**
+ * Tells whether a companion still draws with a bundle (`holds`): a particle effect that flies on after its view left
+ * (F310). An indexed walk: nothing is built per call.
+ *
+ * @param state - The plugin state.
+ * @param bundle - Name of the bundle.
+ * @param keys - Its keys, from `bundleKeys`.
+ * @returns True when one companion holds it.
+ */
+function isCompanionHeld(state: State, bundle: string, keys: readonly string[]): boolean {
+  const companions = state.companions;
+
+  // eslint-disable-next-line unicorn/no-for-loop -- the indexed walk allocates nothing.
+  for (let index = 0; index < companions.length; index += 1) {
+    if (companions[index]?.holds?.(bundle, keys) === true) return true;
+  }
+
+  return false;
 }
 
 /**
@@ -600,16 +623,21 @@ function retryList(ctx: AssetsCtx, list: string[], atRest: boolean): void {
 }
 
 /**
- * Warns in a dev build that a `"leave"` bundle was about to go under a view that draws it: the release waits for it,
- * and the game may name the bundle a little longer instead (F246).
+ * Warns in a dev build that a `"leave"` bundle was about to go under a view that draws it, or while a companion still
+ * holds it (a burst of its texture flies on, F310): the release waits for it. For a view the game may name the bundle
+ * a little longer instead (F246); a companion's hold ends by itself.
  *
  * @param ctx - Domain context of the plugin.
  * @param bundle - Name of the bundle.
  */
 function warnDrawn(ctx: AssetsCtx, bundle: string): void {
   if (typeof __MOKU_GAME_DEV__ !== "undefined" && __MOKU_GAME_DEV__) {
+    const viewDraws = ctx.deps.renderer.sync.textures.used(bundleKeys(ctx.state, bundle));
+
     ctx.log.warn(
-      'assets: a "leave" bundle is drawn when it would be released; it goes once nothing draws it',
+      viewDraws
+        ? 'assets: a "leave" bundle is drawn when it would be released; it goes once nothing draws it'
+        : 'assets: a "leave" bundle is held by a companion (a live effect) when it would be released; it goes once the companion lets it go',
       { bundle }
     );
   }

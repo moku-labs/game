@@ -71,7 +71,8 @@ const manifest: Manifest = {
   version: 1,
   bundles: {
     win: { feature: "win", tier: "scene", mb: 0.004, files: [file("win.confetti")] },
-    other: { feature: "win", tier: "scene", mb: 0.004, files: [file("other.leaf")] }
+    other: { feature: "win", tier: "scene", mb: 0.004, files: [file("other.leaf")] },
+    third: { feature: "win", tier: "scene", mb: 0.004, files: [file("third.leaf")] }
   }
 };
 
@@ -118,11 +119,14 @@ async function tick(times = 60): Promise<void> {
 }
 
 /**
- * Starts the game with both bundles loaded and a confetti burst flying in the `fx` layer.
+ * Starts the game with bundles loaded and a confetti burst flying in the `fx` layer.
  *
+ * @param options - The texture budget, and the bundles loaded before the burst: `win` and `other` by default.
+ * @param options.budgetMb - `textureBudgetMb`; the default of `assets` when left out.
+ * @param options.loads - The bundles loaded before the burst.
  * @returns The app and the host of the burst.
  */
-async function startBurst() {
+async function startBurst(options: { budgetMb?: number; loads?: readonly string[] } = {}) {
   installFakeDom({ width: 1080, height: 1920 });
 
   const pixi = createFakeEffectsPixi({ kind: "webgpu" });
@@ -140,15 +144,18 @@ async function startBurst() {
       flow: { mainFlow: main },
       model: { initialPlayer: {}, initialSession: {}, seed: 1 },
       renderer: { mount: "#game", loadPixi: () => Promise.resolve(pixi.module), warm: 0 },
-      assets: { manifest, io: createIo() }
+      assets: {
+        manifest,
+        io: createIo(),
+        ...(options.budgetMb === undefined ? {} : { textureBudgetMb: options.budgetMb })
+      }
     }
   });
 
   await app.start();
   app.flow.run().catch(() => undefined);
   await tick();
-  await app.assets.load("win");
-  await app.assets.load("other");
+  for (const bundle of options.loads ?? ["win", "other"]) await app.assets.load(bundle);
 
   app.world.projection.setLayers([{ name: "fx", sort: "order" }]);
 
@@ -217,6 +224,121 @@ describe("a bundle that goes while its particles fly", () => {
     app.assets.unload("win");
 
     expect(app.effects.stats().filters).toBe(0);
+
+    await app.stop();
+  });
+});
+
+describe("a bundle whose particles still fly is held (F310)", () => {
+  it("is passed over by the budget until the last particle landed, orphans included", async () => {
+    // Room for one bundle of 0.004 MB: every second load asks the budget to take one.
+    const { app, host } = await startBurst({ budgetMb: 0.006, loads: ["win"] });
+    const burst = FakeFxParticleContainer.made.at(-1);
+
+    // The host goes: the burst flies on as an orphan and draws "win.confetti" with no view of the key.
+    app.world.ecs.despawn(host);
+    app.time.step(16);
+    await app.assets.load("other");
+
+    expect(app.assets.isLoaded("win")).toBe(true);
+    expect(burst?.destroyed).toBe(false);
+
+    for (let index = 0; index < 40; index += 1) app.time.step(16);
+
+    expect(app.effects.stats().particles).toBe(0);
+
+    // Nothing flies any more: the next load takes "win", the least used bundle.
+    await app.assets.load("third");
+
+    expect(app.assets.isLoaded("win")).toBe(false);
+    expect(app.assets.isLoaded("third")).toBe(true);
+
+    await app.stop();
+  });
+});
+
+// A `release: "leave"` bundle of a feature that is not on the stack: a burst of its confetti flies on after the rest
+// that releases it.
+const firstRest = defineNode({ outcomes: { go: type() }, rest: true });
+const secondRest = defineNode({ outcomes: { stay: type() }, rest: true });
+const walk = defineFlow("walk.main", {
+  nodes: { firstRest, secondRest },
+  start: "firstRest",
+  outcomes: {},
+  edges: { firstRest: { go: "secondRest" }, secondRest: { stay: "secondRest" } }
+});
+const walkFeature = defineFeature("walk", { flows: [walk], emitters: [confetti] });
+const leaveManifest: Manifest = {
+  version: 1,
+  bundles: {
+    win: {
+      feature: "fx",
+      tier: "lazy",
+      release: "leave",
+      mb: 0.004,
+      files: [file("win.confetti")]
+    }
+  }
+};
+
+describe("a released leave bundle whose particles still fly (F310)", () => {
+  it("is parked at the release and unloaded once the last particle landed", async () => {
+    installFakeDom({ width: 1080, height: 1920 });
+
+    const pixi = createFakeEffectsPixi({ kind: "webgpu" });
+    const app = createApp({
+      plugins: [worldPlugin, rendererPlugin, assetsPlugin, animPlugin, effectsPlugin, walkFeature],
+      pluginConfigs: {
+        flow: { mainFlow: walk },
+        model: { initialPlayer: {}, initialSession: {}, seed: 1 },
+        renderer: { mount: "#game", loadPixi: () => Promise.resolve(pixi.module), warm: 0 },
+        assets: { manifest: leaveManifest, io: createIo() }
+      }
+    });
+
+    await app.start();
+    app.flow.run().catch(() => undefined);
+
+    /**
+     * Steps frames of 16 ms, the runner given its turn before each.
+     *
+     * @param count - How many.
+     */
+    const frames = async (count: number): Promise<void> => {
+      for (let frame = 0; frame < count; frame += 1) {
+        await tick(80);
+        app.time.step(16);
+      }
+    };
+
+    await frames(12);
+    expect(app.flow.state().path).toBe("firstRest");
+    await app.assets.load("win");
+    app.world.projection.setLayers([{ name: "fx", sort: "order" }]);
+
+    const host = app.world.ecs.spawn({ kind: "plugin", name: "test" }, [
+      Emitter({ effect: "fx.confetti" }),
+      Transform({ x: 540, y: 900 }),
+      Layer({ name: "fx" })
+    ]);
+
+    await frames(2);
+    app.world.ecs.despawn(host);
+    await frames(1);
+
+    // The next node's entry runs the release the rest marked: no view draws "win", but its orphan still flies.
+    expect(app.flow.gate.answer({ intent: "go" })).toBe(true);
+    await frames(2);
+
+    expect(app.flow.state().path).toBe("secondRest");
+    expect(app.effects.stats().particles).toBeGreaterThan(0);
+    expect(app.assets.isLoaded("win")).toBe(true);
+
+    // Each sync asks again: the frame after the last particle landed, the bundle goes.
+    await frames(40);
+
+    expect(app.effects.stats().particles).toBe(0);
+    expect(app.assets.isLoaded("win")).toBe(false);
 
     await app.stop();
   });

@@ -172,6 +172,37 @@ export async function restStillDrawn(): Promise<() => void> {
 }
 
 /**
+ * The sync of a frame while a `"leave"` bundle no view draws is still held by a companion (`holds`: a confetti burst
+ * of its texture flies on, F310): the retry asks `used`, then the companion, and keeps it.
+ *
+ * @returns The call the world makes.
+ */
+export async function restCompanionHeld(): Promise<() => void> {
+  const mock = createMockAssets({
+    manifest: leaving(
+      manifestOf({ win: { feature: "win", tier: "lazy", keys: ["win.confetti", "win.ribbon"] } }),
+      "win"
+    )
+  });
+
+  await mock.start();
+  await loadBundle(mock.assetsCtx, "win", undefined, "request");
+  mock.api.companions.add({
+    load: () => Promise.resolve(),
+    unload: () => undefined,
+    holds: (_bundle, keys) => keys.includes("win.ribbon")
+  });
+  releaseLeftBundles(mock.assetsCtx);
+
+  // The fixture must measure the path it names.
+  if (mock.ctx.state.restDrawn.length !== 1 || !mock.api.isLoaded("win")) {
+    throw new Error("restCompanionHeld: the bundle is not kept for a retry");
+  }
+
+  return () => releaseSceneLeft(mock.assetsCtx);
+}
+
+/**
  * A view's ask for a key whose bundle is loaded: the hit path of the texture provider, which `renderer` calls for
  * every view after an invalidate (F184 keeps it as it was: a touch and a map read).
  *

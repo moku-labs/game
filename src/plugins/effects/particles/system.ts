@@ -50,6 +50,12 @@ const MOVE: Pick<TransformValue, "x" | "y" | "rotation" | "scale"> = {
 /** The live particles `countParticles` sums, read by its module-level callback: no closure per frame. */
 const tally = { live: 0 };
 
+/** No keys: what `holding` keeps between two asks, so it holds on to no bundle's list. */
+const NO_KEYS: readonly string[] = Object.freeze([]);
+
+/** The keys `usesKeys` asks about and its answer, read by its module-level callback: no closure per ask. */
+const holding: { keys: readonly string[]; held: boolean } = { keys: NO_KEYS, held: false };
+
 /**
  * Warns once per key. The key is kept in `state.warned`, so a bundle that comes back can let it
  * warn again.
@@ -523,6 +529,48 @@ export function retireDestroyedParticles(ectx: EffectsCtx): void {
   for (const [id, baked] of state.baked) {
     if (drawsDestroyed(baked)) state.baked.delete(id);
   }
+}
+
+/**
+ * Notes in `holding` whether an instance draws with one of the asked keys.
+ *
+ * @param instance - A running instance or an orphan.
+ */
+function noteHeld(instance: EmitterInstance): void {
+  if (holding.held) return;
+
+  const textures = instance.baked.config.textures;
+
+  // eslint-disable-next-line unicorn/no-for-loop -- the indexed walk allocates nothing.
+  for (let index = 0; index < textures.length; index += 1) {
+    if (holding.keys.includes(textures[index] as string)) {
+      holding.held = true;
+
+      return;
+    }
+  }
+}
+
+/**
+ * Tells whether a running instance or an orphan still draws with one of these keys: `assets` asks it through the
+ * companion's `holds` before the budget or a release lets a bundle go (F310). Allocates nothing.
+ *
+ * @param ectx - Domain context of the effects plugin.
+ * @param keys - The asset keys of a bundle.
+ * @returns True while a particle of one of them may still be drawn.
+ */
+export function particlesUse(ectx: EffectsCtx, keys: readonly string[]): boolean {
+  const { state } = ectx;
+
+  holding.keys = keys;
+  holding.held = false;
+  // eslint-disable-next-line unicorn/no-array-for-each, unicorn/no-array-callback-reference -- a Map, read without an iterator, by a module-level callback
+  state.instances.forEach(noteHeld);
+  // eslint-disable-next-line unicorn/no-array-for-each, unicorn/no-array-callback-reference -- a Set, read without an iterator, by a module-level callback
+  if (!holding.held) state.orphans.forEach(noteHeld);
+  holding.keys = NO_KEYS;
+
+  return holding.held;
 }
 
 /**

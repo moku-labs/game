@@ -28,6 +28,7 @@ import {
   createOrphanSystem,
   createParticleSystem,
   forgetEmitter,
+  particlesUse,
   retireAllParticles,
   retireDestroyedParticles
 } from "./particles/system";
@@ -360,7 +361,8 @@ export function startEffects(ctx: KernelSlice): void {
 /**
  * The companion effects registers with `assets`: its `unload` runs inside the unload, right after the textures of the
  * bundle were destroyed and before anything can draw, and retires every particle instance and `Displacement` drawn
- * with one of them. The `assets:bundle-unloaded` hook comes too late for that: the event bus awaits each handler in
+ * with one of them; its `holds` keeps a bundle loaded while a live instance or an orphan draws with one of its keys
+ * (F310). The `assets:bundle-unloaded` hook comes too late for that: the event bus awaits each handler in
  * turn, so behind the hooks of `text` and `audio` it runs after the frame that drew the destroyed textures (F309).
  *
  * @param ectx - Domain context of the effects plugin.
@@ -372,7 +374,8 @@ function unloadCompanion(ectx: EffectsCtx): BundleCompanion {
     unload: (): void => {
       retireDestroyedParticles(ectx);
       retireDestroyedMaps(ectx);
-    }
+    },
+    holds: (_bundle: string, keys: readonly string[]): boolean => particlesUse(ectx, keys)
   };
 }
 

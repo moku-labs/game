@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { withDeps } from "../../lifecycle";
+import { particlesUse } from "../../particles/system";
 import { BUDGET, NOISE } from "./budgets";
 import { bytesPerCall, particlesFixture } from "./fixtures";
 
@@ -18,5 +20,18 @@ describe("effects:particles, heap bytes per frame step", () => {
     const { run } = particlesFixture(true);
 
     expect(bytesPerCall(run)).toBeLessThanOrEqual(BUDGET.particlesEmitting + NOISE);
+  });
+
+  // F310: `assets` asks it on every budget pass and in every sync while a released bundle waits.
+  it("the hold asked by assets over 3 emitting instances, none of the keys drawn: nothing", () => {
+    const { mock } = particlesFixture(true);
+    const ectx = withDeps(mock.ctx);
+    const keys = Object.freeze(["other.one", "other.two"]);
+
+    expect(particlesUse(ectx, keys)).toBe(false);
+    expect(particlesUse(ectx, Object.freeze(["perf.puff"]))).toBe(true);
+    expect(bytesPerCall(() => void particlesUse(ectx, keys))).toBeLessThanOrEqual(
+      BUDGET.particlesHold + NOISE
+    );
   });
 });
