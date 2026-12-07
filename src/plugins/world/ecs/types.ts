@@ -521,6 +521,11 @@ export type SystemEntry = {
   /** A feature brought it: its rows pass over the entities of a scene built aside (F155). */
   readonly hidesAside?: boolean;
   /**
+   * One of the tail of phase `sync` (the sampler, the filters, `renderer.sync`): the commands the systems before it
+   * queued are applied before it runs, so the draw sees them and their changes. Read once, at registration.
+   */
+  readonly tail?: boolean;
+  /**
    * The walk of the declared query, made at registration; `undefined` for an empty query, which
    * the runner never walks. An entry built without one gets it on its first run.
    */

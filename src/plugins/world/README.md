@@ -595,7 +595,7 @@ const app = createApp({
 | `input` | write `Now` from `clock.now()` → reconcile when dirty → reconcile the projections `show` released and the shown ones `feed` changed → drop the hint buffer → one step of the warm windows → systems of `input` → flush commands |
 | `animate` | sweep ended motions (the driver advanced its tracks first) → forget dead elements → start the owed loops → systems of `animate` → flush |
 | `layout` | systems of `layout` → flush |
-| `sync` | systems of `sync` → flush |
+| `sync` | systems of `sync`, the queue flushed before each system of the tail → flush |
 | `signals` | record the frame history (dev builds only) → clear every change set |
 
 The sweep does only the work there is: the live views are walked only while one may hold a motion
@@ -625,8 +625,13 @@ build that sees a store gain or lose a key while a phase walks it (an engine pat
 queue) logs `ctx.log.error("world:store-changed-during-walk", { component })` once per app.
 
 While a phase runs, `spawn`, `despawn`, `despawnOwnedBy`, `add`, `remove`, `tag` and `untag` are
-queued and applied in call order when the phase ends. `set` is never queued. A queued command on an
-entity that died meanwhile is dropped.
+queued and applied in call order when the phase ends. In phase `sync` the queue is also applied
+before each system of the tail, so what a game system of `sync` adds or spawns (a `Parent` a paused
+room gives its views) is drawn in that frame: applied after `renderer.sync`, its change was cleared
+in `signals` unseen. What `anim.sample` or `effects:filters` queue is applied before the next system
+of the tail; only what `renderer.sync` queues lands at the end of the phase. A hook of that flush
+may register or remove a system: the walk goes on from the slot the tail system stands at now, so
+none runs twice or is skipped. `set` is never queued. A queued command on an entity that died meanwhile is dropped.
 
 ### When a system runs
 

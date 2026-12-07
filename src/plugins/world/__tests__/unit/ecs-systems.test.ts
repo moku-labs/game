@@ -26,6 +26,47 @@ function recorder(name: string, phase: WorldPhase, order: string[]) {
   });
 }
 
+/**
+ * A world whose game system of `sync` adds `Child` once, the tail after it (the sampler and `renderer.sync`, each
+ * counting its runs), and `hook` on the add of `Child`, which the flush before the sampler fires.
+ *
+ * @param hook - What the hook does to the system list.
+ * @returns The world and the runs of each tail system.
+ */
+function tailWorld(hook: (world: ReturnType<typeof createMockWorld>) => void) {
+  const world = createMockWorld();
+  const Child = component("Child", { of: 0 });
+  const runs = { [SAMPLES_SYSTEM]: 0, [DRAWS_SYSTEM]: 0 };
+  const host = world.api.ecs.spawn(test, [Marker()]);
+
+  world.api.ecs.onAdded(Child, () => hook(world));
+  world.api.ecs.system(
+    system({
+      name: "game.settle",
+      phase: "sync",
+      query: [],
+      run: () => {
+        if (!world.api.ecs.has(host, Child)) world.api.ecs.add(host, Child({ of: 7 }));
+      }
+    })
+  );
+
+  for (const name of [SAMPLES_SYSTEM, DRAWS_SYSTEM] as const) {
+    world.api.ecs.system(
+      system({
+        name,
+        phase: "sync",
+        query: [],
+        run: () => {
+          runs[name] += 1;
+        }
+      })
+    );
+  }
+
+  return { world, runs };
+}
+
 describe("ecs systems", () => {
   it("runs the phases in frame order and each phase in registration order", () => {
     const world = createMockWorld();
@@ -41,6 +82,102 @@ describe("ecs systems", () => {
     world.frame();
 
     expect(order).toEqual(["input-b", "input-a", "animate-a", "layout-a", "sync-a"]);
+  });
+
+  // Bug (0.15.250, «Behind the Pact» hud-room): a game system of `sync` (the panorama's settle of a paused room) added
+  // `Parent` to the point's views. The add was queued and applied after `renderer.sync`, and `signals` cleared the
+  // change at once: the renderer never saw it and drew the views in their layer, off screen.
+  it("applies what a sync system queued before the tail, so renderer.sync sees it and its change", () => {
+    const world = createMockWorld();
+    const Child = component("Child", { of: 0 });
+    const seen: string[] = [];
+    const host = world.api.ecs.spawn(test, [Marker()]);
+
+    world.api.ecs.system(
+      system({
+        name: "game.settle",
+        phase: "sync",
+        query: [],
+        run: () => {
+          if (!world.api.ecs.has(host, Child)) world.api.ecs.add(host, Child({ of: 7 }));
+        }
+      })
+    );
+    world.api.ecs.system(
+      system({
+        name: DRAWS_SYSTEM,
+        phase: "sync",
+        query: [],
+        run: () => {
+          for (const entity of world.api.ecs.changed(Child)) {
+            seen.push(`${entity === host} ${world.api.ecs.get(entity, Child)?.of}`);
+          }
+        }
+      })
+    );
+    world.start();
+    world.frame();
+    world.frame();
+
+    expect(seen).toEqual(["true 7"]);
+  });
+
+  // The flush before the tail ran inside the phase: an `onAdded` hook that added and read back its own component got
+  // `undefined` there, and the value at the end of the phase.
+  it("lets a hook fired by the flush before the tail read back its own write, as at the end of the phase", () => {
+    const world = createMockWorld();
+    const Child = component("Child", { of: 0 });
+    const Echo = component("Echo", { of: 0 });
+    const read: Array<number | undefined> = [];
+    const host = world.api.ecs.spawn(test, [Marker()]);
+
+    world.api.ecs.onAdded(Child, entity => {
+      world.api.ecs.add(entity, Echo({ of: 3 }));
+      read.push(world.api.ecs.get(entity, Echo)?.of);
+    });
+    world.api.ecs.system(
+      system({
+        name: "game.settle",
+        phase: "sync",
+        query: [],
+        run: () => {
+          if (!world.api.ecs.has(host, Child)) world.api.ecs.add(host, Child({ of: 7 }));
+        }
+      })
+    );
+    world.api.ecs.system(system({ name: DRAWS_SYSTEM, phase: "sync", query: [], run: () => {} }));
+    world.start();
+    world.frame();
+
+    expect(read).toEqual([3]);
+  });
+
+  // A hook of the flush that registered a system of `sync` put it before the tail: the sampler moved on a slot under
+  // the walk and ran twice in that frame.
+  it("runs each tail system once when a hook of the flush before the tail registers a sync system", () => {
+    const { world, runs } = tailWorld(hooked => {
+      hooked.api.ecs.system(system({ name: "late.sync", phase: "sync", query: [], run: () => {} }));
+    });
+
+    world.start();
+    world.frame();
+
+    expect(runs).toEqual({ [SAMPLES_SYSTEM]: 1, [DRAWS_SYSTEM]: 1 });
+  });
+
+  // A hook of the flush that removed a system before the tail moved the tail back a slot under the walk: the system
+  // after the sampler, `renderer.sync`, was skipped in that frame.
+  it("skips no tail system when a hook of the flush before the tail removes a system before it", () => {
+    let offSettle: (() => void) | undefined;
+    const { world, runs } = tailWorld(() => offSettle?.());
+
+    offSettle = world.api.ecs.system(
+      system({ name: "game.early", phase: "sync", query: [], run: () => {} })
+    );
+    world.start();
+    world.frame();
+
+    expect(runs).toEqual({ [SAMPLES_SYSTEM]: 1, [DRAWS_SYSTEM]: 1 });
   });
 
   // Bug (F48): a sync system registered after the renderer started ran after `renderer.sync`, so what it wrote (the

@@ -1,6 +1,6 @@
 /**
  * @file world/ecs — the command buffer: structural changes made while a phase runs are applied in
- * call order when the phase ends.
+ * call order when the phase ends, and in phase `sync` also before each system of its tail.
  */
 import type { WorldCtx } from "../types";
 import { forgetChanges } from "./changes";
