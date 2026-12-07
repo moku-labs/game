@@ -17,7 +17,7 @@ afterEach(() => {
 });
 
 /** The twin id of the ward room in the manifests below. */
-const ROOM_TWIN = "4e1c09b7a2";
+const ROOM_TWIN = "4e1c09b7a24e1c09b7a24e1c09b7a24e";
 
 /** The URL the fake io sees for a path of an inline manifest. */
 const url = (path: string): string => `/${path}`;

@@ -7,14 +7,15 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { FontPage, ManifestFile } from "../../types";
 import { renamePages } from "../fonts";
-import { audioName, contentHash, fontName, fontPageName, looseName } from "./names";
+import { audioName, contentHash, fontName, fontPageName, fullHash, looseName } from "./names";
 
 /** One file of the pack folder: where it goes and what it holds. */
 export type PackOutput = { path: string; bytes: Uint8Array };
 
 /**
- * The content hashes of what one loose texture wrote: its WebP and, for a picture packed with ASTC, its KTX2. Kept with
- * the packed entry, never parsed back from its name: `markShared` builds the twin id from them (F302).
+ * The full SHA-256 (64 hex chars, not the ten of a file name) of what one loose texture wrote: its WebP and, for a
+ * picture packed with ASTC, its KTX2. Kept with the packed entry, never parsed back from its name: `markShared`
+ * builds the twin id from them (F302).
  */
 export type LooseHashes = { webp: string; ktx2: string | undefined };
 
@@ -126,6 +127,6 @@ export function copyLoose(bundle: string, file: ManifestFile, bytes: Uint8Array)
   return {
     file: { ...file, path: name },
     outputs: [{ path: name, bytes }],
-    hashes: { webp: hash, ktx2: undefined }
+    hashes: { webp: fullHash(bytes), ktx2: undefined }
   };
 }

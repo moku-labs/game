@@ -403,10 +403,10 @@ export type ManifestFile = {
   /**
    * In a packed manifest only (F302): the id of the texture a loose picture shares with at least one other loose picture
    * of the pack, in any bundle, whose written WebP and KTX2 and load options (`width`, `height`, `drawn`, `mips`,
-   * `nine`) are the same. Ten lower-case hex chars. While a texture of that id is loaded, the picture takes it and
+   * `nine`) are the same. 32 lower-case hex chars. While a texture of that id is loaded, the picture takes it and
    * fetches nothing. Never on an atlas frame, a font, a sound, a picture with `drawnLarge` or in a `<bundle>@large`.
    * Example: the ward room of two episodes, `ep01.ward-room` and `ep02.ward-room`, both written with
-   * `twin: "4e1c09b7a2"`.
+   * `twin: "4e1c09b7a24e1c09b7a24e1c09b7a24e"`.
    */
   twin?: string;
   /** Set by the scan only: the picture is excepted from its bundle's `astcAtlas`. Never written to a manifest file. */

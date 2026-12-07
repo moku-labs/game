@@ -27,8 +27,8 @@ const BYTES_PER_PIXEL = 4;
 /** Megabytes are kept to three decimals: a value is rounded to a whole number of these parts. */
 const PARTS_PER_MB = 1000;
 
-/** A twin id of a packed manifest (F302): ten lower-case hex chars. */
-const TWIN = /^[\da-f]{10}$/;
+/** A twin id of a packed manifest (F302): 32 lower-case hex chars (128 bits). */
+const TWIN = /^[\da-f]{32}$/;
 
 /**
  * The suffix of the bundle the scan generates for the large copies of a bundle's pictures with two drawn sizes:
@@ -340,7 +340,7 @@ function parseAstc(value: unknown): ManifestFile["astc"] {
 }
 
 /**
- * Reads the twin id of a file (F302): kept only in a packed manifest and only as ten lower-case hex chars, so a
+ * Reads the twin id of a file (F302): kept only in a packed manifest and only as 32 lower-case hex chars, so a
  * malformed id or one in a dev manifest never makes two pictures share a texture.
  *
  * @param value - What the `twin` field carried.
@@ -348,7 +348,8 @@ function parseAstc(value: unknown): ManifestFile["astc"] {
  * @returns The id, or `undefined`.
  * @example
  * ```ts
- * twinAt("4e1c09b7a2", 2); // "4e1c09b7a2"
+ * twinAt("4e1c09b7a24e1c09b7a24e1c09b7a24e", 2); // "4e1c09b7a24e1c09b7a24e1c09b7a24e"
+ * twinAt("4e1c09b7a2", 2); // undefined
  * ```
  */
 function twinAt(value: unknown, version: Manifest["version"]): string | undefined {

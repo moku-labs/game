@@ -61,7 +61,7 @@ import {
 } from "./large";
 import { type Boxed, type LayoutFrame, layoutGroup, type SourceSize, type Trim } from "./layout";
 import { type AstcRun, bytesToMb, packMarked, premultiply, roundMb } from "./marked";
-import { contentHash, looseName, pageId, pageName } from "./names";
+import { contentHash, fullHash, looseName, pageId, pageName } from "./names";
 import { recordTwin, type Twins, twinNotes } from "./notes";
 import { splitRepeats, withRepeats } from "./repeats";
 import { markShared } from "./shared";
@@ -994,7 +994,7 @@ async function looseTexture(run: PackRun, bundle: string, source: Source): Promi
   return {
     file: { ...webp.file, astc: marked.astc },
     outputs: [...webp.outputs, marked.output],
-    ...(webp.hashes === undefined ? {} : { hashes: { ...webp.hashes, ktx2: marked.hash } })
+    ...(webp.hashes === undefined ? {} : { hashes: { ...webp.hashes, ktx2: marked.fullHash } })
   };
 }
 
@@ -1054,7 +1054,7 @@ async function looseWebp(run: PackRun, bundle: string, source: Source): Promise<
   return {
     file: { ...withoutAstc(source.file), path: name, mb },
     outputs: [{ path: name, bytes }],
-    hashes: { webp: hash, ktx2: undefined }
+    hashes: { webp: fullHash(bytes), ktx2: undefined }
   };
 }
 

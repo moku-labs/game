@@ -10,7 +10,7 @@ import { LARGE_BUNDLE } from "../keys";
 import type { LooseHashes } from "./copy";
 
 /** How many hex characters of the SHA-256 a twin id carries. */
-const ID_LENGTH = 10;
+const ID_LENGTH = 32;
 
 /** How many loose pictures must write one id before it is a `twin`: a picture alone shares with nobody. */
 const MIN_SHARERS = 2;
@@ -26,17 +26,19 @@ export type MarkedShared = {
 };
 
 /**
- * Builds the twin id of a loose texture: the first 10 lower-case hex chars of the SHA-256 over
- * `<webp hash>|<ktx2 hash or "">|<width>x<height>|<drawn or "">|<mips ? 1 : 0>|<nine as l,t,r,b or "">`. Two textures
- * with the same id load the same bytes with the same options.
+ * Builds the twin id of a loose texture: the first 32 lower-case hex chars (128 bits) of the SHA-256 over
+ * `<webp sha256>|<ktx2 sha256 or "">|<width>x<height>|<drawn or "">|<mips ? 1 : 0>|<nine as l,t,r,b or "">`, the two
+ * hashes in full (64 hex chars), not the ten of a file name. Two textures with the same id load the same bytes with the
+ * same options.
  *
  * @param file - The packed entry: its source size, `drawn`, `mips` and `nine`.
- * @param hashes - The content hashes of the WebP and the KTX2 it wrote.
- * @returns The ten-hex-char twin id; equal ids mean the same bytes and options.
+ * @param hashes - The full SHA-256 of the WebP and the KTX2 it wrote.
+ * @returns The 32-hex-char twin id; equal ids mean the same bytes and options.
  * @example
  * ```ts
- * sharedId({ key: "ep01.ward-room", width: 64, height: 32, mb: 0.008 }, { webp: "5e0a71bd42", ktx2: undefined });
- * // "8438a63186": the SHA-256 of "5e0a71bd42||64x32||0|", cut to 10 chars
+ * const webp = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"; // the SHA-256 of "abc"
+ * sharedId({ key: "ep01.ward-room", width: 64, height: 32, mb: 0.008 }, { webp, ktx2: undefined });
+ * // "c8423ffe3d60277648e074fc6511a0e5": the SHA-256 of `${webp}||64x32||0|`, cut to 32 chars
  * ```
  */
 export function sharedId(file: ManifestFile, hashes: LooseHashes): string {

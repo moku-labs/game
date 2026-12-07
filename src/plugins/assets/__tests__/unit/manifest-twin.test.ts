@@ -4,9 +4,12 @@ import { emitManifest } from "../../scan/emit";
 import type { Manifest } from "../../types";
 
 // ---------------------------------------------------------------------------
-// Change 2026-12-06-f302-shared-twins, the manifest (T3): `twin` is kept only as ten lower-case hex chars of a packed
+// Change 2026-12-06-f302-shared-twins, the manifest (T3): `twin` is kept only as 32 lower-case hex chars of a packed
 // manifest, and written right after `astc`.
 // ---------------------------------------------------------------------------
+
+/** A valid twin id: 32 lower-case hex chars. */
+const TWIN = "4e1c09b7a24e1c09b7a24e1c09b7a24e";
 
 /**
  * A manifest of one loose picture carrying the given `twin`.
@@ -50,26 +53,27 @@ function keptTwin(raw: unknown): string | undefined {
 
 describe("T3: the twin of a manifest file", () => {
   // Bug caught: the id of a packed manifest is dropped, so no picture ever shares.
-  it("keeps ten lower-case hex chars in a packed manifest", () => {
-    expect(keptTwin(rawWith(2, "4e1c09b7a2"))).toBe("4e1c09b7a2");
+  it("keeps 32 lower-case hex chars in a packed manifest", () => {
+    expect(keptTwin(rawWith(2, TWIN))).toBe(TWIN);
   });
 
-  // Bug caught: a malformed id ("", upper case, a number, too long) makes unrelated pictures share one texture.
+  // Bug caught: a malformed id ("", upper case, a ten-char id of an older pack, a wrong length, a number) makes unrelated pictures share one texture.
   it.each([
     ["an empty string", ""],
-    ["upper case", "4E1C09B7A2"],
-    ["a wrong length: nine chars", "4e1c09b7a"],
-    ["a wrong length: eleven chars", "4e1c09b7a21"],
-    ["a non-hex char", "4e1c09b7ag"],
+    ["upper case", TWIN.toUpperCase()],
+    ["the old ten-char id", "4e1c09b7a2"],
+    ["a wrong length: 31 chars", TWIN.slice(1)],
+    ["a wrong length: 33 chars", `${TWIN}1`],
+    ["a non-hex char", `${TWIN.slice(1)}g`],
     ["a number", 4_109_772],
-    ["an object", { id: "4e1c09b7a2" }]
+    ["an object", { id: TWIN }]
   ])("drops %s", (_name, twin) => {
     expect(keptTwin(rawWith(2, twin))).toBeUndefined();
   });
 
   // Bug caught: a dev (version 1) manifest shares textures, and the hot swap of one key changes the picture of another.
   it("drops a valid id in a version 1 manifest", () => {
-    expect(keptTwin(rawWith(1, "4e1c09b7a2"))).toBeUndefined();
+    expect(keptTwin(rawWith(1, TWIN))).toBeUndefined();
   });
 
   // Bug caught: the packer writes the field in a place of its own, or drops it, and two packs of the same tree differ.
@@ -89,7 +93,7 @@ describe("T3: the twin of a manifest file", () => {
               height: 256,
               mb: 0.25,
               astc: { path: "ep01/ep01.room-7d2c90f1ab.ktx2", mb: 0.063, width: 256, height: 256 },
-              twin: "4e1c09b7a2",
+              twin: TWIN,
               nine: { left: 8, top: 8, right: 8, bottom: 8 }
             }
           ]

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -24,8 +25,11 @@ afterEach(async () => {
   await Promise.all(folders.splice(0).map(folder => removeTree(folder)));
 });
 
+/** The full SHA-256 of a written file, as `markShared` gets it (64 hex chars). */
+const WEBP = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+
 /** What every picture of the unit cases wrote: the same WebP, no KTX2. */
-const SAME: LooseHashes = { webp: "5e0a71bd42", ktx2: undefined };
+const SAME: LooseHashes = { webp: WEBP, ktx2: undefined };
 
 /**
  * A loose picture of the unit cases: 64×32, with what a case changes.
@@ -141,8 +145,8 @@ describe("T1: markShared", () => {
         first: loose("ktx"),
         second: loose("ktx"),
         hashes: [
-          { ...SAME, ktx2: "7d2c90f1ab" },
-          { ...SAME, ktx2: "8e3d01a2bc" }
+          { ...SAME, ktx2: "7d".repeat(32) },
+          { ...SAME, ktx2: "8e".repeat(32) }
         ]
       }
     ],
@@ -184,14 +188,35 @@ describe("T1: markShared", () => {
     expect(marked.bundles).toBe(bundles);
   });
 
+  // Bug caught: the id is built from the ten hex chars of the file names, so two different files whose names share
+  // those ten chars (a birthday collision across a large pack) get one texture and one draws the other's picture.
+  it("marks nothing for two files whose ten-char name hashes are equal but whose full hashes differ", () => {
+    const marked = markPair({
+      first: loose("room"),
+      second: loose("room"),
+      hashes: [
+        { webp: `5e0a71bd42${"a".repeat(54)}`, ktx2: undefined },
+        { webp: `5e0a71bd42${"b".repeat(54)}`, ktx2: undefined }
+      ]
+    });
+
+    expect(marked.pictures).toBe(0);
+    expect(twinOf(marked.bundles, "one.room")).toBeUndefined();
+  });
+
+  // Bug caught: the id is cut to the old ten chars, or built from a name hash, or not lower-case hex.
+  it("writes an id of 32 lower-case hex chars", () => {
+    expect(sharedId(loose("x"), SAME)).toMatch(/^[\da-f]{32}$/);
+  });
+
   // Bug caught: the documented example of sharedId names a digest the code does not give.
   it("gives the id of its JSDoc example", () => {
     expect(
       sharedId(
         { key: "ep01.ward-room", width: 64, height: 32, mb: 0.008 },
-        { webp: "5e0a71bd42", ktx2: undefined }
+        { webp: WEBP, ktx2: undefined }
       )
-    ).toBe("8438a63186");
+    ).toBe("c8423ffe3d60277648e074fc6511a0e5");
   });
 
   // Bug caught: the id ignores a field it is built from, so two pictures that load differently share.
@@ -202,8 +227,8 @@ describe("T1: markShared", () => {
     expect(
       new Set([
         base,
-        sharedId(loose("x"), { webp: "5e0a71bd43", ktx2: undefined }),
-        sharedId(loose("x"), { ...SAME, ktx2: "7d2c90f1ab" }),
+        sharedId(loose("x"), { webp: `${WEBP.slice(0, -1)}e`, ktx2: undefined }),
+        sharedId(loose("x"), { ...SAME, ktx2: "7d".repeat(32) }),
         sharedId(loose("x", { height: 33 }), SAME),
         sharedId(loose("x", { drawn: 42 }), SAME),
         sharedId(loose("x", { mips: true }), SAME),
@@ -262,7 +287,7 @@ async function temp(): Promise<string> {
 async function packTree(
   files: Record<string, Uint8Array | string>,
   density?: number
-): Promise<PackResult & { text: string }> {
+): Promise<PackResult & { text: string; out: string }> {
   const root = await makeTree(files);
   const scratch = await temp();
 
@@ -284,7 +309,7 @@ async function packTree(
     density
   });
 
-  return { ...result, text: await readFile(path.join(out, "manifest.json"), "utf8") };
+  return { ...result, out, text: await readFile(path.join(out, "manifest.json"), "utf8") };
 }
 
 /**
@@ -337,12 +362,13 @@ async function packLines(files: Record<string, Uint8Array>): Promise<string[]> {
 }
 
 describe("T1: packAssets, the same loose picture in two bundles", () => {
-  // Bug caught: the pass runs before every bundle is packed, writes no field, or one the runtime parser drops; or the
-  // two frames of one page with the same pixels get a twin.
+  // Bug caught: the pass runs before every bundle is packed, writes no field, or one the runtime parser drops; the id
+  // is built from the ten-char name hash instead of the full hash of the file; or the two frames of one page with the
+  // same pixels get a twin.
   it("writes the same twin on both, which the runtime reads back, and none on two frames of a page", async () => {
     const sky = await png(1100, 8, 5);
     const same = await png(60, 40, 1);
-    const { text, shared } = await packTree({
+    const { text, shared, out } = await packTree({
       "features/ui/assets/sky.png": sky,
       "features/ui/assets/a.png": same,
       "features/ui/assets/b.png": same,
@@ -351,7 +377,17 @@ describe("T1: packAssets, the same loose picture in two bundles", () => {
     const parsed = parseManifest(JSON.parse(text));
     const twin = parsedTwin(parsed, "ui", "ui.sky");
 
-    expect(twin).toMatch(/^[\da-f]{10}$/);
+    const skyFile = parsed.bundles.ui?.files.find(entry => entry.key === "ui.sky");
+    const written = await readFile(path.join(out, skyFile?.path ?? "missing"));
+
+    expect(twin).toMatch(/^[\da-f]{32}$/);
+    // The id comes from the full SHA-256 of the WebP on disk, not from the ten chars of its name.
+    expect(twin).toBe(
+      sharedId(skyFile as ManifestFile, {
+        webp: createHash("sha256").update(written).digest("hex"),
+        ktx2: undefined
+      })
+    );
     expect(parsedTwin(parsed, "shop", "shop.sky")).toBe(twin);
     expect(parsedTwin(parsed, "ui", "ui.a")).toBeUndefined();
     expect(parsedTwin(parsed, "ui", "ui.b")).toBeUndefined();

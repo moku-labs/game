@@ -25,6 +25,21 @@ export function contentHash(bytes: Uint8Array): string {
 }
 
 /**
+ * Hashes the bytes of one output file in full: the 64 hex characters of their SHA-256. The twin id of a loose picture
+ * is built from it, not from the ten characters of a file name (F302).
+ *
+ * @param bytes - The bytes as they are written.
+ * @returns Sixty-four lowercase hex characters.
+ * @example
+ * ```ts
+ * fullHash(new TextEncoder().encode("abc")); // "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+ * ```
+ */
+export function fullHash(bytes: Uint8Array): string {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+/**
  * Names an atlas page in the manifest: the id an `atlas` frame points at.
  *
  * @param bundle - Name of the bundle.
