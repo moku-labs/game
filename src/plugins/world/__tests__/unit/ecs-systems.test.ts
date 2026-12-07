@@ -81,6 +81,36 @@ describe("ecs systems", () => {
     expect(seen).toEqual(["true 7"]);
   });
 
+  // The flush before the tail ran inside the phase: an `onAdded` hook that added and read back its own component got
+  // `undefined` there, and the value at the end of the phase.
+  it("lets a hook fired by the flush before the tail read back its own write, as at the end of the phase", () => {
+    const world = createMockWorld();
+    const Child = component("Child", { of: 0 });
+    const Echo = component("Echo", { of: 0 });
+    const read: Array<number | undefined> = [];
+    const host = world.api.ecs.spawn(test, [Marker()]);
+
+    world.api.ecs.onAdded(Child, entity => {
+      world.api.ecs.add(entity, Echo({ of: 3 }));
+      read.push(world.api.ecs.get(entity, Echo)?.of);
+    });
+    world.api.ecs.system(
+      system({
+        name: "game.settle",
+        phase: "sync",
+        query: [],
+        run: () => {
+          if (!world.api.ecs.has(host, Child)) world.api.ecs.add(host, Child({ of: 7 }));
+        }
+      })
+    );
+    world.api.ecs.system(system({ name: DRAWS_SYSTEM, phase: "sync", query: [], run: () => {} }));
+    world.start();
+    world.frame();
+
+    expect(read).toEqual([3]);
+  });
+
   // Bug (F48): a sync system registered after the renderer started ran after `renderer.sync`, so what it wrote (the
   // start pose of a ui enter hook) was drawn a frame late.
   it("keeps renderer.sync the last system of phase sync", () => {

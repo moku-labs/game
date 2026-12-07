@@ -199,6 +199,16 @@ function storeSlots(count: number): Array<ComponentStore | undefined> {
 }
 
 /**
+ * Tells a system of the tail of phase `sync`: the sampler, the filters or `renderer.sync`.
+ *
+ * @param definition - The system.
+ * @returns True for one of the tail.
+ */
+function isTail(definition: AnySystem): boolean {
+  return definition.phase === "sync" && TAIL.includes(definition.name);
+}
+
+/**
  * Registers a system at the end of its phase list and returns the remover. In phase `sync` it goes
  * before the tail (the sampler, the filters, `renderer.sync`), which stays last; `anim.pose` goes first. Its query and its `scenes` are read here, once: a
  * later change to the definition is not seen. A dev build checks the `scenes` against the scenes
@@ -248,7 +258,7 @@ export function registerSystem(
     skipped: false,
     entry: -1,
     hidesAside,
-    tail: definition.phase === "sync" && TAIL.includes(definition.name),
+    tail: isTail(definition),
     walk: plan.names.length === 0 ? undefined : new SystemWalk(ctx, plan, hidesAside)
   };
   const list = state.systems[definition.phase];
@@ -468,12 +478,27 @@ function runEntry(
 /**
  * Applies what the systems that ran before a system of the tail of phase `sync` queued: a spawn, an add, a remove of
  * a game system of `sync` (a paused room's `Parent`) is drawn in this frame, and its change reaches `renderer.sync`
- * before `signals` clears it. One length read when nothing waits.
+ * before `signals` clears it. One length read when nothing waits. The queue is applied as at the end of the phase,
+ * outside it: a hook's own write applies at once. A throw is reported and the phase goes on.
  *
  * @param ctx - Domain context of the world plugin.
  */
 function applyQueued(ctx: WorldCtx): void {
-  if (ctx.state.ecs.commands.length > 0) flushCommands(ctx);
+  const state = ctx.state.ecs;
+
+  if (state.commands.length === 0) return;
+
+  const phase = state.running;
+
+  state.running = undefined;
+
+  try {
+    flushCommands(ctx);
+  } catch (error) {
+    ctx.log.error("world:system-failed", { system: "queued commands", phase }, asError(error));
+  } finally {
+    state.running = phase;
+  }
 }
 
 /**

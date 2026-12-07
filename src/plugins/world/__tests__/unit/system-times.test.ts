@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { timePlugin } from "../../../time";
 import { component, system } from "../../ecs/define";
+import { DRAWS_SYSTEM } from "../../ecs/systems";
 import type { WorldPhase } from "../../ecs/types";
 import { createMockWorld, type MockWorld } from "./mock-world";
 
@@ -216,5 +217,35 @@ describe("world.systemTimes without the agent flag", () => {
 
     expect(world.api.systemTimes()).toBeUndefined();
     expect(clock).not.toHaveBeenCalled();
+  });
+});
+
+// Bug (0.15.250, «Behind the Pact» hud-room): the agent build runs the timed loop, where a `Parent` a game system of
+// `sync` queued was applied after `renderer.sync` and cleared unseen, as in the plain loop.
+describe("the tail of phase sync in an agent build", () => {
+  it("applies what a sync system queued before renderer.sync, which sees it and its change", () => {
+    vi.stubGlobal("__MOKU_GAME_AGENT__", true);
+    const { world } = timedWorld();
+    const Child = component("Child", { of: 0 });
+    const host = world.api.ecs.spawn({ kind: "plugin", name: "test" }, [Ghost()]);
+    const seen: number[] = [];
+
+    world.api.ecs.system(
+      quiet("game.settle", "sync", () => {
+        if (!world.api.ecs.has(host, Child)) world.api.ecs.add(host, Child({ of: 7 }));
+      })
+    );
+    world.api.ecs.system(
+      quiet(DRAWS_SYSTEM, "sync", () => {
+        for (const entity of world.api.ecs.changed(Child))
+          seen.push(world.api.ecs.get(entity, Child)?.of ?? 0);
+      })
+    );
+    world.start();
+    world.frame();
+    world.frame();
+
+    expect(world.api.systemTimes()?.names).toContain(DRAWS_SYSTEM);
+    expect(seen).toEqual([7]);
   });
 });
