@@ -165,7 +165,8 @@ describe("the page's log of a visual test", () => {
         log: {
           errors: [{ where: "the page, step 1 (tap)", event: MISSING, data, count: 1 }],
           unused: []
-        }
+        },
+        timings: expect.any(Object)
       }
     ]);
     expect(lines.join("\n")).toContain(

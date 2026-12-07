@@ -19,6 +19,7 @@ import {
   rendererUrl,
   runBrowserLeg,
   screenFiles,
+  sumTimings,
   withPixels
 } from "../../../src/visual/leg-browser";
 import { runHeadlessLeg } from "../../../src/visual/leg-headless";
@@ -333,6 +334,44 @@ describe("clockScript (F86)", () => {
   });
 });
 
+describe("sumTimings (F311)", () => {
+  const timings = {
+    totalMs: 10,
+    openMs: 4,
+    steps: 3,
+    commandMs: 2,
+    stepMs: 1,
+    frameMs: 2,
+    loadMs: 0,
+    captureMs: 1,
+    compareMs: 1
+  };
+
+  it("adds the times of every test the pixel leg played and skips a test it did not", () => {
+    expect(
+      sumTimings([
+        { name: "a", checkpoints: [], timings },
+        { name: "b", checkpoints: [] },
+        { name: "c", checkpoints: [], timings: { ...timings, steps: 5, openMs: 6 } }
+      ])
+    ).toEqual({
+      ...timings,
+      totalMs: 20,
+      openMs: 10,
+      steps: 8,
+      commandMs: 4,
+      stepMs: 2,
+      frameMs: 4,
+      captureMs: 2,
+      compareMs: 2
+    });
+  });
+
+  it("answers nothing when no test has times", () => {
+    expect(sumTimings([{ name: "a", checkpoints: [] }])).toBeUndefined();
+  });
+});
+
 describe("runBrowserLeg", () => {
   let dir = "";
   let stops: Array<() => Promise<void>> = [];
@@ -402,7 +441,8 @@ describe("runBrowserLeg", () => {
     expect(first).toEqual([
       {
         name: "open-popup",
-        checkpoints: [{ name: "open", state: "written", describe: "written", pixels: "written" }]
+        checkpoints: [{ name: "open", state: "written", describe: "written", pixels: "written" }],
+        timings: expect.any(Object)
       }
     ]);
     expect(await readFile(file("screen.webp"))).toEqual(bytesOf(screen));
@@ -424,6 +464,56 @@ describe("runBrowserLeg", () => {
     });
     expect(log.pagesClosed).toBe(2);
     expect(log.browsersClosed).toBe(2);
+  });
+
+  // F311 bug: a night of the pixel leg took 88 minutes and nobody could tell which phase took them.
+  it("times each phase of a test: the opening, the stepped frames, the yields, the capture and the compares", async () => {
+    await pageGame({ screen: () => pngOf(4, 4) });
+
+    const { chromium } = fakeChromium();
+    const [result] = await bothLegs([openPopup(7)], chromium);
+    const timings = result?.timings;
+
+    expect(timings?.steps).toBeGreaterThan(0);
+
+    for (const ms of [
+      timings?.openMs,
+      timings?.commandMs,
+      timings?.stepMs,
+      timings?.frameMs,
+      timings?.compareMs
+    ]) {
+      expect(ms).toBeGreaterThan(0);
+    }
+
+    const { totalMs = 0, ...phases } = timings ?? {};
+    const spent = Object.entries(phases)
+      .filter(([name]) => name !== "steps")
+      .reduce((sum, [, ms]) => sum + ms, 0);
+
+    expect(totalMs).toBeGreaterThanOrEqual(spent);
+  });
+
+  // F311: the game moves its pictures to Git LFS, and a lane's worktree holds pointers until `git lfs pull`.
+  it("refuses baselines that are Git LFS pointers before Chrome launches, naming the file; --update is not refused", async () => {
+    await pageGame({ screen: () => pngOf(4, 4) });
+
+    const { chromium, log } = fakeChromium();
+
+    await bothLegs([openPopup(7)], chromium);
+    await writeFile(
+      file("screen.webp"),
+      "version https://git-lfs.github.com/spec/v1\noid sha256:4d7a\nsize 12345\n"
+    );
+
+    await expect(bothLegs([openPopup(7)], chromium)).rejects.toThrow(
+      `[game] visual: ${file("screen.webp")} is a Git LFS pointer, not a picture.\n  Fetch the pictures with git lfs pull, or run with --no-pixels.`
+    );
+    expect(log.browsersClosed).toBe(1);
+
+    const updated = await bothLegs([openPopup(7)], chromium, { update: true });
+
+    expect(updated[0]?.checkpoints[0]).toMatchObject({ pixels: "written" });
   });
 
   it("finds a changed pixel: a rendering regression, the actual and the diff beside the baseline", async () => {
@@ -586,7 +676,8 @@ describe("runBrowserLeg", () => {
       name: "first",
       checkpoints: [{ name: "open", state: "written", describe: "written", pixels: "skipped" }],
       error:
-        '[game] Visual test "first", step 2 (checkpoint): the page gave no picture.\n  Serve a dev build with WebGPU: renderer.capture() answers only there.'
+        '[game] Visual test "first", step 2 (checkpoint): the page gave no picture.\n  Serve a dev build with WebGPU: renderer.capture() answers only there.',
+      timings: expect.any(Object)
     });
     expect(results[1]?.checkpoints[0]).toMatchObject({ pixels: "written" });
   });

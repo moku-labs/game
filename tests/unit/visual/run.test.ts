@@ -86,6 +86,58 @@ function pixelsAnswer(pixels: Partial<CheckpointResult>) {
   );
 }
 
+describe("the times of the pixel leg (F311)", () => {
+  const timings = {
+    totalMs: 8000,
+    openMs: 2500,
+    commandMs: 500,
+    steps: 285,
+    stepMs: 400,
+    frameMs: 4000,
+    loadMs: 0,
+    captureMs: 300,
+    compareMs: 100
+  };
+
+  // Bug: the night took 88 minutes and its report said nothing of where they went.
+  it("prints one line of times per test and the sum of the leg, and answers the sum in the report", async () => {
+    vi.mocked(runBrowserLeg).mockImplementationOnce((_setup, _tests, _run, headless) =>
+      Promise.resolve(headless.map(test => ({ ...test, timings })))
+    );
+
+    const report = await runVisualTests(setup, [popupTest("a", 7), popupTest("b", 7)], {
+      argv: [],
+      dir,
+      pixels: true
+    });
+
+    expect(report.timings).toEqual({
+      totalMs: 16_000,
+      openMs: 5000,
+      commandMs: 1000,
+      steps: 570,
+      stepMs: 800,
+      frameMs: 8000,
+      loadMs: 0,
+      captureMs: 600,
+      compareMs: 200
+    });
+    expect(lines).toContain(
+      "a: 8.0 s · open 2.5 · commands 0.5 · 285 steps 0.4 · frames 4.0 · loads 0.0 · capture 0.3 · compare 0.1 · calls 0.2"
+    );
+    expect(lines.at(-1)).toBe(
+      "pixel leg: 16.0 s · open 5.0 · commands 1.0 · 570 steps 0.8 · frames 8.0 · loads 0.0 · capture 0.6 · compare 0.2 · calls 0.4"
+    );
+  });
+
+  it("prints no times and answers none without the pixel leg", async () => {
+    const report = await runVisualTests(setup, [popupTest("a", 7)], { argv: [], dir });
+
+    expect(report.timings).toBeUndefined();
+    expect(lines.some(line => line.includes(" steps "))).toBe(false);
+  });
+});
+
 describe("runVisualTests", () => {
   it("answers ok on the first run, which writes, and on the second, which compares", async () => {
     const first = await runVisualTests(setup, [popupTest("popup", 7)], { argv: [], dir });

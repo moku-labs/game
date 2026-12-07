@@ -13,7 +13,7 @@
 import { VISUAL_CLOCK } from "../plugins/clock/fake";
 import type { RendererKind } from "../plugins/renderer/types";
 import { stableJson } from "./compare";
-import { baselineFile, compareBaseline, readScreen, writeScreen } from "./files";
+import { baselineFile, compareBaseline, isLfsPointer, readScreen, writeScreen } from "./files";
 import { messageOf, reasonOf, stepFailure } from "./leg-headless";
 import { createLogCheck, type LogCheck, withPageLog } from "./log-check";
 import type { PageAnswer, PageCompared } from "./page-script";
@@ -26,6 +26,7 @@ import {
   pageScript,
   pageStart,
   pageStep,
+  pageTimings,
   pageVerify
 } from "./page-script";
 import { type CheckpointEntry, stepEntry } from "./steps";
@@ -97,8 +98,17 @@ const OTHER_BACKEND_FIX: Record<VisualRenderer, string> = {
 /** The baseline picture of a checkpoint, and the two the leg leaves beside it on a difference. */
 type ScreenFiles = { baseline: string; actual: string; diff: string };
 
-/** What one test plays on: its page, the test, the run options and the collector of the page's log. */
-type Play = { page: ChromePage; test: VisualTest; run: VisualRun; log: LogCheck };
+/** The real time Bun spent in the phases of one test outside the page, in milliseconds (F311). */
+type LegTimes = { openMs: number; compareMs: number };
+
+/** The times of one test the page and Bun measured, all but its total. */
+type TestTimes = Omit<NonNullable<VisualTestResult["timings"]>, "totalMs">;
+
+/**
+ * What one test plays on: its page, the test, the run options, the collector of the page's log and the times of its
+ * phases outside the page.
+ */
+type Play = { page: ChromePage; test: VisualTest; run: VisualRun; log: LogCheck; times: LegTimes };
 
 /** A launch that worked, or the first line of why it did not. */
 type Attempt = { browser: ChromeBrowser } | { reason: string };
@@ -527,9 +537,13 @@ async function checkpoint(play: Play, entry: CheckpointEntry, where: string): Pr
   }
 
   const file = (kind: string): string => baselineFile(run.dir, test.name, name, kind);
+  const since = performance.now();
   const state = await compareBaseline(file("state.json"), stableJson(shot.state));
+  const pixels = await checkScreen(play, file, where, shot.screen);
 
-  return { state, pixels: await checkScreen(play, file, where, shot.screen) };
+  play.times.compareMs += performance.now() - since;
+
+  return { state, pixels };
 }
 
 /**
@@ -610,20 +624,28 @@ async function playSteps(play: Play, found: Map<string, PixelFound>): Promise<vo
  * @param target.url - The URL.
  * @param target.moment - The moment, epoch milliseconds.
  * @param headless - The result of the test in the headless leg.
+ * @param opening - When the context of the test began to open, from `performance.now()`: its time counts as opening.
  * @returns The result of the test with its pixel fields and the log of both legs.
  * @throws {Error} When the page fails to open: that fails the leg.
  */
 async function browserTest(
   context: ChromeContext,
-  play: Omit<Play, "page" | "log">,
+  play: Omit<Play, "page" | "log" | "times">,
   target: { url: string; moment: number },
-  headless: VisualTestResult
+  headless: VisualTestResult,
+  opening: number
 ): Promise<VisualTestResult> {
   const page = await openPage(context, target.url, play.run, target.moment);
   const log = createLogCheck(play.test.allowErrors ?? []);
-  const opened: Play = { ...play, page, log };
+  const opened: Play = {
+    ...play,
+    page,
+    log,
+    times: { openMs: performance.now() - opening, compareMs: 0 }
+  };
   const found = new Map<string, PixelFound>();
   let failed: string | undefined;
+  let timings: TestTimes | undefined;
 
   try {
     await playSteps(opened, found);
@@ -633,6 +655,7 @@ async function browserTest(
     // What led to the failure; a dead page gives no log, and the error of its step stays.
     await drainLog(opened, "the end").catch(() => {});
   } finally {
+    timings = await testTimes(opened);
     await page.close();
   }
 
@@ -642,9 +665,63 @@ async function browserTest(
     return there === undefined ? result : withPixels(result, there);
   });
 
-  const result = withPageLog({ ...headless, checkpoints }, log.found(failed !== undefined));
+  const logged = withPageLog({ ...headless, checkpoints }, log.found(failed !== undefined));
+  const result =
+    timings === undefined ? logged : { ...logged, timings: { totalMs: 0, ...timings } };
 
   return failed === undefined ? result : { ...result, error: failed };
+}
+
+/**
+ * Reads the times of a test: the page's phases from the page, the opening and the compares from Bun.
+ *
+ * @param play - The test being played.
+ * @returns The times, or `undefined` when the page is dead and gave none.
+ */
+async function testTimes(play: Play): Promise<TestTimes | undefined> {
+  const page = await callPage(play.page, pageTimings, {
+    test: play.test.name,
+    where: "the end"
+  }).catch(() => {});
+
+  return page === undefined ? undefined : { ...play.times, ...page };
+}
+
+/**
+ * Adds the times of every test the pixel leg played (F311).
+ *
+ * @param results - The results of the run.
+ * @returns The sums, or `undefined` when no test has times: the pixel leg did not run.
+ * @example
+ * ```ts
+ * const timings = { totalMs: 10, openMs: 4, steps: 3, commandMs: 0, stepMs: 1, frameMs: 2, loadMs: 0, captureMs: 1, compareMs: 1 };
+ * sumTimings([{ name: "a", checkpoints: [], timings }, { name: "b", checkpoints: [], timings }])?.steps; // 6
+ * ```
+ */
+export function sumTimings(
+  results: readonly VisualTestResult[]
+): VisualTestResult["timings"] | undefined {
+  let sum: NonNullable<VisualTestResult["timings"]> | undefined;
+
+  for (const { timings } of results) {
+    if (timings === undefined) continue;
+
+    sum ??= {
+      totalMs: 0,
+      openMs: 0,
+      steps: 0,
+      commandMs: 0,
+      stepMs: 0,
+      frameMs: 0,
+      loadMs: 0,
+      captureMs: 0,
+      compareMs: 0
+    };
+
+    for (const key of Object.keys(sum) as (keyof typeof sum)[]) sum[key] += timings[key];
+  }
+
+  return sum;
 }
 
 /**
@@ -671,6 +748,36 @@ async function inFreshContext<Result>(
 }
 
 /**
+ * Refuses a run whose picture baselines are Git LFS pointers (F311): every checkpoint would fail on a picture that is
+ * not one. `--update` reads no baseline, so it is not refused.
+ *
+ * @param tests - The selected tests.
+ * @param run - The run options, for the folder, the backend and whether it updates.
+ * @throws {Error} At the first pointer, naming it.
+ */
+async function refuseLfsPointers(tests: readonly VisualTest[], run: VisualRun): Promise<void> {
+  if (run.update) return;
+
+  const { baseline } = screenFiles(run.renderer, run.packed);
+
+  for (const test of tests) {
+    for (const [index, step] of test.steps.entries()) {
+      const entry = stepEntry(test.name, step, index);
+
+      if (entry.kind !== "checkpoint") continue;
+
+      const file = baselineFile(run.dir, test.name, entry.name, baseline);
+
+      if (await isLfsPointer(file)) {
+        throw new Error(
+          `[game] visual: ${file} is a Git LFS pointer, not a picture.\n  Fetch the pictures with git lfs pull, or run with --no-pixels.`
+        );
+      }
+    }
+  }
+}
+
+/**
  * Runs the browser leg over the tests the headless leg played, one page per test, and answers
  * their results with the pixel fields and the log of both legs. The page opens with `?renderer=webgl` in the WebGL leg. A
  * test the headless leg failed is left as it is. The browser closes at the end, also after an
@@ -682,8 +789,8 @@ async function inFreshContext<Result>(
  * @param headless - The results of the headless leg, in the order of `tests`.
  * @param load - Loads `chromium`; `playwright-core` by default.
  * @returns One result per test, in order.
- * @throws {Error} When the setup has no page, `playwright-core` or Chrome is missing, or the page
- *   does not open, expose `game` and `doors`, start, draw with the backend of the leg or stop
+ * @throws {Error} When the setup has no page, a picture baseline is a Git LFS pointer, `playwright-core` or Chrome is
+ *   missing, or the page does not open, expose `game` and `doors`, start, draw with the backend of the leg or stop
  *   loading.
  */
 export async function runBrowserLeg(
@@ -701,6 +808,8 @@ export async function runBrowserLeg(
     );
   }
 
+  await refuseLfsPointers(tests, run);
+
   // The page of every test: its size, its URL, and the moment the headless leg's clock stands at (F86).
   const chromium = await load();
   const options = pageSize(setup, page);
@@ -716,12 +825,20 @@ export async function runBrowserLeg(
         checkpoints: []
       };
 
+      if (before.error !== undefined) {
+        results.push(before);
+        continue;
+      }
+
+      const since = performance.now();
+      const played = await inFreshContext(browser, options, context =>
+        browserTest(context, { test, run }, target, before, since)
+      );
+
       results.push(
-        before.error === undefined
-          ? await inFreshContext(browser, options, context =>
-              browserTest(context, { test, run }, target, before)
-            )
-          : before
+        played.timings === undefined
+          ? played
+          : { ...played, timings: { ...played.timings, totalMs: performance.now() - since } }
       );
     }
 
