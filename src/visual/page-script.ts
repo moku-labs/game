@@ -163,6 +163,93 @@ function pageTask(): Promise<void> {
 }
 
 /**
+ * Yields one task through a message channel (F311): every promise chain and every task already
+ * queued, a decoded picture or an answered fetch, moves first, and no clamp of a nested
+ * `setTimeout` adds its 4 ms. One channel serves the whole page: each message settles the oldest
+ * yield still waiting.
+ *
+ * @returns A promise that settles in the next task.
+ */
+function pageYield(): Promise<void> {
+  const yielder = pageYielder();
+
+  return new Promise(resolve => {
+    yielder.waiting.push(resolve);
+    yielder.post.postMessage(0);
+  });
+}
+
+/** The one channel of the page's yields, and the yields waiting for their message. */
+type PageYielder = { post: MessagePort; waiting: Array<() => void> };
+
+/**
+ * Reads the channel of the page's yields, made the first time with its one listener.
+ *
+ * @returns The channel's sending port and the waiting yields.
+ */
+function pageYielder(): PageYielder {
+  const kept: unknown = Reflect.get(globalThis, "__mokuVisualYield");
+
+  if (typeof kept === "object" && kept !== null) return kept as PageYielder;
+
+  const channel = new MessageChannel();
+  const yielder: PageYielder = { post: channel.port2, waiting: [] };
+
+  channel.port1.addEventListener("message", () => {
+    yielder.waiting.shift()?.();
+  });
+  channel.port1.start();
+  Reflect.set(globalThis, "__mokuVisualYield", yielder);
+
+  return yielder;
+}
+
+/** The real time the page spent in each phase of the pixel leg, and the frames it stepped (F311). */
+type PageTimes = {
+  steps: number;
+  commandMs: number;
+  stepMs: number;
+  frameMs: number;
+  loadMs: number;
+  captureMs: number;
+};
+
+/**
+ * Reads the times of the page, set to zero the first time: one object per page, so every phase
+ * adds to the same counters.
+ *
+ * @returns The counters.
+ */
+function pageTimes(): PageTimes {
+  const kept: unknown = Reflect.get(globalThis, "__mokuVisualTimes");
+
+  if (typeof kept === "object" && kept !== null) return kept as PageTimes;
+
+  const times: PageTimes = {
+    steps: 0,
+    commandMs: 0,
+    stepMs: 0,
+    frameMs: 0,
+    loadMs: 0,
+    captureMs: 0
+  };
+
+  Reflect.set(globalThis, "__mokuVisualTimes", times);
+
+  return times;
+}
+
+/**
+ * Answers the times the page spent so far in its phases, the leg's report of one test (F311).
+ *
+ * @param _argument - The test and the step, for the leg's message.
+ * @returns The frames stepped and the milliseconds of each phase.
+ */
+export async function pageTimings(_argument: Place): Promise<PageAnswer<PageTimes>> {
+  return { ok: true, value: { ...pageTimes() } };
+}
+
+/**
  * Reads the message of whatever a page call threw.
  *
  * @param error - What was thrown.
@@ -244,22 +331,36 @@ function pageEntry(entry: Log.LogEntry): PageLogged {
  */
 async function pageStepFrame(handles: PageHandles, deltaMs?: number): Promise<void> {
   const frameMs = 1000 / 60;
+  const times = pageTimes();
+  const since = performance.now();
 
   await handles.doors.run(handles.game, handles.doors.commands.step, {
     frames: 1,
     deltaMs: deltaMs ?? frameMs
   });
+
+  times.steps += 1;
+  times.stepMs += performance.now() - since;
 }
 
 /**
- * Runs one frame of a test: a stepped frame of 1000/60 ms, then the browser's next frame, so a
- * load and a promise chain progress before the graph is read.
+ * Runs one frame of a test: a stepped frame of 1000/60 ms, then a yield, so a load and a promise
+ * chain progress before the graph is read. The yield is the browser's next frame only while the
+ * assets owe a `ready` (an upload, the post of a warm view); otherwise one task (F311): the game
+ * holds the pause, so a frame of the browser moves nothing of it, and waiting for one cost ~14 ms
+ * a tick, half the leg.
  *
  * @param handles - The game and the doors.
  */
 async function pageTick(handles: PageHandles): Promise<void> {
   await pageStepFrame(handles);
-  await pageFrame();
+
+  const times = pageTimes();
+  const since = performance.now();
+
+  await (pageOwesReady(handles) ? pageFrame() : pageYield());
+
+  times.frameMs += performance.now() - since;
 }
 
 /**
@@ -298,17 +399,21 @@ async function pageAwaitLoads(
 
   const since = performance.now();
 
-  for (; warming.loading.length > 0; warming = pageWarming(handles)) {
-    if (performance.now() - since >= readyMs) {
-      const names = warming.loading.join(", ");
+  try {
+    for (; warming.loading.length > 0; warming = pageWarming(handles)) {
+      if (performance.now() - since >= readyMs) {
+        const names = warming.loading.join(", ");
 
-      return `[game] Visual test "${place.test}", ${place.where} did not settle: the warm of ${names} still loads after ${readyMs / 1000} s.\n  The graph stands at "${handles.game.flow.state().path}"; check that the dev server serves the files of ${names}.`;
+        return `[game] Visual test "${place.test}", ${place.where} did not settle: the warm of ${names} still loads after ${readyMs / 1000} s.\n  The graph stands at "${handles.game.flow.state().path}"; check that the dev server serves the files of ${names}.`;
+      }
+
+      await pageFrame();
     }
 
-    await pageFrame();
+    return undefined;
+  } finally {
+    pageTimes().loadMs += performance.now() - since;
   }
-
-  return undefined;
 }
 
 /**
@@ -390,6 +495,7 @@ async function pageRun(
     done: false,
     failure: undefined
   };
+  const since = performance.now();
   const finished = doors.run(game, runners[command.name], command.input).then(
     () => {
       ran.done = true;
@@ -402,6 +508,8 @@ async function pageRun(
   let frames = 0;
 
   await pageTask();
+  // The command's own work: what it does before it waits for a frame, the restore of a start most of all.
+  pageTimes().commandMs += performance.now() - since;
 
   while (!ran.done) {
     if (frames === limit) {
@@ -713,12 +821,15 @@ export async function pageCheckpoint(
     await pageTick(handles);
     await pageTick(handles);
 
+    const since = performance.now();
     const captured = await game.renderer.capture();
     const screen = captured === undefined ? undefined : await pageWebp(captured.png);
     const state = {
       path: doors.read(game, doors.sources.position).path,
       ...doors.read(game, doors.sources.model)
     };
+
+    pageTimes().captureMs += performance.now() - since;
     const missed = pageMissed(handles);
 
     if (missed !== undefined) return { ok: false, reason: missed };
@@ -920,6 +1031,10 @@ const pageFunctions: ReadonlyArray<{ readonly name: string }> = [
   pageHandles,
   pageFrame,
   pageTask,
+  pageYield,
+  pageYielder,
+  pageTimes,
+  pageTimings,
   pageMessage,
   pagePlain,
   pageEntry,

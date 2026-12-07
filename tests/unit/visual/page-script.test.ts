@@ -14,10 +14,19 @@ import {
   pageScript,
   pageStart,
   pageStep,
+  pageTimings,
   pageVerify
 } from "../../../src/visual/page-script";
 import type { VisualApp } from "../../../src/visual/types";
-import { enterPage, installCodec, pictureOf, pngOf, startPageGame, webpOf } from "./page";
+import {
+  enterPage,
+  forgetYielder,
+  installCodec,
+  pictureOf,
+  pngOf,
+  startPageGame,
+  webpOf
+} from "./page";
 
 // ---------------------------------------------------------------------------
 // Unit (no browser): the page functions run here against the tiny game, with
@@ -39,6 +48,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   // A page loads fresh for every run: the check's read mark never outlives its page.
   Reflect.deleteProperty(globalThis, "__mokuVisualTrace");
+  forgetYielder();
 });
 
 /**
@@ -532,6 +542,83 @@ describe("the settle at the ready gate of a cold window (F248)", () => {
   });
 });
 
+/**
+ * Counts the browser frames the page asks for from here on.
+ *
+ * @returns The count, read after the step.
+ */
+function countFrames(): { frames: number } {
+  const counted = { frames: 0 };
+
+  vi.stubGlobal("requestAnimationFrame", (callback: (time: number) => void) => {
+    counted.frames += 1;
+    setTimeout(() => callback(0), 0);
+
+    return 0;
+  });
+
+  return counted;
+}
+
+describe("the yield after a stepped frame (F311)", () => {
+  // Bug: every stepped frame waited one real frame of the browser (~14 ms), half of a night of the pixel leg, though
+  // the paused game moves nothing in it; and a yield that never waits for the browser starves an upload that does.
+  it("waits for a browser frame only while the assets owe a ready, and yields a task after every other frame", async () => {
+    const page = coldWindow(2);
+    const counted = countFrames();
+
+    page.released = true;
+
+    expect(await pageStep(openShop)).toEqual({ ok: true, value: undefined });
+    // Three stepped frames: the first leaves an upload owed, the second opens the gate, the third builds its ui.
+    expect(page.steps).toBe(3);
+    expect(counted.frames).toBe(1);
+  });
+
+  // Bug: every yield built a channel and a listener of its own, some 3000 a run.
+  it("yields through one channel for the whole page", async () => {
+    const page = coldWindow(3);
+    const made = { channels: 0 };
+
+    vi.stubGlobal(
+      "MessageChannel",
+      class extends MessageChannel {
+        constructor() {
+          super();
+          made.channels += 1;
+        }
+      }
+    );
+    page.released = true;
+
+    expect(await pageStep(openShop)).toEqual({ ok: true, value: undefined });
+    expect(made.channels).toBe(1);
+  });
+
+  // Bug: the leg could not tell where the time of a test went, so no later speed-up could be proven.
+  it("answers the frames stepped and the time of each phase the page spent", async () => {
+    const page = coldWindow(1);
+
+    page.released = true;
+    await pageStep(openShop);
+
+    const answer = await pageTimings({ test: "shop", where: "the end" });
+
+    expect(answer.ok).toBe(true);
+    if (!answer.ok) return;
+    expect(answer.value.steps).toBe(page.steps);
+    expect(answer.value.frameMs).toBeGreaterThan(0);
+    expect(answer.value).toEqual({
+      steps: 2,
+      commandMs: expect.any(Number),
+      stepMs: expect.any(Number),
+      frameMs: expect.any(Number),
+      loadMs: 0,
+      captureMs: 0
+    });
+  });
+});
+
 describe("the check of skipped frames", () => {
   it("turns verifyFrames on, then fails the step after which the page logged a missed frame, with its line", async () => {
     const { app } = await pageGame();
@@ -919,6 +1006,8 @@ describe("pageScript", () => {
 
     const context = vm.createContext({
       setTimeout,
+      performance,
+      MessageChannel,
       requestAnimationFrame: (callback: (time: number) => void) => setTimeout(() => callback(0)),
       game: {
         flow: { state: () => ({ running: true, pending: { gate: "home" }, path: "home" }) },

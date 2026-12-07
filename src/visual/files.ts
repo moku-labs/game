@@ -5,7 +5,7 @@
  * the runner that touches the disk, so `node:fs/promises` and `node:path` are imported here and
  * nowhere else; the `./visual` entry is node and bun only.
  */
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { compareJson, parseJson } from "./compare";
 import type { Checked } from "./types";
@@ -133,6 +133,38 @@ export async function readScreen(file: string): Promise<string | undefined> {
   const bytes = await readBytes(file);
 
   return bytes === undefined ? undefined : `${WEBP_URL}${bytes.toString("base64")}`;
+}
+
+/** What a Git LFS pointer file starts with, in place of the picture it stands for. */
+const LFS_POINTER = "version https://git-lfs.github.com/spec/";
+
+/**
+ * Tells whether a baseline file is a Git LFS pointer instead of the picture (F311): a checkout whose pictures live in
+ * LFS holds pointers until `git lfs pull` fetches them. Reads only the first bytes.
+ *
+ * @param file - The path.
+ * @returns True for a pointer; false for any other file, or no file.
+ * @throws {Error} Any read error other than a missing file.
+ */
+export async function isLfsPointer(file: string): Promise<boolean> {
+  let handle: Awaited<ReturnType<typeof open>> | undefined;
+
+  try {
+    handle = await open(file, "r");
+  } catch (error) {
+    if (isMissing(error)) return false;
+
+    throw error;
+  }
+
+  try {
+    const head = Buffer.alloc(LFS_POINTER.length);
+    const { bytesRead } = await handle.read(head, 0, head.length, 0);
+
+    return head.toString("utf8", 0, bytesRead) === LFS_POINTER;
+  } finally {
+    await handle.close();
+  }
 }
 
 /**
