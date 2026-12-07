@@ -440,39 +440,100 @@ export function runPhase(
 
   state.running = phase;
 
-  if (state.timing === undefined) {
-    // Per phase: an index loop, the length read every turn as `for…of` would, no iterator.
-    // eslint-disable-next-line unicorn/no-for-loop -- the hot path walks by index; a system may register another
-    for (let index = 0; index < entries.length; index += 1) {
-      const entry = entries[index];
-
-      if (entry !== undefined && entry.frame < time.frame) runEntry(ctx, entry, context, phase);
-    }
-  } else {
-    runTimed(ctx, state.timing, entries, context, phase, time);
-  }
+  walkPhase(ctx, entries, context, phase, time.frame);
 
   state.running = undefined;
   flushCommands(ctx);
 }
 
 /**
- * Runs one system of a phase in its slot: a system of the tail first applies what the systems before it queued, then
- * it runs unless its query or its scenes skip it.
+ * Walks the systems of one phase in their slots and runs each one that wakes: timed in an agent build, plain otherwise.
+ * A system of the tail first applies what the systems before it queued; a hook of that flush may register or remove a
+ * system and move the list under the walk, so the walk goes on from the slot the system stands at now and neither
+ * runs it twice nor skips the one after it. An index loop, the length read every turn: no iterator, no closure.
+ *
+ * @param ctx - Domain context of the world plugin.
+ * @param entries - The systems of the phase.
+ * @param context - What a system's `run` receives.
+ * @param phase - The phase.
+ * @param frame - The frame number: a system registered in this frame waits for the next.
+ */
+function walkPhase(
+  ctx: WorldCtx,
+  entries: readonly SystemEntry[],
+  context: PhaseContext,
+  phase: WorldPhase,
+  frame: number
+): void {
+  const state = ctx.state.ecs;
+  let index = 0;
+
+  while (index < entries.length) {
+    const entry = entries[index];
+
+    if (entry === undefined || entry.frame >= frame) {
+      index += 1;
+      continue;
+    }
+
+    const at = entry.tail === true ? tailSlot(ctx, entries, index, entry) : index;
+
+    // A hook of the flush removed it: the system that took its slot runs next.
+    if (at < 0) continue;
+    if (wakes(state, entry, context)) runOne(ctx, entry, context, phase);
+
+    index = at + 1;
+  }
+}
+
+/**
+ * Runs one system that woke: in an agent build its time joins its row of the timing table, two clock reads per run;
+ * the rows were zeroed at the start of the frame, so after the frame they hold its time, and a skipped system's row
+ * stays 0.
  *
  * @param ctx - Domain context of the world plugin.
  * @param entry - The system.
  * @param context - What its `run` receives.
  * @param phase - The phase.
  */
-function runEntry(
+function runOne(ctx: WorldCtx, entry: SystemEntry, context: PhaseContext, phase: WorldPhase): void {
+  const state = ctx.state.ecs;
+  const timing = state.timing;
+
+  if (timing === undefined) {
+    guardedRun(ctx, entry, context, phase);
+
+    return;
+  }
+
+  const row = rowOf(state, entry.definition.name);
+  const started = timing.clock();
+
+  guardedRun(ctx, entry, context, phase);
+
+  timing.ms[row] = (timing.ms[row] ?? 0) + timing.clock() - started;
+}
+
+/**
+ * Applies the queue before a system of the tail and tells where the system stands after it: a hook of the flush that
+ * registered a system before it moved it on, one that removed a system before it moved it back. An index read when
+ * nothing moved; a search of the list only when something did.
+ *
+ * @param ctx - Domain context of the world plugin.
+ * @param entries - The systems of the phase.
+ * @param index - The slot it stood at.
+ * @param entry - The system of the tail.
+ * @returns Its slot now, or -1 when a hook removed it.
+ */
+function tailSlot(
   ctx: WorldCtx,
-  entry: SystemEntry,
-  context: PhaseContext,
-  phase: WorldPhase
-): void {
-  if (entry.tail === true) applyQueued(ctx);
-  if (wakes(ctx.state.ecs, entry, context)) guardedRun(ctx, entry, context, phase);
+  entries: readonly SystemEntry[],
+  index: number,
+  entry: SystemEntry
+): number {
+  applyQueued(ctx);
+
+  return entries[index] === entry ? index : entries.indexOf(entry);
 }
 
 /**
@@ -498,46 +559,5 @@ function applyQueued(ctx: WorldCtx): void {
     ctx.log.error("world:system-failed", { system: "queued commands", phase }, asError(error));
   } finally {
     state.running = phase;
-  }
-}
-
-/**
- * Runs the systems of one phase as `runPhase` does, same order, same error isolation, same skip,
- * and adds each run's time to its row of the timing table: two clock reads per run, an indexed
- * loop, no closure. The rows were zeroed at the start of the frame, so after the frame they hold
- * its time; a skipped system's row stays 0.
- *
- * @param ctx - Domain context of the world plugin.
- * @param timing - The timing table of the agent build.
- * @param entries - The systems of the phase.
- * @param context - What a system's `run` receives.
- * @param phase - The phase.
- * @param time - The frame's `Time`.
- */
-function runTimed(
-  ctx: WorldCtx,
-  timing: SystemTiming,
-  entries: readonly SystemEntry[],
-  context: PhaseContext,
-  phase: WorldPhase,
-  time: Readonly<Time>
-): void {
-  const state = ctx.state.ecs;
-  const count = entries.length;
-
-  for (let index = 0; index < count; index += 1) {
-    const entry = entries[index];
-
-    if (entry === undefined || entry.frame >= time.frame) continue;
-    if (entry.tail === true) applyQueued(ctx);
-    // Before the first clock read: a skipped system is not timed, its row keeps the frame's 0.
-    if (!wakes(state, entry, context)) continue;
-
-    const row = rowOf(state, entry.definition.name);
-    const started = timing.clock();
-
-    guardedRun(ctx, entry, context, phase);
-
-    timing.ms[row] = (timing.ms[row] ?? 0) + timing.clock() - started;
   }
 }

@@ -628,8 +628,10 @@ While a phase runs, `spawn`, `despawn`, `despawnOwnedBy`, `add`, `remove`, `tag`
 queued and applied in call order when the phase ends. In phase `sync` the queue is also applied
 before each system of the tail, so what a game system of `sync` adds or spawns (a `Parent` a paused
 room gives its views) is drawn in that frame: applied after `renderer.sync`, its change was cleared
-in `signals` unseen. What the tail itself queues still lands at the end of the phase. `set` is never
-queued. A queued command on an entity that died meanwhile is dropped.
+in `signals` unseen. What `anim.sample` or `effects:filters` queue is applied before the next system
+of the tail; only what `renderer.sync` queues lands at the end of the phase. A hook of that flush
+may register or remove a system: the walk goes on from the slot the tail system stands at now, so
+none runs twice or is skipped. `set` is never queued. A queued command on an entity that died meanwhile is dropped.
 
 ### When a system runs
 
