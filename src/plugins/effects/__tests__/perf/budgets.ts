@@ -79,6 +79,8 @@ export const BUDGET = {
   // E2: the same three streams emitting. Before: 897 B. Now 0: a birth draws from a random source whose state is a
   // typed cell and whose step hands nothing back; a particle's colour is read from a baked table, not returned by a call.
   particlesEmitting: 0,
+  // F310: `holds` of the companion: a walk of the instances and orphans by module-level callbacks. New.
+  particlesHold: 0,
   // Change 2026-11-22-f126-s4-transitions: the renderer writes the uniforms of a transition body by name every frame
   // (`progress`, `radius`, ...), a changing double, into the real `UniformGroup` `effects` hands over. Before the fix: 16 B
   // a frame and member (the group built by `createWarmFilter` holds tagged number fields, after `tagNumbers`, and every write
