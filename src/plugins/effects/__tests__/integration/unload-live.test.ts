@@ -256,3 +256,90 @@ describe("a bundle whose particles still fly is held (F310)", () => {
     await app.stop();
   });
 });
+
+// A `release: "leave"` bundle of a feature that is not on the stack: a burst of its confetti flies on after the rest
+// that releases it.
+const firstRest = defineNode({ outcomes: { go: type() }, rest: true });
+const secondRest = defineNode({ outcomes: { stay: type() }, rest: true });
+const walk = defineFlow("walk.main", {
+  nodes: { firstRest, secondRest },
+  start: "firstRest",
+  outcomes: {},
+  edges: { firstRest: { go: "secondRest" }, secondRest: { stay: "secondRest" } }
+});
+const walkFeature = defineFeature("walk", { flows: [walk], emitters: [confetti] });
+const leaveManifest: Manifest = {
+  version: 1,
+  bundles: {
+    win: {
+      feature: "fx",
+      tier: "lazy",
+      release: "leave",
+      mb: 0.004,
+      files: [file("win.confetti")]
+    }
+  }
+};
+
+describe("a released leave bundle whose particles still fly (F310)", () => {
+  it("is parked at the release and unloaded once the last particle landed", async () => {
+    installFakeDom({ width: 1080, height: 1920 });
+
+    const pixi = createFakeEffectsPixi({ kind: "webgpu" });
+    const app = createApp({
+      plugins: [worldPlugin, rendererPlugin, assetsPlugin, animPlugin, effectsPlugin, walkFeature],
+      pluginConfigs: {
+        flow: { mainFlow: walk },
+        model: { initialPlayer: {}, initialSession: {}, seed: 1 },
+        renderer: { mount: "#game", loadPixi: () => Promise.resolve(pixi.module), warm: 0 },
+        assets: { manifest: leaveManifest, io: createIo() }
+      }
+    });
+
+    await app.start();
+    app.flow.run().catch(() => undefined);
+
+    /**
+     * Steps frames of 16 ms, the runner given its turn before each.
+     *
+     * @param count - How many.
+     */
+    const frames = async (count: number): Promise<void> => {
+      for (let frame = 0; frame < count; frame += 1) {
+        await tick(80);
+        app.time.step(16);
+      }
+    };
+
+    await frames(12);
+    expect(app.flow.state().path).toBe("firstRest");
+    await app.assets.load("win");
+    app.world.projection.setLayers([{ name: "fx", sort: "order" }]);
+
+    const host = app.world.ecs.spawn({ kind: "plugin", name: "test" }, [
+      Emitter({ effect: "fx.confetti" }),
+      Transform({ x: 540, y: 900 }),
+      Layer({ name: "fx" })
+    ]);
+
+    await frames(2);
+    app.world.ecs.despawn(host);
+    await frames(1);
+
+    // The next node's entry runs the release the rest marked: no view draws "win", but its orphan still flies.
+    expect(app.flow.gate.answer({ intent: "go" })).toBe(true);
+    await frames(2);
+
+    expect(app.flow.state().path).toBe("secondRest");
+    expect(app.effects.stats().particles).toBeGreaterThan(0);
+    expect(app.assets.isLoaded("win")).toBe(true);
+
+    // Each sync asks again: the frame after the last particle landed, the bundle goes.
+    await frames(40);
+
+    expect(app.effects.stats().particles).toBe(0);
+    expect(app.assets.isLoaded("win")).toBe(false);
+
+    await app.stop();
+  });
+});

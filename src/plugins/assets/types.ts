@@ -1392,12 +1392,8 @@ export type BundleCompanion = {
    * @returns True while the bundle must stay.
    * @example
    * ```ts
-   * // effects: a confetti burst of the "win" bundle still flies after the win screen left.
-   * ctx.require(assetsPlugin).companions.add({
-   *   load: () => Promise.resolve(),
-   *   unload: () => undefined,
-   *   holds: (bundle, keys) => keys.includes("win.confetti") // true for "win" until the last particle landed
-   * });
+   * // `assets` before the budget takes "win": the companion of effects is asked.
+   * companion.holds?.("win", ["win.confetti"]); // true while a confetti burst of "win" still flies, false once it landed
    * ```
    */
   holds?(bundle: string, keys: readonly string[]): boolean;

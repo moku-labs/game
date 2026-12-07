@@ -589,16 +589,21 @@ function retryList(ctx: AssetsCtx, list: string[], atRest: boolean): void {
 }
 
 /**
- * Warns in a dev build that a `"leave"` bundle was about to go under a view that draws it: the release waits for it,
- * and the game may name the bundle a little longer instead (F246).
+ * Warns in a dev build that a `"leave"` bundle was about to go under a view that draws it, or while a companion still
+ * holds it (a burst of its texture flies on, F310): the release waits for it. For a view the game may name the bundle
+ * a little longer instead (F246); a companion's hold ends by itself.
  *
  * @param ctx - Domain context of the plugin.
  * @param bundle - Name of the bundle.
  */
 function warnDrawn(ctx: AssetsCtx, bundle: string): void {
   if (typeof __MOKU_GAME_DEV__ !== "undefined" && __MOKU_GAME_DEV__) {
+    const viewDraws = ctx.deps.renderer.sync.textures.used(bundleKeys(ctx.state, bundle));
+
     ctx.log.warn(
-      'assets: a "leave" bundle is drawn when it would be released; it goes once nothing draws it',
+      viewDraws
+        ? 'assets: a "leave" bundle is drawn when it would be released; it goes once nothing draws it'
+        : 'assets: a "leave" bundle is held by a companion (a live effect) when it would be released; it goes once the companion lets it go',
       { bundle }
     );
   }
