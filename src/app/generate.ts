@@ -14,6 +14,14 @@ const WRITTEN = "// Written by moku-game dev. Do not edit.";
 /** The startup mark every generated main writes first after its imports: they all evaluated. */
 const MAIN_MARK = 'performance.mark("moku:main");';
 
+/**
+ * The environment a page sees (E21): Bun's `env` prefix, the same for the dev server and the build. Every variable
+ * whose name starts with `MOKU_PUBLIC_` is inlined as its literal string; no other one reaches a page. Every page
+ * also defines `process.env` as `{}`, so a name the prefix did not inline, unset or private, reads `undefined`
+ * instead of throwing: a browser has no `process`.
+ */
+export const PUBLIC_ENV = "MOKU_PUBLIC_*";
+
 /** The one agent a debug page carries: the editor's page agent, resolved from the game. */
 export const DEBUG_AGENT = "@moku-labs/editor/agent/page";
 
@@ -763,13 +771,15 @@ function tomlList(paths: readonly string[]): string {
 
 /**
  * The bunfig of the dev server: the preloads when given, the hot plugin first among the bundler
- * plugins of the page, and the dev, agent and control flags defined true.
+ * plugins of the page, the `MOKU_PUBLIC_*` variables inlined, `process.env` defined empty, and the
+ * dev, agent and control flags defined true.
  *
  * @param paths - The absolute paths of the hot plugin, the extra plugins and the preloads.
  * @returns The text of `.moku/bunfig.toml`.
  * @example
  * ```ts
  * bunfigText({ hotPlugin: "/g/node_modules/@moku-labs/game/dist/hot.mjs", servePlugins: [], preload: [] }).includes('plugins = ["/g/node_modules/@moku-labs/game/dist/hot.mjs"]'); // true
+ * bunfigText({ hotPlugin: "/g/hot.mjs", servePlugins: [], preload: [] }).includes('env = "MOKU_PUBLIC_*"'); // true
  * ```
  */
 export function bunfigText(paths: BunfigPaths): string {
@@ -779,7 +789,8 @@ export function bunfigText(paths: BunfigPaths): string {
     "",
     "[serve.static]",
     `plugins = ${tomlList([paths.hotPlugin, ...paths.servePlugins])}`,
-    'define = { "__MOKU_GAME_DEV__" = "true", "__MOKU_GAME_AGENT__" = "true", "__MOKU_GAME_CONTROL__" = "true" }',
+    `env = ${JSON.stringify(PUBLIC_ENV)}`,
+    'define = { "process.env" = "{}", "__MOKU_GAME_DEV__" = "true", "__MOKU_GAME_AGENT__" = "true", "__MOKU_GAME_CONTROL__" = "true" }',
     ""
   ].join("\n");
 }
