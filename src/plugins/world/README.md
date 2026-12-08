@@ -39,7 +39,7 @@ four world-owned components (`Layer`, `Order`, `Exiting`, `Tree`) into its facto
 | `mode()` / `setMode(mode)` | `mode()` is the effective mode: `"fast"` while the flow walks fast, else the stored one. |
 | `setScene(scene)` | Tells the world the scene now mounted, for the systems with `scenes`; the scene before leaves until nothing carries `Exiting`. Each system reads it before its next run. `scenes` calls it at every switch; a game never does. |
 | `snapshot(): WorldSnapshot` | The world as plain JSON, sorted by index. A value that is not JSON, and every `Tree`, is skipped and named. |
-| `diff(from, to): FrameDiff` | What changed between the world at the end of frame `from` and at the end of frame `to`, from the frame history (below). Dev builds only; throws outside the last 120 frames. Only marked components are compared: a value written in place without a mark (into a row of a plain term) is not recorded, also when another component of the entity was marked. The caller is `game.diff`. |
+| `diff(from, to): FrameDiff` | What changed between the world at the end of frame `from` and at the end of frame `to`, from the frame history (below). Dev builds only, and not with config `history: false`; throws outside the last 120 frames. Only marked components are compared: a value written in place without a mark (into a row of a plain term) is not recorded, also when another component of the entity was marked. The caller is `game.diff`. |
 | `schema(): ComponentSchema[]` | Every component and tag type the world met so far, sorted by name, with the JSON kind of each field. A new list on every call. The caller is `game.schema`, the editor's component palette. |
 
 A game writes its systems with the kit's `system`, from `defineGame`: the same function as the root
@@ -580,6 +580,7 @@ systems?.ms[3]; // 0.42
 |---|---|---|---|
 | `settleMs` | `number` | `350` | Duration of the built-in settle motion, in game milliseconds. |
 | `reconciledEvent` | `boolean` | `false` | Emit `world:reconciled` after every reconcile. Off in production. |
+| `history` | `boolean` | `true` | Record the frame history `game.diff` reads, in a dev build. `false` records nothing; see [Frame history](#frame-history). |
 
 ```ts
 const app = createApp({
@@ -596,7 +597,7 @@ const app = createApp({
 | `animate` | sweep ended motions (the driver advanced its tracks first) → forget dead elements → start the owed loops → systems of `animate` → flush |
 | `layout` | systems of `layout` → flush |
 | `sync` | systems of `sync`, the queue flushed before each system of the tail → flush |
-| `signals` | record the frame history (dev builds only) → clear every change set |
+| `signals` | record the frame history (dev builds only, unless `history` is `false`) → clear every change set |
 
 The sweep does only the work there is: the live views are walked only while one may hold a motion
 (every view handle made since the last sweep, or a view still moving), the dead elements and the
@@ -990,7 +991,17 @@ read(app, sources.projections)["board.items"]?.i5; // its Entity, or undefined
 
 A dev build keeps the history `game.diff` reads; a production build keeps none. The recorder runs
 in the `signals` callback, before the change sets are cleared, behind the inline dev guard, so a
-production `define` drops it from the bundle. Its first frame logs
+production `define` drops it from the bundle.
+
+A dev app with `pluginConfigs: { world: { history: false } }` records nothing either. It is for a
+game's tests that turn `__MOKU_GAME_DEV__` on for the dev doors (`commands.restore`, a tap) and never
+read `game.diff`: the doors work as before, and the recorder's cost per frame is gone. The editor
+needs the default, `true`.
+
+```ts
+const app = createApp({ plugins: [...screen, game], pluginConfigs: { world: { history: false } } });
+app.world.ecs.diff(1, 2); // throws "[game] game.diff needs history.\n  world.history is false in this app."
+``` Its first frame logs
 `ctx.log.debug("world:history-on", { frames: 120 })`, the marker the doors build check looks for.
 
 - **What it keeps.** One shadow copy of the world as JSON, and a ring of 120 slots of change
@@ -1011,7 +1022,8 @@ production `define` drops it from the bundle. Its first frame logs
   is an entity spawned and despawned inside it. `from === to` answers no entity. `key` is the live
   address at read time, `undefined` once the entity is gone.
 - **What it throws.** In a production build:
-  `[game] game.diff needs a dev build.\n  Define __MOKU_GAME_DEV__ as true in the dev build.` For
+  `[game] game.diff needs a dev build.\n  Define __MOKU_GAME_DEV__ as true in the dev build.` In a
+  dev build with `history: false`: `[game] game.diff needs history.\n  world.history is false in this app.` For
   `from` after `to`, or a frame outside the window:
   `[game] game.diff: frame 7 is not in the history.\n  The history keeps the last 120 frames, 61 to 180.`
   The window starts at the first recorded frame, or 119 frames before the newest when that is later;

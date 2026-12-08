@@ -16,7 +16,7 @@ import { clearWorld, connectWorld } from "./lifecycle";
 import { createWorldState } from "./state";
 import type { Config, Events } from "./types";
 
-const config: Config = { settleMs: 350, reconciledEvent: false };
+const config: Config = { settleMs: 350, reconciledEvent: false, history: true };
 
 /**
  * World plugin: `app.world.ecs.query(...)`, `app.world.projection.mount(...)`.

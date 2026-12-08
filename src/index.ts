@@ -34,6 +34,7 @@
  * | flow | holdMs | 0, an answer to a closed gate lives one frame |
  * | world | settleMs | 350 |
  * | world | reconciledEvent | false |
+ * | world | history | true, a dev build records the ECS history of the last 120 frames for `game.diff`; false records nothing |
  * | renderer | mount | undefined, inert without a mount |
  * | renderer | background | 0x000000 |
  * | renderer | antialias | false |

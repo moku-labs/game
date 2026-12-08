@@ -779,6 +779,15 @@ function devBuildOnly(): Error {
 }
 
 /**
+ * The error of a dev build whose world was told to keep no history.
+ *
+ * @returns The error, ready to throw.
+ */
+function historyOff(): Error {
+  return new Error("[game] game.diff needs history.\n  world.history is false in this app.");
+}
+
+/**
  * The error of a frame the history does not hold.
  *
  * @param frame - The frame that was asked for.
@@ -822,14 +831,21 @@ function checkWindow(history: History, from: number, to: number): void {
  * of frame `from` and the world at the end of frame `to`. Every key is left `undefined`: the
  * plugin root names it.
  *
- * @param history - The frame history, `undefined` in a production build.
+ * @param history - The frame history, `undefined` in a production build and with `history: false`.
  * @param from - The frame the window starts after.
  * @param to - The last frame of the window.
+ * @param recording - The world config `history`: `false` names it in the error of a missing history.
  * @returns The changed entities, sorted by id.
- * @throws {Error} In a production build, for a frame outside the window, and for `from` after `to`.
+ * @throws {Error} In a production build, with `history: false`, for a frame outside the window, and for `from`
+ *   after `to`.
  */
-export function diffHistory(history: History | undefined, from: number, to: number): FrameDiff {
-  if (history === undefined) throw devBuildOnly();
+export function diffHistory(
+  history: History | undefined,
+  from: number,
+  to: number,
+  recording: boolean
+): FrameDiff {
+  if (history === undefined) throw recording ? devBuildOnly() : historyOff();
 
   checkWindow(history, from, to);
 

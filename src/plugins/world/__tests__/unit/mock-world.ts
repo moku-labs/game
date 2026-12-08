@@ -85,7 +85,7 @@ function createMockLog(): Log.LogApi {
  * @returns The context, the API, the fakes and the frame driver.
  */
 export function createMockWorld(options: Partial<Config> = {}): MockWorld {
-  const config: Config = { settleMs: 350, reconciledEvent: false, ...options };
+  const config: Config = { settleMs: 350, reconciledEvent: false, history: true, ...options };
   const state = createWorldState({ config });
   const log = createMockLog();
   const emitted: Array<{ name: string; payload: unknown }> = [];

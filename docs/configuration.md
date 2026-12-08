@@ -42,6 +42,7 @@ Set with `defineGameApp({ pluginConfigs: { <plugin>: { ... } } })`, or `createAp
 | `flow` | `holdMs` | `number` | `0` | How long an answer a closed gate refused is kept, in milliseconds of game time. `0` keeps it for the frame it was given in, and the first answer wins. Above `0` the last answer wins. `Infinity` keeps it until the next gate opens |
 | `world` | `settleMs` | `number` | `350` | Length of the default settle motion |
 | `world` | `reconciledEvent` | `boolean` | `false` | Emit `world:reconciled` after every reconcile (dev tools) |
+| `world` | `history` | `boolean` | `true` | Record the frame history of a dev build for `game.diff`; `false` records nothing (tests that use the dev doors) |
 | `renderer` | `mount` | `string \| undefined` | `undefined` | Selector of the mount element. `undefined` keeps the renderer inert |
 | `renderer` | `preference` | `"webgpu" \| "webgl"` | `"webgpu"` | Preferred backend; Pixi falls back to WebGL |
 | `renderer` | `background`, `antialias`, `aspect`, `poolLimit`, `unsupportedMessage`, `loadPixi` | | see the plugin README | Host, viewport and pool settings; `loadPixi` is the lazy loader, a test passes a fake |
