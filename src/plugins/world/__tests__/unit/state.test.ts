@@ -6,7 +6,7 @@ import type { Config } from "../../types";
 // Unit test: createWorldState (the two module states composed into one)
 // ---------------------------------------------------------------------------
 
-const config: Config = { settleMs: 350, reconciledEvent: false };
+const config: Config = { settleMs: 350, reconciledEvent: false, history: true };
 
 const build = (): ReturnType<typeof createWorldState> => createWorldState({ config });
 

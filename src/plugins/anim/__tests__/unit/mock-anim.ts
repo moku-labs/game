@@ -155,7 +155,7 @@ export function createMockAnim(options: Partial<Config> = {}): MockAnim {
     }
   } as unknown as FlowApi;
 
-  const worldConfig = { settleMs: 350, reconciledEvent: false };
+  const worldConfig = { settleMs: 350, reconciledEvent: false, history: true };
   const worldState = createWorldState({ config: worldConfig });
   const clockApi = { now: (): number => time.elapsed } as unknown as ClockApi;
   const worldApis: Record<string, unknown> = {

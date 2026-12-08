@@ -7,7 +7,8 @@
  * changes what an earlier frame changed allocates nothing (F70).
  *
  * Only `recordFrame` starts a history, and `lifecycle.ts` calls it behind the inline dev guard,
- * so a production bundle drops the recorder and `history` stays `undefined`. The other writers
+ * so a production bundle drops the recorder and `history` stays `undefined`; so it does in a dev
+ * build whose world config `history` is `false`. The other writers
  * here do nothing without a history.
  */
 import type { Json } from "../../model/types";
@@ -779,6 +780,17 @@ function devBuildOnly(): Error {
 }
 
 /**
+ * The error of a dev build whose world was told to keep no history.
+ *
+ * @returns The error, ready to throw.
+ */
+function historyOff(): Error {
+  return new Error(
+    "[game] game.diff needs history.\n  world.history is false in this app: set it to true, or leave it out."
+  );
+}
+
+/**
  * The error of a frame the history does not hold.
  *
  * @param frame - The frame that was asked for.
@@ -822,14 +834,26 @@ function checkWindow(history: History, from: number, to: number): void {
  * of frame `from` and the world at the end of frame `to`. Every key is left `undefined`: the
  * plugin root names it.
  *
- * @param history - The frame history, `undefined` in a production build.
+ * @param history - The frame history, `undefined` in a production build and with `history: false`.
  * @param from - The frame the window starts after.
  * @param to - The last frame of the window.
+ * @param recording - The world config `history`: in a dev build `false` names it in the error of a missing history.
  * @returns The changed entities, sorted by id.
- * @throws {Error} In a production build, for a frame outside the window, and for `from` after `to`.
+ * @throws {Error} In a production build, with `history: false`, for a frame outside the window, and for `from`
+ *   after `to`.
  */
-export function diffHistory(history: History | undefined, from: number, to: number): FrameDiff {
-  if (history === undefined) throw devBuildOnly();
+export function diffHistory(
+  history: History | undefined,
+  from: number,
+  to: number,
+  recording: boolean
+): FrameDiff {
+  if (history === undefined) {
+    // The dev build names the config; a production build never records, whatever it says.
+    const dev = typeof __MOKU_GAME_DEV__ !== "undefined" && __MOKU_GAME_DEV__;
+
+    throw dev && !recording ? historyOff() : devBuildOnly();
+  }
 
   checkWindow(history, from, to);
 

@@ -197,7 +197,7 @@ export function createEcsApi(ctx: WorldCtx): EcsModule {
 
     snapshot: () => snapshotWorld(state, effectiveMode(ctx)),
 
-    diff: (from: number, to: number) => diffHistory(state.history, from, to),
+    diff: (from: number, to: number) => diffHistory(state.history, from, to, ctx.config.history),
 
     schema: () => schemaOf(state.types.values()),
 

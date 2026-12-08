@@ -57,6 +57,20 @@ export type Config = {
   settleMs: number;
   /** Emit `world:reconciled` after every reconcile. Off in production; tests and the editor turn it on. */
   reconciledEvent: boolean;
+  /**
+   * Record the ECS history of the last 120 frames in a dev build, for `game.diff`. On by default; the editor reads it.
+   * `false` records nothing, so a test that turns `__MOKU_GAME_DEV__` on for the dev doors (`commands.restore`, a tap)
+   * does not pay for a recorder it never reads, and `game.diff` throws. A production build records nothing either way.
+   *
+   * @example
+   * ```ts
+   * // A game's tests use the dev doors and never read game.diff.
+   * const app = createApp({ pluginConfigs: { world: { history: false } } });
+   *
+   * app.world.ecs.diff(1, 2); // throws "[game] game.diff needs history.\n  world.history is false in this app: set it to true, or leave it out."
+   * ```
+   */
+  history: boolean;
 };
 
 /**

@@ -174,6 +174,8 @@ export function connectWorld(ctx: KernelSlice): void {
   const worldCtx = withDeps(ctx);
   const { ecs, projection } = createModules(worldCtx);
   const { time, clock } = worldCtx.deps;
+  // Read once: the frame reads a plain boolean (F-HIST).
+  const history = worldCtx.config.history;
 
   // Inline and positive, as the frame history below: Bun folds the guard under a production
   // `define`, so a release bundle times no system.
@@ -209,9 +211,10 @@ export function connectWorld(ctx: KernelSlice): void {
     time.onFrame("layout", frame => ecs.runPhase("layout", frame)),
     time.onFrame("sync", frame => ecs.runPhase("sync", frame)),
     time.onFrame("signals", frame => {
-      // Inline and positive, as renderer's capture: Bun folds this guard under a production
-      // `define` and drops the recorder; `flow/doors/dev.ts` declares the global.
-      if (typeof __MOKU_GAME_DEV__ !== "undefined" && __MOKU_GAME_DEV__) {
+      // Inline, positive and first, as renderer's capture: Bun folds this guard under a production
+      // `define` and drops the recorder; `flow/doors/dev.ts` declares the global. `history: false`
+      // keeps a dev build from recording what nobody reads (F-HIST).
+      if (typeof __MOKU_GAME_DEV__ !== "undefined" && __MOKU_GAME_DEV__ && history) {
         recordFrame(worldCtx, frame.frame);
       }
 

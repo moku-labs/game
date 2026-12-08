@@ -270,7 +270,7 @@ export function createMockEffects(
     }
   } as unknown as FlowApi;
 
-  const worldConfig = { settleMs: 350, reconciledEvent: false };
+  const worldConfig = { settleMs: 350, reconciledEvent: false, history: true };
   const worldState = createWorldState({ config: worldConfig });
   // World writes the frame's moment into its `Now` resource (spec 15): a still clock is enough here.
   const clockApi = { now: () => 0 } as unknown as ClockApi;

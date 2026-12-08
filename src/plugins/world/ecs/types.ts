@@ -817,7 +817,7 @@ export type EcsState = {
   frameSnapshot: FrameSnapshot | undefined;
   /** The context of every system run of this world; `undefined` before the first phase ran. */
   phaseContext: PhaseContext | undefined;
-  /** The frame history: dev builds only, from the first frame on; `undefined` before it. */
+  /** The frame history: dev builds only and not with config `history: false`, from the first frame on; `undefined` before it. */
   history: History | undefined;
   /** Time per system of an agent build (H2b); `undefined` without the flag and before start. */
   timing: SystemTiming | undefined;
@@ -1296,13 +1296,13 @@ export type EcsApi = {
    * `to`: one entry per entity, sorted by id, with the first and the last value of every
    * component that really changed. A value that went and came back inside the window is left
    * out, and so is an entity spawned and despawned inside it. Dev builds only: the world keeps
-   * the change records of the last 120 frames.
+   * the change records of the last 120 frames, unless the world config `history` is `false`.
    *
    * @param from - The frame the window starts after.
    * @param to - The last frame of the window.
    * @returns The entities that changed, spawned or despawned in the window.
-   * @throws {Error} In a production build, for a frame outside the last 120, and when `from` is
-   *   after `to`.
+   * @throws {Error} In a production build, with `history: false`, for a frame outside the last 120,
+   *   and when `from` is after `to`.
    * @example
    * ```ts
    * // The editor asks what the last second of play changed: item i7 merged up to level 3.

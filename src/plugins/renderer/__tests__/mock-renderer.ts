@@ -196,7 +196,7 @@ function createWorld(
     flow: flowApi,
     clock: worldClock
   };
-  const config = { settleMs: 350, reconciledEvent: false };
+  const config = { settleMs: 350, reconciledEvent: false, history: true };
   const kernel = {
     config,
     state: createWorldState({ config }),
