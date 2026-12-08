@@ -754,7 +754,8 @@ describe("bunfigText", () => {
     );
   });
 
-  it("bunfigText puts the hot plugin first and defines the three flags true", () => {
+  // Bug (E21): the dev page reads process.env.MOKU_PUBLIC_X as a bare `process` and throws, or a private variable reaches it.
+  it("bunfigText puts the hot plugin first, inlines MOKU_PUBLIC_* only, ends process.env and defines the three flags true", () => {
     expect(
       bunfigText({
         hotPlugin: "/abs/game/node_modules/@moku-labs/game/dist/hot.mjs",
@@ -768,7 +769,8 @@ describe("bunfigText", () => {
         "",
         "[serve.static]",
         'plugins = ["/abs/game/node_modules/@moku-labs/game/dist/hot.mjs", "/abs/engine/scripts/tree/bundle.ts"]',
-        'define = { "__MOKU_GAME_DEV__" = "true", "__MOKU_GAME_AGENT__" = "true", "__MOKU_GAME_CONTROL__" = "true" }',
+        'env = "MOKU_PUBLIC_*"',
+        'define = { "process.env" = "{}", "__MOKU_GAME_DEV__" = "true", "__MOKU_GAME_AGENT__" = "true", "__MOKU_GAME_CONTROL__" = "true" }',
         ""
       ].join("\n")
     );

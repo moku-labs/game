@@ -204,12 +204,14 @@ describe("the defines and the build id of a page", () => {
     };
 
     expect(definesOf(undefined)).toEqual({
+      "process.env": "{}",
       __MOKU_GAME_PIPELINES__: "false",
       __MOKU_GAME_DEV__: "false",
       __MOKU_GAME_AGENT__: "false",
       __MOKU_GAME_CONTROL__: "false"
     });
     expect(definesOf({ ...page, level: "read" })).toEqual({
+      "process.env": "{}",
       __MOKU_GAME_PIPELINES__: "false",
       __MOKU_GAME_DEV__: "false",
       __MOKU_GAME_AGENT__: "true",
@@ -224,6 +226,7 @@ describe("the defines and the build id of a page", () => {
   // Bug: the release page has no engine id, so the pipeline runner never knows which engine wrote the file.
   it("a release page defines the engine id when it has one, and leaves the define out when it has none", () => {
     expect(definesOf(undefined, "0.14.12+9c41e0")).toEqual({
+      "process.env": "{}",
       __MOKU_GAME_PIPELINES__: "false",
       __MOKU_GAME_DEV__: "false",
       __MOKU_GAME_AGENT__: "false",

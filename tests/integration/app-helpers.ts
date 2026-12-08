@@ -121,11 +121,16 @@ export function removeCopies(copies: string[]): void {
  *
  * @param args - The arguments after the bin.
  * @param cwd - The working directory of the bin.
+ * @param env - The environment of the bin; this process's by default.
  * @returns The started bin.
  */
-export function startBin(args: readonly string[], cwd = REPO): StartedBin {
+export function startBin(
+  args: readonly string[],
+  cwd = REPO,
+  env: NodeJS.ProcessEnv = process.env
+): StartedBin {
   // eslint-disable-next-line sonarjs/no-os-command-from-path -- the Bun on PATH is the one the project scripts run.
-  const child = spawn("bun", [BIN, ...args], { cwd });
+  const child = spawn("bun", [BIN, ...args], { cwd, env });
   const out: string[] = [];
   const errors: string[] = [];
 
@@ -169,13 +174,15 @@ export function urlOf(started: StartedBin): Promise<string> {
  *
  * @param args - The arguments after the bin.
  * @param cwd - The working directory of the bin.
+ * @param env - The environment of the bin; this process's by default.
  * @returns The exit code and what it printed.
  */
 export async function runBin(
   args: readonly string[],
-  cwd = REPO
+  cwd = REPO,
+  env: NodeJS.ProcessEnv = process.env
 ): Promise<{ code: number | null; stdout: string; stderr: string }> {
-  const started = startBin(args, cwd);
+  const started = startBin(args, cwd, env);
   const code = await started.exit;
 
   return { code, stdout: started.stdout(), stderr: started.stderr() };

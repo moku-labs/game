@@ -40,6 +40,7 @@ import {
   DEBUG_AGENT,
   debugMain,
   linkedFiles,
+  PUBLIC_ENV,
   pageHtml,
   scriptMark
 } from "./generate";
@@ -394,7 +395,8 @@ export function editorReadsOff(version: string | undefined): boolean {
 }
 
 /**
- * The `define` map of a page: every page defines whether it ships the pipeline file
+ * The `define` map of a page: every page defines `process.env` as `{}`, so a variable the
+ * `MOKU_PUBLIC_*` prefix did not inline reads `undefined` (E21), and whether it ships the pipeline file
  * (`__MOKU_GAME_PIPELINES__`); a release page defines the three flags `false`, and the engine id
  * (`__MOKU_GAME_ENGINE__`) as a string when the build could fingerprint the engine; a debug page the
  * dev flag `false`, the agent flag `true`, the control flag of its profile, and the build id, the
@@ -410,6 +412,7 @@ export function editorReadsOff(version: string | undefined): boolean {
  * ```ts
  * definesOf(undefined, "0.14.12+9c41e0").__MOKU_GAME_ENGINE__; // '"0.14.12+9c41e0"'
  * definesOf(undefined, "0.14.12+9c41e0").__MOKU_GAME_PIPELINES__; // "false"
+ * definesOf(undefined)["process.env"]; // "{}"
  * ```
  */
 export function definesOf(
@@ -419,6 +422,7 @@ export function definesOf(
 ): Record<string, string> {
   if (page === undefined) {
     return {
+      "process.env": "{}",
       __MOKU_GAME_PIPELINES__: String(pipelines),
       __MOKU_GAME_DEV__: "false",
       __MOKU_GAME_AGENT__: "false",
@@ -428,6 +432,7 @@ export function definesOf(
   }
 
   return {
+    "process.env": "{}",
     __MOKU_GAME_PIPELINES__: String(pipelines),
     __MOKU_GAME_DEV__: "false",
     __MOKU_GAME_AGENT__: "true",
@@ -486,7 +491,9 @@ function pageFiles(
 
 /**
  * Bundles the page into the output folder: its files in memory, every link `./`, the flags
- * defined, no hot plugin.
+ * defined, the `MOKU_PUBLIC_*` variables of the bin's environment inlined and no other one, no hot
+ * plugin. `Bun.build` loads `.env`/`.env.local` of the working directory when it runs: the game folder,
+ * since the build runs in it.
  *
  * @param run - The flags of the run.
  * @param settings - The resolved config.
@@ -510,6 +517,8 @@ async function bundlePage(
     publicPath: "./",
     minify: true,
     target: "browser",
+    // E21: `MOKU_PUBLIC_*` inlined, nothing else of the environment; `definesOf` ends `process.env`.
+    env: PUBLIC_ENV,
     define: definesOf(page, engine, pipelines),
     naming: {
       entry: "[name].[ext]",

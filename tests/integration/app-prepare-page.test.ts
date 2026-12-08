@@ -61,7 +61,7 @@ describe.skipIf(typeof Bun === "undefined")("preparePage", () => {
       'performance.mark("moku:script", { detail: import.meta.url });\n'
     );
     expect(page(root, "bunfig.toml")).toContain(
-      'define = { "__MOKU_GAME_DEV__" = "true", "__MOKU_GAME_AGENT__" = "true", "__MOKU_GAME_CONTROL__" = "true" }'
+      'define = { "process.env" = "{}", "__MOKU_GAME_DEV__" = "true", "__MOKU_GAME_AGENT__" = "true", "__MOKU_GAME_CONTROL__" = "true" }'
     );
   });
 
@@ -117,7 +117,8 @@ describe.skipIf(typeof Bun === "undefined")("preparePage", () => {
         "",
         "[serve.static]",
         `plugins = [${JSON.stringify(path.join(REPO, "src", "hot.ts"))}, ${JSON.stringify(bundle)}]`,
-        'define = { "__MOKU_GAME_DEV__" = "true", "__MOKU_GAME_AGENT__" = "true", "__MOKU_GAME_CONTROL__" = "true" }',
+        'env = "MOKU_PUBLIC_*"',
+        'define = { "process.env" = "{}", "__MOKU_GAME_DEV__" = "true", "__MOKU_GAME_AGENT__" = "true", "__MOKU_GAME_CONTROL__" = "true" }',
         ""
       ].join("\n")
     );
