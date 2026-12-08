@@ -492,7 +492,8 @@ function pageFiles(
 /**
  * Bundles the page into the output folder: its files in memory, every link `./`, the flags
  * defined, the `MOKU_PUBLIC_*` variables of the bin's environment inlined and no other one, no hot
- * plugin. Bun read `.env`/`.env.local` from the bin's working directory when it started.
+ * plugin. `Bun.build` loads `.env`/`.env.local` of the working directory when it runs: the game folder,
+ * since the build runs in it.
  *
  * @param run - The flags of the run.
  * @param settings - The resolved config.
