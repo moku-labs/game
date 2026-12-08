@@ -67,7 +67,7 @@ export type Config = {
    * // A game's tests use the dev doors and never read game.diff.
    * const app = createApp({ pluginConfigs: { world: { history: false } } });
    *
-   * app.world.ecs.diff(1, 2); // throws "[game] game.diff needs history.\n  world.history is false in this app."
+   * app.world.ecs.diff(1, 2); // throws "[game] game.diff needs history.\n  world.history is false in this app: set it to true, or leave it out."
    * ```
    */
   history: boolean;

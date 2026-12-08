@@ -154,7 +154,7 @@ describe("world.history", () => {
     expect(state.path).toBe("settings/open");
     expect(app.world.projection.entityOf("menu.buttons", "play")).toBeDefined();
     expect(() => app.world.ecs.diff(last - 1, last)).toThrow(
-      "[game] game.diff needs history.\n  world.history is false in this app."
+      "[game] game.diff needs history.\n  world.history is false in this app: set it to true, or leave it out."
     );
 
     await app.stop();

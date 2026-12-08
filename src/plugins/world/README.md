@@ -991,7 +991,8 @@ read(app, sources.projections)["board.items"]?.i5; // its Entity, or undefined
 
 A dev build keeps the history `game.diff` reads; a production build keeps none. The recorder runs
 in the `signals` callback, before the change sets are cleared, behind the inline dev guard, so a
-production `define` drops it from the bundle.
+production `define` drops it from the bundle. Its first frame logs
+`ctx.log.debug("world:history-on", { frames: 120 })`, the marker the doors build check looks for.
 
 A dev app with `pluginConfigs: { world: { history: false } }` records nothing either. It is for a
 game's tests that turn `__MOKU_GAME_DEV__` on for the dev doors (`commands.restore`, a tap) and never
@@ -1000,9 +1001,8 @@ needs the default, `true`.
 
 ```ts
 const app = createApp({ plugins: [...screen, game], pluginConfigs: { world: { history: false } } });
-app.world.ecs.diff(1, 2); // throws "[game] game.diff needs history.\n  world.history is false in this app."
-``` Its first frame logs
-`ctx.log.debug("world:history-on", { frames: 120 })`, the marker the doors build check looks for.
+app.world.ecs.diff(1, 2); // throws "[game] game.diff needs history.\n  world.history is false in this app: set it to true, or leave it out."
+```
 
 - **What it keeps.** One shadow copy of the world as JSON, and a ring of 120 slots of change
   records, 2 s at 60 fps. A record is one component of one entity with its JSON before and after;
@@ -1023,7 +1023,7 @@ app.world.ecs.diff(1, 2); // throws "[game] game.diff needs history.\n  world.hi
   address at read time, `undefined` once the entity is gone.
 - **What it throws.** In a production build:
   `[game] game.diff needs a dev build.\n  Define __MOKU_GAME_DEV__ as true in the dev build.` In a
-  dev build with `history: false`: `[game] game.diff needs history.\n  world.history is false in this app.` For
+  dev build with `history: false`: `[game] game.diff needs history.\n  world.history is false in this app: set it to true, or leave it out.` For
   `from` after `to`, or a frame outside the window:
   `[game] game.diff: frame 7 is not in the history.\n  The history keeps the last 120 frames, 61 to 180.`
   The window starts at the first recorded frame, or 119 frames before the newest when that is later;

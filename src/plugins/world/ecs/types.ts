@@ -817,7 +817,7 @@ export type EcsState = {
   frameSnapshot: FrameSnapshot | undefined;
   /** The context of every system run of this world; `undefined` before the first phase ran. */
   phaseContext: PhaseContext | undefined;
-  /** The frame history: dev builds only, from the first frame on; `undefined` before it. */
+  /** The frame history: dev builds only and not with config `history: false`, from the first frame on; `undefined` before it. */
   history: History | undefined;
   /** Time per system of an agent build (H2b); `undefined` without the flag and before start. */
   timing: SystemTiming | undefined;

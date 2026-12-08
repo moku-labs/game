@@ -391,6 +391,15 @@ describe("the frame history", () => {
     );
   });
 
+  it("names the dev build, not the config, in a production build with history: false", () => {
+    const world = createMockWorld({ history: false });
+
+    world.start();
+    frames(world, 2);
+
+    expect(() => world.api.ecs.diff(1, 2)).toThrow("[game] game.diff needs a dev build.");
+  });
+
   it("records nothing across frames of a dev build with history: false, and diff names the config (F-HIST)", () => {
     vi.stubGlobal("__MOKU_GAME_DEV__", true);
     const world = createMockWorld({ history: false });
@@ -406,7 +415,7 @@ describe("the frame history", () => {
     expect(world.ctx.state.ecs.history).toBeUndefined();
     expect(historyOnLogs(world)).toBe(0);
     expect(() => world.api.ecs.diff(1, 2)).toThrow(
-      "[game] game.diff needs history.\n  world.history is false in this app."
+      "[game] game.diff needs history.\n  world.history is false in this app: set it to true, or leave it out."
     );
   });
 });
