@@ -291,4 +291,46 @@ describe("moku-game dev on copies of the mini game", () => {
       expect(await interrupt(started)).toBe(0);
     }
   }, 120_000);
+
+  // Bug (E21): the dev page reads its public key as a bare `process.env` and throws, or a private variable ships in it.
+  it("the page bundle inlines MOKU_PUBLIC_* of the environment and the game's .env.local, and nothing private", async () => {
+    const root = game("dev-env");
+    const index = path.join(root, "index.ts");
+    const reads = ["MOKU_PUBLIC_FOO", "MOKU_PUBLIC_LOCAL", "SECRET_BAR", "SECRET_LOCAL"].map(
+      name => `process.env.${name}`
+    );
+
+    writeFileSync(
+      index,
+      `console.info("env-e21", ${reads.join(", ")});\n${readFileSync(index, "utf8")}`
+    );
+    writeFileSync(
+      path.join(root, ".env.local"),
+      "MOKU_PUBLIC_LOCAL=local-public-e21\nSECRET_LOCAL=local-secret-e21\n"
+    );
+
+    // The dev child runs in the game folder, where Bun reads .env.local; not under NODE_ENV=test, which Vitest sets.
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      MOKU_PUBLIC_FOO: "bar-e21",
+      SECRET_BAR: "bar-secret-e21"
+    };
+
+    delete env.NODE_ENV;
+
+    const started = startBin(["dev", "--root", root, "--port", "0"], REPO, env);
+
+    try {
+      const url = await urlOf(started);
+      const html = await textOf(url);
+      const script = /src="(\/_bun\/client\/[^"]+\.js)"/.exec(html)?.[1] ?? "";
+      const code = await textOf(new URL(script, url).href);
+
+      expect(code).toContain('"env-e21", "bar-e21", "local-public-e21", {}.SECRET_BAR');
+      expect(code).not.toContain("secret-e21");
+      expect(code).not.toContain("process.env");
+    } finally {
+      expect(await interrupt(started)).toBe(0);
+    }
+  }, 120_000);
 });

@@ -22,8 +22,8 @@ afterAll(() => {
 });
 
 /**
- * Bundles a tiny entry in a Bun child with the page options, `MOKU_PUBLIC_FOO=bar` and `SECRET_BAR` set.
- * Vitest runs on Node, so the build runs in Bun.
+ * Bundles a tiny entry in a Bun child with the page options, `MOKU_PUBLIC_FOO=bar` and `SECRET_BAR` set: the
+ * child's environment is the one the build sees.
  *
  * @returns The bundled code.
  */

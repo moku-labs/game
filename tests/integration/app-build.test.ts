@@ -381,3 +381,48 @@ describe("moku-game build --debug", () => {
     expect(existsSync(out)).toBe(false);
   }, 180_000);
 });
+
+describe("moku-game build in the game folder, with MOKU_PUBLIC_* in the environment and in .env.local (E21)", () => {
+  // Bug: a page reads its public key as a bare `process.env` and throws, or a private variable of the machine ships in it.
+  it("inlines the MOKU_PUBLIC_ variables of both and carries no private value and no process.env", async () => {
+    const root = iconGame("build-env");
+    const out = path.join(mkdtempSync(path.join(tmpdir(), "moku-game-env-")), "web");
+    const index = path.join(root, "index.ts");
+    const reads = [
+      "MOKU_PUBLIC_FOO",
+      "MOKU_PUBLIC_LOCAL",
+      "MOKU_PUBLIC_MISSING",
+      "SECRET_BAR",
+      "SECRET_LOCAL"
+    ].map(name => `process.env.${name}`);
+
+    made.push(path.dirname(out));
+    writeFileSync(
+      index,
+      `console.info("env-e21", ${reads.join(", ")});\n${readFileSync(index, "utf8")}`
+    );
+    writeFileSync(
+      path.join(root, ".env.local"),
+      "MOKU_PUBLIC_LOCAL=local-public-e21\nSECRET_LOCAL=local-secret-e21\n"
+    );
+
+    // Bun reads .env.local from the bin's working directory, and not under NODE_ENV=test, which Vitest sets.
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      MOKU_PUBLIC_FOO: "bar-e21",
+      SECRET_BAR: "bar-secret-e21"
+    };
+
+    delete env.NODE_ENV;
+    delete env.MOKU_PUBLIC_MISSING;
+
+    const ran = await runBin(["build", "--out", out], root, env);
+    const code = pageCode(out);
+
+    expect(ran.stderr).toBe("");
+    expect(ran.code).toBe(0);
+    expect(code).toContain('"env-e21","bar-e21","local-public-e21",{}.MOKU_PUBLIC_MISSING');
+    expect(code).not.toContain("secret-e21");
+    expect(code).not.toContain("process.env");
+  }, 180_000);
+});
