@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { withDeps } from "../../lifecycle";
 import { particlesUse } from "../../particles/system";
 import { BUDGET, NOISE } from "./budgets";
-import { bytesPerCall, particlesFixture } from "./fixtures";
+import { bytesPerCall, orphansFixture, particlesFixture } from "./fixtures";
 
 // ---------------------------------------------------------------------------
 // Perf: the particle system of `effects` (change 2026-10-18-cheap-idle-tick, E2) — three local-space emitters
@@ -20,6 +20,15 @@ describe("effects:particles, heap bytes per frame step", () => {
     const { run } = particlesFixture(true);
 
     expect(bytesPerCall(run)).toBeLessThanOrEqual(BUDGET.particlesEmitting + NOISE);
+  });
+
+  // F303: a world-space burst outlives the short timeline that spawned it, so orphans fly in ordinary play.
+  it("3 orphans flying after their hosts left", () => {
+    const { mock, run } = orphansFixture();
+
+    expect(mock.state.orphans.size).toBe(3);
+    expect(bytesPerCall(run)).toBeLessThanOrEqual(BUDGET.particlesOrphans + NOISE);
+    expect(mock.state.orphans.size).toBe(3);
   });
 
   // F310: `assets` asks it on every budget pass and in every sync while a released bundle waits.

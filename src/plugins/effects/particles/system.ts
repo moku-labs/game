@@ -50,6 +50,12 @@ const MOVE: Pick<TransformValue, "x" | "y" | "rotation" | "scale"> = {
 /** The live particles `countParticles` sums, read by its module-level callback: no closure per frame. */
 const tally = { live: 0 };
 
+/** The context and the frame of the orphan walk, written before it and cleared after it. */
+const orphanRun: { ectx: EffectsCtx | undefined; time: StepTime | undefined } = {
+  ectx: undefined,
+  time: undefined
+};
+
 /** No keys: what `holding` keeps between two asks, so it holds on to no bundle's list. */
 const NO_KEYS: readonly string[] = Object.freeze([]);
 
@@ -332,18 +338,33 @@ function runEmitter(
 function runOrphans(ectx: EffectsCtx, time: StepTime): void {
   const { state } = ectx;
 
-  // per frame: nothing to copy while no orphan flies.
   if (state.orphans.size === 0) return;
 
-  // eslint-disable-next-line unicorn/no-useless-spread -- an orphan that ran empty leaves the set
-  for (const orphan of [...state.orphans]) {
-    stepShown(ectx, orphan, time, STILL, false);
+  // per frame: `forEach` with a module-level callback reads the set without a copy, an iterator or a closure; a
+  // `Set` visits every entry once even when the one being visited is deleted.
+  orphanRun.ectx = ectx;
+  orphanRun.time = time; // eslint-disable-next-line unicorn/no-array-for-each, unicorn/no-array-callback-reference -- a Set, read without an iterator, by a module-level callback
+  state.orphans.forEach(runOrphan);
+  orphanRun.ectx = undefined;
+  orphanRun.time = undefined;
+}
 
-    if (orphan.container.particleChildren.length > 0) continue;
+/**
+ * Steps one orphan with the frame `orphanRun` holds, and destroys it when it ran empty.
+ *
+ * @param orphan - An orphan of the running frame.
+ */
+function runOrphan(orphan: EmitterInstance): void {
+  const { ectx, time } = orphanRun;
 
-    state.orphans.delete(orphan);
-    destroyInstance(ectx.deps.world.ecs, orphan);
-  }
+  if (ectx === undefined || time === undefined) return;
+
+  stepShown(ectx, orphan, time, STILL, false);
+
+  if (orphan.container.particleChildren.length > 0) return;
+
+  ectx.state.orphans.delete(orphan);
+  destroyInstance(ectx.deps.world.ecs, orphan);
 }
 
 /**

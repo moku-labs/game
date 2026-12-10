@@ -1,7 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp, defineGame, exit, type } from "../../../../index";
 import { animPlugin } from "../../../anim";
-import { defineAnimation, mark, sequence, spawn, tween, wait } from "../../../anim/timeline/steps";
+import {
+  defineAnimation,
+  mark,
+  parallel,
+  sequence,
+  spawn,
+  tween,
+  wait
+} from "../../../anim/timeline/steps";
 import { assetsPlugin } from "../../../assets";
 import type {
   AssetsIo,
@@ -135,6 +143,30 @@ const deliver = defineAnimation("orders.deliver", {
     )
 });
 
+const tapStars = defineEmitter("fx.tapStars", {
+  textures: ["fx.star"],
+  burst: 10,
+  lifeMs: [700, 1250],
+  speed: [100, 300],
+  maxParticles: 16
+});
+
+/** A tap that shuts taps out for 380 ms and throws stars at 140 ms that live up to 1250 ms (F303). */
+const tap = defineAnimation("gift.tap", {
+  slots: {},
+  build: () =>
+    parallel(
+      wait(380),
+      sequence(
+        wait(140),
+        spawn("tapStars", [Emitter({ effect: "fx.tapStars" }), Transform({ x: 540, y: 900 })], {
+          layer: "fx",
+          order: 1000
+        })
+      )
+    )
+});
+
 const pulse = defineAnimation("board.pulse", {
   slots: {},
   build: () => tween({ projection: "board.items", key: "card" }, Tint, { amount: 1 }, { ms: 300 })
@@ -151,8 +183,8 @@ const main = defineFlow("main", {
 const boardFeature = defineFeature("board", {
   flows: [main],
   projections: [boardItems],
-  animations: [deliver, pulse],
-  emitters: [starsBurst, steam],
+  animations: [deliver, tap, pulse],
+  emitters: [starsBurst, steam, tapStars],
   filters: [Tint]
 });
 
@@ -296,6 +328,42 @@ describe("effects plugin integration", () => {
     expect(app.effects.stats().particles).toBe(0);
     expect(app.effects.stats().emitters).toBe(0);
     expect(burst?.destroyed).toBe(true);
+
+    await app.stop();
+  });
+
+  // Bug: a world-space burst spawned by a short timeline dies with it, so a 380 ms tap cannot throw stars that live
+  // 1250 ms; or the orphan it leaves is never freed.
+  it("lets a world-space burst outlive the short timeline that spawned it", async () => {
+    const app = await startApp([{ id: "card", kind: "card" }]);
+
+    step(app, 1);
+
+    const handle = app.anim.play(tap, {});
+    let ended = false;
+
+    handle.done.then(() => (ended = true)).catch(() => undefined);
+    step(app, 10);
+
+    const stars = FakeFxParticleContainer.made.at(-1);
+
+    expect(stars?.particleChildren).toHaveLength(10);
+
+    // 400 ms in: the timeline ended and despawned its entity, the stars (700 ms at least) still fly.
+    step(app, 15);
+    await tick();
+
+    expect(ended).toBe(true);
+    expect(app.effects.stats().particles).toBe(10);
+    expect(app.effects.stats().emitters).toBe(1);
+    expect(stars?.destroyed).toBe(false);
+
+    // 1392 ms after the spawn every star has landed and the orphan is freed.
+    step(app, 62);
+
+    expect(app.effects.stats().particles).toBe(0);
+    expect(app.effects.stats().emitters).toBe(0);
+    expect(stars?.destroyed).toBe(true);
 
     await app.stop();
   });
