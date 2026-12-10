@@ -247,7 +247,7 @@ internal markup: select them by nothing, set the properties instead.
 | `hitAll(x, y)` | Every entity whose hit box holds the point, topmost first, with the walk and the skip rules of `hitTest` and no filter: the caller filters. `hitTest` stays the per-pointer fast path that stops at the first accepted hit. A fresh array. Inert: `[]`. The `game.at` source reads it. |
 | `boundsOf(entity)` | The axis-aligned bounds, in reference units, of the four corners of the view's hit box brought through its `Transform` and `Parent` chain, rotation included. `undefined` without a view, for a view in no tree, hidden or at an effective alpha of 0.01 or less, and for bounds without area (a scale of 0 too), so a located element is one the player sees. A fresh object. Inert: `undefined`. The `game.locate` source of `ui` and the legend of `capture()` read it. |
 | `hitBoxOf(entity)` | The very box `hitTest` tests for the view, in the entity's own units, before the `Transform` and the `Parent` chain: `{ x: -32, y: -32, width: 64, height: 64 }` for a 64 x 64 `Sprite` with the default anchor, `{ x: 0, y: 0, width: w, height: h }` for a `Shape`. A fresh object; `undefined` without a view. `input` fits the circle of a trace in it. |
-| `textures.provide(fn)` | Adds a provider to the chain; the newest is asked first. Returns the remover. Works while inert. |
+| `textures.provide(fn)` | Adds a provider to the chain; the newest is asked first. Returns the remover. Works while inert. A key no provider answers warns once (`renderer: no texture for asset key`), except a key `assets` latched through `sync/asks.ts`, a package-internal channel keyed by this `textures` object (not public): a key whose bundle already loads (F-GATE-MISS). Through the same channel `assets` reads whether an ask is quiet: the large copy a held view wants (a warm window kept built, a scene built aside; dev builds only) and the asks of the dev check of the drawn size, for which it warns of no missing `@large` bundle (F-WARM-LARGE). |
 | `textures.create(image, { nine?, mips?, size?, drawn?, pair? })` | Makes a Pixi texture, so `assets` never imports Pixi. `nine` is left, top, right, bottom in pixels. `size` is the size it answers when the packer wrote the image smaller; `drawn` feeds the dev warning of the drawn size (see "Slices of an atlas page"); `pair` marks the small copy of a picture with two drawn sizes (see "Two sizes of one picture"). `mips: true` uploads it with its full mip chain (`Texture.from({ resource, autoGenerateMipmaps: true })`), for a texture its bundle's `mipmaps` selects; it costs about a third more. Once uploaded it stays on the GPU until `textures.destroy`: Pixi's collector leaves it alone (F129). An `ImageBitmap` is closed once Pixi has it on the GPU (see "Decoded images"): the caller must not use it after the first drawn frame. Throws while the renderer does not draw. |
 | `textures.createCompressed({ width, height, levels, frameWidth, frameHeight }, { nine?, mips?, size?, drawn? })` | Makes a texture from ASTC 4×4 levels (`CompressedFile`, a root type): `width` × `height` is the padded level 0 (a multiple of 4), `levels[0]` the largest, each `ceil(w/4) × ceil(h/4) × 16` bytes, `frameWidth` × `frameHeight` the picture inside it. Pixi's own `CompressedSource` (`astc-4x4-unorm`, premultiplied alpha, level count from `levels.length`), which Pixi 8.22 uploads as it is: no uploader is replaced and no Pixi table is written. The texture draws the frame `(0, 0, frameWidth, frameHeight)`; `nine` and `size` as in `create`, the frame kept (`size` larger than the frame makes it answer `size`, so a picture drawn-size shrank answers its source size). The source counts as art, the collector leaves it alone, and its level bytes are freed after the first upload (see "Decoded images"). `mips` is not read: the chain is the `levels` themselves. Throws while the renderer does not draw. |
 | `textures.slice(page, { x, y, width, height, offsetX?, offsetY?, origWidth?, origHeight?, sourceWidth?, sourceHeight? }, { nine?, drawn?, pair? })` | Cuts a texture out of an atlas page for `assets`: a wrapper over the page's source, its frame in page pixels offset by the page's own frame, `nine`, `drawn` and `pair` as in `create`. A trimmed frame (all four of `offsetX`, `offsetY`, `origWidth`, `origHeight`; an incomplete set counts as none) gets `orig = (0, 0, origWidth, origHeight)` and `trim = (offsetX, offsetY, width, height)`: `width`/`height` answer the original size (F198). A frame packed smaller (`sourceWidth`, `sourceHeight`) answers its source size. Throws while the renderer does not draw, when the frame does not fit in the page, and when a trimmed frame does not fit in its original. See "Slices of an atlas page". |
@@ -547,7 +547,9 @@ allocates nothing (0 B with nothing waiting and with 40 waiting). An `<img>` ele
 device or a lost WebGL context) with at least one freed texture alive, the renderer restores nothing and reloads the
 page; the save is flushed on `pagehide`. A loss with nothing freed restores as before. Every loss is logged
 (`ctx.log.error("renderer:gpu-lost", record)`) and kept in `localStorage` under `moku-game:gpu-losses`, the ten
-newest: `{ at, uptimeS, kind, reason, path, textureMb, heapMb, freed, reloaded, reported }`, where `at` is the wall clock in
+newest: `{ lossId, at, uptimeS, kind, reason, path, textureMb, heapMb, freed, reloaded, reported, restoreFailed? }`, where
+`lossId` is the key of the loss (`"<wall ms>-<n>"`, `n` counting the losses of the page; `renderer:device-lost` carries the
+same one, so a reload is matched to its own loss), `at` is the wall clock in
 ms, `path` the flow
 path, `textureMb` what the lost application held, `heapMb` the JS heap where the browser tells it (Chromium; absent on
 WebKit). The next start logs each record no start reported yet, once (`ctx.log.warn("renderer:gpu-lost-before",
@@ -559,7 +561,11 @@ of a window, until a relaunch. `LOSS_RECOVER_MS` (3000, page ms) after a loss th
 logs `renderer:loss-recover` (`{ kind, reloaded }`), stops waiting for the reload and builds a new application, a
 rebuild as for WebGPU. `assets` loads every loaded bundle with pictures again once the renderer draws (its freed images could not
 go onto the new device). A restore that landed in time, a later loss and a stop cancel the timer's work. A WebGPU loss
-with nothing freed restores at once, as before. The upload queue answers every call even when something throws past
+with nothing freed restores at once, as before. A build that threw is tried again at the next deadline, twice at most;
+when the last try throws too, or no application can be made at all, the loss is given up (F-LOSS-MARK):
+`ctx.log.error("renderer:restore-gave-up", { kind, lossId, attempts })`, and the kept record gets `restoreFailed: true`,
+so the next start's `renderer:gpu-lost-before` tells a game that stood stuck from one that came back (`reloaded` only says
+the reload was decided). The upload queue answers every call even when something throws past
 `initSource` in its step, and the source leaves the waiting map, so a later call queues it again.
 
 Measured headless in Chromium on the A Memory Missing DEV build from a cold boot: decoded bitmaps still open after 30 s
@@ -2445,7 +2451,7 @@ At the next start a record that is not `"closed"` is a run cut short: `"visible"
 
 | Event | Payload | When |
 |---|---|---|
-| `renderer:device-lost` | `{ kind, reason }` | The GPU device or the WebGL context went away. Rare; the restore is visible as `lifecycle:changed` with `reason: "device-lost"`, `action: "pop"`. |
+| `renderer:device-lost` | `{ kind, reason, lossId? }` | `lossId`, always set by the engine, is the key of the loss its kept record carries. The GPU device or the WebGL context went away. Rare; the restore is visible as `lifecycle:changed` with `reason: "device-lost"`, `action: "pop"`. |
 | `renderer:warm-progress` | `{ done, total }` | The pipeline warm-up moved: at most once a drawn frame, when a number changed; never with `warm: 0`. A failed or abandoned run sends `done === total`; a restore sends the new run's numbers. See "Pipeline warm-up". |
 
 ## Lifecycle

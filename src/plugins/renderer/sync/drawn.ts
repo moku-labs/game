@@ -109,7 +109,12 @@ export function checkDrawnSize(sctx: SyncCtx, now: number): void {
 
     if (entities === undefined || state.drawnWarned.has(key)) continue;
 
+    // A check, not a view: a key it asks for is no large copy anybody wants drawn (F-WARM-LARGE).
+    state.askQuiet = true;
+
     const texture = resolveTexture(sctx, key);
+
+    state.askQuiet = false;
     const limit = texture === undefined ? undefined : state.drawnLimits.get(texture);
 
     if (texture === undefined || limit === undefined) continue;

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import sharp from "sharp";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { shareAsks } from "../../../renderer/sync/asks";
 import { lookupTexture } from "../../api";
 import { enforceBudget, releaseLeftBundles } from "../../budget";
 import { parseManifest, sliceOptionsOf, textureOptionsOf } from "../../manifest";
@@ -85,6 +86,25 @@ describe("T9: a miss of a large copy (R5)", () => {
     expect(mock.ctx.state.reloadHeld.size).toBe(0);
     expect(mock.ctx.state.warned.size).toBe(0);
     expect(mock.log.warn).toHaveBeenCalledTimes(1);
+    expect(mock.log.warn).toHaveBeenCalledWith(LARGE_WARNING, { bundle: "board@large" });
+  });
+
+  // Bug caught (F-WARM-LARGE): a warm window held hidden on the ward wants its large copies, and every ward load warns
+  // "name it in the window's bundles" for a view nobody sees; naming them would hold ~10 MB for nothing.
+  it("warns nothing for the ask of a view nobody sees, and still warns for a seen view after it", async () => {
+    vi.stubGlobal("__MOKU_GAME_DEV__", true);
+
+    const mock = await startDev();
+    const channel = { warned: new Set<string>(), askQuiet: true };
+
+    shareAsks(mock.renderer.api.sync.textures, channel);
+
+    expect(lookupTexture(mock.assetsCtx, "board.items.bow#large")).toBeUndefined();
+    expect(mock.log.warn).not.toHaveBeenCalled();
+
+    channel.askQuiet = false;
+
+    expect(lookupTexture(mock.assetsCtx, "board.items.bow#large")).toBeUndefined();
     expect(mock.log.warn).toHaveBeenCalledWith(LARGE_WARNING, { bundle: "board@large" });
   });
 

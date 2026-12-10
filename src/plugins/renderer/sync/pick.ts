@@ -209,9 +209,11 @@ export function pickCopy(sctx: SyncCtx, entity: Entity, view: View): boolean {
  * The texture a sprite view draws: the copy it wants (`wantKey`) when that is not its own key and it answers, else its
  * own key's, which the write may have resolved already for its pick (`pick.own`). The key of the copy drawn goes in
  * `pick.drawnKey`. A view that wants its large copy asks for it first, and for its own key while the large one is not
- * there: no placeholder and no warning for the large key.
+ * there: no placeholder and no warning for the large key. A held view (a warm window kept built, a scene built aside)
+ * asks quietly: nobody sees it, so a large copy nobody named is no defect yet (F-WARM-LARGE).
  *
  * @param sctx - Domain context of the sync module.
+ * @param entity - The entity of the view.
  * @param view - The view.
  * @param key - Its own key, the `Sprite`'s `texture`.
  * @param resolved - True when the write resolved the own key into `pick.own`.
@@ -219,12 +221,24 @@ export function pickCopy(sctx: SyncCtx, entity: Entity, view: View): boolean {
  */
 export function drawnTexture(
   sctx: SyncCtx,
+  entity: Entity,
   view: View,
   key: string,
   resolved: boolean
 ): PixiTexture | undefined {
-  const scratch = sctx.ctx.state.sync.pick;
-  const wanted = view.wantKey === key ? undefined : resolveTexture(sctx, view.wantKey);
+  const state = sctx.ctx.state.sync;
+  const scratch = state.pick;
+  let wanted: PixiTexture | undefined;
+
+  if (view.wantKey !== key) {
+    // Only the dev warning of `assets` reads the quiet ask. A positive branch: a release build's define folds it.
+    if (typeof __MOKU_GAME_DEV__ !== "undefined" && __MOKU_GAME_DEV__) {
+      state.askQuiet = sctx.ctx.deps.world.projection.isBuilding(entity);
+    }
+
+    wanted = resolveTexture(sctx, view.wantKey);
+    state.askQuiet = false;
+  }
 
   if (wanted !== undefined) {
     scratch.drawnKey = view.wantKey;

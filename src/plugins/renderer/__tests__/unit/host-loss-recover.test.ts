@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LOSS_RECOVER_MS } from "../../host/device";
+import { readLosses } from "../../loss";
 import { createMockRenderer, type MockRenderer } from "../mock-renderer";
 
 // ---------------------------------------------------------------------------
@@ -264,5 +265,119 @@ describe("a loss with no restore (F293)", () => {
     await tick();
 
     expect(mock.pixi.applications).toHaveLength(1);
+  });
+});
+
+/* eslint-disable unicorn/no-null -- `Storage` answers a missing key with null. */
+
+/** A `localStorage` over a map. */
+function memoryStorage(): Storage {
+  const items = new Map<string, string>();
+
+  return {
+    getItem: (key: string) => items.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      items.set(key, value);
+    },
+    removeItem: (key: string) => {
+      items.delete(key);
+    },
+    clear: () => items.clear(),
+    key: () => null,
+    get length() {
+      return items.size;
+    }
+  };
+}
+
+/**
+ * The `lossId` of each `renderer:device-lost` the mock emitted.
+ *
+ * @param mock - The mock renderer.
+ * @returns The keys, in order.
+ */
+function lossIds(mock: MockRenderer): unknown[] {
+  return mock.emitted
+    .filter(entry => entry.name === "renderer:device-lost")
+    .map(entry => (entry.payload as { lossId?: unknown }).lossId);
+}
+
+describe("the mark of a loss (F-LOSS-MARK)", () => {
+  // Bug: analytics could not match a reload to its own loss: any `reloaded: true` closed the waiting one.
+  it("gives each loss its own key, the same in the event and in the kept record", async () => {
+    vi.stubGlobal("localStorage", memoryStorage());
+
+    const mock = await started("webgl");
+
+    mock.pixi.last().canvas.dispatch("webglcontextlost", { preventDefault: () => undefined });
+    await tick();
+    mock.pixi.last().canvas.dispatch("webglcontextrestored", {});
+    mock.pixi.last().canvas.dispatch("webglcontextlost", { preventDefault: () => undefined });
+    await tick();
+
+    const ids = lossIds(mock);
+
+    expect(ids).toHaveLength(2);
+    expect(ids[0]).toMatch(/^\d+-1$/);
+    expect(ids[1]).toMatch(/^\d+-2$/);
+    expect(readLosses().map(record => record.lossId)).toEqual(ids);
+  });
+
+  // Bug: every rebuild failed and the game stood paused, but the kept record read like a loss the engine handled.
+  it("marks the kept record restoreFailed and logs the give-up once every build threw", async () => {
+    vi.stubGlobal("localStorage", memoryStorage());
+
+    const mock = await started("webgl");
+
+    mock.ctx.state.host.onLoss.push(() => {
+      throw new Error("fake: no device");
+    });
+    mock.pixi.last().canvas.dispatch("webglcontextlost", { preventDefault: () => undefined });
+    await tick();
+
+    for (let turn = 0; turn < 2; turn += 1) {
+      vi.advanceTimersByTime(LOSS_RECOVER_MS);
+      await tick();
+    }
+
+    expect(readLosses()[0]?.restoreFailed).toBeUndefined();
+
+    vi.advanceTimersByTime(LOSS_RECOVER_MS);
+    await tick();
+
+    const [lossId] = lossIds(mock);
+
+    expect(readLosses()).toEqual([expect.objectContaining({ lossId, restoreFailed: true })]);
+    expect(mock.log.error).toHaveBeenCalledWith("renderer:restore-gave-up", {
+      kind: "webgl",
+      lossId,
+      attempts: 3
+    });
+  });
+
+  // Bug: a loss whose rebuild landed was marked as failed by an earlier try that threw.
+  it("marks nothing when a later try builds the application", async () => {
+    vi.stubGlobal("localStorage", memoryStorage());
+
+    const mock = await started("webgl");
+    let throws = 2;
+
+    mock.ctx.state.host.onLoss.push(() => {
+      if (throws > 0) {
+        throws -= 1;
+        throw new Error("fake: no device yet");
+      }
+    });
+    mock.pixi.last().canvas.dispatch("webglcontextlost", { preventDefault: () => undefined });
+    await tick();
+
+    for (let turn = 0; turn < 3; turn += 1) {
+      vi.advanceTimersByTime(LOSS_RECOVER_MS);
+      await tick();
+    }
+
+    expect(mock.api.host.ready()).toBe(true);
+    expect(readLosses()[0]?.restoreFailed).toBeUndefined();
+    expect(mock.log.error).not.toHaveBeenCalledWith("renderer:restore-gave-up", expect.anything());
   });
 });
