@@ -211,11 +211,11 @@ function birthParticle(
   const vx = born.vx[index] ?? 0;
   const vy = born.vy[index] ?? 0;
   const first = (baked.scaleTable[0] ?? 1) * (born.size[index] ?? 1);
+  const facesFlight = config.rotate === "flight" && vx * vx + vy * vy > AT_REST;
 
   particle.x = offset.x + BIRTH.x;
   particle.y = offset.y + BIRTH.y;
-  particle.rotation =
-    config.rotate === "flight" && vx * vx + vy * vy > AT_REST ? Math.atan2(vy, vx) : 0;
+  particle.rotation = facesFlight ? Math.atan2(vy, vx) : 0;
 
   particle.scaleX = first;
   particle.scaleY = first;
@@ -224,7 +224,7 @@ function birthParticle(
 
 /**
  * Emits up to `count` particles, never past `maxParticles`. A particle comes from the pool before
- * a new one is made; its texture, birth point, velocity, life and spin are drawn from the
+ * a new one is made; its texture, birth point, velocity, life, spin and size are drawn from the
  * instance's own random source.
  *
  * @param instance - The instance.

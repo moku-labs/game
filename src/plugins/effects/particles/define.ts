@@ -227,7 +227,9 @@ function checkMotion(id: string, config: ResolvedEmitterConfig): void {
     throw outOfRange(id, "rotate", '"spin" or "flight"', config.rotate);
   }
 
-  if (config.rotate === "flight" && (config.spin[0] !== 0 || config.spin[1] !== 0)) {
+  const spins = config.spin[0] !== 0 || config.spin[1] !== 0;
+
+  if (config.rotate === "flight" && spins) {
     throw new Error(
       `[game] Emitter "${id}" turns along its flight and has a spin.\n  Drop spin, or use rotate: "spin".`
     );

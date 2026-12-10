@@ -471,7 +471,7 @@ describe("size: a multiplier per particle", () => {
     expect(instance.born.size[0]).toBe(thirdSize);
     expect(instance.born.size[1]).toBe(secondSize);
     expect(container.particleChildren[0]?.scaleX).toBeCloseTo(
-      (instance.baked.scaleTable[3] ?? 0) * (thirdSize ?? 0),
+      (instance.baked.scaleTable[0] ?? 0) * (thirdSize ?? 0),
       6
     );
   });
