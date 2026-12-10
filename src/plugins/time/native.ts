@@ -13,7 +13,8 @@ import type { State, ThermalReading, TimeCtx } from "./types";
 
 /**
  * The native shell as the engine reads it: contract v1, with the names of LEAD-FIXES-2 "Native's answer" (O10). The
- * field types are checked against native's built API in the first build step of block 2b.
+ * field types are checked against native's built API in the first build step of block 2b. The shell's
+ * `device` also carries `ramGb` (E24); this type leaves it out, and `readDevice()` reads the raw global.
  */
 export type NativeShell = {
   readonly version: 1;

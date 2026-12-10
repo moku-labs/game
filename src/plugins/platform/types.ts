@@ -268,18 +268,15 @@ export type PlatformApi = {
    * with 6 GB installed reads 4); Safari has none; it can be fractional. A shell that is old, or
    * has not answered yet (`device` is `null`), falls through per field. Each call reads anew and
    * returns a new frozen object, so it is not for every frame: read it once at start. Works
-   * without a provider and headless, where it answers `null` for both.
+   * without a provider and headless, where it answers `null` for both. In the iOS shell `model` is
+   * the machine id (`"iPhone15,2"`); Safari with no shell gives `{ model: null, ramGb: null }`.
    *
    * @returns The model and the RAM; `null` for a field no source has.
    * @example
    * ```ts
-   * // Analytics at start, on a Galaxy A26 in the native shell (6 GB installed).
-   * ctx.require(platformPlugin).device(); // { model: "SM-A266B", ramGb: 6 }
-   * // The same phone in Chrome, with no shell: the user agent names it, the browser rounds the RAM down.
-   * ctx.require(platformPlugin).device(); // { model: "SM-A266B", ramGb: 4 }
-   * // iPhone in the shell (the shape is real, the values here are illustrative) and Safari on a Mac.
-   * ctx.require(platformPlugin).device(); // { model: "iPhone15,2", ramGb: 6 }
-   * ctx.require(platformPlugin).device(); // { model: null, ramGb: null }
+   * // A Galaxy A26 (6 GB installed) in the native shell, then the same phone in Chrome without it.
+   * app.platform.device(); // { model: "SM-A266B", ramGb: 6 }
+   * app.platform.device(); // { model: "SM-A266B", ramGb: 4 }
    * ```
    */
   device(): Device;

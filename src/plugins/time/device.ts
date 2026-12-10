@@ -13,7 +13,15 @@ import { shellOfVersionOne } from "./shell";
 /** What follows the Android model in a user agent: `…; SM-A266B Build/…`. */
 const UA_BUILD = " Build/";
 
-/** A device and where each of its values came from: the perf log writes the sources. */
+/**
+ * A device and where each of its values came from: the perf log writes the sources.
+ *
+ * @example
+ * ```ts
+ * // A Galaxy A26 in Chrome with no shell.
+ * const reading: DeviceReading = { model: "SM-A266B", modelFrom: "ua", ramGb: 4, ramFrom: "browser" };
+ * ```
+ */
 export type DeviceReading = {
   /** The model, `null` when no source names it. */
   readonly model: string | null;
