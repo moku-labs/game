@@ -427,8 +427,8 @@ export function frames(
 /**
  * Makes a temporary entity when the step is reached: a flying coin, a toast sign, a sparkle. The
  * entity is owned by `anim`, drawn in `layer` at `order`, and despawned when the timeline ends, is
- * finished or is cancelled. Later steps of the same timeline aim at it with `spawned(id)`. A
- * world-space burst its `Emitter` threw outlives it: the particles fly until the last one lands.
+ * finished or is cancelled. Later steps of the same timeline aim at it with `spawned(id)`. The
+ * particles of a world-space `Emitter` on the entity outlive it: they fly until the last one lands.
  *
  * @param id - Name of the entity inside this timeline; one timeline spawns each id once.
  * @param components - The component values the entity starts with, as `world.ecs.spawn` takes.

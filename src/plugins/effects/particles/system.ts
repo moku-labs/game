@@ -343,7 +343,9 @@ function runOrphans(ectx: EffectsCtx, time: StepTime): void {
   // per frame: `forEach` with a module-level callback reads the set without a copy, an iterator or a closure; a
   // `Set` visits every entry once even when the one being visited is deleted.
   orphanRun.ectx = ectx;
-  orphanRun.time = time; // eslint-disable-next-line unicorn/no-array-for-each, unicorn/no-array-callback-reference -- a Set, read without an iterator, by a module-level callback
+  orphanRun.time = time;
+
+  // eslint-disable-next-line unicorn/no-array-for-each, unicorn/no-array-callback-reference -- a Set, read without an iterator, by a module-level callback
   state.orphans.forEach(runOrphan);
   orphanRun.ectx = undefined;
   orphanRun.time = undefined;

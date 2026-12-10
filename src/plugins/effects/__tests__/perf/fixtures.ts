@@ -553,6 +553,7 @@ export function orphansFixture(): { mock: MockEffects; run: () => void } {
     mock.spawn([Emitter({ effect: "perf.sparks" }), Transform({ x: 100 * index, y: 200 })])
   );
 
+  // Each host throws its burst, then the hosts go and their particles fly on as orphans.
   mock.frame(FRAME_MS);
   for (const host of hosts) mock.world.ecs.despawn(host);
   mock.frame(FRAME_MS);
