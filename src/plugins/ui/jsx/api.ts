@@ -8,6 +8,7 @@ import { rootPoseOf } from "../../renderer/sync/pose";
 import { Text } from "../../text/components";
 import type { Time } from "../../time/types";
 import type { Entity, LayerSpec } from "../../world/types";
+import { rankRoots, topOf } from "../draw";
 import type { UiCtx } from "../types";
 import { createFields } from "./fields";
 import { createFocus, focusRoot } from "./focus";
@@ -27,8 +28,12 @@ import type {
   UiNode
 } from "./types";
 
-/** The layer names of the scene in draw order, and the name of its HUD layer. */
-type SceneLayers = { names: readonly string[]; hud: string | undefined };
+/** The layers of the scene in draw order: their names, their specs, and the name of its HUD layer. */
+type SceneLayers = {
+  names: readonly string[];
+  specs: readonly LayerSpec[];
+  hud: string | undefined;
+};
 
 /**
  * The layer names of the scene in draw order and its HUD layer (`above: "overlays"`), read again
@@ -40,7 +45,7 @@ type SceneLayers = { names: readonly string[]; hud: string | undefined };
  */
 function sceneLayersOf(ctx: UiCtx): () => SceneLayers {
   let seen: readonly LayerSpec[] | undefined;
-  let scene: SceneLayers = { names: [], hud: undefined };
+  let scene: SceneLayers = { names: [], specs: [], hud: undefined };
 
   return (): SceneLayers => {
     const layers = ctx.deps.world.projection.layers();
@@ -49,6 +54,7 @@ function sceneLayersOf(ctx: UiCtx): () => SceneLayers {
       seen = layers;
       scene = {
         names: layers.map(layer => layer.name),
+        specs: layers,
         hud: layers.find(layer => layer.above === "overlays")?.name
       };
     }
@@ -95,16 +101,30 @@ export function createJsxApi(ctx: UiCtx, modules: JsxModules): JsxModule {
   };
 
   return {
-    tree: (): UiNode =>
-      readTree(
+    tree: (): UiNode => {
+      const ecs = ctx.deps.world.ecs;
+      // No root mounted: nothing to number, and the world is not asked.
+      const ranking =
+        state.roots.size === 0
+          ? undefined
+          : rankRoots({
+              ecs,
+              layers: sceneLayers().specs,
+              displayOf: entity => ctx.deps.renderer.sync.displayOf(entity),
+              isBuilding: isAside
+            });
+
+      return readTree(
         state,
         layerNames(),
         resolvedOf,
-        slot => rootPoseOf(ctx.deps.world.ecs, slot),
+        slot => rootPoseOf(ecs, slot),
         isAside,
         shownStyleOf,
-        modules.layout.stopsOf
-      ),
+        modules.layout.stopsOf,
+        element => ranking?.ranks.get(topOf(ecs, element))
+      );
+    },
 
     find,
 
