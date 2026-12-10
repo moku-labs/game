@@ -171,7 +171,7 @@ describe("host device loss", () => {
 
     expect(mock.emitted[0]).toEqual({
       name: "renderer:device-lost",
-      payload: { kind: "webgpu", reason: "unknown" }
+      payload: { kind: "webgpu", reason: "unknown", lossId: "0-1" }
     });
     expect(mock.pauses[0]).toEqual({ action: "push", reason: "device-lost" });
   });
@@ -281,7 +281,7 @@ describe("host device loss", () => {
     expect(mock.api.host.ready()).toBe(false);
     expect(mock.emitted[0]).toEqual({
       name: "renderer:device-lost",
-      payload: { kind: "webgl", reason: "webglcontextlost" }
+      payload: { kind: "webgl", reason: "webglcontextlost", lossId: "0-1" }
     });
     expect(mock.pixi.applications).toHaveLength(1);
 

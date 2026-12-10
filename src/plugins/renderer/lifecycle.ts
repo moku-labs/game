@@ -12,7 +12,7 @@ import { createModules } from "./api";
 import { stopDemand } from "./demand/state";
 import { stopHost } from "./host/init";
 import { stopKept } from "./kept/state";
-import { leaveAfterLoss, reportLosses } from "./loss";
+import { leaveAfterLoss, markRestoreFailed, reportLosses } from "./loss";
 import { stopMonitor } from "./monitor/api";
 import { abandonRecording, startRecording, stopRecording } from "./pipelines/recording";
 import {
@@ -233,6 +233,8 @@ function wireStart(rendererCtx: RendererCtx, modules: Modules, pipelines: Pipeli
 
   // F189: a loss is recorded; with freed textures the page reloads instead of restoring.
   modules.host.decideLoss(info => leaveAfterLoss(rendererCtx, info, modules.sync.freedCount()));
+  // F-LOSS-MARK: a loss nothing brought back is marked in its kept record.
+  modules.host.onGiveUp(markRestoreFailed);
 
   modules.host.onRestore(rebuilt => {
     // The canvas and every kept picture came back empty: the next frame is drawn whole and takes them again.

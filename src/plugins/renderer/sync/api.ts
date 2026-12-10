@@ -8,6 +8,7 @@ import { Display, NineSlice, Parent, Shape, Sprite, Transform } from "../compone
 import type { Unseen } from "../demand/types";
 import type { PixiContainer, PixiFilter, PixiTexture, RendererCtx, SyncModule } from "../types";
 import { provideDisplay, updateAdapterView } from "./adapters";
+import { shareAsks } from "./asks";
 import { boundsOf, hitBoxOf, layerOf } from "./bounds";
 import {
   attachHeld,
@@ -845,7 +846,7 @@ export function createSyncApi(ctx: RendererCtx, deps: SyncDeps): SyncModule {
     startWarm(sctx);
   };
 
-  return {
+  const sync: SyncModule = {
     hitTest: (x: number, y: number, accept: (entity: Entity) => boolean): Entity | undefined =>
       hitTest(sctx, x, y, accept),
 
@@ -1145,4 +1146,9 @@ export function createSyncApi(ctx: RendererCtx, deps: SyncDeps): SyncModule {
       rebuildAll();
     }
   };
+
+  // F-GATE-MISS, F-WARM-LARGE: `assets` reaches the missing-key latch and the quiet ask through this object.
+  shareAsks(sync.textures, state);
+
+  return sync;
 }

@@ -102,6 +102,10 @@ export function createHostApi(ctx: RendererCtx, deps: HostDeps): HostModule {
       state.lossDeciders.push(fn);
     },
 
+    onGiveUp: (fn: (lossId: string) => void): void => {
+      state.onGiveUp.push(fn);
+    },
+
     onRestore: (fn: (rebuilt: boolean) => void): void => {
       state.onRestore.push(fn);
     },

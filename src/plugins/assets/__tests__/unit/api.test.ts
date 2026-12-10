@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { shareAsks } from "../../../renderer/sync/asks";
 import { lookupTexture } from "../../api";
 import { releaseLeftBundles, releaseSceneLeft } from "../../budget";
 import { loadBundle } from "../../tiers";
@@ -40,6 +41,19 @@ const soundManifest: Manifest = {
     }
   }
 };
+
+/**
+ * A started mock over the test manifest.
+ *
+ * @returns The mock.
+ */
+async function createMockAssetsStarted(): Promise<ReturnType<typeof createMockAssets>> {
+  const mock = createMockAssets({ manifest });
+
+  await mock.start();
+
+  return mock;
+}
 
 /**
  * Lets the microtask queue run.
@@ -473,6 +487,43 @@ describe("texture", () => {
     await tick();
 
     expect(mock.api.isLoaded("board")).toBe(true);
+  });
+
+  // Bug caught (F-GATE-MISS): a gated window builds its hidden view while the gate's bundles load, and every picture
+  // wrote "texture is not loaded yet" and "no texture for asset key": 32 nameless analytics records per pass open.
+  it("warns nothing, here or in the renderer, for a key whose bundle somebody is loading", async () => {
+    const mock = await createMockAssetsStarted();
+    const channel = { warned: new Set<string>(), askQuiet: false };
+
+    shareAsks(mock.renderer.api.sync.textures, channel);
+    mock.io.control.gated = true;
+
+    const load = mock.api.load("board");
+
+    expect(mock.api.texture("board.cell")).toBeUndefined();
+    expect(mock.log.warn).not.toHaveBeenCalled();
+    expect(channel.warned.has("board.cell")).toBe(true);
+
+    mock.io.releaseAll();
+    await load;
+
+    expect(mock.api.texture("board.cell")).toBeDefined();
+  });
+
+  // Bug caught (F-GATE-MISS, the other way): a key whose bundle nobody loads went quiet with the in-flight case, and
+  // the real defect (a hub that does not name its window's bundles) was no longer found.
+  it("still warns, and lets the renderer warn, for a key whose bundle nobody loads", async () => {
+    const mock = await createMockAssetsStarted();
+    const channel = { warned: new Set<string>(), askQuiet: false };
+
+    shareAsks(mock.renderer.api.sync.textures, channel);
+
+    expect(mock.api.texture("board.cell")).toBeUndefined();
+    expect(mock.log.warn).toHaveBeenCalledWith("assets: texture is not loaded yet", {
+      key: "board.cell",
+      bundle: "board"
+    });
+    expect(channel.warned.has("board.cell")).toBe(false);
   });
 
   it("answers undefined for a key of no bundle", async () => {

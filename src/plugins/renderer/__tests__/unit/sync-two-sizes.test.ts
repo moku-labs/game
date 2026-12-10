@@ -15,6 +15,7 @@ import { createMockRenderer, type MockRenderer } from "../mock-renderer";
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const OWNER = { kind: "plugin", name: "test" } as const;
@@ -245,6 +246,76 @@ describe("T14: the fallback to the small copy", () => {
     expect(stage.drawn(view)).toBe(stage.large);
     expect(state.views.get(view)?.hitBox).toEqual(hitBox);
     expect({ x: object.scale.x, y: object.scale.y }).toEqual(scale);
+  });
+});
+
+/**
+ * Records each ask of the providers with whether the renderer marked it quiet; answers nothing itself.
+ *
+ * @param stage - The stage.
+ * @returns The asks, in order.
+ */
+function recordAsks(stage: Stage): Array<[string, boolean]> {
+  const asks: Array<[string, boolean]> = [];
+  const state = stage.mock.ctx.state.sync;
+
+  stage.mock.api.sync.textures.provide(key => {
+    asks.push([key, state.askQuiet]);
+
+    return undefined;
+  });
+
+  return asks;
+}
+
+describe("the ask of a copy nobody sees (F-WARM-LARGE)", () => {
+  // Bug caught: the shop held built hidden on the ward asked for its large copies aloud, and `assets` warned "name it
+  // in the window's bundles" every ward load for a view nobody sees.
+  it("asks for a held view's large copy quietly, and a shown view's aloud", async () => {
+    vi.stubGlobal("__MOKU_GAME_DEV__", true);
+
+    const stage = await startStage();
+    const asks = recordAsks(stage);
+    const held = stage.spawn(...sprite(BOW, 128));
+    const isBuilding = stage.mock.world.projection.isBuilding;
+
+    vi.spyOn(stage.mock.world.projection, "isBuilding").mockImplementation(
+      entity => entity === held || isBuilding(entity)
+    );
+    stage.pass();
+    stage.pass();
+
+    const heldAsks = asks.splice(0).filter(([key]) => key === BOW_LARGE);
+    const shown = stage.spawn(...sprite(BOW, 128));
+
+    stage.pass();
+
+    expect(stage.wants(held)).toBe(BOW_LARGE);
+    expect(heldAsks.length).toBeGreaterThan(0);
+    expect(heldAsks.every(([, quiet]) => quiet)).toBe(true);
+    expect(stage.wants(shown)).toBe(BOW_LARGE);
+    expect(asks).toContainEqual([BOW_LARGE, false]);
+    expect(stage.mock.ctx.state.sync.askQuiet).toBe(false);
+  });
+
+  // Bug caught: the dev check of the drawn size walks every tracked key, the large one of a held view too, and its ask
+  // made `assets` warn of a large copy nobody wants drawn.
+  it("asks quietly in the dev check of the drawn size", async () => {
+    vi.stubGlobal("__MOKU_GAME_DEV__", true);
+
+    const stage = await startStage();
+
+    stage.spawn(...sprite(BOW, 128));
+    stage.pass();
+
+    const asks = recordAsks(stage);
+
+    stage.mock.modules.sync.checkDrawnSize(1_000_000);
+    vi.unstubAllGlobals();
+
+    expect(asks.map(([key]) => key)).toContain(BOW_LARGE);
+    expect(asks.every(([, quiet]) => quiet)).toBe(true);
+    expect(stage.mock.ctx.state.sync.askQuiet).toBe(false);
   });
 });
 

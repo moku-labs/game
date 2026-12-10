@@ -50,7 +50,9 @@ export function uptimeOf(now: number): number {
 /**
  * One lost device as it is kept: when (wall clock and seconds since the page started), what was lost, where the
  * game stood, the texture megabytes the lost application held, the JS heap where the browser tells it (Chromium),
- * how many textures had their decoded image freed, whether the page reloaded, and whether a start reported it.
+ * how many textures had their decoded image freed, whether the page reloaded, and whether a start reported it. Since
+ * F-LOSS-MARK also the key of the loss, as `renderer:device-lost` carried it, and `restoreFailed` once every restore
+ * attempt failed: the page did not leave and the game stood paused. A record kept by an older engine has neither.
  */
 export type LossRecord = {
   /** The wall clock of the loss, in milliseconds since the epoch. */
@@ -64,6 +66,8 @@ export type LossRecord = {
   freed: number;
   reloaded: boolean;
   reported: boolean;
+  lossId?: string;
+  restoreFailed?: boolean;
 };
 
 /** `performance` where the browser adds `memory` (Chromium). */
@@ -176,6 +180,7 @@ export function leaveAfterLoss(
   const reloaded = freed > 0;
   const now = ctx.deps.clock.now();
   const record: LossRecord = {
+    lossId: info.lossId,
     at: now,
     uptimeS: uptimeOf(now),
     kind: info.kind,
@@ -194,6 +199,23 @@ export function leaveAfterLoss(
   if (reloaded) reload();
 
   return reloaded;
+}
+
+/**
+ * Marks the kept record of a loss whose every restore attempt failed (F-LOSS-MARK): the next start reports it with
+ * `restoreFailed: true`, also when the loss had decided to reload. A loss with no kept record (storage refused it)
+ * marks nothing; the `renderer:restore-gave-up` line stays.
+ *
+ * @param lossId - The key of the loss.
+ */
+export function markRestoreFailed(lossId: string): void {
+  const records = readLosses();
+  const record = records.find(kept => kept.lossId === lossId);
+
+  if (record === undefined) return;
+
+  record.restoreFailed = true;
+  writeLosses(records);
 }
 
 /**

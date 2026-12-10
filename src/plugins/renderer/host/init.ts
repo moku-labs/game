@@ -350,6 +350,7 @@ export function stopHost(state: HostState): void {
   state.onReady.length = 0;
   state.onRestore.length = 0;
   state.lossDeciders.length = 0;
+  state.onGiveUp.length = 0;
   state.onLoss.length = 0;
   state.onResolutionChange.length = 0;
   state.onTrim.length = 0;

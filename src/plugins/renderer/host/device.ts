@@ -38,8 +38,9 @@ export function liveGl(state: HostState): WebGL2RenderingContext | undefined {
 
 /**
  * Starts a loss: the renderer stops drawing, the game pauses and the event goes out; then the `decideLoss` callbacks
- * hear it, and one that answers true marks the page as leaving (F189). A loss while the plugin is already down, or
- * while a restore runs, is ignored.
+ * hear it, and one that answers true marks the page as leaving (F189). Each loss gets its key, `"<wall ms>-<n>"`, in
+ * the event and in what the callbacks hear (F-LOSS-MARK). A loss while the plugin is already down, or while a restore
+ * runs, is ignored.
  *
  * @param ctx - Domain context of the renderer plugin.
  * @param kind - Which backend lost its device.
@@ -51,19 +52,25 @@ function beginLoss(ctx: RendererCtx, kind: "webgpu" | "webgl", reason: string): 
 
   if (!state.ready || state.restoring) return false;
 
+  state.lossSeq += 1;
+
+  // The key analytics matches a reload to its own loss with: unique on the page, and across pages by the wall clock.
+  const lossId = `${Math.round(ctx.deps.clock.now())}-${state.lossSeq}`;
   // Measured while the lost application still lists its textures, for the record of the loss (F189).
   const info: LossInfo = {
     kind,
     reason,
-    textureBytes: state.app === undefined ? 0 : textureUsage(state.app, state).bytes
+    textureBytes: state.app === undefined ? 0 : textureUsage(state.app, state).bytes,
+    lossId
   };
 
+  state.lossId = lossId;
   state.ready = false;
   state.restoring = true;
   state.lossRun += 1;
   ctx.deps.lifecycle.push("device-lost");
 
-  ctx.emit("renderer:device-lost", { kind, reason });
+  ctx.emit("renderer:device-lost", { kind, reason, lossId });
 
   // A callback that answers true takes the page away (a reload): nothing is restored.
   for (const decide of state.lossDeciders) {
@@ -106,10 +113,26 @@ export const LOSS_RECOVER_MS = 3000;
 const LOSS_RETRIES = 2;
 
 /**
+ * Gives a loss up: every restore attempt failed and the game stays paused on its last frame. Logged as an error, and
+ * the `onGiveUp` callbacks mark the kept record of the loss (F-LOSS-MARK).
+ *
+ * @param ctx - Domain context of the renderer plugin.
+ * @param attempts - How many builds of this loss were tried.
+ */
+function giveUp(ctx: RendererCtx, attempts: number): void {
+  const state = ctx.state.host;
+
+  ctx.log.error("renderer:restore-gave-up", { kind: state.kind, lossId: state.lossId, attempts });
+
+  for (const fn of state.onGiveUp) fn(state.lossId);
+}
+
+/**
  * Builds the new application of a loss and ends the restore (F293). A loss of the new device before the restore
  * ended (`lostInRestore`: its `device.lost` came while this loss still ran) ends nothing: it counts as a loss of its
  * own, the game stays paused and the deadline builds again. A later loss, a stop or a failed build end nothing either; a build that threw is tried again at the deadline,
- * `LOSS_RETRIES` times at most.
+ * `LOSS_RETRIES` times at most. A build that failed after the last try, or that could not make an application at all,
+ * gives the loss up (F-LOSS-MARK).
  *
  * @param ctx - Domain context of the renderer plugin.
  * @param restart - Destroys the application and builds a new one; false when that failed.
@@ -133,7 +156,13 @@ async function rebuildAfterLoss(
     ctx.log.error("renderer: restore failed", { error, attempt });
 
     // A build that threw leaves the game paused: try again at the deadline, a bounded number of times.
-    if (!state.restoring || state.lossRun !== run || attempt >= LOSS_RETRIES) return;
+    if (!state.restoring || state.lossRun !== run) return;
+
+    if (attempt >= LOSS_RETRIES) {
+      giveUp(ctx, attempt + 1);
+
+      return;
+    }
 
     state.lossRun += 1;
     armRecovery(ctx, restart, attempt + 1);
@@ -141,7 +170,14 @@ async function rebuildAfterLoss(
     return;
   }
 
-  if (!rebuilt || state.lossRun !== run || !state.restoring) return;
+  if (state.lossRun !== run || !state.restoring) return;
+
+  // No application could be made (the unsupported screen stands): nothing tries again.
+  if (!rebuilt) {
+    giveUp(ctx, attempt + 1);
+
+    return;
+  }
 
   // The new device went before the restore ended: try again at the deadline.
   if (state.lostInRestore) {
