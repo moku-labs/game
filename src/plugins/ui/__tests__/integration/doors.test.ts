@@ -125,7 +125,7 @@ describe("game.locate on the real ui", () => {
       entity === settings ? { x: 210, y: 10, width: 100, height: 100 } : undefined
     );
 
-    expect(read(app, locateSource, { target })).toEqual({ x: 210, y: 10, w: 100, h: 100 });
+    expect(read(app, locateSource, { target })).toEqual({ x: 210, y: 10, w: 100, h: 100, draw: 1 });
     expect(read(app, locateSource, { target: { projection: "hud", key: "gone" } })).toBeUndefined();
 
     await app.stop();
