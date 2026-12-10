@@ -133,9 +133,10 @@ An old shell has `device: null` until its `ready` and no `ramGb`: each field fal
 
 ```ts
 // Analytics at start, on a Galaxy A26 in the native shell (6 GB installed).
-ctx.require(platformPlugin).device(); // { model: "SM-A266B", ramGb: 6 }
-// The A26's Chrome, no shell: the user agent names it, the browser rounds the RAM down.
-app.platform.device(); // { model: "SM-A266B", ramGb: 4 }
+app.platform.device(); // { model: "SM-A266B", ramGb: 6 }
+// The A26's Chrome, no shell: Chrome's reduced user agent ("Android 10; K") has no model,
+// the browser rounds the RAM down. An Android WebView's user agent ("SM-A266B Build/…; wv") names it.
+app.platform.device(); // { model: null, ramGb: 4 }
 // Safari has neither; an iPhone in the shell gives both (the values here are illustrative).
 app.platform.device(); // { model: null, ramGb: null }
 app.platform.device(); // { model: "iPhone15,2", ramGb: 6 }

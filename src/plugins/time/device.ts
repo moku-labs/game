@@ -18,7 +18,7 @@ const UA_BUILD = " Build/";
  *
  * @example
  * ```ts
- * // A Galaxy A26 in Chrome with no shell.
+ * // A Galaxy A26 in an Android WebView with no shell: the user agent names it, the browser rounds the RAM.
  * const reading: DeviceReading = { model: "SM-A266B", modelFrom: "ua", ramGb: 4, ramFrom: "browser" };
  * ```
  */

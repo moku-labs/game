@@ -262,7 +262,8 @@ export type PlatformApi = {
    * The phone's model and RAM, read now and synchronously, each field from the first source with a
    * value. `model`: the `device.model` of the native shell (`__MOKU_NATIVE__` of version 1, so the
    * iOS shell counts), trimmed and with its case kept, else, in a page, the model token of an
-   * Android user agent, else `null`. `ramGb`: the shell's `device.ramGb`, the installed size
+   * Android user agent (a WebView's sends `<model> Build/`; Chrome's reduced one, `Android 10; K`, has
+   * none), else `null`. `ramGb`: the shell's `device.ramGb`, the installed size
    * rounded up, else the browser's `navigator.deviceMemory`, else `null`. The browser's value is
    * coarse: Chrome reports `navigator.deviceMemory` rounded to a power of two and capped (the A26
    * with 6 GB installed reads 4); Safari has none; it can be fractional. A shell that is old, or
@@ -276,7 +277,7 @@ export type PlatformApi = {
    * ```ts
    * // A Galaxy A26 (6 GB installed) in the native shell, then the same phone in Chrome without it.
    * app.platform.device(); // { model: "SM-A266B", ramGb: 6 }
-   * app.platform.device(); // { model: "SM-A266B", ramGb: 4 }
+   * app.platform.device(); // { model: null, ramGb: 4 }
    * ```
    */
   device(): Device;

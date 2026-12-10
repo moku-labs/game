@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { readDevice } from "../../device";
 
 const ANDROID_UA =
-  "Mozilla/5.0 (Linux; Android 15; SM-A266B Build/AP3A.240905.015) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36";
+  "Mozilla/5.0 (Linux; Android 15; SM-A266B Build/AP3A.240905.015; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.6778.135 Mobile Safari/537.36";
 
 const IPHONE_UA =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
@@ -141,6 +141,17 @@ describe("device: the user agent", () => {
     stubNavigator({ userAgent: ANDROID_UA });
 
     expect(deviceOf().model).toBe("SM-A266B");
+  });
+
+  // Bug: Chrome's reduced user agent ("Android 10; K") is read as a model "K".
+  it("answers null for Android Chrome's reduced user agent, which names no model", () => {
+    stubNavigator({
+      userAgent:
+        "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+      deviceMemory: 4
+    });
+
+    expect(deviceOf()).toEqual({ model: null, ramGb: 4 });
   });
 
   // Bug: Safari's or Node's user agent is taken for a model.
