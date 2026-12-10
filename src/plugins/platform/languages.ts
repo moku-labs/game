@@ -4,8 +4,8 @@
  * `purchases/shell.ts` reads the global), then, in a page only, the `navigator`. Matching a tag
  * against the game's languages (`ru-UA` to `ru`) stays the game's rule.
  */
-import type { NativeShell } from "../time/native";
-import { field, shellOfVersionOne } from "./shell";
+import { field, type NativeShell } from "../time/native";
+import { shellOfVersionOne } from "../time/shell";
 import type { Config } from "./types";
 
 /**

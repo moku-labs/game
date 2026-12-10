@@ -3,11 +3,11 @@
  * the first that takes it wins: the Escape button of the top popup, the intent `back` of the
  * resting node, the provider leaving the app. A guide that narrows the open gate takes it first.
  * `exit()` is that last step alone. `open()` and `copy()` live in `outside.ts`, `languages()` in
- * `languages.ts`, `device()` in `device.ts`.
+ * `languages.ts`, and `device()` reads `readDevice()` of `time/device.ts`.
  */
 import { flowPlugin } from "../flow";
 import { inputPlugin } from "../input";
-import { readDevice } from "./device";
+import { readDevice } from "../time/device";
 import { readLanguages } from "./languages";
 import { copyText, openUrl } from "./outside";
 import { safely } from "./provider";

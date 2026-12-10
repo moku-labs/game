@@ -129,7 +129,7 @@ app.platform.languages(); // ["ru-UA", "en-US"]
 | | 2 | `navigator.deviceMemory`, a finite number above 0. The browser's value is coarse: Chrome reports it rounded to a power of two and capped (the A26 with 6 GB installed reads 4); Safari has none; it can be fractional |
 | | 3 | `null` |
 
-An old shell has `device: null` until its `ready` and no `ramGb`: each field falls through on its own, and the next call sees a device the shell filled later. Every call reads anew and returns a new frozen object with exactly these two keys, so call it once at start, not every frame. It works without a provider, and headless it answers `{ model: null, ramGb: null }` unless a shell global is stubbed. The renderer's performance log reads the same reader (`readDevice()` in `device.ts`, which also says where each value came from) for its header, so the log and the game agree.
+An old shell has `device: null` until its `ready` and no `ramGb`: each field falls through on its own, and the next call sees a device the shell filled later. Every call reads anew and returns a new frozen object with exactly these two keys, so call it once at start, not every frame. It works without a provider, and headless it answers `{ model: null, ramGb: null }` unless a shell global is stubbed. The renderer's performance log reads the same reader (`readDevice()` in `time/device.ts`, which also says where each value came from; it lives in `time` because the renderer cannot depend on `platform`) for its header, so the log and the game agree.
 
 ```ts
 // Analytics at start, on a Galaxy A26 in the native shell (6 GB installed).
@@ -176,7 +176,7 @@ No subscription, no haptic handler, no keep-awake: a `haptic` effect has no hand
 
 ## Dependencies
 
-`lifecycle` (`push`, `pop`, `isPaused`, the hook), `flow` (`gate.answer`, `fx.handle`), `input` (`pressKey`), `model` (`store.snapshot`, for `haptics`). All four sit below `platform` in the array. The wait for the shell is `whenShellReady` of `time/native.ts`; `shell.ts` finds the shell global for `languages.ts` and `device.ts`. No package dependency: lint rule L13 refuses `@moku-labs/system`, `@moku-labs/native` and `@tauri-apps/*` anywhere under `src/`.
+`lifecycle` (`push`, `pop`, `isPaused`, the hook), `flow` (`gate.answer`, `fx.handle`), `input` (`pressKey`), `model` (`store.snapshot`, for `haptics`). All four sit below `platform` in the array. The wait for the shell is `whenShellReady` of `time/native.ts`; `shellOfVersionOne()` of `time/shell.ts` finds the shell global for `languages.ts` and for `readDevice()` of `time/device.ts`, which `device()` calls. No package dependency: lint rule L13 refuses `@moku-labs/system`, `@moku-labs/native` and `@tauri-apps/*` anywhere under `src/`.
 
 ## Events
 

@@ -1,20 +1,27 @@
 /* eslint-disable unicorn/no-null -- the device is JSON-shaped: a value no source gave is `null`, never 0 or "". */
 /**
- * @file platform plugin — the one reader of the phone's model and RAM. Each field on its own, the
+ * @file time — the one reader of the phone's model and RAM, stateless. Each field on its own, the
  * first source with a value answers: the native shell's `device` (`__MOKU_NATIVE__` of version 1,
  * so the iOS shell counts), then the page's `navigator` (the Android model token of the user agent,
- * Chrome's `deviceMemory`). The perf log of the renderer reads it too, through `readDevice()`, for
- * where each value came from.
+ * Chrome's `deviceMemory`). `device()` of platform and the performance log of the renderer both read
+ * it through `readDevice()` (the log for where each value came from), so they agree; it lives here
+ * because both already import from `time`, and the renderer cannot depend on platform.
  */
-import { field, shellOfVersionOne } from "./shell";
-import type { Device } from "./types";
+import { field } from "./native";
+import { shellOfVersionOne } from "./shell";
 
 /** What follows the Android model in a user agent: `…; SM-A266B Build/…`. */
 const UA_BUILD = " Build/";
 
 /** A device and where each of its values came from: the perf log writes the sources. */
-export type DeviceReading = Device & {
+export type DeviceReading = {
+  /** The model, `null` when no source names it. */
+  readonly model: string | null;
+  /** The RAM in GB, `null` when no source has one. */
+  readonly ramGb: number | null;
+  /** Where `model` came from: the shell's `device`, the page's user agent, or `null` for no source. */
   readonly modelFrom: "shell" | "ua" | null;
+  /** Where `ramGb` came from: the shell's `device`, the browser's `deviceMemory`, or `null` for no source. */
   readonly ramFrom: "shell" | "browser" | null;
 };
 
@@ -56,7 +63,7 @@ function gigabytesOf(value: unknown): number | undefined {
 /**
  * The model: the shell's, trimmed and with its case, else the user agent's token.
  *
- * @param device - The shell's `device`, or anything else.
+ * @param device - The shell's `device` object, or any value when the shell gave none.
  * @param navigator - The page's `navigator`, when there is one.
  * @returns The model and where it came from.
  */
@@ -79,7 +86,7 @@ function modelOf(
 /**
  * The RAM in GB: the shell's installed size, else Chrome's coarse `deviceMemory`.
  *
- * @param device - The shell's `device`, or anything else.
+ * @param device - The shell's `device` object, or any value when the shell gave none.
  * @param navigator - The page's `navigator`, when there is one.
  * @returns The size and where it came from.
  */
@@ -106,6 +113,10 @@ function ramOf(
  * `null`, or no `ramGb`) falls through per field. Every call reads anew and returns a new object.
  *
  * @returns The model and the RAM, `null` where no source has one, and where each came from.
+ * @example
+ * ```ts
+ * readDevice(); // { model: "SM-A266B", modelFrom: "shell", ramGb: 6, ramFrom: "shell" }
+ * ```
  */
 export function readDevice(): DeviceReading {
   const device = field(shellOfVersionOne(), "device");

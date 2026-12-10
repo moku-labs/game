@@ -2,11 +2,12 @@
 /**
  * @file time — the engine's reader of the native shell (`__MOKU_NATIVE__`): the frame-rate requests, the one thermal
  * listener, and the shell's readiness. The renderer's performance header reads the shell's thermal reading through
- * `nativeShell()` too, and the device through `platform/device.ts`; time, purchases (`src/purchases/shell.ts`, its
- * `purchases` member) and platform (`src/plugins/platform/languages.ts` and `device.ts`, their `languages`, `device`
- * and `ready` members) are the only readers of the global, and the engine declares no global of the native package.
- * `nativeShell()` needs `display.setFrameRate`: the iOS shell has none, so it is no shell here. Only the talk to the shell lives here: what the adaptive rate makes of an answer or a reading is
- * `rate.ts`'s.
+ * `nativeShell()` too, and the device through `readDevice()` of `device.ts` (same folder, with `shell.ts`'s
+ * `shellOfVersionOne()`); time, purchases (`src/purchases/shell.ts`, its `purchases` member) and platform
+ * (`src/plugins/platform/languages.ts`, its `languages` and `ready` members, through `shell.ts`) are the only readers of
+ * the global, and the engine declares no global of the native package. `nativeShell()` needs `display.setFrameRate`: the
+ * iOS shell has none, so it is no shell here. Only the talk to the shell lives here: what the adaptive rate makes of an
+ * answer or a reading is `rate.ts`'s.
  */
 import type { State, ThermalReading, TimeCtx } from "./types";
 
@@ -61,13 +62,18 @@ function statusOr(value: unknown): number | string | null {
 }
 
 /**
- * Reads one field of an object the shell sent.
+ * Reads one field of an object the shell sent. Exported: the shell's other readers (`shell.ts`, `device.ts` and the
+ * languages of platform) use this one.
  *
  * @param value - The object, or anything else.
  * @param key - The field.
  * @returns The field's value; `undefined` when `value` is no object or lacks it.
+ * @example
+ * ```ts
+ * field({ model: "SM-A266B" }, "model"); // "SM-A266B"
+ * ```
  */
-function field(value: unknown, key: string): unknown {
+export function field(value: unknown, key: string): unknown {
   return typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
 }
 

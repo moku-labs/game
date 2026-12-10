@@ -7,7 +7,7 @@
  */
 import type { EdgeTiming } from "../../flow/types";
 import type { Json } from "../../model/types";
-import { readDevice } from "../../platform/device";
+import { readDevice } from "../../time/device";
 import { nativeShell, readingOf } from "../../time/native";
 import type { ThermalReading } from "../../time/types";
 import { epochOf, pageNow } from "./clock";
@@ -221,10 +221,13 @@ function chromeOf(userAgent: string): { webview: string | null; browser: string 
  * @returns A fresh header.
  */
 export function headerLine(pc: PerfCtx, thermal: ThermalReading | null): PerfHeaderLine {
+  // The page and the device: the user agent and cores of the `navigator`, the model and RAM with their sources.
   const navigator = typeof globalThis.navigator === "undefined" ? undefined : globalThis.navigator;
   const userAgent = navigator?.userAgent ?? "";
   const cores = navigator?.hardwareConcurrency;
   const { model, modelFrom, ramGb, ramFrom } = readDevice();
+
+  // The GPU, the capability limits and the budget: read from the host, the ring and the perf state.
   const { host } = pc.deps;
   const adapter = host.adapter();
   const gl = host.gl();

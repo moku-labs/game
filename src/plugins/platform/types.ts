@@ -123,7 +123,8 @@ export type Config = {
 };
 
 /**
- * platform plugin state.
+ * platform plugin state: whether keep-awake is in force, the removers of the provider subscriptions and of the
+ * haptic handler that stop calls, and the flags that make each warning fire once.
  */
 export type State = {
   /** Whether `provider.keepAwake(true)` is in force. */

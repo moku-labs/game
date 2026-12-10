@@ -297,6 +297,10 @@ export type PerfHeaderLine = PerfLine<"header"> & {
   device: {
     userAgent: string;
     model: string | null;
+    /**
+     * Where `model` came from: `"shell"` (the native shell's `device`), `"ua"` (the Android model token of the user
+     * agent), `null` when no source named one. The engine always writes it.
+     */
     modelFrom: "shell" | "ua" | null;
     /** The Chrome major of an Android WebView (`; wv)` in the user agent) or of the page in the native shell; `null` in a browser. */
     webview: string | null;
