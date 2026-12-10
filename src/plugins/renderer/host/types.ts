@@ -131,6 +131,12 @@ export type HostState = {
   leaving: boolean;
   /** Counts the losses: the recovery timer of a loss (F293) acts only while no later loss began. */
   lossRun: number;
+  /** Counts the losses this page began, one per loss: the `<n>` of `lossId`. */
+  lossSeq: number;
+  /** The key of the last loss that began, `"<wall ms>-<n>"`; `""` before any. */
+  lossId: string;
+  /** Run when every restore attempt of a loss failed (F-LOSS-MARK). */
+  onGiveUp: Array<(lossId: string) => void>;
   /** The new device of a restore was lost before the restore ended (F293): the rebuild tries again. */
   lostInRestore: boolean;
   /** Run before the lost application is destroyed, while its display objects are still alive. */
@@ -363,9 +369,14 @@ export type HostDeps = {
 /**
  * What a `decideLoss` callback hears of a loss: the backend, what the browser said, and the bytes of every texture
  * source the lost application held (every kind: art, font pages, targets, kept pictures and the rest), measured before
- * it went. Not public.
+ * it went, and the key of the loss (`lossId`, as `renderer:device-lost` carries it). Not public.
  */
-export type LossInfo = { kind: "webgpu" | "webgl"; reason: string; textureBytes: number };
+export type LossInfo = {
+  kind: "webgpu" | "webgl";
+  reason: string;
+  textureBytes: number;
+  lossId: string;
+};
 
 /**
  * host methods injected into `viewport`, `sync` and `monitor`, and driven by the plugin root. Not
@@ -397,6 +408,13 @@ export type HostInternal = {
    * @param fn - Told what was lost and the texture bytes the lost application held; answers true when the page leaves.
    */
   decideLoss(fn: (info: LossInfo) => boolean): void;
+
+  /**
+   * Subscribes to a loss whose every restore attempt failed (F-LOSS-MARK): the game stays paused on its last frame.
+   *
+   * @param fn - Told the key of the loss.
+   */
+  onGiveUp(fn: (lossId: string) => void): void;
 
   /**
    * Tells whether Pixi has a GPU texture for a source on the application that draws now: it uploaded the source, at a
