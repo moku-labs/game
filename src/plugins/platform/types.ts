@@ -140,8 +140,24 @@ export type State = {
 };
 
 /**
+ * What `device()` answers: the phone's model and RAM, each `null` when no source names it.
+ *
+ * @example
+ * ```ts
+ * // A Galaxy A26 in the native shell.
+ * const device: Platform.Device = app.platform.device(); // { model: "SM-A266B", ramGb: 6 }
+ * ```
+ */
+export type Device = {
+  /** The model, as the shell or the user agent names it (`"SM-A266B"`, `"iPhone15,2"`); `null` when neither does. */
+  readonly model: string | null;
+  /** The RAM in GB: the shell's installed size rounded up, else the browser's coarse `deviceMemory`; `null` when neither has one. */
+  readonly ramGb: number | null;
+};
+
+/**
  * platform plugin API, `app.platform`: the Back chain, the exit, the two calls outside the game,
- * `open` and `copy`, and the phone's language list. The rest of the plugin runs on its own: the
+ * `open` and `copy`, the phone's language list, and its model and RAM. The rest of the plugin runs on its own: the
  * provider's pause, resume and Back press, the `haptic` effect and keep-awake need no call.
  *
  * @example
@@ -241,6 +257,31 @@ export type PlatformApi = {
    * ```
    */
   languages(): readonly string[];
+  /**
+   * The phone's model and RAM, read now and synchronously, each field from the first source with a
+   * value. `model`: the `device.model` of the native shell (`__MOKU_NATIVE__` of version 1, so the
+   * iOS shell counts), trimmed and with its case kept, else, in a page, the model token of an
+   * Android user agent, else `null`. `ramGb`: the shell's `device.ramGb`, the installed size
+   * rounded up, else the browser's `navigator.deviceMemory`, else `null`. The browser's value is
+   * coarse: Chrome reports `navigator.deviceMemory` rounded to a power of two and capped (the A26
+   * with 6 GB installed reads 4); Safari has none; it can be fractional. A shell that is old, or
+   * has not answered yet (`device` is `null`), falls through per field. Each call reads anew and
+   * returns a new frozen object, so it is not for every frame: read it once at start. Works
+   * without a provider and headless, where it answers `null` for both.
+   *
+   * @returns The model and the RAM; `null` for a field no source has.
+   * @example
+   * ```ts
+   * // Analytics at start, on a Galaxy A26 in the native shell (6 GB installed).
+   * ctx.require(platformPlugin).device(); // { model: "SM-A266B", ramGb: 6 }
+   * // The same phone in Chrome, with no shell: the user agent names it, the browser rounds the RAM down.
+   * ctx.require(platformPlugin).device(); // { model: "SM-A266B", ramGb: 4 }
+   * // iPhone in the shell (the shape is real, the values here are illustrative) and Safari on a Mac.
+   * ctx.require(platformPlugin).device(); // { model: "iPhone15,2", ramGb: 6 }
+   * ctx.require(platformPlugin).device(); // { model: null, ramGb: null }
+   * ```
+   */
+  device(): Device;
 };
 
 /**

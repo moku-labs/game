@@ -1,5 +1,5 @@
 import { expectTypeOf } from "vitest";
-import { createApp, screen } from "../../../../index";
+import { createApp, type Platform, screen } from "../../../../index";
 import { haptic } from "../../../anim/timeline/steps";
 import { platformPlugin } from "../../index";
 import type { BackResult, Config, HapticKind, PlatformApi, PlatformProvider } from "../../types";
@@ -20,10 +20,18 @@ expectTypeOf(app.platform.exit()).toEqualTypeOf<void>();
 expectTypeOf(app.platform.open("https://kitto.studio/")).toEqualTypeOf<void>();
 expectTypeOf(app.platform.copy("7f3kQ2")).toEqualTypeOf<Promise<boolean>>();
 expectTypeOf(app.platform.languages()).toEqualTypeOf<readonly string[]>();
+expectTypeOf(app.platform.device()).toEqualTypeOf<Platform.Device>();
+expectTypeOf<Platform.Device>().toEqualTypeOf<{
+  readonly model: string | null;
+  readonly ramGb: number | null;
+}>();
 expectTypeOf<PlatformProvider["open"]>().toEqualTypeOf<((url: string) => void) | undefined>();
 expectTypeOf<PlatformProvider["copy"]>().toEqualTypeOf<
   ((text: string) => Promise<boolean>) | undefined
 >();
+
+// @ts-expect-error — a game reads the device, it never writes it: the fields are readonly.
+app.platform.device().ramGb = 8;
 
 // @ts-expect-error — open takes the URL as a string, not a URL object.
 app.platform.open(new URL("https://kitto.studio/"));
