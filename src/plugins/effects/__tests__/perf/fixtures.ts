@@ -81,6 +81,19 @@ const torch = defineEmitter("perf.torch", {
   maxParticles: 30
 });
 
+/** A local-space stream whose particles turn along their flight and differ in size, as the streaks of a level-up. */
+const streak = defineEmitter("perf.streak", {
+  textures: ["perf.puff"],
+  rate: 12,
+  lifeMs: [900, 1400],
+  speed: [20, 40],
+  gravity: 200,
+  rotate: "flight",
+  size: [0.6, 1.4],
+  space: "local",
+  maxParticles: 30
+});
+
 /** The viewport the fixtures' renderer hands out: one kept object, as the real `viewport.size()`. */
 const VIEWPORT: Readonly<ViewportSize> = Object.freeze({
   width: 1080,
@@ -491,12 +504,13 @@ export type ParticlesFixture = {
  * `emitting: true` lets the streams emit and their particles live and die, from the instance's pool.
  *
  * @param emitting - Whether the streams emit.
+ * @param effect - The id of the effect every host names: the plain `perf.torch`, or `perf.streak` (flight and size).
  * @returns The fixture.
  */
-export function particlesFixture(emitting: boolean): ParticlesFixture {
+export function particlesFixture(emitting: boolean, effect = "perf.torch"): ParticlesFixture {
   const mock = createMockEffects();
 
-  mock.features.push({ name: "perf", description: { emitters: [torch] } });
+  mock.features.push({ name: "perf", description: { emitters: [torch, streak] } });
   mock.textures.set("perf.puff", atlasTexture({ width: 256, height: 256, destroyed: false }));
   plainRenderer(mock);
   mock.start();
@@ -504,17 +518,14 @@ export function particlesFixture(emitting: boolean): ParticlesFixture {
   const scaled = mock.spawn([Transform({ x: 40, y: 60, scale: 0.5 })]);
   const turned = mock.spawn([Transform({ x: 300, y: 500, rotation: 0.3 })]);
   const hosts = [
+    mock.spawn([Emitter({ effect, active: emitting }), Transform({ x: 100, y: 200 })]),
     mock.spawn([
-      Emitter({ effect: "perf.torch", active: emitting }),
-      Transform({ x: 100, y: 200 })
-    ]),
-    mock.spawn([
-      Emitter({ effect: "perf.torch", active: emitting }),
+      Emitter({ effect, active: emitting }),
       Transform({ x: 100, y: 200 }),
       Parent({ entity: scaled })
     ]),
     mock.spawn([
-      Emitter({ effect: "perf.torch", active: emitting }),
+      Emitter({ effect, active: emitting }),
       Transform({ x: 20, y: 10, scale: 1.5 }),
       Parent({ entity: turned })
     ])
@@ -524,6 +535,41 @@ export function particlesFixture(emitting: boolean): ParticlesFixture {
   for (let frame = 0; frame < 200; frame += 1) mock.frame(FRAME_MS);
 
   return { mock, run: phaseRunner(mock, "animate"), hosts };
+}
+
+/** A world-space burst whose particles outlive any window: its orphans fly through every perf step. */
+const sparks = defineEmitter("perf.sparks", {
+  textures: ["perf.puff"],
+  burst: 20,
+  lifeMs: [1e9, 1e9],
+  speed: [20, 40],
+  maxParticles: 20
+});
+
+/**
+ * Starts a mock with three world-space bursts, despawns their hosts so each becomes an orphan that keeps flying, and
+ * hands back the step of the `animate` phase: the orphan walk alone (F303).
+ *
+ * @returns The started mock and the step.
+ */
+export function orphansFixture(): { mock: MockEffects; run: () => void } {
+  const mock = createMockEffects();
+
+  mock.features.push({ name: "perf", description: { emitters: [sparks] } });
+  mock.textures.set("perf.puff", atlasTexture({ width: 256, height: 256, destroyed: false }));
+  plainRenderer(mock);
+  mock.start();
+
+  const hosts = [0, 1, 2].map(index =>
+    mock.spawn([Emitter({ effect: "perf.sparks" }), Transform({ x: 100 * index, y: 200 })])
+  );
+
+  // Each host throws its burst, then the hosts go and their particles fly on as orphans.
+  mock.frame(FRAME_MS);
+  for (const host of hosts) mock.world.ecs.despawn(host);
+  mock.frame(FRAME_MS);
+
+  return { mock, run: phaseRunner(mock, "animate") };
 }
 
 /** A Pixi filter system as an apply sees it. */

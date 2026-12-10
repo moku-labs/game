@@ -127,6 +127,16 @@ describe("describeOf", () => {
     expect(ui.children[0]).toMatchObject({ key: "title", type: "text", rect: title.rect });
   });
 
+  it("leaves the draw number of the roots out, so a baseline saved before it stays same", () => {
+    // Bug caught: every game's saved describe turned "different" at ui.draw when the engine began
+    // to report the draw order on tree() roots (E22).
+    const drawn = { ...tree, draw: 2, children: [{ ...tree.children[0], draw: 1 } as UiNode] };
+    const ui = describeOf({ ...app, ui: { tree: () => drawn } } as ReaderApp).ui;
+
+    expect(JSON.stringify(ui)).not.toContain("draw");
+    expect(ui.children[0]).toMatchObject({ rect: tree.children[0]?.rect });
+  });
+
   it("keeps the keyed views only, sorted by projection then key, without ids", () => {
     expect(describeOf(app).views).toEqual([
       { projection: "board.items", key: "i5", components: { Item: { level: 1 } } },

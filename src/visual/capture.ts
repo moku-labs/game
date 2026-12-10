@@ -99,16 +99,20 @@ export function stateOf(app: ReaderApp): VisualState {
 }
 
 /**
- * The ui tree without the words of its texts and without their style keys, at every depth.
+ * The ui tree without the words of its texts, without their style keys and without the draw
+ * number of its roots, at every depth. The draw number is left out so the baselines a game saved
+ * before it existed stay `same`: the order it reports is the renderer's, and the screen's pixels
+ * already show it.
  *
  * @param node - A node of the ui source.
- * @returns The node and its children, none with `content` or `textStyle`.
+ * @returns The node and its children, none with `content`, `textStyle` or `draw`.
  */
 function withoutText(node: UiNode): UiNode {
   const copy: UiNode = { ...node, children: node.children.map(child => withoutText(child)) };
 
   delete copy.content;
   delete copy.textStyle;
+  delete copy.draw;
 
   return copy;
 }

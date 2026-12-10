@@ -2751,8 +2751,13 @@ export type SyncState = {
    */
   slices: WeakSet<PixiTexture>;
   invalidated: Set<string>;
-  /** Keys already reported missing, so one key warns once. */
+  /** Keys already reported missing, so one key warns once; `assets` latches a key whose bundle loads (`asks.ts`). */
   warned: Set<string>;
+  /**
+   * True while the renderer asks the providers for a copy nobody sees now: the large copy of a held view, or a key of
+   * the dev check of the drawn size. `assets` reads it (`asks.ts`) and warns of no missing large copy then.
+   */
+  askQuiet: boolean;
   /**
    * The units per source pixel each texture may be drawn at: its `drawn` size over its longer side, from the options
    * of `create` and `slice` (dev builds of `assets` pass it). Weak: a destroyed texture's entry goes with it.

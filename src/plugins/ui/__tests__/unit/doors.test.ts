@@ -170,12 +170,15 @@ function phone(scale = 390 / 1080, drawn = true) {
       },
       sync: {
         boundsOf: (entity: number): HitBox | undefined =>
-          entity === coin.entity ? bounds : undefined
+          entity === coin.entity ? bounds : undefined,
+        displayOf: (): undefined => undefined
       }
     },
     world: {
-      ecs: { get: getOf },
+      ecs: { get: getOf, query: (): never[] => [] },
       projection: {
+        layers: (): never[] => [],
+        isBuilding: (): boolean => false,
         entityOf: (projection: string, key: string): number | undefined =>
           projection === coin.projection && key === coin.key ? coin.entity : undefined
       }
@@ -264,7 +267,14 @@ describe("game.locate", () => {
     const target = { projection: coin.projection, key: coin.key };
 
     // (508, 268) to (572, 332) at 0.5 px per unit, 8 px in: (262, 134) to (294, 166).
-    expect(read(app, locateSource, { target })).toEqual({ x: 262, y: 134, w: 32, h: 32 });
+    // No root is ranked in this world and the coin hangs under none: it draws over zero roots, at 0.5.
+    expect(read(app, locateSource, { target })).toEqual({
+      x: 262,
+      y: 134,
+      w: 32,
+      h: 32,
+      draw: 0.5
+    });
   });
 
   it("answers undefined for a target no live view has, and for a view with no drawn box", () => {

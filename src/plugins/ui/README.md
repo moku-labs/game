@@ -17,7 +17,7 @@ is anchored to the bottom or the right edge sits less than one unit past it (F11
 
 | Member | Answers |
 |---|---|
-| `app.ui.tree()` | the live screen as plain data: natural rect (on screen inside a `scroll`: moved back by the offset of every scroll above, F228), style, seven state flags, local, `fitScale` on a fitted element, `content` on a text (the words it draws, after `tr()` and `bind`, tags left out), `textStyle` on a text given a style key (`Text.style` when its bind names a format of the game), `value` on a text field, `window` on a windowed scroll, `motion` on an element whose `motion` prop carries an `id` (`defineMotion({ id })`), `scroll` on a scroll (see [Scroll](#scroll)), children |
+| `app.ui.tree()` | the live screen as plain data: `draw` on each root node (where it draws among the roots), natural rect (on screen inside a `scroll`: moved back by the offset of every scroll above, F228), style, seven state flags, local, `fitScale` on a fitted element, `content` on a text (the words it draws, after `tr()` and `bind`, tags left out), `textStyle` on a text given a style key (`Text.style` when its bind names a format of the game), `value` on a text field, `window` on a windowed scroll, `motion` on an element whose `motion` prop carries an `id` (`defineMotion({ id })`), `scroll` on a scroll (see [Scroll](#scroll)), children |
 | `app.ui.find(key)` | the entity of a keyed element, live only, never one of a scene built aside or of a window held warm |
 | `app.ui.lint()` | on the screen, never in a scene built aside: tap targets under `tapTargetPt` at their drawn size (text fields and `DebugTrigger` views count), text that overflows in some locale, an absolute element with no `reason`, a nine-slice on a clipping element (`nine-slice-clipped`), a `hollow` style with no `nineSlice` (`hollow-without-nine-slice`), a `zIndex` on a root element (`z-index-on-root`) |
 | `app.ui.fill(key, value)` | types into the text field with that `key`: it becomes the one edited, `value` cut to its `maxLength` is written into it and into its component's `local`; `false` and the warning `ui:fill-without-input` when no live `input` has the key |
@@ -592,6 +592,7 @@ A root element ignores `zIndex` (it draws at the order of its root in its layer)
 reports it as `z-index-on-root`.
 A JSX root draws in the layer its projection names (`layer: "scene"` puts it under every `ui`
 root); a `Tree` spawned by hand without a `Layer` draws in `ui`.
+`app.ui.tree()` puts `draw` on every root node and `game.locate({ target })` on the rect of a view: the order the renderer draws them in (layer, then `Order` or `y`, then the place of the view in its layer), a higher number over a lower one, popups and screens alike; a slotted root takes the number of its host. The list order (popups first) is unchanged.
 
 ```tsx
 <column key="board">

@@ -51,9 +51,62 @@ describe("defineEmitter", () => {
       space: "world",
       prewarmMs: 0,
       maxParticles: 256,
-      blend: "normal"
+      blend: "normal",
+      rotate: "spin",
+      size: [1, 1]
     });
     expect("burst" in steam.config).toBe(false);
+  });
+
+  // Bug: a default is missing or shared: `size` is left undefined (the step reads NaN), or the caller's array is kept
+  // and a later write changes a frozen definition.
+  it("defaults rotate to spin and size to a frozen [1, 1], and copies the caller's size", () => {
+    const plain = define({});
+
+    expect(plain.config.rotate).toBe("spin");
+    expect(plain.config.size).toEqual([1, 1]);
+    expect(Object.isFrozen(plain.config.size)).toBe(true);
+
+    const size: [number, number] = [0.5, 1.5];
+    const sized = define({ size });
+
+    size[0] = 9;
+
+    expect(sized.config.size).toEqual([0.5, 1.5]);
+    expect(Object.isFrozen(sized.config.size)).toBe(true);
+  });
+
+  // Bug: a typo in `rotate` or a `size` that would draw nothing (0), turn upside down (negative) or run away
+  // (Infinity) passes the definition; a flight with a spin is two ways to turn at once.
+  it("refuses a rotate or a size that is not valid, and a flight with a spin", () => {
+    expect(() => define({ rotate: "bogus" })).toThrow(
+      outOfRange("rotate", '"spin" or "flight"', '"bogus"')
+    );
+    expect(() => define({ size: [0, 1] })).toThrow(
+      outOfRange("size", "a range with 0 < min ≤ max", "[0,1]")
+    );
+    expect(() => define({ size: [2, 1] })).toThrow(
+      outOfRange("size", "a range with 0 < min ≤ max", "[2,1]")
+    );
+    expect(() => define({ size: [1, Number.POSITIVE_INFINITY] })).toThrow(
+      outOfRange("size", "a range with 0 < min ≤ max", "[1,null]")
+    );
+    expect(() => define({ rotate: "flight", spin: [-1, 1] })).toThrow(
+      '[game] Emitter "fx.x" turns along its flight and has a spin.\n  Drop spin, or use rotate: "spin".'
+    );
+    expect(define({ rotate: "flight", spin: [0, 0] }).config.rotate).toBe("flight");
+    expect(define({ rotate: "flight" }).config.rotate).toBe("flight");
+    expect(define({ rotate: "spin", spin: [-1, 1], size: [0.6, 1.4] }).config.size).toEqual([
+      0.6, 1.4
+    ]);
+  });
+
+  // Bug: the flight-with-spin check runs before the spin range check, so a malformed spin is reported as a spin
+  // that is "not zero" instead of the range error.
+  it("reports a malformed spin by its range before the flight rule", () => {
+    expect(() => define({ rotate: "flight", spin: [3, -3] })).toThrow(
+      outOfRange("spin", "a range with min ≤ max", "[3,-3]")
+    );
   });
 
   it("freezes the definition, the config and every nested value", () => {

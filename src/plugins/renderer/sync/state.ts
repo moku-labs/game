@@ -206,6 +206,7 @@ export function createSyncState(debug: Readonly<Partial<DebugSwitches>>): SyncSt
     slices: emptyWeakSet(),
     invalidated: emptySet(),
     warned: emptySet(),
+    askQuiet: false,
     drawnLimits: emptyWeakMap(),
     pairs: emptyWeakMap(),
     pick: createPickScratch(),

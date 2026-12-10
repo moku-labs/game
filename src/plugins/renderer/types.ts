@@ -251,8 +251,18 @@ export type RendererKind = "webgpu" | "webgl" | "none";
  * ```
  */
 export type Events = {
-  /** The GPU device or the WebGL context was lost; the game is paused until the restore lands. */
-  "renderer:device-lost": { kind: "webgpu" | "webgl"; reason: string };
+  /**
+   * The GPU device or the WebGL context was lost; the game is paused until the restore lands. `lossId` is the key of
+   * this loss, `"<wall ms>-<n>"`: the kept record and the next start's `renderer:gpu-lost-before` carry the same one,
+   * so a reload is matched to its own loss. Always set by the engine; optional in the type.
+   *
+   * @example
+   * ```ts
+   * hooks: ctx => ({ "renderer:device-lost": ({ lossId }) => ctx.log.warn("gpu-lost", { lossId }) })
+   * // a WebGPU loss at 06:41:50.031 UTC, the page's first: { lossId: "1796884910031-1" }
+   * ```
+   */
+  "renderer:device-lost": { kind: "webgpu" | "webgl"; reason: string; lossId?: string };
   /**
    * The pipeline warm-up moved (F258): `done` probe draws made of `total` queued in this device run. At most once a
    * drawn frame, when a number changed; never with `renderer.warm: 0`. `total` grows when filters, a font or effects'

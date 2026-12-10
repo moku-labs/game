@@ -21,6 +21,9 @@ type ShownStyleOf = (entity: Entity) => string | undefined;
 /** Reads the stops a `snap` prop names inside 0 to `max`: `stopsOf` of the layout module. */
 type StopsOf = (snap: unknown, max: number) => number[] | undefined;
 
+/** Reads the draw number of a root element: the rank of its top ancestor; nothing for one that is not ranked. */
+type DrawOf = (element: Entity) => number | undefined;
+
 /**
  * The warning a tree read drops: `text` already reported a bad tag when it resolved the label.
  */
@@ -323,6 +326,7 @@ function placeOf(
  * @param isAside - Whether an entity belongs to the scene `world` builds aside: such a root is not read.
  * @param shownStyleOf - Reads `Text.style` of an entity; none in a read without a world.
  * @param stopsOf - `stopsOf` of the layout module, which clamps the `snap` stops of a scroll; none in a read without a layout.
+ * @param drawOf - Reads the draw number of a root element, set on the root nodes alone; none in a read without a world.
  * @returns One root node, or every root under a `screen` node.
  * @example
  * ```ts
@@ -336,17 +340,27 @@ export function readTree(
   slotPose?: (slot: Entity) => TransformValue,
   isAside?: AsideOf,
   shownStyleOf?: ShownStyleOf,
-  stopsOf?: StopsOf
+  stopsOf?: StopsOf,
+  drawOf?: DrawOf
 ): UiNode {
   const nodes: UiNode[] = [];
 
   for (const root of sortedRoots(state, layers, isAside)) {
     const element = root.element === undefined ? undefined : state.elements.get(root.element);
 
-    if (element !== undefined)
-      nodes.push(
-        nodeOf(state, element, resolvedOf, shownStyleOf, stopsOf, placeOf(root, slotPose))
+    if (element !== undefined) {
+      const node = nodeOf(
+        state,
+        element,
+        resolvedOf,
+        shownStyleOf,
+        stopsOf,
+        placeOf(root, slotPose)
       );
+      const draw = drawOf?.(element.entity);
+
+      nodes.push(draw === undefined ? node : { ...node, draw });
+    }
   }
 
   const single = nodes.length === 1 ? nodes[0] : undefined;
