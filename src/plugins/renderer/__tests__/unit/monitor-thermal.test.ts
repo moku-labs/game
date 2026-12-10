@@ -55,6 +55,32 @@ describe("the thermal line", () => {
     });
   });
 
+  // Bug: the model is upper-cased or dash-joined on its way into the line, so a Pixel reads "PIXEL-7".
+  it("carries the shell's device model as the shell gives it", async () => {
+    stubShell({ device: { model: "Pixel 7", manufacturer: "Google", sdk: 35 } });
+    const agent = await startAgent();
+    const lines = agent.listen();
+
+    agent.mock.hooks["time:thermal"]({ status: 1, headroom: null, at: null, android: null });
+
+    expect(linesOf(lines, "thermal")[0]).toMatchObject({ device: "Pixel 7" });
+  });
+
+  // Bug: the user agent's model is attributed to the shell's reading (the line is the shell's alone).
+  it.each([
+    { given: "an old shell without a device", device: null },
+    { given: "a shell with an empty model", device: { model: "" } }
+  ])("writes null for $given, whatever the user agent says", async ({ device }) => {
+    stubShell({ device });
+    vi.stubGlobal("navigator", { userAgent: ANDROID_UA });
+    const agent = await startAgent();
+    const lines = agent.listen();
+
+    agent.mock.hooks["time:thermal"]({ status: 1, headroom: null, at: null, android: null });
+
+    expect(linesOf(lines, "thermal")[0]).toMatchObject({ device: null });
+  });
+
   it("needs no window listener of the renderer's own", async () => {
     const add = vi.fn();
 
@@ -80,7 +106,7 @@ describe("the thermal line", () => {
 });
 
 describe("the shell in the header", () => {
-  it("carries the shell's thermal reading and its device model, normalized", async () => {
+  it("carries the shell's thermal reading and its device model as the shell gives it", async () => {
     stubShell({
       thermal: { read: () => ({ status: 1, headroom: 0.9 }) },
       device: { model: " sm a266b ", manufacturer: "samsung", sdk: 35 }
@@ -92,12 +118,13 @@ describe("the shell in the header", () => {
     expect(header?.thermal).toEqual({ status: 1, headroom: 0.9, at: null, android: null });
     expect(header?.device).toEqual({
       userAgent: ANDROID_UA,
-      model: "SM-A266B",
+      model: "sm a266b",
       modelFrom: "shell",
       webview: "131",
       browser: "131",
       cores: 8,
-      memoryGb: 4
+      memoryGb: 4,
+      memoryFrom: "browser"
     });
   });
 
@@ -117,8 +144,62 @@ describe("the shell in the header", () => {
     const agent = await startAgent();
     const header = linesOf(agent.listen(), "header")[0];
 
-    expect(header?.device).toMatchObject({ model: "SM-A266B", modelFrom: "ua", cores: null });
+    expect(header?.device).toMatchObject({
+      model: "SM-A266B",
+      modelFrom: "ua",
+      cores: null,
+      memoryGb: null,
+      memoryFrom: null
+    });
     expect(header?.thermal).toBeNull();
+  });
+
+  // Bug: the header keeps its own copy of the reading and drifts from `platform.device()`.
+  it("writes the shell's model and installed RAM, each with the shell as its source", async () => {
+    stubShell({ device: { model: "Pixel 7", manufacturer: "Google", sdk: 35, ramGb: 6 } });
+    vi.stubGlobal("navigator", { userAgent: ANDROID_UA, deviceMemory: 4 });
+    const agent = await startAgent();
+    const header = linesOf(agent.listen(), "header")[0];
+
+    expect(header?.device).toMatchObject({
+      model: "Pixel 7",
+      modelFrom: "shell",
+      memoryGb: 6,
+      memoryFrom: "shell"
+    });
+  });
+
+  // Bug: an iOS shell, which has no display, is not read for the device, so an iPhone logs no model.
+  it("reads the device of the iOS shell, which has no display", async () => {
+    vi.stubGlobal("__MOKU_NATIVE__", {
+      version: 1,
+      platform: "ios",
+      build: "debug-1",
+      device: { model: "iPhone15,2", manufacturer: "Apple", sdk: 18, ramGb: 6 },
+      ready: Promise.resolve()
+    });
+    const agent = await startAgent();
+    const header = linesOf(agent.listen(), "header")[0];
+
+    expect(header?.device).toMatchObject({
+      model: "iPhone15,2",
+      modelFrom: "shell",
+      memoryGb: 6,
+      memoryFrom: "shell"
+    });
+  });
+
+  it("writes the browser's coarse deviceMemory with the browser as its source", async () => {
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (Macintosh)", deviceMemory: 8 });
+    const agent = await startAgent();
+    const header = linesOf(agent.listen(), "header")[0];
+
+    expect(header?.device).toMatchObject({
+      model: null,
+      modelFrom: null,
+      memoryGb: 8,
+      memoryFrom: "browser"
+    });
   });
 
   it("writes null for a reading that comes as a promise, and a thermal line once it resolves", async () => {

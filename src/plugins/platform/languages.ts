@@ -4,31 +4,9 @@
  * `purchases/shell.ts` reads the global), then, in a page only, the `navigator`. Matching a tag
  * against the game's languages (`ru-UA` to `ru`) stays the game's rule.
  */
-import type { NativeShell } from "../time/native";
+import { field, type NativeShell } from "../time/native";
+import { shellOfVersionOne } from "../time/shell";
 import type { Config } from "./types";
-
-/**
- * Reads one field of an object the shell sent.
- *
- * @param value - The object, or anything else.
- * @param key - The field.
- * @returns The field's value; `undefined` when `value` is no object or lacks it.
- */
-function field(value: unknown, key: string): unknown {
-  return typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
-}
-
-/**
- * Finds the native shell of contract v1. Not `nativeShell()` of `time`: a shell without `display`
- * still lists languages.
- *
- * @returns The raw shell, or `undefined` on a browser page and on a shell of another version.
- */
-function shellOfVersionOne(): unknown {
-  const raw: unknown = Reflect.get(globalThis, "__MOKU_NATIVE__");
-
-  return field(raw, "version") === 1 ? raw : undefined;
-}
 
 /**
  * Cleans a list of language tags: only strings, no empty one, and a tag listed again in another

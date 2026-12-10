@@ -3,14 +3,15 @@
  * the first that takes it wins: the Escape button of the top popup, the intent `back` of the
  * resting node, the provider leaving the app. A guide that narrows the open gate takes it first.
  * `exit()` is that last step alone. `open()` and `copy()` live in `outside.ts`, `languages()` in
- * `languages.ts`.
+ * `languages.ts`, and `device()` reads `readDevice()` of `time/device.ts`.
  */
 import { flowPlugin } from "../flow";
 import { inputPlugin } from "../input";
+import { readDevice } from "../time/device";
 import { readLanguages } from "./languages";
 import { copyText, openUrl } from "./outside";
 import { safely } from "./provider";
-import type { BackResult, KernelSlice, PlatformApi } from "./types";
+import type { BackResult, Device, KernelSlice, PlatformApi } from "./types";
 
 /** The intent a resting node lists to take the Back press itself. */
 const BACK_INTENT = "back";
@@ -65,8 +66,8 @@ export function runBack(ctx: KernelSlice): BackResult {
 }
 
 /**
- * Creates the platform API: the Back chain and the exit on demand, the URL and clipboard calls, and
- * the phone's language list.
+ * Creates the platform API: the Back chain and the exit on demand, the URL and clipboard calls, the
+ * phone's language list, and its model and RAM.
  *
  * @param ctx - Kernel context of the platform plugin.
  * @returns The plugin API.
@@ -77,6 +78,11 @@ export function createPlatformApi(ctx: KernelSlice): PlatformApi {
     exit: (): void => leave(ctx),
     open: (url: string): void => openUrl(ctx, url),
     copy: (text: string): Promise<boolean> => copyText(ctx, text),
-    languages: (): readonly string[] => readLanguages(ctx.config)
+    languages: (): readonly string[] => readLanguages(ctx.config),
+    device: (): Device => {
+      const { model, ramGb } = readDevice();
+
+      return Object.freeze({ model, ramGb });
+    }
   };
 }

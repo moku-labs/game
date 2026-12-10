@@ -321,21 +321,26 @@ describe("nativeConfigOf", () => {
     });
   });
 
-  it("system rows skip lifecycle and keepAwake and add store for save store", () => {
+  it("system rows skip lifecycle and keepAwake and add store for save store, after the ios shell", () => {
     const shell = settingsOf({ system: ["lifecycle", "back", "haptics", "keepAwake"] });
     const stored = settingsOf({ system: ["back"], save: "store" });
     const both = settingsOf({ system: ["store"], save: "store" });
 
     expect(nativeConfigOf(shell, where, "ios").system).toEqual([
+      { name: "shell" },
       { name: "back" },
       { name: "haptics" }
     ]);
     expect(nativeConfigOf(stored, where, "ios").system).toEqual([
+      { name: "shell" },
       { name: "back" },
       { name: "store" }
     ]);
-    expect(nativeConfigOf(both, where, "ios").system).toEqual([{ name: "store" }]);
-    expect(nativeConfigOf(settingsOf(), where, "ios").system).toEqual([]);
+    expect(nativeConfigOf(both, where, "ios").system).toEqual([
+      { name: "shell" },
+      { name: "store" }
+    ]);
+    expect(nativeConfigOf(settingsOf(), where, "ios").system).toEqual([{ name: "shell" }]);
   });
 
   it("purchases in config.system reaches the system rows of an android build, after the shell (bug: Play Billing never compiled in, the shop dead on the phone)", () => {
@@ -347,6 +352,7 @@ describe("nativeConfigOf", () => {
       { name: "purchases" }
     ]);
     expect(nativeConfigOf(settingsOf({ system: ["purchases"] }), where, "ios").system).toEqual([
+      { name: "shell" },
       { name: "purchases" }
     ]);
   });
@@ -355,6 +361,7 @@ describe("nativeConfigOf", () => {
     const settings = settingsOf({ system: ["clipboard", "back", "opener"] });
 
     expect(nativeConfigOf(settings, where, "ios").system).toEqual([
+      { name: "shell" },
       { name: "clipboard-manager" },
       { name: "back" },
       { name: "opener" }
@@ -483,8 +490,14 @@ describe("nativeConfigOf", () => {
     expect(nativeConfigOf(centred, where, "android").app).not.toHaveProperty("launch");
   });
 
-  it("an android config composes the native shell once, first; an ios config does not", () => {
+  // Bug: an iOS build never gets the shell, so `__MOKU_NATIVE__.device` is missing and an iPhone reads no model.
+  it("an android or ios config composes the native shell once, first; a desktop config does not", () => {
     const shell = settingsOf({ system: ["back", "haptics"] });
+    // `shell` is no SystemName of a game: a hand-built list can still carry it, and it must not double.
+    const listed: ResolvedGameConfig = {
+      ...shell,
+      system: ["shell", "back"] as unknown as ResolvedGameConfig["system"]
+    };
 
     expect(nativeConfigOf(shell, where, "android").system).toEqual([
       { name: "shell" },
@@ -493,6 +506,19 @@ describe("nativeConfigOf", () => {
     ]);
     expect(nativeConfigOf(settingsOf(), where, "android").system).toEqual([{ name: "shell" }]);
     expect(nativeConfigOf(shell, where, "ios").system).toEqual([
+      { name: "shell" },
+      { name: "back" },
+      { name: "haptics" }
+    ]);
+    expect(nativeConfigOf(listed, where, "ios").system).toEqual([
+      { name: "shell" },
+      { name: "back" }
+    ]);
+    expect(nativeConfigOf(shell, where, "macos").system).toEqual([
+      { name: "back" },
+      { name: "haptics" }
+    ]);
+    expect(nativeConfigOf(shell, where, undefined).system).toEqual([
       { name: "back" },
       { name: "haptics" }
     ]);
@@ -1221,7 +1247,7 @@ describe("runNative", () => {
         fresh.runNative("build", settingsOf(), where, { target: "ios" })
       ).rejects.toThrow(
         new Error(
-          "[game] moku-game native needs @moku-labs/native.\n  Install it: bun add -d @moku-labs/native@^0.3.18."
+          "[game] moku-game native needs @moku-labs/native.\n  Install it: bun add -d @moku-labs/native@^0.3.29."
         )
       );
     } finally {

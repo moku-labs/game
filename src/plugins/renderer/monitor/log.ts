@@ -7,6 +7,7 @@
  */
 import type { EdgeTiming } from "../../flow/types";
 import type { Json } from "../../model/types";
+import { readDevice } from "../../time/device";
 import { nativeShell, readingOf } from "../../time/native";
 import type { ThermalReading } from "../../time/types";
 import { epochOf, pageNow } from "./clock";
@@ -41,9 +42,6 @@ import {
   SECTION
 } from "./types";
 import { BYTES_PER_MB, cellF32, cellF64, cellU8, cellU32, roundTo } from "./units";
-
-/** What follows the Android model in a user agent: `…; SM-A266B Build/…`. */
-const UA_BUILD = " Build/";
 
 /** The Chrome major in a user agent: a browser's or a WebView's. */
 const UA_CHROME = /Chrome\/(\d+)/;
@@ -101,59 +99,6 @@ export function deepFreeze<Value>(value: Value): Value {
  */
 function ms(value: number): number {
   return roundTo(value, 2);
-}
-
-/**
- * Normalizes a device model like the shell's `Build.MODEL`: trimmed, inner spaces to `-`, upper case.
- *
- * @param model - The model.
- * @returns The normalized model.
- * @example
- * ```ts
- * normalizeModel(" sm a266b "); // "SM-A266B"
- * ```
- */
-function normalizeModel(model: string): string {
-  return model.trim().replaceAll(/\s+/g, "-").toUpperCase();
-}
-
-/**
- * The model token of an Android user agent: what stands between the last `;` and ` Build/`. A scan
- * of the string, no backtracking.
- *
- * @param userAgent - The user agent.
- * @returns The model, or `undefined` for a user agent without one.
- * @example
- * ```ts
- * uaModel("Mozilla/5.0 (Linux; Android 15; SM-A266B Build/AP3A)"); // "SM-A266B"
- * ```
- */
-function uaModel(userAgent: string): string | undefined {
-  const end = userAgent.indexOf(UA_BUILD);
-
-  if (end === -1) return undefined;
-
-  const token = userAgent.slice(userAgent.lastIndexOf(";", end) + 1, end).trim();
-
-  return token === "" || token.includes(")") ? undefined : token;
-}
-
-/**
- * The device model: the native shell's when it gives one, otherwise the model token of an Android user agent.
- *
- * @param userAgent - The user agent.
- * @returns The model and where it came from.
- */
-function modelOf(userAgent: string): { model: string | null; modelFrom: "shell" | "ua" | null } {
-  const shellModel = nativeShell()?.device?.model;
-
-  if (typeof shellModel === "string" && shellModel.trim() !== "") {
-    return { model: normalizeModel(shellModel), modelFrom: "shell" };
-  }
-
-  const token = uaModel(userAgent);
-
-  return token === undefined ? { model: null, modelFrom: null } : { model: token, modelFrom: "ua" };
 }
 
 /**
@@ -276,11 +221,13 @@ function chromeOf(userAgent: string): { webview: string | null; browser: string 
  * @returns A fresh header.
  */
 export function headerLine(pc: PerfCtx, thermal: ThermalReading | null): PerfHeaderLine {
+  // The page and the device: the user agent and cores of the `navigator`, the model and RAM with their sources.
   const navigator = typeof globalThis.navigator === "undefined" ? undefined : globalThis.navigator;
   const userAgent = navigator?.userAgent ?? "";
   const cores = navigator?.hardwareConcurrency;
-  const memory: unknown =
-    navigator === undefined ? undefined : Reflect.get(navigator, "deviceMemory");
+  const { model, modelFrom, ramGb, ramFrom } = readDevice();
+
+  // The GPU, the capability limits and the budget: read from the host, the ring and the perf state.
   const { host } = pc.deps;
   const adapter = host.adapter();
   const gl = host.gl();
@@ -297,10 +244,12 @@ export function headerLine(pc: PerfCtx, thermal: ThermalReading | null): PerfHea
     engine: typeof __MOKU_GAME_ENGINE__ === "string" ? __MOKU_GAME_ENGINE__ : null,
     device: {
       userAgent,
-      ...modelOf(userAgent),
+      model,
+      modelFrom,
       ...chromeOf(userAgent),
       cores: typeof cores === "number" ? cores : null,
-      memoryGb: typeof memory === "number" ? memory : null
+      memoryGb: ramGb,
+      memoryFrom: ramFrom
     },
     gpu: {
       backend: host.kind(),
@@ -1002,7 +951,7 @@ export function markLineAt(label: string, pageMs: number): PerfMarkLine {
  * @returns A fresh thermal line.
  */
 export function thermalLine(reading: ThermalReading): PerfThermalLine {
-  const model = nativeShell()?.device?.model;
+  const { model, modelFrom } = readDevice();
 
   return {
     v: PERF_LOG_VERSION,
@@ -1014,7 +963,8 @@ export function thermalLine(reading: ThermalReading): PerfThermalLine {
     at: reading.at,
     android: reading.android === null ? null : { ...reading.android },
     source: "shell",
-    device: typeof model === "string" ? normalizeModel(model) : null,
+    // The line is the shell's reading: a model from the user agent is not the shell's.
+    device: modelFrom === "shell" ? model : null,
     batteryC: null,
     sensors: null
   };

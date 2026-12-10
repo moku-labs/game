@@ -1,6 +1,6 @@
 # platform
 
-> Standard plugin — the phone is a provider. A game passes a `PlatformProvider`; the plugin turns its pause and resume into the `"background"` reason of `lifecycle`, its Back press into the Back chain, the `haptic` effect into a tick, and `keepAwake: true` into a screen that stays on while the game runs. `open(url)` and `copy(text)` reach outside the game, through the provider or the page. `languages()` lists the phone's languages, with or without a provider. Opt-in and last in the array: `[...screen, effectsPlugin, audioPlugin, platformPlugin]`.
+> Standard plugin — the phone is a provider. A game passes a `PlatformProvider`; the plugin turns its pause and resume into the `"background"` reason of `lifecycle`, its Back press into the Back chain, the `haptic` effect into a tick, and `keepAwake: true` into a screen that stays on while the game runs. `open(url)` and `copy(text)` reach outside the game, through the provider or the page. `languages()` lists the phone's languages and `device()` answers its model and RAM, both with or without a provider. Opt-in and last in the array: `[...screen, effectsPlugin, audioPlugin, platformPlugin]`.
 
 ```ts
 // config.ts of a game: name the capabilities; the engine page builds the provider from them
@@ -116,6 +116,32 @@ const app = createApp({ plugins: [...screen, platformPlugin], pluginConfigs: { p
 app.platform.languages(); // ["ru-UA", "en-US"]
 ```
 
+## Device
+
+`device()` answers the phone's model and RAM, now and synchronously: `{ readonly model: string | null; readonly ramGb: number | null }` (`Platform.Device`). Each field takes the first source that has a value, so an old shell can give one field and the page the other:
+
+| Field | Order | Source |
+|---|---|---|
+| `model` | 1 | `__MOKU_NATIVE__.device.model`: the global is a native shell of `version: 1` (no other member is needed, so the iOS shell, which has no `display`, counts) and the model is a string that is not empty after `trim()`. Returned trimmed, its case kept (`"SM-A266B"`, `"iPhone15,2"`) |
+| | 2 | The Android model token of `navigator.userAgent`: the text between the last `;` before ` Build/` and ` Build/`, not empty, without `)`. Safari and Node give none |
+| | 3 | `null` |
+| `ramGb` | 1 | `__MOKU_NATIVE__.device.ramGb`, a finite number above 0: the installed RAM, rounded up by the shell (the A26 with 6 GB installed reads 6) |
+| | 2 | `navigator.deviceMemory`, a finite number above 0. The browser's value is coarse: Chrome reports it rounded to a power of two and capped (the A26 with 6 GB installed reads 4); Safari has none; it can be fractional |
+| | 3 | `null` |
+
+An old shell has `device: null` until its `ready` and no `ramGb`: each field falls through on its own, and the next call sees a device the shell filled later. Every call reads anew and returns a new frozen object with exactly these two keys, so call it once at start, not every frame. It works without a provider, and headless it answers `{ model: null, ramGb: null }` unless a shell global is stubbed. The renderer's performance log reads the same reader (`readDevice()` in `time/device.ts`, which also says where each value came from; it lives in `time` because the renderer cannot depend on `platform`) for its header, so the log and the game agree.
+
+```ts
+// Analytics at start, on a Galaxy A26 in the native shell (6 GB installed).
+app.platform.device(); // { model: "SM-A266B", ramGb: 6 }
+// The A26's Chrome, no shell: Chrome's reduced user agent ("Android 10; K") has no model,
+// the browser rounds the RAM down. An Android WebView's user agent ("SM-A266B Build/…; wv") names it.
+app.platform.device(); // { model: null, ramGb: 4 }
+// Safari has neither; an iPhone in the shell gives both (the values here are illustrative).
+app.platform.device(); // { model: null, ramGb: null }
+app.platform.device(); // { model: "iPhone15,2", ramGb: 6 }
+```
+
 ## Haptics
 
 `haptic(kind)` is `anim`'s: a descriptor a node awaits with `fx(...)` and a step a timeline reaches through `flow.fx.dispatch`. This plugin registers the handler of the kind `"haptic"` on start, with `runInFast: false`: a fast walk is silent. The handler resolves at once. The payload is plain JSON, so the kind is checked against `HAPTIC_KINDS` before it reaches the provider; an unknown or missing kind plays nothing and, in a dev build (`__MOKU_GAME_DEV__`), warns once per kind with `platform: unknown haptic kind`.
@@ -143,7 +169,7 @@ pluginConfigs: { platform: { haptics: haptics(player => player.settings.vibratio
 
 ## Inert without a provider
 
-No subscription, no haptic handler, no keep-awake: a `haptic` effect has no handler, so `flow` resolves it at once and the same node code runs on the web. `back()` answers `"none"`. `open` and `copy` still work through the page, and `languages()` works as with a provider, the wait for a native shell included.
+No subscription, no haptic handler, no keep-awake: a `haptic` effect has no handler, so `flow` resolves it at once and the same node code runs on the web. `back()` answers `"none"`. `open` and `copy` still work through the page, and `languages()` works as with a provider, the wait for a native shell included, and so does `device()`.
 
 ## Lifecycle
 
@@ -151,7 +177,7 @@ No subscription, no haptic handler, no keep-awake: a `haptic` effect has no hand
 
 ## Dependencies
 
-`lifecycle` (`push`, `pop`, `isPaused`, the hook), `flow` (`gate.answer`, `fx.handle`), `input` (`pressKey`), `model` (`store.snapshot`, for `haptics`). All four sit below `platform` in the array. The wait for the shell is `whenShellReady` of `time/native.ts`. No package dependency: lint rule L13 refuses `@moku-labs/system`, `@moku-labs/native` and `@tauri-apps/*` anywhere under `src/`.
+`lifecycle` (`push`, `pop`, `isPaused`, the hook), `flow` (`gate.answer`, `fx.handle`), `input` (`pressKey`), `model` (`store.snapshot`, for `haptics`). All four sit below `platform` in the array. The wait for the shell is `whenShellReady` of `time/native.ts`; `shellOfVersionOne()` of `time/shell.ts` finds the shell global for `languages.ts` and for `readDevice()` of `time/device.ts`, which `device()` calls. No package dependency: lint rule L13 refuses `@moku-labs/system`, `@moku-labs/native` and `@tauri-apps/*` anywhere under `src/`.
 
 ## Events
 

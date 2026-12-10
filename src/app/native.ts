@@ -830,8 +830,9 @@ export function testProjectsOf(cwd: string): readonly string[] {
 /**
  * Maps a game's resolved `config.ts` to the config of `@moku-labs/native`: the app from `native`
  * and `page`, the web build through `moku-game`, the system rows, the targets, the signing, the
- * iOS bundle, and the Tauri project and output folders under the game. An Android app composes
- * native's `shell` system first, the one that sets `globalThis.__MOKU_NATIVE__`. A debug app
+ * iOS bundle, and the Tauri project and output folders under the game. An Android or iOS app composes
+ * native's `shell` system first, the one that sets `globalThis.__MOKU_NATIVE__` (on iOS only its
+ * `device`, which `app.platform.device()` reads). An older native filters the row out on iOS. A debug app
  * builds its web page with the same profile and `--editor`; on Android its name and identifier stay
  * the game's and native renames it, on iOS the engine does, in a project of its own. A dev build is
  * a store build of the test app of `native.dev`, in its own project and output folders, with the
@@ -869,9 +870,9 @@ export function nativeConfigOf(
       devUrl: `http://127.0.0.1:${DEV_PORT}`,
       dist: path.join(where.cwd, "dist/web")
     },
-    // Every Android build composes the native shell once, first.
+    // Every Android and iOS build composes the native shell once, first: it sets `__MOKU_NATIVE__`.
     system:
-      target === "android"
+      target === "android" || target === "ios"
         ? [{ name: "shell" }, ...rows.filter(row => row.name !== "shell")]
         : rows,
     projectDir: path.join(where.cwd, projectOf(target, extras)),
@@ -1174,7 +1175,7 @@ export async function runNative(
 
   const native = await import("@moku-labs/native").catch((error: unknown) => {
     throw new Error(
-      "[game] moku-game native needs @moku-labs/native.\n  Install it: bun add -d @moku-labs/native@^0.3.18.",
+      "[game] moku-game native needs @moku-labs/native.\n  Install it: bun add -d @moku-labs/native@^0.3.29.",
       { cause: error }
     );
   });

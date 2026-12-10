@@ -1,5 +1,6 @@
 /* eslint-disable unicorn/no-null -- the shell's fields are JSON-shaped: a list it has not filled yet is `null`. */
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { unlistedShell } from "../../languages";
 import { createMockPlatform } from "./mock-platform";
 
 /**
@@ -75,6 +76,26 @@ describe("languages: the shell's list", () => {
     stubPage({ languages: ["fr-FR"], language: "fr-FR" });
 
     expect(createMockPlatform().api.languages()).toEqual(["fr-FR"]);
+  });
+});
+
+describe("languages: the iOS shell", () => {
+  // Guard (green before the E24 change, written so it stays so): iOS now composes the shell, whose shape has
+  // `ready` and no `languages`. A start that waited for it would delay every iPhone launch by 500 ms.
+  it("has no list, so languages fall through to the page and a start waits for nothing", () => {
+    vi.stubGlobal("__MOKU_NATIVE__", {
+      version: 1,
+      platform: "ios",
+      build: "debug-1",
+      device: { model: "iPhone15,2", manufacturer: "Apple", sdk: 18, ramGb: 6 },
+      ready: Promise.resolve()
+    });
+    stubPage({ languages: ["uk-UA", "en-US"], language: "uk-UA" });
+
+    const mock = createMockPlatform();
+
+    expect(mock.api.languages()).toEqual(["uk-UA", "en-US"]);
+    expect(unlistedShell(mock.ctx.config)).toBeUndefined();
   });
 });
 

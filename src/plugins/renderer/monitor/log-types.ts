@@ -297,6 +297,10 @@ export type PerfHeaderLine = PerfLine<"header"> & {
   device: {
     userAgent: string;
     model: string | null;
+    /**
+     * Where `model` came from: `"shell"` (the native shell's `device`), `"ua"` (the Android model token of the user
+     * agent), `null` when no source named one. The engine always writes it.
+     */
     modelFrom: "shell" | "ua" | null;
     /** The Chrome major of an Android WebView (`; wv)` in the user agent) or of the page in the native shell; `null` in a browser. */
     webview: string | null;
@@ -306,7 +310,16 @@ export type PerfHeaderLine = PerfLine<"header"> & {
      */
     browser?: string | null;
     cores: number | null;
+    /**
+     * The RAM in GB: the shell's installed size rounded up, else the browser's `navigator.deviceMemory` (coarse: Chrome
+     * rounds it to a power of two and caps it; Safari has none); `null` when neither has one.
+     */
     memoryGb: number | null;
+    /**
+     * Where `memoryGb` came from. The engine always writes it; optional for a reader of an older log, which carried
+     * only the browser's value.
+     */
+    memoryFrom?: "shell" | "browser" | null;
   };
   gpu: {
     backend: "webgpu" | "webgl" | "none";

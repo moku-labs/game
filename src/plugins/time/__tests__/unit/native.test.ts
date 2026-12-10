@@ -2,7 +2,7 @@
 import type { Log } from "@moku-labs/common/browser";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { startTime, stopTime } from "../../lifecycle";
-import { nativeShell, readingOf, whenShellReady } from "../../native";
+import { followNativeRate, nativeShell, readingOf, whenShellReady } from "../../native";
 import { createTimeState } from "../../state";
 import type { Config, TimeCtx } from "../../types";
 
@@ -94,6 +94,28 @@ describe("the frame rate of the native shell", () => {
       expect(nativeShell()).toBeUndefined();
       expect(ctx.log.warn).not.toHaveBeenCalled();
     }
+  });
+
+  // Guard (green before the E24 change, written so it stays so): `device()` makes iOS a shell for the game, and a
+  // shell without `display` must never become a frame-rate target of `time`: a warning on every rate change.
+  it("treats the iOS shell, which has no display, as no shell: no rate asked, no warning", () => {
+    vi.stubGlobal("__MOKU_NATIVE__", {
+      version: 1,
+      platform: "ios",
+      build: "debug-1",
+      device: { model: "iPhone15,2", manufacturer: "Apple", sdk: 18, ramGb: 6 },
+      ready: Promise.resolve()
+    });
+    const ctx = createCtx();
+
+    startTime(ctx);
+    followNativeRate(ctx, () => undefined);
+
+    expect(nativeShell()).toBeUndefined();
+    expect(ctx.state.rate.native).toBeUndefined();
+    expect(ctx.log.warn).not.toHaveBeenCalled();
+
+    stopTime(ctx.state);
   });
 
   it("warns once when the shell throws or rejects, and the app runs on", async () => {

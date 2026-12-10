@@ -86,8 +86,10 @@ the request back at stop (`setFrameRate(null)`). Every build: it is product beha
 measurement. A refused request is warned about once and the app runs on. With `adaptive` the
 answer's `maxHz` (and `display.maxHz` once the shell is `ready`) is the display rate; `panelHz`, the
 rate set now, is only logged. `time` (`src/plugins/time/native.ts`), purchases
-(`src/purchases/shell.ts`) and `platform` (`src/plugins/platform/languages.ts`) are the only readers
-of the global in the engine. In an agent build, or with `adaptive`, it also holds the engine's one listener of the window
+(`src/purchases/shell.ts`) and `platform` (`src/plugins/platform/languages.ts`) are the only readers of the
+global in the engine; the stateless readers `shell.ts` (`shellOfVersionOne()`) and `device.ts` (`readDevice()`) live in
+`time` too, so `platform`'s `device()` and the performance header read the device through one reader. Only a shell with `display.setFrameRate` is a shell for `time`: the iOS shell
+(`version`, `platform`, `build`, `device`, `ready`) is none, so no rate is asked on iOS. In an agent build, or with `adaptive`, it also holds the engine's one listener of the window
 event `moku-native:thermal` and emits `time:thermal` with the normalized reading; the renderer's
 performance log writes it as a `thermal` line, and the adaptive rule reads the status. A browser
 page, and a build with neither, add no listener.
