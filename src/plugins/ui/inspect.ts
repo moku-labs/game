@@ -11,6 +11,7 @@ import { parentOf, rootPoseOf } from "../renderer/sync/pose";
 import type { Api as RendererApi } from "../renderer/types";
 import type { Entity, Api as WorldApi } from "../world/types";
 import { Box } from "./components";
+import { drawOfView, rankRoots } from "./draw";
 import type { UiApi, UiNode } from "./types";
 import { drawnRect as poseRect } from "./visual";
 
@@ -19,6 +20,9 @@ const MAX_DEPTH = 32;
 
 /** A rect: left, top, width and height. */
 type Rect = UiNode["rect"];
+
+/** What `game.locate` answers: a rect, and for a view (`{ target }`) where it is drawn among the roots. */
+type Located = Rect & { draw?: number };
 
 /** What `game.locate` needs of an app: the ui, the renderer's viewport and the world's poses and projection keys. */
 type LocateApp = HeadlessApp & {
@@ -150,15 +154,30 @@ function locateKey(app: LocateApp, key: string): Rect | undefined {
  *
  * @param app - The app with ui, renderer and world.
  * @param target - The projection key of the view.
- * @returns The rect in CSS px, or `undefined` when the view is not live or has no drawn box.
+ * @returns The rect in CSS px and its draw number on the scale of `UiNode.draw`, or `undefined` when
+ *   the view is not live or has no drawn box.
  */
-function locateTarget(app: LocateApp, target: ProjectionTarget): Rect | undefined {
+function locateTarget(
+  app: LocateApp,
+  target: ProjectionTarget
+): (Rect & { draw: number }) | undefined {
   const entity = app.world.projection.entityOf(target.projection, target.key);
   const bounds = entity === undefined ? undefined : app.renderer.sync.boundsOf(entity);
 
-  if (bounds === undefined) return undefined;
+  if (entity === undefined || bounds === undefined) return undefined;
 
-  return onPage(app.renderer, { x: bounds.x, y: bounds.y, w: bounds.width, h: bounds.height });
+  const ecs = app.world.ecs;
+  const ranking = rankRoots({
+    ecs,
+    layers: app.world.projection.layers(),
+    displayOf: shown => app.renderer.sync.displayOf(shown),
+    isBuilding: shown => app.world.projection.isBuilding(shown)
+  });
+
+  return {
+    ...onPage(app.renderer, { x: bounds.x, y: bounds.y, w: bounds.width, h: bounds.height }),
+    draw: drawOfView(ecs, ranking, entity)
+  };
 }
 
 /**
@@ -183,16 +202,19 @@ export const uiSource = defineSource({
  * Where something is on the page, in CSS px, by either of the two addresses the doors use: a ui
  * element by its `key` (its layout box through its drawn pose, so a scroll's offset and a fit move
  * it and a bare button with no fill has one, cut by every clip above it), or a view by its `target`
- * projection key (the box the renderer draws for it). Both go through the viewport, so the numbers are what Playwright clicks. In reference units
- * while the renderer is inert; a view has no drawn box then.
+ * projection key (the box the renderer draws for it, with `draw`, where it is drawn among the roots of
+ * `app.ui.tree()`: a root draws over the view when its `draw` is the higher). Both go through the
+ * viewport, so the numbers are what Playwright clicks. In reference units while the renderer is inert;
+ * a view has no drawn box then.
  *
  * @example
  * ```ts
  * // An e2e script clicks Home's Play plank on a 390 px wide phone.
  * read(app, sources.locate, { key: "play" }); // { x: 101.9, y: 469.2, w: 189.2, h: 54.6 }
- * // An agent finds the coin c7 before it drags it: 64 x 64 u, drawn at (540, 300).
+ * // An agent finds the coin c7 before it drags it: 64 x 64 u, drawn at (540, 300), over the room
+ * // screen (draw 1) and under the settings window (draw 3) that is open over it.
  * read(app, sources.locate, { target: { projection: "board.items", key: "c7" } });
- * // { x: 183.4, y: 96.8, w: 23.1, h: 23.1 }; undefined while nothing draws it
+ * // { x: 183.4, y: 96.8, w: 23.1, h: 23.1, draw: 1.5 }; undefined while nothing draws it
  * ```
  */
 export const locateSource = defineSource({
@@ -200,7 +222,7 @@ export const locateSource = defineSource({
   title: "Locate",
   input: inputSchema(["key", "string?"], ["target", "json?"]),
   changes: "frame",
-  read: (app: LocateApp, { key, target }): Rect | undefined => {
+  read: (app: LocateApp, { key, target }): Located | undefined => {
     if (key !== undefined && target === undefined) return locateKey(app, key);
     if (target !== undefined && key === undefined) return locateTarget(app, readTarget(target));
 

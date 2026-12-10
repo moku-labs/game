@@ -811,7 +811,8 @@ export type Anchor = {
  * style key adds `textStyle`. An `input` adds `value`: the text being typed while it is edited,
  * else the local field it writes. A windowed `scroll` adds `window`: the rows that exist, which
  * are the children of its content, and how many the list has. An element whose `motion` carries an
- * id adds `motion`; a `scroll` adds `scroll`.
+ * id adds `motion`; a `scroll` adds `scroll`. A root node (the one `tree()` answers with, or each
+ * child of its `screen` wrapper) adds `draw`: where it is drawn among the roots.
  *
  * @example
  * ```ts
@@ -934,6 +935,23 @@ export type UiNode = {
     rests?: number;
     snap?: number[];
   };
+  /**
+   * Where a root is drawn among the roots of the screen: the higher number draws over the lower,
+   * as the renderer draws them (the layer of the scene, then the `Order` or the `y` its layer sorts
+   * by, then the place of its view). Only comparisons mean anything: the numbers are ranks counted
+   * from 1 and may skip. A root laid out in a slot takes the number of the root that holds the
+   * slot. Present on a root node alone: the node `tree()` answers with when one root is mounted,
+   * or each child of the `screen` wrapper; absent below a root and on the empty `screen`. The list
+   * keeps its order (popups first): `draw` is the one that says what draws over what. Without a
+   * live view (a headless app) two roots of equal sort keys compare by entity id, an approximation.
+   *
+   * @example
+   * ```ts
+   * // The room screen with the settings window open over it.
+   * app.ui.tree().children.map(node => [node.key, node.draw]); // [["settings", 3], ["room", 1]]
+   * ```
+   */
+  draw?: number;
   children: UiNode[];
 };
 
