@@ -546,6 +546,9 @@ const coinsFly = defineAnimation("hud.coinsFly", {
 - Every entity a timeline spawned is despawned when the timeline ends, is finished (`finish()`,
   `finishAll()`, the abort of the node that played it) or is cancelled. Finishing a timeline
   before a `spawn` step is reached spawns nothing.
+- Particles of a spawned `Emitter` in `space: "world"` (the default) outlive the timeline: when the
+  entity goes, its live particles fly on until the last one lands (`effects`, an orphan). A 380 ms
+  tap can throw stars at 140 ms that live 1250 ms. A `"local"` emitter dies with the entity.
 - A spawned id names one entity of one timeline: two plays of the same animation each spawn their
   own. One timeline that spawns an id twice (nested `use` included) throws at build time:
   `[game] Animation "hud.coinsFly" spawns "coin1" twice.` A step aimed at an id no `spawn` step

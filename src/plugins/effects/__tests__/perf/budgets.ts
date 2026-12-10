@@ -82,6 +82,9 @@ export const BUDGET = {
   // F304: three streams of `rotate: "flight"` with a `size` range emitting: one more Float32Array read and multiply per
   // particle, one `atan2` and one compare for a flight. New.
   particlesFlight: 0,
+  // F303: three world-space orphans flying after their hosts left. Before: the walk copied the orphan set every frame
+  // (`[...orphans]`). Now 0: a `forEach` with a module-level callback.
+  particlesOrphans: 0,
   // F310: `holds` of the companion: a walk of the instances and orphans by module-level callbacks. New.
   particlesHold: 0,
   // Change 2026-11-22-f126-s4-transitions: the renderer writes the uniforms of a transition body by name every frame
