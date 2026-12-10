@@ -526,6 +526,41 @@ export function particlesFixture(emitting: boolean): ParticlesFixture {
   return { mock, run: phaseRunner(mock, "animate"), hosts };
 }
 
+/** A world-space burst whose particles outlive any window: its orphans fly through every perf step. */
+const sparks = defineEmitter("perf.sparks", {
+  textures: ["perf.puff"],
+  burst: 20,
+  lifeMs: [1e9, 1e9],
+  speed: [20, 40],
+  maxParticles: 20
+});
+
+/**
+ * Starts a mock with three world-space bursts, despawns their hosts so each becomes an orphan that keeps flying, and
+ * hands back the step of the `animate` phase: the orphan walk alone (F303).
+ *
+ * @returns The started mock and the step.
+ */
+export function orphansFixture(): { mock: MockEffects; run: () => void } {
+  const mock = createMockEffects();
+
+  mock.features.push({ name: "perf", description: { emitters: [sparks] } });
+  mock.textures.set("perf.puff", atlasTexture({ width: 256, height: 256, destroyed: false }));
+  plainRenderer(mock);
+  mock.start();
+
+  const hosts = [0, 1, 2].map(index =>
+    mock.spawn([Emitter({ effect: "perf.sparks" }), Transform({ x: 100 * index, y: 200 })])
+  );
+
+  // Each host throws its burst, then the hosts go and their particles fly on as orphans.
+  mock.frame(FRAME_MS);
+  for (const host of hosts) mock.world.ecs.despawn(host);
+  mock.frame(FRAME_MS);
+
+  return { mock, run: phaseRunner(mock, "animate") };
+}
+
 /** A Pixi filter system as an apply sees it. */
 type Manager = Parameters<PixiFilter["apply"]>[0];
 
