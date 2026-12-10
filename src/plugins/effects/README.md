@@ -61,6 +61,8 @@ frame is drawn while they live and once when the last one dies: nothing for a ga
 | `gravity` | `0` | Reference units per second², downward |
 | `drag` | `0` | 0..1: `v *= (1 − drag) ^ seconds` |
 | `spin` | `[0, 0]` | Radians per second |
+| `rotate` | `"spin"` | `"spin"`: turned by its `spin`. `"flight"`: turned along its velocity (0° of the texture points right, as `angle` does), a particle nearly at rest keeps its last angle; `"flight"` with a `spin` other than `[0, 0]` throws |
+| `size` | `[1, 1]` | A multiplier drawn per particle at birth, kept for its life, times the `scale` curve. 0 < min ≤ max. A fixed `[x, x]` draws nothing from the rng |
 | `shape` | `{ kind: "point" }` | `point`, `circle { radius }`, `rect { w, h }`, `ring { radius, width }`, uniform over its area |
 | `scale`, `alpha`, `tint` | `1 → 1`, `1 → 1`, white → white | `{ from, to }` over life, linear; `tint` per channel |
 | `space` | `"world"` | World: particles outlive the entity. Local: they move and die with it |
@@ -81,7 +83,7 @@ The seed of an instance is `seedOf(id, ordinal)`, its random source xorshift32: 
 
 ### The step
 
-One system, `effects:particles`, phase `animate`: `world` skips it while paused and in a fast walk, so particles freeze with the clock and a fast walk emits nothing. Per instance and frame: the stream emits what its carry owes (never past `maxParticles`), every particle ages, falls, slows, moves and spins, takes the scale and the packed colour of its age, and dies at its life by swap-remove; one `update()` follows when anything was born or died. Never `addParticle` or `removeParticle` per particle.
+One system, `effects:particles`, phase `animate`: `world` skips it while paused and in a fast walk, so particles freeze with the clock and a fast walk emits nothing. Per instance and frame: the stream emits what its carry owes (never past `maxParticles`), every particle ages, falls, slows, moves and turns (by its spin, or along its flight), takes the scale of its age times its size and the packed colour of its age, and dies at its life by swap-remove; one `update()` follows when anything was born or died. Never `addParticle` or `removeParticle` per particle.
 
 Under reduced motion (`anim.reducedMotion()`, read every frame) a `rate` stream stands still, like a `Frames` loop (WCAG 2.3.3): it emits nothing, and its live particles keep their place, age and look; no upload runs. A local-space container still follows its host. When reduced motion turns off the stream resumes where it stood. A burst is never held: it is skipped where it is played (a timeline under reduced motion), and one already flying runs out. An orphan runs out too. A stream started under reduced motion shows its prewarm, standing. This is why `effects` depends on `anim`.
 

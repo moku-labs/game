@@ -180,9 +180,9 @@ function reachOf(config: ResolvedEmitterConfig, maxSide: number): number {
   const seconds = config.lifeMs[1] / 1000;
   const flight = config.speed[1] * seconds + 0.5 * Math.abs(config.gravity) * seconds * seconds;
 
-  return (
-    flight + shapeExtent(config.shape) + maxSide * Math.max(config.scale.from, config.scale.to)
-  );
+  const largest = maxSide * Math.max(config.scale.from, config.scale.to) * config.size[1];
+
+  return flight + shapeExtent(config.shape) + largest;
 }
 
 /**

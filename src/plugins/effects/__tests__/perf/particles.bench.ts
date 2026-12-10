@@ -9,4 +9,9 @@ describe("effects:particles", () => {
     BENCH_OPTIONS
   );
   bench("frame step, 3 streams emitting", particlesFixture(true).run, BENCH_OPTIONS);
+  bench(
+    "frame step, 3 streams of flight and size emitting",
+    particlesFixture(true, "perf.streak").run,
+    BENCH_OPTIONS
+  );
 });

@@ -35,7 +35,7 @@ function dynamicSet(): Record<string, boolean> {
  * Creates the per-particle fields of an instance, one entry per possible particle.
  *
  * @param size - The instance's `maxParticles`.
- * @returns Six zeroed arrays.
+ * @returns Seven zeroed arrays.
  */
 export function bornFields(size: number): BornFields {
   return {
@@ -44,7 +44,8 @@ export function bornFields(size: number): BornFields {
     vx: new Float32Array(size),
     vy: new Float32Array(size),
     spin: new Float32Array(size),
-    variant: new Float32Array(size)
+    variant: new Float32Array(size),
+    size: new Float32Array(size)
   };
 }
 

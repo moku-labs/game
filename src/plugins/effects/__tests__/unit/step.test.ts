@@ -10,7 +10,12 @@ import {
   standsStill,
   stepInstance
 } from "../../particles/step";
-import type { EmitterConfig, EmitterInstance, PixiParticleContainer } from "../../particles/types";
+import type {
+  EmitterConfig,
+  EmitterInstance,
+  PixiParticleContainer,
+  Rng
+} from "../../particles/types";
 import { atlasTexture, FakeFxParticle, FakeFxParticleContainer } from "../fake-effects-pixi";
 
 // ---------------------------------------------------------------------------
@@ -328,6 +333,268 @@ describe("stepInstance", () => {
 
     expect(advanceParticles(instance, 100, ORIGIN, true)).toBe(false);
     expect(advanceParticles(instance, 1000, ORIGIN, true)).toBe(true);
+  });
+});
+
+/**
+ * Counts every draw an emitter makes from its rng over `count` births.
+ *
+ * @param config - The emitter config of "fx.x".
+ * @param count - How many particles are born.
+ * @returns The draws per particle.
+ */
+function drawsPerParticle(config: EmitterConfig, count: number): number {
+  const { instance } = instanceOf(config);
+  const inner = createRng(1);
+  let calls = 0;
+  const counting: Rng = {
+    next: () => {
+      calls += 1;
+      return inner.next();
+    },
+    int: max => {
+      calls += 1;
+      return inner.int(max);
+    },
+    between: (min, max) => {
+      calls += 1;
+      return inner.between(min, max);
+    }
+  };
+
+  emitParticles({ ...instance, rng: counting }, count, ORIGIN);
+
+  return calls / count;
+}
+
+describe("size: a multiplier per particle", () => {
+  // Bug: `size` is read from the config but never drawn or applied, so every particle keeps the table scale.
+  it("gives each particle its own scale inside [min, max] times the table", () => {
+    const { instance, container } = instanceOf({
+      textures: ["a"],
+      burst: 60,
+      lifeMs: [1000, 1000],
+      scale: { from: 1, to: 0.5 },
+      size: [0.5, 2]
+    });
+
+    emitParticles(instance, 60, ORIGIN);
+    stepInstance(instance, 100, ORIGIN, false);
+
+    // t = 0.1 reads entry floor(0.1 × 64) = 6.
+    const table = instance.baked.scaleTable[6] ?? 0;
+    const ratios = container.particleChildren.map(particle => particle.scaleX / table);
+
+    expect(
+      new Set(container.particleChildren.map(particle => particle.scaleX)).size
+    ).toBeGreaterThan(30);
+
+    for (const ratio of ratios) {
+      expect(ratio).toBeGreaterThanOrEqual(0.5 - 1e-6);
+      expect(ratio).toBeLessThanOrEqual(2 + 1e-6);
+    }
+
+    for (const particle of container.particleChildren)
+      expect(particle.scaleY).toBe(particle.scaleX);
+  });
+
+  // Bug: the rng is drawn for `size` on every birth (or never): an emitter without `size` changes its random sequence
+  // and every pixel baseline with it, or `size: [0.5, 2]` is the same for all particles.
+  it("draws the rng once more only for a range with min < max, after every older draw", () => {
+    // Texture pick, angle, speed, life and spin: five draws on a point shape.
+    expect(drawsPerParticle({ textures: ["a"], burst: 4 }, 4)).toBe(5);
+    expect(drawsPerParticle({ textures: ["a"], burst: 4, size: [0.7, 0.7] }, 4)).toBe(5);
+    expect(drawsPerParticle({ textures: ["a"], burst: 4, size: [0.5, 2] }, 4)).toBe(6);
+
+    // The older draws keep their order: the first particle is the same with and without a size range.
+    const plain = instanceOf({ textures: ["a"], burst: 1, speed: [10, 90], spin: [-1, 1] });
+    const sized = instanceOf({
+      textures: ["a"],
+      burst: 1,
+      speed: [10, 90],
+      spin: [-1, 1],
+      size: [0.5, 2]
+    });
+
+    emitParticles(plain.instance, 1, ORIGIN);
+    emitParticles(sized.instance, 1, ORIGIN);
+
+    expect(sized.instance.born.vx[0]).toBe(plain.instance.born.vx[0]);
+    expect(sized.instance.born.vy[0]).toBe(plain.instance.born.vy[0]);
+    expect(sized.instance.born.life[0]).toBe(plain.instance.born.life[0]);
+    expect(sized.instance.born.spin[0]).toBe(plain.instance.born.spin[0]);
+  });
+
+  // Bug: the table scale is written without the size at the advance, or the size is dropped after the first frame.
+  it("scales every particle by exactly a fixed size", () => {
+    const { instance, container } = instanceOf({
+      textures: ["a"],
+      burst: 5,
+      lifeMs: [1000, 1000],
+      scale: { from: 1, to: 0 },
+      size: [0.5, 0.5]
+    });
+
+    emitParticles(instance, 5, ORIGIN);
+    stepInstance(instance, 500, ORIGIN, false);
+
+    // t = 0.5 reads entry 32.
+    const table = instance.baked.scaleTable[32] ?? 0;
+
+    for (const particle of container.particleChildren) {
+      expect(particle.scaleX).toBeCloseTo(0.5 * table, 6);
+      expect(particle.scaleY).toBeCloseTo(0.5 * table, 6);
+    }
+  });
+
+  // Bug: `moveBorn` forgets `size`: after a swap-remove a particle takes the size of the one that died.
+  it("keeps each particle's size with it when a swap-remove moves it", () => {
+    const { instance, container } = instanceOf({
+      textures: ["a"],
+      burst: 3,
+      lifeMs: [5000, 5000],
+      size: [0.5, 2]
+    });
+
+    emitParticles(instance, 3, ORIGIN);
+
+    const [firstSize, secondSize, thirdSize] = instance.born.size;
+
+    expect(new Set([firstSize, secondSize, thirdSize]).size).toBe(3);
+
+    instance.born.life[0] = 50;
+
+    stepInstance(instance, 60, ORIGIN, false);
+
+    // The third particle took index 0, with its own size, born field and drawn scale.
+    expect(container.particleChildren).toHaveLength(2);
+    expect(instance.born.size[0]).toBe(thirdSize);
+    expect(instance.born.size[1]).toBe(secondSize);
+    expect(container.particleChildren[0]?.scaleX).toBeCloseTo(
+      (instance.baked.scaleTable[3] ?? 0) * (thirdSize ?? 0),
+      6
+    );
+  });
+
+  // Bug: the first look is the plain table entry, so a particle is drawn at the wrong size until its first step; a
+  // "flight" particle is drawn upright for a frame.
+  it("looks right at birth, before any step", () => {
+    const { instance, container } = instanceOf({
+      textures: ["a"],
+      burst: 20,
+      lifeMs: [1000, 1000],
+      speed: [100, 300],
+      scale: { from: 0.4, to: 0 },
+      rotate: "flight",
+      size: [0.5, 2]
+    });
+
+    fillInstance(instance, true);
+
+    for (const [index, particle] of container.particleChildren.entries()) {
+      const vx = instance.born.vx[index] ?? 0;
+      const vy = instance.born.vy[index] ?? 0;
+      const size = instance.born.size[index] ?? 0;
+
+      expect(particle.scaleX).toBeCloseTo(0.4 * size, 5);
+      expect(particle.scaleY).toBeCloseTo(0.4 * size, 5);
+      expect(particle.rotation).toBeCloseTo(Math.atan2(vy, vx), 5);
+    }
+  });
+});
+
+describe("rotate: flight", () => {
+  // Bug: the rotation stays the spin sum (0), or follows the velocity of the step before, so a particle bent by gravity
+  // points where it came from.
+  it("turns each particle along its velocity after a step, gravity bending it", () => {
+    const { instance, container } = instanceOf({
+      textures: ["a"],
+      burst: 8,
+      lifeMs: [5000, 5000],
+      speed: [100, 300],
+      gravity: 800,
+      drag: 0.2,
+      rotate: "flight"
+    });
+
+    emitParticles(instance, 8, ORIGIN);
+    stepInstance(instance, 100, ORIGIN, false);
+
+    const early = container.particleChildren.map(particle => particle.rotation);
+
+    run(instance, 10, 100, false);
+
+    for (const [index, particle] of container.particleChildren.entries()) {
+      const vx = instance.born.vx[index] ?? 0;
+      const vy = instance.born.vy[index] ?? 0;
+
+      expect(particle.rotation).toBeCloseTo(Math.atan2(vy, vx), 4);
+    }
+    // Gravity pulled the flight down the screen: the angles moved on.
+    expect(
+      container.particleChildren.some(
+        (particle, index) => Math.abs(particle.rotation - (early[index] ?? 0)) > 0.1
+      )
+    ).toBe(true);
+  });
+
+  // Bug: a particle with no speed gets atan2(0, -0) = ±π, or NaN, and turns half way round at birth or when it rests.
+  it("keeps a particle at rest at 0, never ±π or NaN", () => {
+    const { instance, container } = instanceOf({
+      textures: ["a"],
+      burst: 40,
+      lifeMs: [5000, 5000],
+      speed: [0, 0],
+      rotate: "flight"
+    });
+
+    fillInstance(instance, true);
+
+    for (const particle of container.particleChildren) expect(particle.rotation).toBe(0);
+
+    run(instance, 5, 50, false);
+
+    expect(container.particleChildren).toHaveLength(40);
+
+    for (const particle of container.particleChildren) expect(particle.rotation).toBe(0);
+  });
+
+  // Bug: the "at rest" test is missing at the advance, so a particle whose drag stopped it turns to atan2(0, 0) = 0 or
+  // to ±π instead of keeping its last angle.
+  it("keeps its last angle once drag has stopped it", () => {
+    const { instance, container } = instanceOf({
+      textures: ["a"],
+      burst: 1,
+      lifeMs: [60_000, 60_000],
+      speed: [100, 100],
+      angle: [90, 90],
+      drag: 1,
+      rotate: "flight"
+    });
+
+    emitParticles(instance, 1, ORIGIN);
+    // drag 1 keeps (1 − 1) ^ s = 0: the velocity is gone after the first step.
+    stepInstance(instance, 100, ORIGIN, false);
+    stepInstance(instance, 100, ORIGIN, false);
+
+    expect(container.particleChildren[0]?.rotation).toBeCloseTo(Math.PI / 2, 5);
+  });
+
+  // Bug: "spin" is the default, and the flight code runs for every emitter, so a spin turns nothing.
+  it("leaves rotate: spin to the spin", () => {
+    const { instance, container } = instanceOf({
+      textures: ["a"],
+      burst: 1,
+      lifeMs: [5000, 5000],
+      speed: [100, 100],
+      angle: [90, 90],
+      spin: [2, 2]
+    });
+
+    emitParticles(instance, 1, ORIGIN);
+    stepInstance(instance, 100, ORIGIN, false);
+
+    expect(container.particleChildren[0]?.rotation).toBeCloseTo(0.2, 5);
   });
 });
 

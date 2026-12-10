@@ -36,6 +36,8 @@ const DEFAULTS: Omit<ResolvedEmitterConfig, "textures"> = {
   gravity: 0,
   drag: 0,
   spin: [0, 0],
+  rotate: "spin",
+  size: [1, 1],
   shape: { kind: "point" },
   scale: { from: 1, to: 1 },
   alpha: { from: 1, to: 1 },
@@ -221,6 +223,20 @@ function checkMotion(id: string, config: ResolvedEmitterConfig): void {
     throw outOfRange(id, "spin", "a range with min ≤ max", config.spin);
   }
 
+  if (config.rotate !== "spin" && config.rotate !== "flight") {
+    throw outOfRange(id, "rotate", '"spin" or "flight"', config.rotate);
+  }
+
+  if (config.rotate === "flight" && (config.spin[0] !== 0 || config.spin[1] !== 0)) {
+    throw new Error(
+      `[game] Emitter "${id}" turns along its flight and has a spin.\n  Drop spin, or use rotate: "spin".`
+    );
+  }
+
+  if (!isRange(config.size, 0, true)) {
+    throw outOfRange(id, "size", "a range with 0 < min ≤ max", config.size);
+  }
+
   if (!isFiniteNumber(config.gravity)) {
     throw outOfRange(id, "gravity", "a finite number", config.gravity);
   }
@@ -305,6 +321,7 @@ function freezeConfig(config: ResolvedEmitterConfig): ResolvedEmitterConfig {
     speed: frozenRange(config.speed),
     angle: frozenRange(config.angle),
     spin: frozenRange(config.spin),
+    size: frozenRange(config.size),
     shape: Object.freeze({ ...config.shape }),
     scale: Object.freeze({ ...config.scale }),
     alpha: Object.freeze({ ...config.alpha }),

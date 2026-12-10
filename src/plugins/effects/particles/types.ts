@@ -85,6 +85,34 @@ export type EmitterConfig = {
   readonly drag?: number;
   /** Spin in radians per second. Default `[0, 0]`. */
   readonly spin?: Range;
+  /**
+   * How a particle is turned. `"spin"` (default): by its `spin`. `"flight"`: along its velocity, 0° of the texture
+   * pointing right as `angle` does; a particle nearly at rest keeps its last angle. `"flight"` takes no `spin`.
+   *
+   * @example
+   * ```ts
+   * // A streak texture drawn pointing right flies point first.
+   * const streaks = defineEmitter("levelup.streaks", {
+   *   textures: ["ui.fx.streak"], burst: 11, speed: [400, 900], rotate: "flight"
+   * });
+   * streaks.config.rotate; // "flight"
+   * ```
+   */
+  readonly rotate?: "spin" | "flight";
+  /**
+   * A size multiplier drawn per particle at birth and kept for its life, times the `scale` curve. Default `[1, 1]`.
+   * The range is above 0; a fixed size `[0.7, 0.7]` draws nothing from the random source.
+   *
+   * @example
+   * ```ts
+   * // Confetti of every size from 0.6 to 1.4 times 0.13.
+   * const confetti = defineEmitter("levelup.confetti0", {
+   *   textures: ["c.rect"], burst: 5, scale: { from: 0.13, to: 0.13 }, size: [0.6, 1.4]
+   * });
+   * confetti.config.size; // [0.6, 1.4]
+   * ```
+   */
+  readonly size?: Range;
   /** Where particles are born around the origin. Default `{ kind: "point" }`. */
   readonly shape?: Shape;
   /** Scale over life. Default `{ from: 1, to: 1 }`. */
@@ -199,6 +227,8 @@ export type BornFields = {
   readonly vy: Float32Array;
   readonly spin: Float32Array;
   readonly variant: Float32Array;
+  /** The size multiplier drawn at birth, times the `scale` table at every step. */
+  readonly size: Float32Array;
 };
 
 /**

@@ -22,6 +22,14 @@ describe("effects:particles, heap bytes per frame step", () => {
     expect(bytesPerCall(run)).toBeLessThanOrEqual(BUDGET.particlesEmitting + NOISE);
   });
 
+  // Bug (F304): the flight turn or the size multiplier allocates per particle per frame (a boxed double, a closure, an
+  // array), which a phone pays in GC pauses while a level-up shows hundreds of streaks.
+  it("3 streams of flight and size emitting while they follow a still host", () => {
+    const { run } = particlesFixture(true, "perf.streak");
+
+    expect(bytesPerCall(run)).toBeLessThanOrEqual(BUDGET.particlesFlight + NOISE);
+  });
+
   // F310: `assets` asks it on every budget pass and in every sync while a released bundle waits.
   it("the hold asked by assets over 3 emitting instances, none of the keys drawn: nothing", () => {
     const { mock } = particlesFixture(true);
