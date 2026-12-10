@@ -655,7 +655,7 @@ function writeSprite(sctx: SyncCtx, entity: Entity, view: View): void {
   }
 
   // Resolve what to draw, without a result object (an alpha tween writes this every frame); none is the placeholder.
-  const texture = drawnTexture(sctx, view, value.texture, owed);
+  const texture = drawnTexture(sctx, entity, view, value.texture, owed);
   const drawnKey = scratch.drawnKey;
 
   scratch.own = undefined;

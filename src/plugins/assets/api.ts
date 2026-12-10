@@ -2,6 +2,7 @@
  * @file assets plugin — API factory. `app.assets`: the members over the state, all of them
  * answering at once while headless.
  */
+import { asksQuietly, quietMissing } from "../renderer/sync/asks";
 import { bundleKeys, nameComingBundles, nameSceneBundles, unloadBundle, usedMb } from "./budget";
 import { addCompanion } from "./companions";
 import { withDeps } from "./lifecycle";
@@ -68,7 +69,17 @@ export function lookupTexture(ctx: AssetsCtx, key: string): Texture | undefined 
   if (large !== undefined) {
     const copy = largeCopy(ctx, large);
 
+    if (copy === LARGE_LOADING) quietMissing(ctx.deps.renderer.sync.textures, key);
     if (copy !== NO_COPY) return copy === LARGE_LOADING ? undefined : copy;
+  }
+
+  // A running load is left to its callers, and tells the sprite when they cancel it (F287). Somebody named the bundle
+  // and the texture comes: no warning here nor in the renderer (F-GATE-MISS).
+  if (record?.inflight !== undefined) {
+    record.inflight.missed = true;
+    quietMissing(ctx.deps.renderer.sync.textures, key);
+
+    return undefined;
   }
 
   // `warned` latches the log line only: one key says "not loaded yet" once until its bundle loads,
@@ -78,14 +89,9 @@ export function lookupTexture(ctx: AssetsCtx, key: string): Texture | undefined 
     ctx.log.warn("assets: texture is not loaded yet", { key, bundle });
   }
 
-  // The request itself is not latched. A load that failed left the record idle, so the next miss
-  // asks again; a running one is left to its callers, and tells the sprite when they cancel it (F287).
-  if (record?.inflight === undefined) {
-    holdAskedAgain(ctx, bundle);
-    loadBundle(ctx, bundle, undefined, "request").catch(ignoreFailure);
-  } else {
-    record.inflight.missed = true;
-  }
+  // The request itself is not latched: a load that failed left the record idle, so the next miss asks again.
+  holdAskedAgain(ctx, bundle);
+  loadBundle(ctx, bundle, undefined, "request").catch(ignoreFailure);
 
   return undefined;
 }
@@ -129,7 +135,8 @@ function largeCopy(ctx: AssetsCtx, large: string): Texture | typeof LARGE_LOADIN
 
 /**
  * Warns in a dev build, once per bundle, that a view wants the large copy of a picture while nobody named its
- * `<bundle>@large`. A running load of it is no miss to warn about: something named it.
+ * `<bundle>@large`. A running load of it is no miss to warn about: something named it. Neither is the ask of a view
+ * nobody sees, a held one, nor of the renderer's dev check (F-WARM-LARGE): the window's gate names it before the show.
  *
  * @param ctx - Domain context of the plugin.
  * @param bundle - The `@large` bundle the key lives in.
@@ -139,6 +146,7 @@ function warnLargeMissing(ctx: AssetsCtx, bundle: string, record: BundleRecord |
   // A positive branch: Bun keeps the code after an early return its define folded, so a release build would ship it.
   if (typeof __MOKU_GAME_DEV__ !== "undefined" && __MOKU_GAME_DEV__) {
     if (record?.status === "loading" || ctx.state.largeWarned.has(bundle)) return;
+    if (asksQuietly(ctx.deps.renderer.sync.textures)) return;
 
     ctx.state.largeWarned.add(bundle);
     ctx.log.warn(

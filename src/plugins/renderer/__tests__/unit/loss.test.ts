@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { LOSS_KEY, leaveAfterLoss, readLosses, reportLosses } from "../../loss";
+import { LOSS_KEY, leaveAfterLoss, markRestoreFailed, readLosses, reportLosses } from "../../loss";
 import type { RendererCtx } from "../../types";
 
 // ---------------------------------------------------------------------------
@@ -50,7 +50,12 @@ function lossCtx(path = "board/awaitIntent"): {
   return { ctx, error, warn };
 }
 
-const lost = { kind: "webgpu", reason: "unknown", textureBytes: 262_144_000 } as const;
+const lost = {
+  kind: "webgpu",
+  reason: "unknown",
+  textureBytes: 262_144_000,
+  lossId: "1790000000000-1"
+} as const;
 
 beforeEach(() => {
   vi.stubGlobal("localStorage", memoryStorage());
@@ -152,5 +157,42 @@ describe("the start after a loss (F189)", () => {
 
     expect(() => reportLosses(ctx)).not.toThrow();
     expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+describe("a loss nothing brought back (F-LOSS-MARK)", () => {
+  // Bug: the iOS webview kept the page, every rebuild failed and the game stood paused, yet the next start reported the
+  // loss as `reloaded: true` with nothing to tell it from a real reload, nor which loss a reload belonged to.
+  it("reports the marked loss with its key and restoreFailed, and leaves the other record unmarked", () => {
+    const { ctx } = lossCtx();
+
+    leaveAfterLoss(ctx, { ...lost, lossId: "1790000000000-1" }, 3, vi.fn());
+    leaveAfterLoss(ctx, { ...lost, lossId: "1790000000000-2" }, 3, vi.fn());
+    markRestoreFailed("1790000000000-2");
+
+    const next = lossCtx();
+
+    reportLosses(next.ctx);
+
+    expect(next.warn).toHaveBeenNthCalledWith(
+      1,
+      "renderer:gpu-lost-before",
+      expect.not.objectContaining({ restoreFailed: true })
+    );
+    expect(next.warn).toHaveBeenNthCalledWith(
+      2,
+      "renderer:gpu-lost-before",
+      expect.objectContaining({ lossId: "1790000000000-2", reloaded: true, restoreFailed: true })
+    );
+  });
+
+  // Bug: a give-up whose loss the storage never kept wrote a record of nothing.
+  it("marks nothing for a key no record carries", () => {
+    const { ctx } = lossCtx();
+
+    leaveAfterLoss(ctx, lost, 0, vi.fn());
+    markRestoreFailed("1790000000000-9");
+
+    expect(readLosses()).toEqual([expect.not.objectContaining({ restoreFailed: true })]);
   });
 });
