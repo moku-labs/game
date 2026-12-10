@@ -15,6 +15,7 @@ import { createMockRenderer, type MockRenderer } from "../mock-renderer";
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const OWNER = { kind: "plugin", name: "test" } as const;
@@ -271,6 +272,8 @@ describe("the ask of a copy nobody sees (F-WARM-LARGE)", () => {
   // Bug caught: the shop held built hidden on the ward asked for its large copies aloud, and `assets` warned "name it
   // in the window's bundles" every ward load for a view nobody sees.
   it("asks for a held view's large copy quietly, and a shown view's aloud", async () => {
+    vi.stubGlobal("__MOKU_GAME_DEV__", true);
+
     const stage = await startStage();
     const asks = recordAsks(stage);
     const held = stage.spawn(...sprite(BOW, 128));

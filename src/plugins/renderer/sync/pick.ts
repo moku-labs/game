@@ -231,7 +231,11 @@ export function drawnTexture(
   let wanted: PixiTexture | undefined;
 
   if (view.wantKey !== key) {
-    state.askQuiet = sctx.ctx.deps.world.projection.isBuilding(entity);
+    // Only the dev warning of `assets` reads the quiet ask. A positive branch: a release build's define folds it.
+    if (typeof __MOKU_GAME_DEV__ !== "undefined" && __MOKU_GAME_DEV__) {
+      state.askQuiet = sctx.ctx.deps.world.projection.isBuilding(entity);
+    }
+
     wanted = resolveTexture(sctx, view.wantKey);
     state.askQuiet = false;
   }
