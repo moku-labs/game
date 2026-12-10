@@ -22,6 +22,14 @@ describe("effects:particles, heap bytes per frame step", () => {
     expect(bytesPerCall(run)).toBeLessThanOrEqual(BUDGET.particlesEmitting + NOISE);
   });
 
+  // Bug (F304): the flight turn or the size multiplier allocates per particle per frame (a boxed double, a closure, an
+  // array), which a phone pays in GC pauses while a level-up shows hundreds of streaks.
+  it("3 streams of flight and size emitting while they follow a still host", () => {
+    const { run } = particlesFixture(true, "perf.streak");
+
+    expect(bytesPerCall(run)).toBeLessThanOrEqual(BUDGET.particlesFlight + NOISE);
+  });
+
   // F303: a world-space burst outlives the short timeline that spawned it, so orphans fly in ordinary play.
   it("3 orphans flying after their hosts left", () => {
     const { mock, run } = orphansFixture();

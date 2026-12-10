@@ -153,6 +153,17 @@ describe("bakeEmitter", () => {
     expect(box.reach).toBe(50 + 48);
   });
 
+  // Bug: `reach` ignores `size`: the largest particle pokes out of the box no particle may leave, and the container's
+  // `boundsArea` (later a cull) hides particles that are still in view.
+  it("counts the largest size drawn: size [1, 2] reaches maxSide × maxScale further", () => {
+    const base = { textures: ["a"], burst: 1, scale: { from: 1, to: 3 } };
+    const plain = bakeEmitter(defineEmitter("fx.x", base), textures());
+    const grown = bakeEmitter(defineEmitter("fx.x", { ...base, size: [1, 2] }), textures());
+
+    // 48 px at a scale of 3, one more time.
+    expect(grown.reach - plain.reach).toBe(48 * 3);
+  });
+
   it("counts a negative gravity by its size", () => {
     const up = bakeEmitter(
       defineEmitter("fx.x", { textures: ["a"], burst: 1, lifeMs: [1000, 1000], gravity: -200 }),

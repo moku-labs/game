@@ -17,6 +17,12 @@ const SLICE_MS = 16;
 /** What a carry may miss a whole particle by and still emit it: float sums of exact frames. */
 const EPSILON = 1e-6;
 
+/**
+ * What speed, squared, counts as at rest for `rotate: "flight"` (reference units per second, squared): the particle
+ * keeps its rotation. Apart from `EPSILON`, which is the carry's.
+ */
+const AT_REST = 1e-6;
+
 /** Radians per degree. */
 const DEGREES = Math.PI / 180;
 
@@ -79,6 +85,7 @@ function moveBorn(born: BornFields, from: number, to: number): void {
   born.vy[to] = born.vy[from] ?? 0;
   born.spin[to] = born.spin[from] ?? 0;
   born.variant[to] = born.variant[from] ?? 0;
+  born.size[to] = born.size[from] ?? 1;
 }
 
 /**
@@ -102,8 +109,9 @@ function swapRemove(instance: EmitterInstance, index: number): void {
 }
 
 /**
- * Advances every live particle by the step: age, gravity, drag, position, spin, then the scale
- * and the packed colour of its new age. A particle at its life is swap-removed.
+ * Advances every live particle by the step: age, gravity, drag, position, rotation (its spin, or along its flight),
+ * then the scale (the table of its new age times its size) and the packed colour. A particle at its life is
+ * swap-removed.
  *
  * @param instance - The instance.
  * @param time - The step: `delta` milliseconds of game time.
@@ -116,6 +124,7 @@ function advanceLive(instance: EmitterInstance, time: StepTime): number {
   const seconds = deltaMs / 1000;
   const keep = (1 - baked.config.drag) ** seconds;
   const fall = baked.config.gravity * seconds;
+  const flight = baked.config.rotate === "flight";
   let died = 0;
   let index = 0;
 
@@ -133,14 +142,21 @@ function advanceLive(instance: EmitterInstance, time: StepTime): number {
     const vx = (born.vx[index] ?? 0) * keep;
     const vy = ((born.vy[index] ?? 0) + fall) * keep;
     const step = Math.min(TABLE_SIZE - 1, Math.floor((age / life) * TABLE_SIZE));
-    const scale = baked.scaleTable[step] ?? 1;
+    const scale = (baked.scaleTable[step] ?? 1) * (born.size[index] ?? 1);
 
     born.age[index] = age;
     born.vx[index] = vx;
     born.vy[index] = vy;
     particle.x += vx * seconds;
     particle.y += vy * seconds;
-    particle.rotation += (born.spin[index] ?? 0) * seconds;
+
+    if (!flight) {
+      particle.rotation += (born.spin[index] ?? 0) * seconds;
+    } else if (vx * vx + vy * vy > AT_REST) {
+      // A particle nearly at rest keeps its last angle: atan2 of nothing is ±π or 0 by the sign of a zero.
+      particle.rotation = Math.atan2(vy, vx);
+    }
+
     particle.scaleX = scale;
     particle.scaleY = scale;
     // per particle: read from the baked table, no call (a colour with its alpha byte is no small integer).
@@ -175,26 +191,40 @@ function birthParticle(
   const turn = rng.between(config.angle[0], config.angle[1]) * DEGREES;
   const speed = rng.between(config.speed[0], config.speed[1]);
 
-  // The look of its first step: placed at the birth point, upright, at the first table entry.
-  particle.x = offset.x + BIRTH.x;
-  particle.y = offset.y + BIRTH.y;
-  particle.rotation = 0;
-  particle.scaleX = baked.scaleTable[0] ?? 1;
-  particle.scaleY = particle.scaleX;
-  particle.color = baked.colorTable[0] ?? 0;
-
-  // The born fields the advance reads: age, life, velocity, spin and texture.
+  // The born fields the advance reads: age, life, velocity, spin, texture and size. Every draw comes before the look,
+  // and the size after the spin, so an emitter without a size range keeps its random sequence.
   born.age[index] = 0;
   born.life[index] = rng.between(config.lifeMs[0], config.lifeMs[1]);
   born.vx[index] = Math.cos(turn) * speed;
   born.vy[index] = Math.sin(turn) * speed;
   born.spin[index] = rng.between(config.spin[0], config.spin[1]);
   born.variant[index] = variant;
+  born.size[index] = config.size[0];
+
+  // A fixed size draws nothing; a range draws once, after the spin.
+  if (config.size[0] !== config.size[1]) {
+    born.size[index] = rng.between(config.size[0], config.size[1]);
+  }
+
+  // The look of its first step: placed at the birth point, upright or facing its flight, at the first table entry
+  // times its size.
+  const vx = born.vx[index] ?? 0;
+  const vy = born.vy[index] ?? 0;
+  const first = (baked.scaleTable[0] ?? 1) * (born.size[index] ?? 1);
+  const facesFlight = config.rotate === "flight" && vx * vx + vy * vy > AT_REST;
+
+  particle.x = offset.x + BIRTH.x;
+  particle.y = offset.y + BIRTH.y;
+  particle.rotation = facesFlight ? Math.atan2(vy, vx) : 0;
+
+  particle.scaleX = first;
+  particle.scaleY = first;
+  particle.color = baked.colorTable[0] ?? 0;
 }
 
 /**
  * Emits up to `count` particles, never past `maxParticles`. A particle comes from the pool before
- * a new one is made; its texture, birth point, velocity, life and spin are drawn from the
+ * a new one is made; its texture, birth point, velocity, life, spin and size are drawn from the
  * instance's own random source.
  *
  * @param instance - The instance.

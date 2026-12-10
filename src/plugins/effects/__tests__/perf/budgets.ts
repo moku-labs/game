@@ -79,6 +79,9 @@ export const BUDGET = {
   // E2: the same three streams emitting. Before: 897 B. Now 0: a birth draws from a random source whose state is a
   // typed cell and whose step hands nothing back; a particle's colour is read from a baked table, not returned by a call.
   particlesEmitting: 0,
+  // F304: three streams of `rotate: "flight"` with a `size` range emitting: one more Float32Array read and multiply per
+  // particle, one `atan2` and one compare for a flight. New.
+  particlesFlight: 0,
   // F303: three world-space orphans flying after their hosts left. Before: the walk copied the orphan set every frame
   // (`[...orphans]`). Now 0: a `forEach` with a module-level callback.
   particlesOrphans: 0,
