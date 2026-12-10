@@ -547,7 +547,9 @@ allocates nothing (0 B with nothing waiting and with 40 waiting). An `<img>` ele
 device or a lost WebGL context) with at least one freed texture alive, the renderer restores nothing and reloads the
 page; the save is flushed on `pagehide`. A loss with nothing freed restores as before. Every loss is logged
 (`ctx.log.error("renderer:gpu-lost", record)`) and kept in `localStorage` under `moku-game:gpu-losses`, the ten
-newest: `{ at, uptimeS, kind, reason, path, textureMb, heapMb, freed, reloaded, reported }`, where `at` is the wall clock in
+newest: `{ lossId, at, uptimeS, kind, reason, path, textureMb, heapMb, freed, reloaded, reported, restoreFailed? }`, where
+`lossId` is the key of the loss (`"<wall ms>-<n>"`, `n` counting the losses of the page; `renderer:device-lost` carries the
+same one, so a reload is matched to its own loss), `at` is the wall clock in
 ms, `path` the flow
 path, `textureMb` what the lost application held, `heapMb` the JS heap where the browser tells it (Chromium; absent on
 WebKit). The next start logs each record no start reported yet, once (`ctx.log.warn("renderer:gpu-lost-before",
@@ -559,7 +561,11 @@ of a window, until a relaunch. `LOSS_RECOVER_MS` (3000, page ms) after a loss th
 logs `renderer:loss-recover` (`{ kind, reloaded }`), stops waiting for the reload and builds a new application, a
 rebuild as for WebGPU. `assets` loads every loaded bundle with pictures again once the renderer draws (its freed images could not
 go onto the new device). A restore that landed in time, a later loss and a stop cancel the timer's work. A WebGPU loss
-with nothing freed restores at once, as before. The upload queue answers every call even when something throws past
+with nothing freed restores at once, as before. A build that threw is tried again at the next deadline, twice at most;
+when the last try throws too, or no application can be made at all, the loss is given up (F-LOSS-MARK):
+`ctx.log.error("renderer:restore-gave-up", { kind, lossId, attempts })`, and the kept record gets `restoreFailed: true`,
+so the next start's `renderer:gpu-lost-before` tells a game that stood stuck from one that came back (`reloaded` only says
+the reload was decided). The upload queue answers every call even when something throws past
 `initSource` in its step, and the source leaves the waiting map, so a later call queues it again.
 
 Measured headless in Chromium on the A Memory Missing DEV build from a cold boot: decoded bitmaps still open after 30 s
@@ -2445,7 +2451,7 @@ At the next start a record that is not `"closed"` is a run cut short: `"visible"
 
 | Event | Payload | When |
 |---|---|---|
-| `renderer:device-lost` | `{ kind, reason }` | The GPU device or the WebGL context went away. Rare; the restore is visible as `lifecycle:changed` with `reason: "device-lost"`, `action: "pop"`. |
+| `renderer:device-lost` | `{ kind, reason, lossId? }` | `lossId`, always set by the engine, is the key of the loss its kept record carries. The GPU device or the WebGL context went away. Rare; the restore is visible as `lifecycle:changed` with `reason: "device-lost"`, `action: "pop"`. |
 | `renderer:warm-progress` | `{ done, total }` | The pipeline warm-up moved: at most once a drawn frame, when a number changed; never with `warm: 0`. A failed or abandoned run sends `done === total`; a restore sends the new run's numbers. See "Pipeline warm-up". |
 
 ## Lifecycle

@@ -248,26 +248,26 @@ describe("T14: the fallback to the small copy", () => {
   });
 });
 
+/**
+ * Records each ask of the providers with whether the renderer marked it quiet; answers nothing itself.
+ *
+ * @param stage - The stage.
+ * @returns The asks, in order.
+ */
+function recordAsks(stage: Stage): Array<[string, boolean]> {
+  const asks: Array<[string, boolean]> = [];
+  const state = stage.mock.ctx.state.sync;
+
+  stage.mock.api.sync.textures.provide(key => {
+    asks.push([key, state.askQuiet]);
+
+    return undefined;
+  });
+
+  return asks;
+}
+
 describe("the ask of a copy nobody sees (F-WARM-LARGE)", () => {
-  /**
-   * Records each ask of the providers with whether the renderer marked it quiet; answers nothing itself.
-   *
-   * @param stage - The stage.
-   * @returns The asks, in order.
-   */
-  function recordAsks(stage: Stage): Array<[string, boolean]> {
-    const asks: Array<[string, boolean]> = [];
-    const state = stage.mock.ctx.state.sync;
-
-    stage.mock.api.sync.textures.provide(key => {
-      asks.push([key, state.askQuiet]);
-
-      return undefined;
-    });
-
-    return asks;
-  }
-
   // Bug caught: the shop held built hidden on the ward asked for its large copies aloud, and `assets` warned "name it
   // in the window's bundles" every ward load for a view nobody sees.
   it("asks for a held view's large copy quietly, and a shown view's aloud", async () => {
