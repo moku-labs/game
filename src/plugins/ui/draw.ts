@@ -14,11 +14,18 @@ const MAX_DEPTH = 32;
 /** The label `renderer` gives the container of a layer, before the layer name. */
 const LAYER_LABEL = "layer:";
 
-/** What a display object of the renderer shows to the tie-break: its label, its parent, its children. */
+/** The label `renderer` gives the render layer an overlay holds the HUD in, before the overlay's entity. */
+const HOLDER_LABEL = "overlay-hud:";
+
+/**
+ * What a display object of the renderer shows to the tie-break: its label, its parent, its children
+ * and the render layer it is drawn in, when one holds it.
+ */
 type Shown = {
   readonly label: string;
   readonly parent: Shown | null | undefined;
   readonly children: readonly unknown[];
+  readonly parentRenderLayer?: { readonly label?: unknown } | null | undefined;
 };
 
 /**
@@ -42,13 +49,21 @@ export type Ranking = {
   readonly below: (entity: Entity) => number;
 };
 
-/** The key an entity sorts by: its layer, its number inside the layer, its place, its id. */
+/**
+ * The key an entity sorts by: its layer, its number inside the layer, its place, its id. A root of
+ * the HUD while an overlay holds the HUD under its dim sorts at the holder's layer, number and place,
+ * just under the holder (`held`), and among the HUD by its own sorting (`own`).
+ */
 type Sorting = {
   readonly entity: Entity;
   readonly layer: number;
   readonly key: number;
   readonly place: number | undefined;
+  readonly own: Sorting | undefined;
 };
+
+/** Where a live view hangs: its place in its layer container, and the container. */
+type Hanging = { readonly place: number; readonly container: Shown };
 
 /**
  * Tells whether a display object is a node of a Pixi tree the tie-break can climb.
@@ -69,25 +84,46 @@ function isShown(value: unknown): value is Shown {
 }
 
 /**
- * The place of a live view in its layer: the index of its top, the child of the layer container,
- * among the container's children. That is the order Pixi's stable sort keeps for equal depths.
+ * Where a live view hangs in its layer: the index of its top, the child of the layer container,
+ * among the container's children (the order Pixi's stable sort keeps for equal depths), and the
+ * container.
  *
  * @param display - The display object of the view, from `renderer.sync.displayOf`.
- * @returns The index, or `undefined` when there is no view or no layer container above it.
+ * @returns The place and the container, or `undefined` when there is no view or no layer container above it.
  */
-function placeOf(display: unknown): number | undefined {
+function hangingOf(display: unknown): Hanging | undefined {
   let child = isShown(display) ? display : undefined;
 
   for (let depth = 0; child !== undefined && depth < MAX_DEPTH; depth += 1) {
     const parent: unknown = child.parent;
 
     if (!isShown(parent)) return undefined;
-    if (parent.label.startsWith(LAYER_LABEL)) return parent.children.indexOf(child);
+    if (parent.label.startsWith(LAYER_LABEL)) {
+      return { place: parent.children.indexOf(child), container: parent };
+    }
 
     child = parent;
   }
 
   return undefined;
+}
+
+/**
+ * The overlay that holds a layer container under its dim: the renderer attaches the HUD layer's
+ * container to the overlay's render layer, labelled with the overlay's entity, while the overlay
+ * says `hud: "under"`.
+ *
+ * @param container - A layer container.
+ * @returns The overlay's entity, or `undefined` while the container draws in its own place.
+ */
+function holderOf(container: Shown): Entity | undefined {
+  const label = container.parentRenderLayer?.label;
+
+  if (typeof label !== "string" || !label.startsWith(HOLDER_LABEL)) return undefined;
+
+  const entity = Number(label.slice(HOLDER_LABEL.length));
+
+  return Number.isInteger(entity) && entity > 0 ? (entity as Entity) : undefined;
 }
 
 /**
@@ -103,34 +139,63 @@ function sortingOf(deps: DrawDeps, entity: Entity): Sorting {
   const name = deps.ecs.get(entity, Layer)?.name ?? "";
   const index = deps.layers.findIndex(spec => spec.name === name);
   const sort = deps.layers[index]?.sort ?? "none";
+  const hanging = hangingOf(deps.displayOf(entity));
   let key = 0;
 
   if (sort === "order") key = deps.ecs.get(entity, Order)?.value ?? 0;
   if (sort === "y") key = deps.ecs.get(entity, Transform)?.y ?? 0;
 
-  return {
+  const own: Sorting = {
     entity,
     layer: index === -1 ? deps.layers.length : index,
     key,
-    place: placeOf(deps.displayOf(entity))
+    place: hanging?.place,
+    own: undefined
   };
+  const holder = hanging === undefined ? undefined : holderOf(hanging.container);
+
+  if (holder === undefined) return own;
+
+  // Held under an overlay's dim: drawn where the holder draws, just before it.
+  const at = sortingOf(deps, topOf(deps.ecs, holder));
+
+  return { ...at, entity, own };
+}
+
+/**
+ * Which of two places draws first: a live view by its index; a root with no view yet (mounted
+ * this frame, before the renderer's sync) after every live one, so the order stays transitive.
+ *
+ * @param first - The first place.
+ * @param second - The second place.
+ * @returns Negative when `first` draws under `second`.
+ */
+function comparePlace(first: number | undefined, second: number | undefined): number {
+  if (first === undefined) return second === undefined ? 0 : 1;
+  if (second === undefined) return -1;
+
+  return first - second;
 }
 
 /**
  * Which of two sortings draws first: the layer, then the number the layer sorts by, then the place
- * of the live view in its layer container; with no view for one of them, the entity id.
+ * of the live view in its layer container (no view after a view), then a HUD root held under an
+ * overlay before that overlay, two held HUD roots by their own sorting, and last the entity id.
  *
  * @param first - The first sorting.
  * @param second - The second sorting.
  * @returns Negative when `first` draws under `second`.
  */
 function compare(first: Sorting, second: Sorting): number {
-  const placed =
-    first.place !== undefined && second.place !== undefined ? first.place - second.place : 0;
+  const outer =
+    first.layer - second.layer || first.key - second.key || comparePlace(first.place, second.place);
 
-  return (
-    first.layer - second.layer || first.key - second.key || placed || first.entity - second.entity
-  );
+  if (outer !== 0) return outer;
+  if (first.own !== undefined && second.own !== undefined) return compare(first.own, second.own);
+  if (first.own !== undefined) return -1;
+  if (second.own !== undefined) return 1;
+
+  return first.entity - second.entity;
 }
 
 /**
@@ -138,8 +203,9 @@ function compare(first: Sorting, second: Sorting): number {
  * parent, in the order the renderer draws them, bottom first. The rank is 1 + the count of ranked
  * entities that draw under it. Gaps are not made, but a root that is ranked and not listed (a
  * popup the tree leaves out) still takes its place: only comparisons mean anything. An entity the
- * world builds aside is not ranked. Without a live view the tie-break is the entity id, which is
- * an approximation: ids are reused.
+ * world builds aside is not ranked. A root of the HUD while an overlay holds the HUD under its dim
+ * ranks just under that overlay. Without a live view the tie-break is the entity id, which is an
+ * approximation: ids are reused.
  *
  * @param deps - What the draw number reads.
  * @returns The ranks of the roots, and how many of them draw under any entity.

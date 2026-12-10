@@ -212,7 +212,7 @@ export const uiSource = defineSource({
  * // An e2e script clicks Home's Play plank on a 390 px wide phone.
  * read(app, sources.locate, { key: "play" }); // { x: 101.9, y: 469.2, w: 189.2, h: 54.6 }
  * // An agent finds the coin c7 before it drags it: 64 x 64 u, drawn at (540, 300), over the room
- * // screen (draw 1) and under the settings window (draw 3) that is open over it.
+ * // screen (draw 1) and under the settings window (draw 2) that is open over it.
  * read(app, sources.locate, { target: { projection: "board.items", key: "c7" } });
  * // { x: 183.4, y: 96.8, w: 23.1, h: 23.1, draw: 1.5 }; undefined while nothing draws it
  * ```

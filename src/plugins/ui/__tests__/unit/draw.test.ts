@@ -16,7 +16,12 @@ import { type DrawDeps, drawOfView, rankRoots } from "../../draw";
 const owner = { kind: "plugin", name: "test" } as const;
 
 /** What a display object of the renderer has, as far as the tie-break reads it. */
-type Shown = { label: string; parent: Shown | undefined; children: Shown[] };
+type Shown = {
+  label: string;
+  parent: Shown | undefined;
+  children: Shown[];
+  parentRenderLayer?: { label: string };
+};
 
 /**
  * Starts an empty world and a way to put root elements into it.
@@ -150,6 +155,77 @@ describe("rankRoots: the place of a live view in its layer", () => {
 
     expect(ranks.get(higherId)).toBe(1);
     expect(ranks.get(lowerId)).toBe(2);
+  });
+
+  it("ranks a root with no view yet after the live ones, so the order does not loop", () => {
+    // Bug caught: a root with no view compared by id against live views compared by place: A < B by
+    // place, B < C by id, C < A by id, and the sort swapped the two live roots.
+    const displayed = new Map<Entity, Shown>();
+    const { deps, root } = world([{ name: "hud", sort: "none" }], displayed);
+    const unplaced = root("hud", 0);
+    const second = root("hud", 0);
+    const first = root("hud", 0);
+    const container: Shown = { label: "layer:hud", parent: undefined, children: [] };
+    const firstShown: Shown = { label: "a", parent: container, children: [] };
+    const secondShown: Shown = { label: "b", parent: container, children: [] };
+
+    container.children.push(firstShown, secondShown);
+    displayed.set(first, firstShown);
+    displayed.set(second, secondShown);
+
+    const { ranks } = rankRoots(deps);
+
+    expect(ranks.get(first)).toBe(1);
+    expect(ranks.get(second)).toBe(2);
+    expect(ranks.get(unplaced)).toBe(3);
+  });
+
+  it("ranks the HUD just under the overlay that holds it under its dim", () => {
+    // Bug caught: the HUD ranked by its layer, above every ui root, while the renderer draws it under
+    // a window with `hud: "under"` and the window's dim covers it.
+    const displayed = new Map<Entity, Shown>();
+    const { deps, root } = world(
+      [ui, { name: "hud", sort: "order", above: "overlays" }],
+      displayed
+    );
+    const screen = root("ui", 0);
+    const window = root("ui", 1);
+    const hudLow = root("hud", 0);
+    const hudHigh = root("hud", 1);
+    const uiLayer: Shown = { label: "layer:ui", parent: undefined, children: [] };
+    const hudLayer: Shown = {
+      label: "layer:hud",
+      parent: undefined,
+      children: [],
+      parentRenderLayer: { label: `overlay-hud:${window}` }
+    };
+    const shown = (label: string, container: Shown): Shown => {
+      const object: Shown = { label, parent: container, children: [] };
+
+      container.children.push(object);
+
+      return object;
+    };
+
+    displayed.set(screen, shown("screen", uiLayer));
+    displayed.set(window, shown("window", uiLayer));
+    displayed.set(hudLow, shown("hud-low", hudLayer));
+    displayed.set(hudHigh, shown("hud-high", hudLayer));
+
+    const { ranks } = rankRoots(deps);
+
+    expect(ranks.get(screen)).toBe(1);
+    expect(ranks.get(hudLow)).toBe(2);
+    expect(ranks.get(hudHigh)).toBe(3);
+    expect(ranks.get(window)).toBe(4);
+
+    // Let go: the HUD draws in its own place again, above the window.
+    delete hudLayer.parentRenderLayer;
+
+    const again = rankRoots(deps).ranks;
+
+    expect(again.get(window)).toBe(2);
+    expect(again.get(hudLow)).toBe(3);
   });
 });
 
