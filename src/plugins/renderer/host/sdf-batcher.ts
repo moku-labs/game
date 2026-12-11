@@ -113,7 +113,7 @@ export type SdfGlyphs = {
   family: string | string[] | undefined;
   /** The font size it was measured for. */
   size: number;
-  /** The gradient and the soft edge of the text, or `undefined` for a plain text. */
+  /** The gradient, the soft edge and the outline of the text, or `undefined` for a plain text. */
   readonly paint: SdfPaint | undefined;
   /** Where the em box of the line starts, px of the text's own space. */
   top: number;

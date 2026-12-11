@@ -258,8 +258,13 @@ function noteOutline(
   font: string | undefined
 ): void {
   const table = font === undefined ? undefined : ctx.state.tables.get(font);
+  const range = table?.range;
 
-  if (font === undefined || table?.range === undefined || look.strokeWidth <= 0) return;
+  // No font, no distance field to hold an outline, or no outline: nothing to warn about.
+  const holdsNoNeed =
+    font === undefined || table === undefined || range === undefined || look.strokeWidth <= 0;
+
+  if (holdsNoNeed) return;
 
   const limit = outlineLimitOf(table, look.size) ?? 0;
 
@@ -271,7 +276,7 @@ function noteOutline(
 
   worst.set(font, {
     font,
-    range: table.range,
+    range,
     needed,
     style: name,
     strokeWidth: look.strokeWidth,

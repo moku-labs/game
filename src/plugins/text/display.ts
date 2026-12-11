@@ -589,14 +589,20 @@ function buildRun(
   const paint = fillPaintOf(ctx, run, style);
   const outline = outlinePaintOf(ctx, run, style);
   const fill = run.color ?? style.fill;
+
+  // The shadow goes underneath everything else.
   const objects =
     style.shadow === undefined ? [] : [buildShadow(ctx, pixi, run, style, style.shadow, at)];
 
+  // A field outline is one layer over the shadow.
   if (outline !== undefined) objects.push(buildOutline(pixi, run, style, outline, at));
 
-  for (const ring of ringsOf(style, run, fill, paint, outline))
+  // Rings of copies: the outline beyond the font's field, the synthetic bold.
+  for (const ring of ringsOf(style, run, fill, paint, outline)) {
     objects.push(...buildRing(pixi, run, style, ring, at));
+  }
 
+  // The glyphs are the top of the run.
   objects.push(buildGlyphs(pixi, run, style, fill, at, paint));
 
   return objects;
@@ -946,6 +952,33 @@ function isOutlineLayer(object: PaintedText): boolean {
 }
 
 /**
+ * Moves the outline of one run: the one layer when the child at the cursor is the outline layer,
+ * else the ring of copies. Which one is read off the child itself, so a font released since the
+ * build changes nothing.
+ *
+ * @param cursor - The draw cursor, its container set.
+ * @param container - The container of the cursor.
+ * @param text - The glyphs of the run.
+ * @param width - The width of the outline.
+ * @param x - Where the run starts across.
+ * @param y - Where it starts down.
+ */
+function moveOutline(
+  cursor: DrawCursor,
+  container: PixiContainer,
+  text: string,
+  width: number,
+  x: number,
+  y: number
+): void {
+  if (isOutlineLayer(container.getChildAt<PaintedText>(cursor.index))) {
+    moveCopy(cursor, container, text, x, y);
+  } else {
+    moveRing(cursor, container, text, width, x, y);
+  }
+}
+
+/**
  * Writes a new block's run into the objects already in the container, in the order `buildRun`
  * added them: an icon's texture, size and spot; a glyph run's shadow, outline layer or ring,
  * synthetic bold ring and glyphs, each with the new text at its spot. Which outline the run has
@@ -962,7 +995,6 @@ function retextRun(ctx: TextCtx, run: Run, look: TextStyle): void {
   if (!isOpen(cursor)) return;
 
   const { container, pixi } = cursor;
-
   const x = cursor.at[0] ?? 0;
   const y = cursor.at[1] ?? 0;
 
@@ -980,13 +1012,7 @@ function retextRun(ctx: TextCtx, run: Run, look: TextStyle): void {
   const shadow = look.shadow;
 
   if (shadow !== undefined) moveCopy(cursor, container, run.text, x + shadow.dx, y + shadow.dy);
-  if (look.strokeWidth > 0) {
-    if (isOutlineLayer(container.getChildAt<PaintedText>(cursor.index))) {
-      moveCopy(cursor, container, run.text, x, y);
-    } else {
-      moveRing(cursor, container, run.text, look.strokeWidth, x, y);
-    }
-  }
+  if (look.strokeWidth > 0) moveOutline(cursor, container, run.text, look.strokeWidth, x, y);
   if (run.bold && look.bold === undefined) {
     moveRing(cursor, container, run.text, look.size / SYNTHETIC_BOLD, x, y);
   }
