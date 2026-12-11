@@ -3,9 +3,12 @@
  * real GPU, in Chrome, on WebGPU and on WebGL, at resolution 1 and 2. Every gradient scene is read row by row against
  * its stops and every blur scene against the edge, the halo and the colour it should have; a kept picture must equal its
  * live frame; a gradient or a blurred label adds no draw, no text program and no text pipeline; the WebGL capture of a
- * blur scene is within 8/255 of the WebGPU one on 99.5 % of the pixels. Not a vitest file: `bun tests/visual/text-style.visual.ts`. With `--base <checkout>` the plain set of the
- * page is bundled from that checkout too, and every plain capture must equal the checkout's pixel for pixel, with as
- * many text pipelines. `--out <dir>` writes the captures. Exits 1 when a run fails.
+ * blur scene and of an outline scene is within 8/255 of the WebGPU one on 99.5 % of the pixels. The outline scenes
+ * (`text-style/outline.ts`) load two fixture fonts, served under `/outline-fonts/`, and print what they measured; their
+ * crops of the sizes 13 and 14 are written beside the captures. WebGL counts its own draw calls. Not a vitest file:
+ * `bun tests/visual/text-style.visual.ts`. With `--base <checkout>` the plain set of the page is bundled from that
+ * checkout too, and every plain capture must equal the checkout's pixel for pixel, with as many text pipelines.
+ * `--out <dir>` writes the captures. Exits 1 when a run fails.
  */
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
@@ -34,6 +37,9 @@ const TEXT_PROGRAMS = 1;
 /** The page, and the mini game whose font and picture it loads. */
 const PAGE = new URL("text-style/page.ts", import.meta.url).pathname;
 const FILES = new URL("../fixtures/mini-game/", import.meta.url).pathname;
+
+/** The fixtures, whose fonts of the outline scenes are served under `/outline-fonts/`. */
+const FIXTURES = new URL("../fixtures/", import.meta.url).pathname;
 
 /**
  * A value of the command line.
@@ -103,6 +109,10 @@ const server = Bun.serve({
 
     if (url.pathname.startsWith("/features/")) {
       return new Response(Bun.file(path.join(FILES, url.pathname)));
+    }
+
+    if (url.pathname.startsWith("/outline-fonts/")) {
+      return new Response(Bun.file(path.join(FIXTURES, url.pathname)));
     }
 
     const name = url.searchParams.get("script") ?? "page";
@@ -285,6 +295,10 @@ async function againstWebGpu(
         ? { pixels: -1, share: 1, most: 255 }
         : await differing(other.png, scene.png, CROSS_OFF);
 
+    console.log(
+      `webgl against webgpu, ${scene.name}: ${(off.share * 100).toFixed(3)} % of the pixels off by more than ${CROSS_OFF}, ${off.most} at most`
+    );
+
     if (off.share > 1 - CROSS_SHARE) {
       problems.push(
         `${scene.name}: ${(off.share * 100).toFixed(2)} % of the pixels off WebGPU, by ${off.most} at most`
@@ -312,6 +326,18 @@ async function writeCaptures(folder: string, run: string, result: TextStyleResul
       path.join(folder, name),
       Buffer.from(scene.png.slice(scene.png.indexOf(",") + 1), "base64")
     );
+
+    for (const crop of scene.crops) {
+      for (const [suffix, png] of [
+        ["", crop.png],
+        ["-x4", crop.big]
+      ] as const) {
+        await Bun.write(
+          path.join(folder, `${run}-crop-${crop.name}${suffix}.png`),
+          Buffer.from(png.slice(png.indexOf(",") + 1), "base64")
+        );
+      }
+    }
   }
 }
 
@@ -329,6 +355,8 @@ try {
         if (answer.backend !== renderer) problems.push(`drew with ${answer.backend}`);
         for (const scene of answer.scenes) {
           problems.push(...scene.problems.map(problem => `${scene.name}: ${problem}`));
+          for (const note of scene.notes)
+            console.log(`${renderer} ${resolution}x, ${scene.name}: ${note}`);
         }
         for (const warning of answer.warnings) {
           problems.push(`${warning.event} ${JSON.stringify(warning.data)}`);

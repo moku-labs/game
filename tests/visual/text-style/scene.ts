@@ -24,6 +24,12 @@ export type Probe = {
   times?: readonly [number, number, number];
 };
 
+/** A box of a capture, CSS px. */
+export type Box = { x: number; y: number; w: number; h: number };
+
+/** A part of a capture the leg writes beside it, to be shown. */
+export type Crop = { name: string; box: Box };
+
 /** One scene: what it spawns, what it is read for. */
 export type Scene = {
   name: string;
@@ -37,6 +43,12 @@ export type Scene = {
   kept?: boolean;
   /** Its frame must have the draws of the named scene. */
   drawsLike?: string;
+  /** Its WebGL capture is held against the WebGPU one. */
+  cross?: boolean;
+  /** Parts of its capture the leg writes beside it. */
+  crops?: readonly Crop[];
+  /** What its check measured, in words, for the leg to print; read after `check`. */
+  notes?(): string[];
 };
 
 /** What spawns the labels of a scene. */
@@ -53,6 +65,22 @@ export type SceneTools = {
     y: number,
     ...more: World.AnyComponentValue[]
   ): World.Entity;
+};
+
+/** A Pixi container as a scene reads it: its parent, its children, its words, its tint. */
+export type Node = {
+  parent?: Node | null;
+  children?: readonly Node[];
+  text?: string;
+  tint: number;
+};
+
+/** What the page hands a scene that reads the stage and the log, beyond `SceneTools`. */
+export type PageReads = {
+  /** The container of the label that shows a text. */
+  labelOf(text: string): Node | undefined;
+  /** The lines the app logged, oldest first. */
+  trace(): ReadonlyArray<{ level: string; event: string; data?: unknown }>;
 };
 
 /** The shipped MSDF font. */
