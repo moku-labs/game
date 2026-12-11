@@ -58,7 +58,7 @@ export function fillPaintOf(ctx: TextCtx, run: TextRun, look: TextStyle): SdfPai
 
   const paints = paintsOf(ctx, look);
 
-  paints.fill ??= { soft: 0, stops: stopsOf(look.gradient) };
+  paints.fill ??= { soft: 0, stops: stopsOf(look.gradient), outline: 0 };
 
   return paints.fill;
 }
@@ -79,7 +79,7 @@ export function shadowPaintOf(ctx: TextCtx, run: TextRun, look: TextStyle): SdfP
 
   const paints = paintsOf(ctx, look);
 
-  paints.shadow ??= { soft: blur * RAMP_PER_BLUR, stops: undefined };
+  paints.shadow ??= { soft: blur * RAMP_PER_BLUR, stops: undefined, outline: 0 };
 
   return paints.shadow;
 }

@@ -37,6 +37,14 @@ const [softGoldGlyph] = stage.elements(softGold);
 
 stage.draw(softened);
 
+// F-TEXT-OUTLINE: the same glyph as the one layer of an outline.
+const outlined = paintText(stage.label("d", { family: BOX_FAMILY }), undefined, 0, 1);
+const outlinedSet = stage.build([outlined]);
+const outlineBatcher = stage.sdfBatcher(outlinedSet);
+const [outlineGlyph] = stage.elements(outlined);
+
+stage.draw(outlinedSet);
+
 afterAll(() => {
   stage.remove();
 });
@@ -113,6 +121,24 @@ describe("the SDF batch", () => {
           float32View,
           uint32View,
           softGoldGlyph._attributeStart,
+          0
+        );
+      }
+    },
+    BENCH_OPTIONS
+  );
+
+  bench(
+    "pack of an outline glyph quad",
+    () => {
+      if (outlineGlyph !== undefined) {
+        const { float32View, uint32View } = outlineBatcher.attributeBuffer;
+
+        outlineBatcher.packAttributes(
+          outlineGlyph,
+          float32View,
+          uint32View,
+          outlineGlyph._attributeStart,
           0
         );
       }
