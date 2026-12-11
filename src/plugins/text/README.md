@@ -54,9 +54,19 @@ numbers in a browser and in plain Bun — that is the contract `ui.layout` stand
   stay sharp. A blur that is no number, below 0 or not finite is a thrown
   `[game] Text style "<name>" has shadow.blur…` (or `boldStyle.shadow.blur`) error at start.
 
-  `stroke` and `strokeWidth` draw an outline: 8 white copies of each glyph run (12 when
-  `strokeWidth` is 6 or more) on a circle of radius `strokeWidth`, tinted `stroke`. An outline
-  never changes what `measure` answers.
+  `stroke` and `strokeWidth` draw an outline (F-TEXT-OUTLINE). When the run's font is loaded with
+  a distance field that holds the width, the outline is one layer of the run, tinted `stroke`, its
+  edge pushed out by `strokeWidth` in the field: smooth, and drawn under the run in the same batch.
+  A font holds `strokeWidth ≤ 0.4 × distanceRange × size / (the size of the .fnt)`: a font
+  exported at 48 px with a range of 6 holds 0.7 at 14 px; with a range of 20, 2.17 at 13 px.
+  Beyond it, for a font without a distance field, or while the font is not loaded, the outline is
+  8 white copies of each glyph run (12 when `strokeWidth` is 6 or more) on a circle of radius
+  `strokeWidth`, tinted `stroke`, as before; the label is built again when the font lands. A font
+  whose field is too narrow for a style is named once, when its table arrives or after
+  `replaceStyles`: `text: outline beyond the font` `{ font, range, needed, style, strokeWidth,
+  size }`, with `needed` the `distanceRange` to export it with, for the style that needs the most.
+  The bold look counts with its own font and size. An outline never changes what `measure`
+  answers.
 
   `gradient` paints the glyphs in two or three colours from top to bottom (F286):
 
@@ -278,7 +288,8 @@ numbers in a browser and in plain Bun — that is the contract `ui.layout` stand
   shadow, each glyph run gets a second `BitmapText` drawn first: the same glyphs in white,
   tinted with `color`, at `alpha`, moved by `dx` and `dy`. It sits in the same container, so it
   follows every update, reflow and destroy of its run. Icons cast no shadow, as in CSS
-  `text-shadow`. Drawing order per run: shadow, outline copies, synthetic bold copies (a `<b>` run
+  `text-shadow`. Drawing order per run: shadow, outline (one layer in an outline paint of the
+  look, `{ soft: 0, stops: undefined, outline: strokeWidth }`, or the copies), synthetic bold copies (a `<b>` run
   whose look names no bold font: 8 copies at `size / 20` of the look, in the run colour), the glyphs. A
   run in a gradient look is built in its `fill` (what it draws in where nothing paints it), its glyphs and its synthetic bold copies handed the paint
   of the look (the stops as numbers, one object per look in `state.paints`, built by the first run

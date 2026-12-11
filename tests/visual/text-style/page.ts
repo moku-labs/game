@@ -4,7 +4,8 @@
  * of the page. A small game draws labels of the shipped MSDF font on the real engine, the real Pixi and the real GPU.
  * The plain set holds no field of F286: the leg compares it with the same page bundled from another checkout
  * (`?set=plain`). The gradient set is read pixel by pixel: down a stem of a letter every row must show the colour of
- * the gradient at that height of the em box. The blur set is in `blur.ts`. It answers in `globalThis.textStyle`.
+ * the gradient at that height of the em box. The blur set is in `blur.ts`, the outline set in `outline.ts`. It answers
+ * in `globalThis.textStyle`.
  */
 
 import { defineGameApp } from "../../../src/app";
@@ -22,7 +23,18 @@ import {
 } from "../../../src/index";
 import manifestJson from "../../fixtures/mini-game/generated/manifest.json";
 import { blurScenes, blurStyles } from "./blur";
-import { BODY, dusk, type Probe, type Scene, type Stop, WHITE, write } from "./scene";
+import { OUTLINE_FONTS, outlineScenes, outlineStyles } from "./outline";
+import {
+  BODY,
+  type Box,
+  dusk,
+  type Node,
+  type Probe,
+  type Scene,
+  type Stop,
+  WHITE,
+  write
+} from "./scene";
 
 /** What one scene answered. */
 export type SceneResult = {
@@ -31,12 +43,16 @@ export type SceneResult = {
   png: string;
   /** Pixels of the capture with any colour: a blank scene proves nothing. */
   lit: number;
-  /** Draw calls of the scene's last frame (WebGPU); -1 where nothing counts. */
+  /** Draw calls of the scene's last frame: the renderer's count on WebGPU, the browser's draw calls on WebGL. */
   draws: number;
   /** What the scene shows that it should not, in words. */
   problems: string[];
   /** A scene whose WebGL capture the leg holds against the WebGPU one. */
   cross: boolean;
+  /** What its checks measured, in words. */
+  notes: string[];
+  /** Parts of the capture to show, PNG data URLs of their device pixels and of four times them. */
+  crops: Array<{ name: string; png: string; big: string }>;
 };
 
 /** What the page answers. */
@@ -154,12 +170,40 @@ const textStyles: ReturnType<typeof defineTextStyles> = {
   kind: "textStyles",
   map: {
     ...plainStyles.map,
-    ...(plainOnly ? {} : { ...gradientStyles().map, ...blurStyles().map })
+    ...(plainOnly ? {} : { ...gradientStyles().map, ...blurStyles().map, ...outlineStyles().map })
   }
 };
 const feature = kit.defineFeature("visual", { scenes: [main], textStyles });
 
-/** The manifest of the page: the mini game's font and one picture. */
+/**
+ * The file of a fixture font of the outline scenes, which the leg serves under `/outline-fonts/`.
+ *
+ * @param key - The asset key.
+ * @param name - The name of its files.
+ * @param page - The size of its page.
+ * @param page.width - Its width, px.
+ * @param page.height - Its height, px.
+ * @returns The file.
+ */
+function outlineFont(
+  key: string,
+  name: string,
+  page: { width: number; height: number }
+): Assets.ManifestFile {
+  const mb = (page.width * page.height * 4) / 2 ** 20;
+
+  return {
+    key,
+    path: `outline-fonts/${name}.fnt`,
+    kind: "font",
+    width: 0,
+    height: 0,
+    mb,
+    pages: [{ path: `outline-fonts/${name}.png`, ...page, mb }]
+  };
+}
+
+/** The manifest of the page: the mini game's font and one picture, and the fixture fonts of the outline scenes. */
 const mini = manifestJson as unknown as Assets.Manifest;
 const manifest: Assets.Manifest = {
   ...mini,
@@ -168,13 +212,24 @@ const manifest: Assets.Manifest = {
       feature: "ui",
       tier: "boot",
       mb: 1,
-      files: (mini.bundles.ui?.files ?? []).filter(file => file.key !== "ui.popup")
+      files: [
+        ...(mini.bundles.ui?.files ?? []).filter(file => file.key !== "ui.popup"),
+        ...(plainOnly
+          ? []
+          : [
+              outlineFont(OUTLINE_FONTS.r20, "font-outline-r20", { width: 205, height: 226 }),
+              outlineFont(OUTLINE_FONTS.r6, "font-outline-r6", { width: 149, height: 170 })
+            ])
+      ]
     }
   }
 };
 
-/** Text pipelines and programs made so far: a shader that reads the distance of the text's vertex is the text's. */
-const made = { text: 0 };
+/**
+ * Text pipelines and programs made so far: a shader that reads the distance of the text's vertex is the text's. And
+ * the draw calls WebGL was asked for since the count was last set to 0.
+ */
+const made = { text: 0, draws: 0 };
 
 /**
  * Tells whether a shader is the text program's: its vertex stage reads the distance of the text's vertex.
@@ -227,6 +282,26 @@ function countTextPipelines(): void {
     if (isText(source)) made.text += 1;
     shaderSource.call(this, shader, source);
   };
+
+  // WebGL has no count of the renderer's: every draw call it is asked for.
+  const { drawElements, drawArrays, drawElementsInstanced, drawArraysInstanced } = gl;
+
+  gl.drawElements = function (...args) {
+    made.draws += 1;
+    drawElements.apply(this, args);
+  };
+  gl.drawArrays = function (...args) {
+    made.draws += 1;
+    drawArrays.apply(this, args);
+  };
+  gl.drawElementsInstanced = function (...args) {
+    made.draws += 1;
+    drawElementsInstanced.apply(this, args);
+  };
+  gl.drawArraysInstanced = function (...args) {
+    made.draws += 1;
+    drawArraysInstanced.apply(this, args);
+  };
 }
 
 /** The app of the page. */
@@ -273,6 +348,60 @@ async function pixelsOf(png: string): Promise<ImageData> {
   context.drawImage(bitmap, 0, 0);
 
   return context.getImageData(0, 0, bitmap.width, bitmap.height);
+}
+
+/**
+ * A PNG data URL of a canvas.
+ *
+ * @param canvas - The canvas.
+ * @returns The data URL.
+ */
+async function pngOf(canvas: OffscreenCanvas): Promise<string> {
+  const blob = await canvas.convertToBlob({ type: "image/png" });
+
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+
+    reader.addEventListener("load", () => resolve(String(reader.result)));
+    reader.addEventListener("error", () =>
+      reject(reader.error ?? new Error("the crop did not read"))
+    );
+    reader.readAsDataURL(blob);
+  });
+}
+
+/** How many times larger the big copy of a crop is: its pixels as squares. */
+const CROP_ZOOM = 4;
+
+/**
+ * A part of a capture, as PNGs of its device pixels and of four times them.
+ *
+ * @param image - The capture.
+ * @param resolution - Its pixels per CSS px.
+ * @param box - The part, CSS px.
+ * @returns The two PNG data URLs.
+ */
+async function cropOf(
+  image: ImageData,
+  resolution: number,
+  box: Box
+): Promise<{ png: string; big: string }> {
+  const x = Math.round(box.x * resolution);
+  const y = Math.round(box.y * resolution);
+  const width = Math.round(box.w * resolution);
+  const height = Math.round(box.h * resolution);
+  const native = new OffscreenCanvas(width, height);
+  const big = new OffscreenCanvas(width * CROP_ZOOM, height * CROP_ZOOM);
+  const nativeContext = native.getContext("2d");
+  const bigContext = big.getContext("2d");
+
+  if (nativeContext === null || bigContext === null) throw new Error("no 2d context");
+
+  nativeContext.putImageData(image, -x, -y, x, y, width, height);
+  bigContext.imageSmoothingEnabled = false;
+  bigContext.drawImage(native, 0, 0, width * CROP_ZOOM, height * CROP_ZOOM);
+
+  return { png: await pngOf(native), big: await pngOf(big) };
 }
 
 /**
@@ -427,14 +556,6 @@ async function keptProblems(app: App, image: ImageData): Promise<string[]> {
 
   return off > (image.data.length / 4) * 0.001 ? [`${off} px off the live frame`] : [];
 }
-
-/** A Pixi container as the page reads it: its parent and its children. */
-type Node = {
-  parent?: Node | null;
-  children?: readonly Node[];
-  text?: string;
-  tint: number;
-};
 
 /**
  * Finds the container of the label that shows a text, from any container of the stage up and down again: the engine
@@ -718,6 +839,12 @@ async function play(): Promise<TextStyleResult> {
   ];
 
   const blur = plainOnly ? [] : blurScenes({ spawn, child, label });
+  const outline = plainOnly
+    ? []
+    : outlineScenes(
+        { spawn, child, label },
+        { labelOf: text => labelOf(anchor, text), trace: () => app.log.trace() }
+      );
   const blurred = new Set(blur);
   const results: SceneResult[] = [];
 
@@ -727,7 +854,13 @@ async function play(): Promise<TextStyleResult> {
     await step(app, 4);
     scene.prepare?.();
     await step(app, scene.kept === true ? 40 : 4);
+    // WebGL: the draws of one frame more, counted by the browser. WebGPU: the renderer counts the last frame.
+    const webgl = app.renderer.host.kind() === "webgl";
 
+    made.draws = 0;
+    if (webgl) await step(app, 1);
+
+    const glDraws = made.draws;
     const stats = app.renderer.stats();
     const capture = await app.renderer.capture();
 
@@ -742,7 +875,7 @@ async function play(): Promise<TextStyleResult> {
 
     if (scene.kept === true) problems.push(...(await keptProblems(app, image)));
 
-    const draws = stats.drawCalls ?? -1;
+    const draws = webgl ? glDraws : (stats.drawCalls ?? -1);
 
     if (scene.drawsLike !== undefined) {
       const like = results.find(result => result.name === scene.drawsLike);
@@ -754,17 +887,36 @@ async function play(): Promise<TextStyleResult> {
 
     if (lit === 0) problems.push("a blank capture");
 
+    const notes = scene.notes?.() ?? [];
+    const crops = await Promise.all(
+      (scene.crops ?? []).map(async crop => ({
+        name: crop.name,
+        ...(await cropOf(image, resolution, crop.box))
+      }))
+    );
+
     for (const entity of entities) ecs.despawn(entity);
     await step(app, 3);
 
-    return { name: scene.name, png: capture.png, lit, draws, problems, cross: blurred.has(scene) };
+    return {
+      name: scene.name,
+      png: capture.png,
+      lit,
+      draws,
+      problems,
+      cross: blurred.has(scene) || scene.cross === true,
+      notes: [...notes],
+      crops
+    };
   };
 
   for (const scene of plain) results.push(await measure(scene));
 
   const plainPipelines = made.text;
 
-  for (const scene of plainOnly ? [] : [...gradient, ...blur]) results.push(await measure(scene));
+  for (const scene of plainOnly ? [] : [...gradient, ...blur, ...outline]) {
+    results.push(await measure(scene));
+  }
 
   const warnings = app.log
     .trace()

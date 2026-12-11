@@ -42,6 +42,14 @@ const softBatcher = stage.sdfBatcher(softened);
 
 stage.draw(softened);
 
+// F-TEXT-OUTLINE: an outline label, as the one layer of a text's outline is, and one with a gradient.
+const outlined = paintText(stage.label("d", { family: BOX_FAMILY }), undefined, 0, 1);
+const outlinedGold = paintText(stage.label("d", { family: BOX_FAMILY }), gold, 0, 1);
+const outlinedSet = stage.build([outlined, outlinedGold]);
+const outlineBatcher = stage.sdfBatcher(outlinedSet);
+
+stage.draw(outlinedSet);
+
 afterAll(() => {
   stage.remove();
 });
@@ -161,6 +169,29 @@ describe("the SDF batch", () => {
           )
         )
       ).toBeLessThanOrEqual(BUDGET.sdfPackSoft + NOISE);
+    }
+  });
+
+  it("packs an outline glyph quad, with and without a gradient, and allocates nothing", () => {
+    const { float32View, uint32View } = outlineBatcher.attributeBuffer;
+
+    for (const text of [outlined, outlinedGold]) {
+      const [outlineGlyph] = stage.elements(text);
+
+      if (outlineGlyph === undefined) throw new Error("sdf batch perf: no glyph");
+
+      expect(float32View[outlineGlyph._attributeStart + 6]).toBeGreaterThanOrEqual(1024);
+      expect(
+        bytesPerCall(() =>
+          outlineBatcher.packAttributes(
+            outlineGlyph,
+            float32View,
+            uint32View,
+            outlineGlyph._attributeStart,
+            0
+          )
+        )
+      ).toBeLessThanOrEqual(BUDGET.sdfPackOutline + NOISE);
     }
   });
 

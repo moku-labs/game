@@ -2319,6 +2319,21 @@ number is written over the plain ones after the pack's loop, as the colours of a
 packs it again too; packs, moves and still frames allocate nothing. Plain, gradient and soft labels of one page share
 one draw. Who builds the paint is `text` (its `shadow.blur`).
 
+**Outlines (F-TEXT-OUTLINE).** `outline` of a paint is how far the edge of the glyphs is pushed out, px of the text's
+own space; 0 for none, and a paint with an outline has `soft` 0. The text draws its outline as one more layer of its
+glyphs under the run, tinted the stroke colour, with this paint. The one float of the edge carries one of three words:
+a plain glyph's distance, capped at 1023 device px so it stays under 1024 (no real label reaches it); a soft glyph's,
+negative; an outline glyph's, `S × 1024 + min(D, 511)`, 1024 or more. `S = max(1, round(min(outline / perScale,
+255/512) × 512))` is the share of the font's field the edge moves by, in steps of 1/512, at most just under half the
+field; `D` the plain distance, unquantised (a float32 keeps 1/64 device px at the largest word, 261631). The share
+needs no scale: the outline and `perScale` scale alike, so a scaled render group needs no new word. The vertex stage
+takes the two apart (`floor(word / 1024)`), hands on `D` times the render group's scale as for a plain glyph and the
+share `S / 512` in a varying of its own (`flat` on WGSL, plain on GLSL ES 1.00, the same at the three vertices). The
+fragment stage draws an outline glyph with Pixi's coverage, the edge moved out by the share:
+`clamp(d × (median − 0.5 + share) + 0.5, 0, 1)`, 0 under a median of 0.01, 1 above 0.99, raised by Pixi's gamma by the
+luma of the colour, as the copies of the old outline were. The word is written after the pack's loop as the soft one
+is, and the gradient after it; packs allocate nothing, and outline labels share the one draw of their page.
+
 Consecutive labels share one draw. Text never joins a batch of sprites: Pixi hands sprites to its default batcher by
 name, so draws fall where labels follow each other in the draw order. A Pixi module without the pieces draws on with
 its own pipes, with `ctx.log.warn`.

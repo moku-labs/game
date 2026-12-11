@@ -4,9 +4,11 @@
  * adaptor, a uniform bind group per label, and a break of the batch around it. The renderer batches them through
  * Pixi's public batcher extension instead: `SdfBatcher` packs Pixi's default vertex (position, uv, colour, texture id
  * and rounding) and one float more, the edge width of the glyph's label, and the routing pipe hands the glyphs of a
- * label to it, so consecutive labels share one draw. A label with a gradient or a soft edge keeps the vertex: its
- * colours are written over the packed ones, and the softness goes into the float of the edge. Text never joins a batch of sprites: Pixi hands those to its
- * default batcher by name. The shader is Pixi's SDF shader without its local uniforms: the fragment step applies the
+ * label to it, so consecutive labels share one draw. A label with a gradient, a soft edge or an outline keeps the
+ * vertex: its colours are written over the packed ones, and the softness or the outline goes into the float of the
+ * edge. That float holds one of three words: a plain distance, under `OUTLINE_UNIT`; a soft glyph's, negative; an
+ * outline glyph's, `OUTLINE_UNIT` or more. Text never joins a batch of sprites: Pixi hands those to its default
+ * batcher by name. The shader is Pixi's SDF shader without its local uniforms: the fragment step applies the
  * alpha once (Pixi's step raises the premultiplied alpha into the coverage, so a label at alpha 0.5 drew at about
  * 0.25), and the edge is measured in device pixels at the label's world scale (PX1, K5). The vertex carries Pixi's
  * distance at the label's scale in its render group times the renderer's resolution; the vertex shader multiplies it
@@ -60,6 +62,20 @@ const MAX_DISTANCE = 511;
  */
 const SLOPE_UNIT = 8192;
 
+/**
+ * What the steps of an outline glyph's share are multiplied by to stand above its distance. A plain distance is capped
+ * one under it, so a plain word is always below it and an outline word never.
+ */
+const OUTLINE_UNIT = 1024;
+const PLAIN_MAX = OUTLINE_UNIT - 1;
+
+/**
+ * Steps of one unit of an outline's share of the field in its packed number, and the widest share that fits: the edge
+ * pushed out by at most half the field, the median's 0.5 down to just above 0.
+ */
+const SHARE_STEPS = 512;
+const MAX_SHARE = 255 / 512;
+
 /** The name of the renderer's batched SDF program, on both backends. */
 const PROGRAM_NAME = "moku-sdf-batch";
 
@@ -75,6 +91,11 @@ export type SdfPaint = {
    * one colour.
    */
   readonly stops: Float64Array | undefined;
+  /**
+   * How far the edge of the glyphs is pushed out, px of the text's own space: the width of an outline drawn as one
+   * layer of the glyphs. 0 for none. A paint with an outline has no soft edge.
+   */
+  readonly outline: number;
 };
 
 /**
@@ -92,7 +113,7 @@ export type SdfGlyphs = {
   family: string | string[] | undefined;
   /** The font size it was measured for. */
   size: number;
-  /** The gradient and the soft edge of the text, or `undefined` for a plain text. */
+  /** The gradient, the soft edge and the outline of the text, or `undefined` for a plain text. */
   readonly paint: SdfPaint | undefined;
   /** Where the em box of the line starts, px of the text's own space. */
   top: number;
@@ -162,15 +183,22 @@ const SHADER_SLOPE_UNIT = `${SLOPE_UNIT}.0`;
 const SHADER_SLOPE_SHARE = String(1 / SLOPE_UNIT);
 const SHADER_SLOPE_STEP = String(1 / SLOPE_STEPS);
 const SHADER_DISTANCE_STEP = String(1 / DISTANCE_STEPS);
+const SHADER_OUTLINE_UNIT = `${OUTLINE_UNIT}.0`;
+const SHADER_OUTLINE_SHARE = String(1 / OUTLINE_UNIT);
+const SHADER_SHARE_STEP = String(1 / SHARE_STEPS);
 
 /**
  * The renderer's piece of the high shader: the glyph's edge width from the vertex, at the scale of the render group,
  * and the coverage with the alpha applied once. The template's `outColor * vColor` applies the colour and every alpha.
  *
- * A soft glyph's number is negative and holds two (`softenElement`): the vertex step takes them apart and hands on the
- * flatter of the ordinary edge and the soft ramp, negative still, so that a text scaled far down keeps the ordinary
- * edge and does not fray. Its coverage is the straight ramp, without the gamma Pixi raises a text's coverage by: a
- * shadow of any colour fades as a black one does.
+ * The float of the edge holds one of three words. A plain glyph's is its distance, under `OUTLINE_UNIT`, and draws
+ * with Pixi's own coverage. A soft glyph's is negative and holds two (`softenElement`): the vertex step takes them
+ * apart and hands on the flatter of the ordinary edge and the soft ramp, negative still, so that a text scaled far down
+ * keeps the ordinary edge and does not fray. Its coverage is the straight ramp, without the gamma Pixi raises a text's
+ * coverage by: a shadow of any colour fades as a black one does. An outline glyph's is `OUTLINE_UNIT` or more and holds
+ * two (`outlineElement`): the steps of its share of the field above the distance. The vertex step hands on the
+ * distance at the group's scale and the share in `vSdfOutline`, 0 for the other two words; the coverage is Pixi's with
+ * the edge pushed out by the share, its gamma by luma kept.
  */
 const SDF_BIT: ShaderBit = {
   name: "moku-sdf-batch-bit",
@@ -178,29 +206,52 @@ const SDF_BIT: ShaderBit = {
     header: `
             @in aSdfDistance: f32;
             @out @interpolate(flat) vSdfDistance: f32;
+            @out @interpolate(flat) vSdfOutline: f32;
         `,
     main: `
             let sdfWorld = globalUniforms.uWorldTransformMatrix;
             vSdfDistance = aSdfDistance * (length(sdfWorld[0].xy) + length(sdfWorld[1].xy)) * 0.5;
+            vSdfOutline = 0.0;
             if (aSdfDistance < 0.0) {
                 let sdfSlope = floor(-aSdfDistance * ${SHADER_SLOPE_SHARE});
                 let sdfSharp = (-aSdfDistance - sdfSlope * ${SHADER_SLOPE_UNIT}) * ${SHADER_DISTANCE_STEP};
                 vSdfDistance = -min(sdfSharp * (length(sdfWorld[0].xy) + length(sdfWorld[1].xy)) * 0.5, sdfSlope * ${SHADER_SLOPE_STEP});
+            } else if (aSdfDistance >= ${SHADER_OUTLINE_UNIT}) {
+                let sdfSteps = floor(aSdfDistance * ${SHADER_OUTLINE_SHARE});
+                vSdfDistance = (aSdfDistance - sdfSteps * ${SHADER_OUTLINE_UNIT}) * (length(sdfWorld[0].xy) + length(sdfWorld[1].xy)) * 0.5;
+                vSdfOutline = sdfSteps * ${SHADER_SHARE_STEP};
             }
         `
   },
   fragment: {
     header: `
             @in @interpolate(flat) vSdfDistance: f32;
+            @in @interpolate(flat) vSdfOutline: f32;
 
             fn mokuSoftAlpha(field: vec4<f32>, slope: f32) -> f32 {
                 let median = min(max(min(field.r, field.g), min(max(field.r, field.g), field.b)), field.a);
                 return select(clamp(slope * (median - 0.5) + 0.5, 0.0, 1.0), 0.0, median < 0.01);
             }
+
+            fn mokuOutlineAlpha(field: vec4<f32>, shapeColor: vec4<f32>, distance: f32, share: f32) -> f32 {
+                let median = min(field.r + field.g + field.b - min(field.r, min(field.g, field.b)) - max(field.r, max(field.g, field.b)), field.a);
+                if (median < 0.01) {
+                    return 0.0;
+                }
+                var alpha = clamp(distance * (median - 0.5 + share) + 0.5, 0.0, 1.0);
+                if (median > 0.99) {
+                    alpha = 1.0;
+                }
+                let luma = dot(shapeColor.rgb, vec3<f32>(0.299, 0.587, 0.114));
+                let gamma = mix(1.0, 1.0 / 2.2, luma);
+                return pow(shapeColor.a * alpha, gamma);
+            }
         `,
     main: `
             if (vSdfDistance < 0.0) {
                 outColor = vec4<f32>(mokuSoftAlpha(outColor, -vSdfDistance));
+            } else if (vSdfOutline > 0.0) {
+                outColor = vec4<f32>(mokuOutlineAlpha(outColor, vec4<f32>(vColor.rgb / max(vColor.a, 1e-4), 1.0), vSdfDistance, vSdfOutline));
             } else {
                 outColor = vec4<f32>(calculateMSDFAlpha(outColor, vec4<f32>(vColor.rgb / max(vColor.a, 1e-4), 1.0), vSdfDistance));
             }
@@ -210,8 +261,8 @@ const SDF_BIT: ShaderBit = {
 
 /**
  * The same piece in GLSL, for the WebGL program. Pixi compiles its batch programs as GLSL ES 1.00 (its `in` and `out`
- * are macros), where `flat` is a reserved word: the distance is a plain varying, the same at the three vertices of a
- * glyph's triangle, as Pixi's own texture id is.
+ * are macros), where `flat` is a reserved word: the distance and the outline's share are plain varyings, the same at
+ * the three vertices of a glyph's triangle, as Pixi's own texture id is.
  */
 const SDF_BIT_GL: ShaderBitGl = {
   name: "moku-sdf-batch-bit",
@@ -219,28 +270,51 @@ const SDF_BIT_GL: ShaderBitGl = {
     header: `
             in float aSdfDistance;
             out float vSdfDistance;
+            out float vSdfOutline;
         `,
     main: `
             vSdfDistance = aSdfDistance * (length(uWorldTransformMatrix[0].xy) + length(uWorldTransformMatrix[1].xy)) * 0.5;
+            vSdfOutline = 0.0;
             if (aSdfDistance < 0.0) {
                 float sdfSlope = floor(-aSdfDistance * ${SHADER_SLOPE_SHARE});
                 float sdfSharp = (-aSdfDistance - sdfSlope * ${SHADER_SLOPE_UNIT}) * ${SHADER_DISTANCE_STEP};
                 vSdfDistance = -min(sdfSharp * (length(uWorldTransformMatrix[0].xy) + length(uWorldTransformMatrix[1].xy)) * 0.5, sdfSlope * ${SHADER_SLOPE_STEP});
+            } else if (aSdfDistance >= ${SHADER_OUTLINE_UNIT}) {
+                float sdfSteps = floor(aSdfDistance * ${SHADER_OUTLINE_SHARE});
+                vSdfDistance = (aSdfDistance - sdfSteps * ${SHADER_OUTLINE_UNIT}) * (length(uWorldTransformMatrix[0].xy) + length(uWorldTransformMatrix[1].xy)) * 0.5;
+                vSdfOutline = sdfSteps * ${SHADER_SHARE_STEP};
             }
         `
   },
   fragment: {
     header: `
             in float vSdfDistance;
+            in float vSdfOutline;
 
             float mokuSoftAlpha(vec4 field, float slope) {
                 float median = min(max(min(field.r, field.g), min(max(field.r, field.g), field.b)), field.a);
                 return median < 0.01 ? 0.0 : clamp(slope * (median - 0.5) + 0.5, 0.0, 1.0);
             }
+
+            float mokuOutlineAlpha(vec4 field, vec4 shapeColor, float distance, float share) {
+                float median = min(field.r + field.g + field.b - min(field.r, min(field.g, field.b)) - max(field.r, max(field.g, field.b)), field.a);
+                if (median < 0.01) {
+                    return 0.0;
+                }
+                float alpha = clamp(distance * (median - 0.5 + share) + 0.5, 0.0, 1.0);
+                if (median > 0.99) {
+                    alpha = 1.0;
+                }
+                float luma = dot(shapeColor.rgb, vec3(0.299, 0.587, 0.114));
+                float gamma = mix(1.0, 1.0 / 2.2, luma);
+                return pow(shapeColor.a * alpha, gamma);
+            }
         `,
     main: `
             if (vSdfDistance < 0.0) {
                 outColor = vec4(mokuSoftAlpha(outColor, -vSdfDistance));
+            } else if (vSdfOutline > 0.0) {
+                outColor = vec4(mokuOutlineAlpha(outColor, vec4(vColor.rgb / max(vColor.a, 1e-4), 1.0), vSdfDistance, vSdfOutline));
             } else {
                 outColor = vec4(calculateMSDFAlpha(outColor, vec4(vColor.rgb / max(vColor.a, 1e-4), 1.0), vSdfDistance));
             }
@@ -258,7 +332,8 @@ const SDF_BIT_GL: ShaderBitGl = {
  * @param c - `c` of its group transform.
  * @param d - `d` of its group transform.
  * @param density - Device pixels per CSS pixel.
- * @returns The distance, device px at the render group's scale 1; 0 for an element without glyphs.
+ * @returns The distance, device px at the render group's scale 1, at most `PLAIN_MAX` so that it never reads as an
+ * outline word; 0 for an element without glyphs.
  */
 function distanceOf(
   glyphs: SdfGlyphs | undefined,
@@ -271,11 +346,16 @@ function distanceOf(
   if (glyphs === undefined) return 0;
 
   // per pack: an upright text, nearly every one, is spared the two roots; the root of a square is the number itself.
-  if (b === 0 && c === 0) return (glyphs.perScale * (Math.abs(a) + Math.abs(d)) * density) / 2;
+  if (b === 0 && c === 0) {
+    return Math.min((glyphs.perScale * (Math.abs(a) + Math.abs(d)) * density) / 2, PLAIN_MAX);
+  }
 
   // per pack: the square root of the squares, as Pixi's own; `Math.hypot` takes its arguments as a list.
-  // eslint-disable-next-line unicorn/prefer-modern-math-apis -- the hot path's form, E1.
-  return (glyphs.perScale * (Math.sqrt(a * a + b * b) + Math.sqrt(c * c + d * d)) * density) / 2;
+  return Math.min(
+    // eslint-disable-next-line unicorn/prefer-modern-math-apis -- the hot path's form, E1.
+    (glyphs.perScale * (Math.sqrt(a * a + b * b) + Math.sqrt(c * c + d * d)) * density) / 2,
+    PLAIN_MAX
+  );
 }
 
 /**
@@ -308,14 +388,68 @@ function softenElement(
 }
 
 /**
- * Writes the paint of a text over the vertices an element was just packed with: the soft edge into the distances, then
- * the gradient into the colours. The colour of a vertex is the one of the gradient at the vertex's own height in the em
- * box, times the group colour channel by channel (the label's tint and its group's); the packed alpha stays. The fill
- * the glyphs were built with is replaced, not multiplied in, so it is what they draw in where nothing paints them (a
- * Pixi without the SDF pieces). Above the first stop and below the last their colours stand.
+ * Writes the number of an outline glyph over the distances an element was just packed with: the steps of the share of
+ * the font's field the edge is pushed out by, times `OUTLINE_UNIT`, above the distance, which stays in device px. The
+ * word is `OUTLINE_UNIT` or more, which a plain distance never is. The share is the outline over the field at the
+ * text's own scale: both scale alike, so a scaled render group needs no new word. A glyph without a field keeps its
+ * plain word.
  *
- * One function for both: V8 takes a small one into the pack of every glyph once a painted label was drawn, and the pack
- * of the plain ones pays for it.
+ * @param glyphs - The glyph record of the element's text.
+ * @param paint - Its paint, with an outline.
+ * @param float32View - The attribute buffer as floats.
+ * @param index - The first float of the element.
+ * @param end - The float after its last.
+ */
+function outlineElement(
+  glyphs: SdfGlyphs,
+  paint: SdfPaint,
+  float32View: Float32Array,
+  index: number,
+  end: number
+): void {
+  if (glyphs.perScale <= 0) return;
+
+  const share = Math.min(paint.outline / glyphs.perScale, MAX_SHARE);
+  const steps = Math.max(1, Math.round(share * SHARE_STEPS));
+  // The distance every vertex was packed with, read back so no number is handed over boxed.
+  const distance = Math.min(float32View[index + DISTANCE_AT] ?? 0, MAX_DISTANCE);
+  const word = steps * OUTLINE_UNIT + distance;
+
+  for (let at = index + DISTANCE_AT; at < end; at += VERTEX_SIZE) float32View[at] = word;
+}
+
+/**
+ * Writes the edge of a painted glyph over the distances an element was just packed with: the soft word for a soft edge,
+ * else the outline word for an outline, else nothing. A soft paint never takes the outline word: it would be read from
+ * a negative distance.
+ *
+ * @param glyphs - The glyph record of the element's text.
+ * @param paint - Its paint.
+ * @param float32View - The attribute buffer as floats.
+ * @param index - The first float of the element.
+ * @param end - The float after its last.
+ */
+function edgeElement(
+  glyphs: SdfGlyphs,
+  paint: SdfPaint,
+  float32View: Float32Array,
+  index: number,
+  end: number
+): void {
+  if (paint.soft > 0) softenElement(glyphs, paint, float32View, index, end);
+  else if (paint.outline > 0) outlineElement(glyphs, paint, float32View, index, end);
+}
+
+/**
+ * Writes the paint of a text over the vertices an element was just packed with: the soft edge or the outline into the
+ * distances (`edgeElement`), then the gradient into the colours. The colour of a vertex is the one of the gradient at
+ * the vertex's own height in the em box, times the group colour channel by channel (the label's tint and its group's);
+ * the packed alpha stays. The fill the glyphs were built with is replaced, not multiplied in, so it is what they draw in
+ * where nothing paints them (a Pixi without the SDF pieces). Above the first stop and below the last their colours
+ * stand.
+ *
+ * One function for the edge and the colours: V8 takes a small one into the pack of every glyph once a painted label
+ * was drawn, and the pack of the plain ones pays for it.
  *
  * @param element - The element, its vertices packed.
  * @param glyphs - The glyph record of its text.
@@ -332,11 +466,9 @@ function paintElement(
   uint32View: Uint32Array,
   index: number
 ): void {
-  const { soft, stops } = paint;
+  const { stops } = paint;
 
-  if (soft > 0) {
-    softenElement(glyphs, paint, float32View, index, index + element.attributeSize * VERTEX_SIZE);
-  }
+  edgeElement(glyphs, paint, float32View, index, index + element.attributeSize * VERTEX_SIZE);
 
   if (stops === undefined) return;
 

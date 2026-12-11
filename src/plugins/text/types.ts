@@ -322,10 +322,10 @@ export type TextStyleInput = {
   /**
    * Paints the glyphs in two or three colours from top to bottom instead of the flat `fill`: a list of
    * `[at, color]`, `at` from 0 (the top of the run's em box) to 1 (its bottom), ascending. Every line of
-   * the block shows the whole gradient, also after a wrap; a run of another size or font has a box of its own. Only the fill takes it: outline, shadow and
-   * icons keep their colours, a `<color>` run draws flat. `fill` stays required: it is what a font that is not
-   * loaded, or has no distance field, draws in. It never changes what `measure` answers. Anything else
-   * is refused.
+   * the block shows the whole gradient, also after a wrap; a run of another size or font has a box of
+   * its own. Only the fill takes it: outline, shadow and icons keep their colours, a `<color>` run draws
+   * flat. `fill` stays required: it is what a font that is not loaded, or has no distance field, draws
+   * in. It never changes what `measure` answers. Anything else is refused.
    *
    * @example
    * ```ts
@@ -343,8 +343,12 @@ export type TextStyleInput = {
   /** The outline colour. Drawn only when `strokeWidth` is above 0. */
   stroke?: number;
   /**
-   * The outline width in reference px: 8 copies of each glyph run on a circle this wide (12 from 6
-   * on), tinted `stroke`. 0 draws none. It never changes what `measure` answers.
+   * The outline width in reference px, tinted `stroke`. 0 draws none. Within
+   * `0.4 × distanceRange × size / (size of the .fnt)` the outline is one layer drawn from the font's
+   * distance field, its edge pushed out by `strokeWidth`. Beyond that, or for a font without a field or
+   * not loaded yet, it is 8 copies of each glyph run on a circle this wide (12 from 6 on), and
+   * `text: outline beyond the font` is logged once per font with the range it needs. It never
+   * changes what `measure` answers.
    */
   strokeWidth?: number;
   letterSpacing?: number;
@@ -617,9 +621,10 @@ export type ShownLayout = {
 
 /**
  * The paints of one look, one object each for every copy that is drawn with it: `fill` the gradient of its glyphs,
- * `shadow` the soft edge of its shadow. A paint is there once a run of the look was drawn with it.
+ * `shadow` the soft edge of its shadow, `outline` the edge of its outline layer pushed out by `strokeWidth`. A paint is
+ * there once a run of the look was drawn with it.
  */
-export type LookPaints = { fill?: SdfPaint; shadow?: SdfPaint };
+export type LookPaints = { fill?: SdfPaint; shadow?: SdfPaint; outline?: SdfPaint };
 
 /**
  * Where a draw is: the container it writes into, the Pixi module, the index of the next child, and
@@ -710,8 +715,8 @@ export type State = {
    */
   looks: Map<TextStyle, TextStyle>;
   /**
-   * The paints of the looks with a gradient or a soft shadow, by look. Built by the first run drawn in a look and
-   * shared by every copy after; dropped with the looks on a hot swap, and when a font is installed.
+   * The paints of the looks with a gradient, a soft shadow or a field outline, by look. Built by the first run drawn
+   * in a look and shared by every copy after; dropped with the looks on a hot swap, and when a font is installed.
    */
   paints: Map<TextStyle, LookPaints>;
   /** Style name to the feature that brought it, for the duplicate error. */

@@ -101,5 +101,12 @@ export const BUDGET = {
    * The same frame with the answers as one run of the same words, no tag. 232 B, the patch and the
    * shorter key; the draw keeps nothing. Was 1 000 B.
    */
-  textPlainMoving: 232
+  textPlainMoving: 232,
+  /**
+   * F-TEXT-OUTLINE (change 2026-12-11-f-text-outline): the display adapter's retext of a ticking
+   * 13 px score with an outline of 2, its font's field holding it, so the outline is one layer: the
+   * layer is told by the paint it carries, then moved as one copy. The draw alone: the layout is
+   * handed in through the label's kept record. New, 0: no state, no closure, spots by index.
+   */
+  textOutlineRetext: 0
 } as const;

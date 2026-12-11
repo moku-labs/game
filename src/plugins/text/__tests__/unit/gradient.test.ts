@@ -263,16 +263,11 @@ describe("the copies of a run in a gradient style", () => {
   it("leave the shadow and the outline in their own colours", () => {
     const { children } = build(drawing(), "12", "stroked");
 
-    // The shadow, 8 copies of the outline, the glyphs.
-    expect(children.map(child => paintOf(child) !== undefined)).toEqual([
-      ...Array.from({ length: 9 }, () => false),
-      true
-    ]);
-    expect(children.map(child => child.tint)).toEqual([
-      0x7a_3d_0a,
-      ...Array.from({ length: 8 }, () => 0x10_20_30),
-      0xff_ff_ff
-    ]);
+    // The shadow, the outline layer (the range-6 font holds 0.4 × 6 × 48 / 32 = 3.6 at 48 px), the glyphs: only the
+    // glyphs carry the stops.
+    expect(children.map(child => stopsOf(child))).toEqual([undefined, undefined, goldStops]);
+    expect(paintOf(children[1])?.outline).toBe(2);
+    expect(children.map(child => child.tint)).toEqual([0x7a_3d_0a, 0x10_20_30, 0xff_ff_ff]);
   });
 
   // The bug: the copies that thicken a <b> run draw flat around a painted middle.
