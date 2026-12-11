@@ -1,7 +1,8 @@
 /**
- * @file text plugin — the paints of the looks with a gradient or a soft shadow: which runs the renderer paints instead
- * of filling with one colour, which shadows it softens, and the one paint object a look's copies share. Also the
- * warning of a blur no font can hold. Pure over the plugin state: no Pixi.
+ * @file text plugin — the paints of the looks with a gradient, a soft shadow or an outline: which runs the renderer
+ * paints instead of filling with one colour, which shadows it softens, which outlines it draws as one layer from the
+ * font's distance field, and the one paint object a look's copies share. Also the warnings of a blur and of an outline
+ * no font can hold. Pure over the plugin state: no Pixi.
  */
 import type { SdfPaint } from "../renderer/host/sdf-batcher";
 import { fontOfRun } from "./lines";
@@ -13,6 +14,22 @@ import type { AdvanceTable, LookPaints, TextCtx, TextGradient, TextRun, TextStyl
  * ramp with the slope of that Gaussian's edge is `blur × √(2π) / 2` wide: 1.2533.
  */
 const RAMP_PER_BLUR = 1.25;
+
+/**
+ * The share of a font's whole distance field an outline may take. The field reaches 0 at the edge of a glyph's quad,
+ * half the range out; the last tenth holds the anti-aliased half pixel and the clamp of the field.
+ */
+const OUTLINE_REACH = 0.4;
+
+/** What `warnOutlines` logs for the style that needs the widest field of a font. */
+type OutlineNeed = {
+  font: string;
+  range: number;
+  needed: number;
+  style: string;
+  strokeWidth: number;
+  size: number;
+};
 
 /**
  * The stops of a gradient as the renderer reads them: the place, then red, green and blue of 0 to 255, a stop after
@@ -82,6 +99,36 @@ export function shadowPaintOf(ctx: TextCtx, run: TextRun, look: TextStyle): SdfP
   paints.shadow ??= { soft: blur * RAMP_PER_BLUR, stops: undefined, outline: 0 };
 
   return paints.shadow;
+}
+
+/**
+ * The paint of the outline layer of one run: the edge of its glyphs pushed out by the look's `strokeWidth`, or
+ * `undefined` for a look without an outline, a font the renderer cannot draw from its distance field, or a width the
+ * field does not hold at the look's size; such a run draws its outline in copies. Built once per look and shared by
+ * its runs.
+ *
+ * @param ctx - Domain context of the text plugin.
+ * @param run - The run the outline surrounds.
+ * @param look - The look of the run.
+ * @returns The paint, or `undefined`.
+ */
+export function outlinePaintOf(ctx: TextCtx, run: TextRun, look: TextStyle): SdfPaint | undefined {
+  if (look.strokeWidth <= 0) return undefined;
+
+  const font = fontOfRun(look, run);
+  const table = ctx.state.tables.get(font);
+
+  if (table === undefined || !isPaintable(ctx, font)) return undefined;
+
+  const limit = outlineLimitOf(table, look.size);
+
+  if (limit === undefined || look.strokeWidth > limit) return undefined;
+
+  const paints = paintsOf(ctx, look);
+
+  paints.outline ??= { soft: 0, stops: undefined, outline: look.strokeWidth };
+
+  return paints.outline;
 }
 
 /**
@@ -159,5 +206,118 @@ export function warnBlurs(ctx: TextCtx): void {
 
     warnBlur(ctx, name, style, style.font);
     if (bold !== undefined) warnBlur(ctx, name, bold, bold.bold ?? bold.font);
+  }
+}
+
+/**
+ * The widest outline a font can draw from its distance field at a size: `OUTLINE_REACH` of the field.
+ *
+ * @param table - The advance table of the font.
+ * @param size - The size of the text.
+ * @returns The limit in reference px, or `undefined` for a font without a distance field.
+ * @example
+ * ```ts
+ * outlineLimitOf({ size: 48, lineHeight: 59, base: 46, range: 20, advances: new Map() }, 6); // 1
+ * ```
+ */
+export function outlineLimitOf(table: AdvanceTable, size: number): number | undefined {
+  return table.range === undefined ? undefined : (OUTLINE_REACH * table.range * size) / table.size;
+}
+
+/**
+ * The smallest whole `distanceRange` a font needs at export to hold an outline at a size.
+ *
+ * @param width - The width of the outline.
+ * @param size - The size of the text.
+ * @param table - The advance table of the font: the size it was exported at.
+ * @returns The range.
+ * @example
+ * ```ts
+ * neededRangeOf(2, 13, { size: 48, lineHeight: 59, base: 46, range: 6, advances: new Map() }); // 19
+ * ```
+ */
+export function neededRangeOf(width: number, size: number, table: AdvanceTable): number {
+  return Math.ceil((width * table.size) / (OUTLINE_REACH * size));
+}
+
+/**
+ * Notes the outline of one look against one font it names, when the font's field cannot hold it: kept when it needs
+ * the widest field of that font so far.
+ *
+ * @param ctx - Domain context of the text plugin.
+ * @param worst - The widest need per font so far.
+ * @param name - The style name.
+ * @param look - The style, or its bold look.
+ * @param font - A font the look names, if any.
+ */
+function noteOutline(
+  ctx: TextCtx,
+  worst: Map<string, OutlineNeed>,
+  name: string,
+  look: TextStyle,
+  font: string | undefined
+): void {
+  const table = font === undefined ? undefined : ctx.state.tables.get(font);
+
+  if (font === undefined || table?.range === undefined || look.strokeWidth <= 0) return;
+
+  const limit = outlineLimitOf(table, look.size) ?? 0;
+
+  if (look.strokeWidth <= limit) return;
+
+  const needed = neededRangeOf(look.strokeWidth, look.size, table);
+
+  if ((worst.get(font)?.needed ?? 0) >= needed) return;
+
+  worst.set(font, {
+    font,
+    range: table.range,
+    needed,
+    style: name,
+    strokeWidth: look.strokeWidth,
+    size: look.size
+  });
+}
+
+/**
+ * Notes the outline of one look against each font it names: its `font`, `bold` and `italic`. A font named twice adds
+ * nothing the second time: the need of one look against one font is the same.
+ *
+ * @param ctx - Domain context of the text plugin.
+ * @param worst - The widest need per font so far.
+ * @param name - The style name.
+ * @param look - The style, or its bold look.
+ */
+function noteOutlines(
+  ctx: TextCtx,
+  worst: Map<string, OutlineNeed>,
+  name: string,
+  look: TextStyle
+): void {
+  noteOutline(ctx, worst, name, look, look.font);
+  noteOutline(ctx, worst, name, look, look.bold);
+  noteOutline(ctx, worst, name, look, look.italic);
+}
+
+/**
+ * Warns once per font whose distance field cannot hold the outline of a registered style or of its bold look, those
+ * runs drawing their outline in copies: names the range the font needs at export, for the style that needs the most.
+ * A font without a distance field, or whose table has not arrived, is not named. Called where names and tables are in
+ * hand, beside `warnBlurs`, never in a draw.
+ *
+ * @param ctx - Domain context of the text plugin.
+ */
+export function warnOutlines(ctx: TextCtx): void {
+  const worst = new Map<string, OutlineNeed>();
+
+  for (const [name, style] of ctx.state.styles) {
+    const bold = ctx.state.looks.get(style);
+
+    noteOutlines(ctx, worst, name, style);
+    if (bold !== undefined) noteOutlines(ctx, worst, name, bold);
+  }
+
+  for (const [font, need] of worst) {
+    warnOnce(ctx, `outline:${font}`, "text: outline beyond the font", need);
   }
 }

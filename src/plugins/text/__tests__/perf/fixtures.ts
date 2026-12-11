@@ -28,7 +28,13 @@ import {
 } from "../../components";
 import { createTextAdapter } from "../../display";
 import { layoutRuns, parseAdvances } from "../../measure";
-import { createTextFrame, createTextSystem, layoutOptionsOf, resolveAdded } from "../../resolve";
+import {
+  createTextFrame,
+  createTextSystem,
+  layoutFor,
+  layoutOptionsOf,
+  resolveAdded
+} from "../../resolve";
 import { createTextState } from "../../state";
 import { parseTags } from "../../tags";
 import type {
@@ -37,12 +43,15 @@ import type {
   Deps,
   KernelSlice,
   Run,
+  ShownLayout,
   State,
   TextCtx,
   TextFormatAnswer,
+  TextLayout,
   TextStyle,
   TextValue
 } from "../../types";
+import { outlineFontR6, outlineFontR20 } from "../fixtures/outline-fonts";
 
 /** The `bind` of a game that named the fixture's format, the same function as the root one. */
 const { bind } = textFor<string, string, "perf.pill">();
@@ -761,4 +770,96 @@ export function movingRunsFixture(runs = true): () => void {
   for (let index = 0; index < WARM_FRAMES; index += 1) frame();
 
   return frame;
+}
+
+/** The font of the outlined score: one of the outline fixture fonts, installed under this key. */
+const SCORE_FONT = "ui.fonts.score";
+
+/** The style of the outlined score: 13 px with an outline of 2, as the game's counters. */
+const SCORE_STYLE = "hud.score";
+
+/** The entity of the outlined score. */
+const SCORE_LABEL = 1;
+
+/** The strings the outlined score shows in turn: one run each, every glyph in the fixture fonts. */
+const SCORES: readonly string[] = Object.freeze(
+  Array.from({ length: VALUES }, (_unused, value) => String(10 + value))
+);
+
+/**
+ * How the outline of the score is drawn: one layer from the field of a font with a `distanceRange` of 20, or the 8
+ * copies of a font with a range of 6 that cannot hold it (F-TEXT-OUTLINE).
+ */
+export type OutlineDraw = "layer" | "copies";
+
+/** One update of the outlined score, and how many objects its container holds: 2 with the layer, 9 with copies. */
+export type OutlineFixture = { update: () => void; children: number };
+
+/**
+ * The display adapter's update of an outlined score that ticks: the same one-run shape, a new string each call, so
+ * the objects already in the container are written (a retext). The font is installed with its table, so the outline
+ * is drawn as `draw` says. The layout of every string is made once outside any window and handed to the draw as the
+ * text step hands it, through the label's kept record, written in place: what a window measures is the draw alone.
+ *
+ * @param draw - How the outline is drawn.
+ * @returns One update, and the size of the container it writes.
+ */
+export function outlineRetextFixture(draw: OutlineDraw): OutlineFixture {
+  const world = createMockWorld();
+  const ctx = textCtx(world, new Float64Array([CLOCK_START_MS]));
+  const renderer = { host: { pixi: (): PixiModule => STUB_PIXI } } as unknown as RendererApi;
+  const adapter = createTextAdapter({ ...ctx, deps: { ...ctx.deps, renderer } });
+  const style = defineTextStyles({
+    [SCORE_STYLE]: {
+      font: SCORE_FONT,
+      size: 13,
+      fill: 0xff_ff_ff,
+      stroke: 0x3b_2a_1a,
+      strokeWidth: 2
+    }
+  }).map[SCORE_STYLE];
+
+  if (style === undefined) throw new Error("text perf: no score style");
+
+  ctx.state.styles.set(SCORE_STYLE, style);
+  ctx.state.tables.set(
+    SCORE_FONT,
+    parseAdvances(draw === "layer" ? outlineFontR20 : outlineFontR6, SCORE_FONT)
+  );
+  ctx.state.installed.add(SCORE_FONT);
+
+  const layouts: readonly TextLayout[] = SCORES.map(score => layoutFor(ctx, score, SCORE_STYLE));
+  const first = SCORES[0] ?? "";
+  const shown: TextValue = {
+    ...Text.defaults,
+    content: first,
+    style: SCORE_STYLE,
+    resolved: first
+  };
+  const next: TextValue = { ...shown };
+  const kept: ShownLayout = {
+    resolved: first,
+    style: SCORE_STYLE,
+    box: undefined,
+    epoch: ctx.state.epoch,
+    layout: layouts[0] ?? layoutFor(ctx, first, SCORE_STYLE)
+  };
+
+  ctx.state.shown.set(SCORE_LABEL, kept);
+
+  const object = adapter.create(shown, SCORE_LABEL);
+  let tick = 0;
+
+  const update = (): void => {
+    tick = (tick + 1) % VALUES;
+    next.resolved = SCORES[tick] ?? first;
+    kept.resolved = next.resolved;
+    kept.layout = layouts[tick] ?? kept.layout;
+    adapter.update(object, shown, next);
+    shown.resolved = next.resolved;
+  };
+
+  for (let index = 0; index < WARM_FRAMES; index += 1) update();
+
+  return { update, children: (object as StubObject).children.length };
 }

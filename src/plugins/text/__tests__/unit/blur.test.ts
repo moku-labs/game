@@ -182,7 +182,7 @@ describe("the copies of a run with a soft shadow", () => {
   it("soften the shadow alone, by the width of the ramp with the Gaussian's slope", () => {
     const [shadow, glyphs] = build(drawing(), "12", "soft").children;
 
-    expect(paintOf(shadow)).toEqual({ soft: 2.5, stops: undefined });
+    expect(paintOf(shadow)).toEqual({ soft: 2.5, stops: undefined, outline: 0 });
     expect([shadow?.tint, shadow?.alpha]).toEqual([0x0a_04_28, 0.6]);
     expect((shadow?.x ?? 0) - (glyphs?.x ?? 0)).toBe(1);
     expect(paintOf(glyphs)).toBeUndefined();
@@ -201,16 +201,19 @@ describe("the copies of a run with a soft shadow", () => {
     const { children } = build(mock, "12", "framed");
     const look = mock.state.styles.get("framed");
 
-    // The shadow, 8 copies of the outline, the glyphs.
-    expect(paintOf(children[0])).toEqual({ soft: 2.5, stops: undefined });
-    expect(children.slice(1, 9).every(child => paintOf(child) === undefined)).toBe(true);
-    expect(paintOf(children[9])).toEqual({
+    // The shadow, the outline layer (the range-6 font holds 0.4 × 6 × 32 / 32 = 2.4 at 32 px), the glyphs.
+    expect(children).toHaveLength(3);
+    expect(paintOf(children[0])).toEqual({ soft: 2.5, stops: undefined, outline: 0 });
+    expect(paintOf(children[1])).toEqual({ soft: 0, stops: undefined, outline: 2 });
+    expect(paintOf(children[2])).toEqual({
       soft: 0,
-      stops: Float64Array.from([0, 255, 0, 0, 1, 0, 0, 255])
+      stops: Float64Array.from([0, 255, 0, 0, 1, 0, 0, 255]),
+      outline: 0
     });
     expect(look === undefined ? undefined : mock.state.paints.get(look)).toStrictEqual({
-      fill: paintOf(children[9]),
-      shadow: paintOf(children[0])
+      fill: paintOf(children[2]),
+      shadow: paintOf(children[0]),
+      outline: paintOf(children[1])
     });
   });
 

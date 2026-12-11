@@ -3,8 +3,9 @@
  * that turns one `Text` into one Pixi container of `BitmapText` runs, their shadows and icon
  * sprites. Every run is built in its look and stands on the baseline of its line. A run in a
  * gradient look is built in its fill and handed its paint, which the renderer draws over it, and the shadow of a
- * look with a blur its soft one (F286). Pixi is never imported here: the classes come from the
- * module the renderer loaded.
+ * look with a blur its soft one (F286). The outline of a run whose font's distance field holds it is one layer of
+ * the run pushed out by `strokeWidth`; any other outline is a ring of copies (F-TEXT-OUTLINE). Pixi is never imported
+ * here: the classes come from the module the renderer loaded.
  */
 import { SDF_PAINT, type SdfPaint } from "../renderer/host/sdf-batcher";
 import type { DisplayAdapter } from "../renderer/sync/types";
@@ -12,7 +13,7 @@ import type { PixiContainer, PixiModule, PixiSprite, PixiTexture } from "../rend
 import type { Entity } from "../world/ecs/types";
 import { ascentOf, fontOfRun, leadingOf, lineHeightOf, lookIn, metricsFontOf } from "./lines";
 import { measureRun, parseAdvances } from "./measure";
-import { fillPaintOf, shadowPaintOf, warnBlurs } from "./paint";
+import { fillPaintOf, outlinePaintOf, shadowPaintOf, warnBlurs, warnOutlines } from "./paint";
 import { drawsWith, dropLayouts, markDirty, shownLayoutOf, styleOf, warnOnce } from "./resolve";
 import type {
   DrawCursor,
@@ -32,7 +33,7 @@ import type {
 /** How much of the size a synthetic bold stroke is. */
 const SYNTHETIC_BOLD = 20;
 
-/** How many offset copies of a run draw its outline or its synthetic bold. */
+/** How many offset copies of a run draw its synthetic bold, or an outline its font's field cannot hold. */
 const OUTLINE_COPIES = 8;
 
 /** How many copies draw an outline at least `WIDE_OUTLINE` wide, so the ring stays closed. */
@@ -136,8 +137,9 @@ export function installFonts(ctx: TextCtx): void {
 
   if (arrived) {
     refresh(ctx);
-    // The tables say how wide a blur each font holds.
+    // The tables say how wide a blur and an outline each font holds.
     warnBlurs(ctx);
+    warnOutlines(ctx);
   }
 }
 
@@ -261,8 +263,11 @@ export function applyReplaced(
 
   if (!reinstallFonts(ctx, fonts, reload)) return;
 
-  // A new field may hold less blur than the old one.
-  if (fonts.length > 0) warnBlurs(ctx);
+  // A new field may hold less blur, or a narrower outline, than the old one.
+  if (fonts.length > 0) {
+    warnBlurs(ctx);
+    warnOutlines(ctx);
+  }
 
   if (markDirty(ctx, text => drawsWith(ctx, text, keys)) === 0) return;
 
@@ -309,24 +314,27 @@ function alignOffset(style: TextStyle, width: number, line: Line): number {
 }
 
 /**
- * The rings of copies one run is drawn over, bottom first: the outline of a stroked look, then the
- * synthetic bold in the fill, or the paint, when the look names no bold font.
+ * The rings of copies one run is drawn over, bottom first: the outline of a stroked look whose
+ * font's field does not draw it as a layer, then the synthetic bold in the fill, or the paint, when
+ * the look names no bold font.
  *
  * @param style - The look of the run.
  * @param run - The run to draw.
  * @param fill - The colour the run is filled with, under its paint if it has one.
  * @param paint - The paint of the run, if any.
+ * @param outline - The paint of the run's outline layer, if its outline is one.
  * @returns The rings, none for a plain run.
  */
 function ringsOf(
   style: TextStyle,
   run: TextRun,
   fill: number,
-  paint: SdfPaint | undefined
+  paint: SdfPaint | undefined,
+  outline: SdfPaint | undefined
 ): Ring[] {
   const rings: Ring[] = [];
 
-  if (style.strokeWidth > 0) {
+  if (style.strokeWidth > 0 && outline === undefined) {
     rings.push({ width: style.strokeWidth, color: style.stroke, paint: undefined });
   }
 
@@ -408,8 +416,9 @@ function buildIcon(
 
 /**
  * Builds the `BitmapText` of one glyph run in one colour and places it. No stroke goes to Pixi: it
- * draws nothing on an MSDF font and only pads the anchor, so outlines are rings of copies. A painted run
- * carries its paint from here, before its first draw.
+ * draws nothing on an MSDF font and only pads the anchor, so an outline is a layer of the run in the
+ * outline paint, or a ring of copies. A painted run carries its paint from here, before its first
+ * draw.
  *
  * @param pixi - The Pixi module the renderer loaded.
  * @param run - The glyphs to draw.
@@ -476,6 +485,31 @@ function buildShadow(
 }
 
 /**
+ * Builds the outline layer of one glyph run: the same glyphs in white, tinted with the stroke, at
+ * the run's spot, in the outline paint that pushes their edge out by `strokeWidth`.
+ *
+ * @param pixi - The Pixi module the renderer loaded.
+ * @param run - The glyphs the outline surrounds.
+ * @param style - The look of the run.
+ * @param outline - The outline paint of the look.
+ * @param at - Where the run starts, in the local space of the block.
+ * @returns The display object, to be drawn under the run.
+ */
+function buildOutline(
+  pixi: PixiModule,
+  run: TextRun,
+  style: TextStyle,
+  outline: SdfPaint,
+  at: Point
+): PixiContainer {
+  const layer = buildGlyphs(pixi, run, style, WHITE, at, outline);
+
+  layer.tint = style.stroke;
+
+  return layer;
+}
+
+/**
  * Where the copies of one ring sit: on a circle of the ring width around the run, starting to the
  * right.
  *
@@ -533,7 +567,8 @@ function buildRing(
 
 /**
  * Builds the Pixi objects of one run, bottom first: an icon is one sprite, and a glyph run is its
- * shadow when its look has one, its outline and synthetic bold rings, then the glyphs.
+ * shadow when its look has one, its outline (one layer, or a ring of copies), its synthetic bold
+ * ring, then the glyphs.
  *
  * @param ctx - Domain context of the text plugin.
  * @param pixi - The Pixi module the renderer loaded.
@@ -552,11 +587,14 @@ function buildRun(
   if (run.kind === "icon") return [buildIcon(ctx, pixi, run, style, at)];
 
   const paint = fillPaintOf(ctx, run, style);
+  const outline = outlinePaintOf(ctx, run, style);
   const fill = run.color ?? style.fill;
   const objects =
     style.shadow === undefined ? [] : [buildShadow(ctx, pixi, run, style, style.shadow, at)];
 
-  for (const ring of ringsOf(style, run, fill, paint))
+  if (outline !== undefined) objects.push(buildOutline(pixi, run, style, outline, at));
+
+  for (const ring of ringsOf(style, run, fill, paint, outline))
     objects.push(...buildRing(pixi, run, style, ring, at));
 
   objects.push(buildGlyphs(pixi, run, style, fill, at, paint));
@@ -897,10 +935,22 @@ function moveRing(
 }
 
 /**
+ * Tells whether a child of a label is the outline layer of its run: it carries an outline paint.
+ * The first copy of an outline ring carries none.
+ *
+ * @param object - The child at the outline's place.
+ * @returns True for the one layer of a field outline.
+ */
+function isOutlineLayer(object: PaintedText): boolean {
+  return (object[SDF_PAINT]?.outline ?? 0) > 0;
+}
+
+/**
  * Writes a new block's run into the objects already in the container, in the order `buildRun`
- * added them: an icon's texture, size and spot; a glyph run's shadow, outline ring, synthetic bold
- * ring and glyphs, each with the new text at its spot. Walks the spots by index, so it builds
- * nothing.
+ * added them: an icon's texture, size and spot; a glyph run's shadow, outline layer or ring,
+ * synthetic bold ring and glyphs, each with the new text at its spot. Which outline the run has
+ * is read off the child itself, so a font released since the build changes nothing. Walks the
+ * spots by index, so it builds nothing.
  *
  * @param ctx - Domain context of the text plugin.
  * @param run - The run; where it starts is in `state.cursor.at`.
@@ -930,7 +980,13 @@ function retextRun(ctx: TextCtx, run: Run, look: TextStyle): void {
   const shadow = look.shadow;
 
   if (shadow !== undefined) moveCopy(cursor, container, run.text, x + shadow.dx, y + shadow.dy);
-  if (look.strokeWidth > 0) moveRing(cursor, container, run.text, look.strokeWidth, x, y);
+  if (look.strokeWidth > 0) {
+    if (isOutlineLayer(container.getChildAt<PaintedText>(cursor.index))) {
+      moveCopy(cursor, container, run.text, x, y);
+    } else {
+      moveRing(cursor, container, run.text, look.strokeWidth, x, y);
+    }
+  }
   if (run.bold && look.bold === undefined) {
     moveRing(cursor, container, run.text, look.size / SYNTHETIC_BOLD, x, y);
   }

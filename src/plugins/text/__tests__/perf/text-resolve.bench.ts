@@ -6,6 +6,7 @@ import {
   gameLayoutFixture,
   layoutFixture,
   namedFixture,
+  outlineRetextFixture,
   resolveFixture,
   runsFixture
 } from "./fixtures";
@@ -45,4 +46,14 @@ describe("text resolve", () => {
   bench("layout of the game line, plain", gameLayoutFixture(false), BENCH_OPTIONS);
   bench("draw of the game line, with runs", gameDrawFixture(true), BENCH_OPTIONS);
   bench("draw of the game line, plain", gameDrawFixture(false), BENCH_OPTIONS);
+  bench(
+    "retext of an outlined score, field layer",
+    outlineRetextFixture("layer").update,
+    BENCH_OPTIONS
+  );
+  bench(
+    "retext of an outlined score, 8 copies",
+    outlineRetextFixture("copies").update,
+    BENCH_OPTIONS
+  );
 });

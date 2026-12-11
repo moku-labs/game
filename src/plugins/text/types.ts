@@ -617,9 +617,10 @@ export type ShownLayout = {
 
 /**
  * The paints of one look, one object each for every copy that is drawn with it: `fill` the gradient of its glyphs,
- * `shadow` the soft edge of its shadow. A paint is there once a run of the look was drawn with it.
+ * `shadow` the soft edge of its shadow, `outline` the edge of its outline layer pushed out by `strokeWidth`. A paint is
+ * there once a run of the look was drawn with it.
  */
-export type LookPaints = { fill?: SdfPaint; shadow?: SdfPaint };
+export type LookPaints = { fill?: SdfPaint; shadow?: SdfPaint; outline?: SdfPaint };
 
 /**
  * Where a draw is: the container it writes into, the Pixi module, the index of the next child, and
