@@ -682,18 +682,110 @@ describe("run with answers", () => {
     await expect(pending).resolves.toEqual({ intent: "again", payload: { slot: 2 } });
   });
 
-  it("logs a failing UI handler and still resolves with the answer", async () => {
+  // Bug: a cosmetic answered effect whose UI broke fails its node, though cosmetic means it never does.
+  it("logs a failing UI handler of a cosmetic effect and still resolves with the answer", async () => {
     const { api, gateStub, log } = setup();
 
     api.handle("popup", () => {
       throw new Error("no renderer");
     });
-    const pending = api.run({ kind: "popup", answers: ["again"] }, signal());
+    const pending = api.run({ kind: "popup", answers: ["again"], cosmetic: true }, signal());
     await tick();
     gateStub.reply({ intent: "again" });
 
     await expect(pending).resolves.toEqual({ intent: "again" });
-    expect(log.error).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(log.error).mock.calls.map(entry => [entry[0], entry[1]])).toEqual([
+      ["flow:fx-handler-failed", { kind: "popup" }]
+    ]);
+  });
+});
+
+// ─── run: an answered effect whose handler fails (F-ROOT-FAILED) ─
+
+describe("an answered effect whose handler fails", () => {
+  // Bug: a popup root that threw rejected its handler, the failure was only logged, and the node waited at the gate
+  // with nothing drawn and no answer possible (iPhone, the «tasks done» popup).
+  it("rejects the wait with the error of a handler that rejects before the answer, and ends its signal", async () => {
+    const { api, log } = setup();
+    const seen: AbortSignal[] = [];
+
+    api.handle("popup", (_descriptor, { signal: shown }) => {
+      seen.push(shown);
+
+      return Promise.reject(new Error("the view of Pass threw"));
+    });
+    const pending = api.run({ kind: "popup", answers: ["claim"] }, signal());
+
+    await expect(pending).rejects.toThrow("the view of Pass threw");
+    expect(seen[0]?.aborted).toBe(true);
+    expect(log.error).not.toHaveBeenCalled();
+  });
+
+  // Bug: only a rejection fails the wait; a handler that throws at once (an unregistered popup) still hangs the node.
+  it("rejects the wait with the error of a handler that throws synchronously", async () => {
+    const { api } = setup();
+
+    api.handle("popup", () => {
+      throw new Error('[game] Popup "Pass" is not registered.');
+    });
+
+    await expect(api.run({ kind: "popup", answers: ["claim"] }, signal())).rejects.toThrow(
+      'Popup "Pass" is not registered'
+    );
+  });
+
+  // Bug: a popup that leaves after its answer and rejects on the way fails a node that already went on, or leaves a
+  // completion queued that holds the next synchronous effect for a frame (F203).
+  it("ignores a rejection that arrives after the answer: the wait resolves, nothing is logged or queued", async () => {
+    const { api, gateStub, log } = setup({ running: true });
+    const shown = Promise.withResolvers<void>();
+    const next = vi.fn();
+
+    api.handle("popup", () => shown.promise);
+    api.handle("ready", () => "now");
+    const pending = api.run({ kind: "popup", answers: ["claim"] }, signal());
+
+    await tick();
+    gateStub.reply({ intent: "claim" });
+    await tick();
+    shown.reject(new Error("torn down late"));
+    await tick();
+    api.run({ kind: "ready" }, signal()).then(next, next);
+    await tick();
+
+    await expect(pending).resolves.toMatchObject({ intent: "claim" });
+    expect(next).toHaveBeenCalledWith("now");
+    expect(log.error).not.toHaveBeenCalled();
+  });
+
+  // Bug: the failure resumes the body outside the signals phase, ahead of an effect started before it.
+  it("holds the rejection for the signals phase while the frame loop runs", async () => {
+    const { api } = setup({ running: true });
+    const failed = vi.fn();
+
+    api.handle("popup", () => Promise.reject(new Error("broken popup")));
+    api.run({ kind: "popup", answers: ["claim"] }, signal()).catch(failed);
+    await tick();
+
+    expect(failed).not.toHaveBeenCalled();
+
+    api.flushSettled();
+    await tick();
+
+    expect(failed).toHaveBeenCalledWith(new Error("broken popup"));
+  });
+
+  // Bug: a popup a fast walk left unshown and showed on live fails without failing its node.
+  it("rejects the wait of a popup shown late, when the mode goes back to live", async () => {
+    const { api } = setup();
+
+    api.handle("popup", () => Promise.reject(new Error("late view threw")));
+    api.setMode("fast");
+    const pending = api.run({ kind: "popup", answers: ["claim"] }, signal());
+
+    api.setMode("live");
+
+    await expect(pending).rejects.toThrow("late view threw");
   });
 });
 

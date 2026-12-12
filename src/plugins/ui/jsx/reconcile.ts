@@ -41,7 +41,7 @@ import {
   UI_OWNER,
   UiCounters
 } from "../components";
-import { asError, asHandle } from "../errors";
+import { asHandle, rootFailure } from "../errors";
 import type { KeptFields, LayoutModule, Rect } from "../layout/types";
 import type { IsFlags, ResolvedStyle, Style, StylesModule } from "../styles/types";
 import type { UiCtx } from "../types";
@@ -1181,13 +1181,20 @@ export function createReconciler(
     diffSlots: (root, scroll, slots) =>
       diffChildren(root, scroll, childrenOf(scroll.node, slots), scroll.instance),
     forgetSubtree,
-    despawnTree
+    despawnTree,
+    failRoot
   });
-  const parts = createParts(ctx, { enterChildren, applyElement, isMoving: range.isMoving });
+  const parts = createParts(ctx, {
+    enterChildren,
+    applyElement,
+    isMoving: range.isMoving,
+    failRoot
+  });
   const clipped = createClipped(ctx, {
     enterChildren,
     isMoving: range.isMoving,
-    released: releaseClipped
+    released: releaseClipped,
+    failRoot
   });
   // The reconciler's per-frame scratch, kept so an idle frame allocates nothing: the roots to
   // reconcile, the scroll containers, the roots whose slot changed in this solve, the roots still
@@ -1261,6 +1268,12 @@ export function createReconciler(
   // The elements of a changed child list, handed to the layout to place; the next commit empties it.
   const placing: Element[] = [];
   let depth = 0;
+  // The number of the last child-list diff: each one stamps the keyed children it placed with its own, so a second
+  // sibling of the list under the same key is seen with one read, and no set is built.
+  let listPass = 0;
+  // The scene roots whose failure the flow took: each is built again in the next frame, from the state the node's
+  // rollback left, never in the frame it failed in. Filled only by a failure.
+  const retrying = new Set<Root>();
   // The per-frame walks over the roots and the scrolls (F230 U3): a callback each, made once here,
   // and the fields it reads and counts. A `for…of` over a map or a set builds an iterator and its
   // results while the code runs unoptimized.
@@ -1313,12 +1326,142 @@ export function createReconciler(
 
     const keys = state.byKey.get(root.entity) ?? keyMap();
 
-    if (keys.has(element.key)) ctx.log.warn("ui:duplicate-key", { key: element.key });
+    if (keys.has(element.key)) logDuplicate(element.key);
     else keys.set(element.key, element.entity);
 
     state.byKey.set(root.entity, keys);
 
     shareKey(root, element);
+  }
+
+  /**
+   * Logs `ui:duplicate-key`: an error in a dev build, where a key two elements share is a bug to fix now, a warning
+   * in a release build.
+   *
+   * @param key - The key two elements share.
+   * @param parent - For two siblings, the key or identity of their parent; nothing for two elements of one root.
+   */
+  function logDuplicate(key: string, parent?: string): void {
+    const data = parent === undefined ? { key } : { key, parent };
+
+    if (typeof __MOKU_GAME_DEV__ !== "undefined" && __MOKU_GAME_DEV__) {
+      ctx.log.error("ui:duplicate-key", data);
+    } else {
+      ctx.log.warn("ui:duplicate-key", data);
+    }
+  }
+
+  /**
+   * Leaves out a keyed child whose key a sibling before it in the same list took: the two share one identity, so the
+   * second would patch the element of the first and the list would hold one entity twice, which Yoga's `insertChild`
+   * aborts on (F-ROOT-FAILED). The first sibling stays. Logged once per parent, so a list re-rendered every frame
+   * neither floods the log nor allocates.
+   *
+   * @param parent - The element whose children are diffed.
+   * @param key - The key the two siblings share.
+   */
+  function skipDuplicate(parent: Element, key: string): void {
+    if (parent.warned.has("ui:duplicate-key")) return;
+
+    parent.warned.add("ui:duplicate-key");
+    logDuplicate(key, parent.key ?? parent.identity);
+  }
+
+  /**
+   * Tells whether the element at an identity was placed by the child-list diff of this number: a keyed sibling
+   * before this one in the same list took the identity.
+   *
+   * @param identity - The identity of the keyed child.
+   * @param pass - The number of the diff running.
+   * @returns True for a second sibling under one key.
+   */
+  function listedIn(identity: string, pass: number): boolean {
+    const at = state.byIdentity.get(identity);
+
+    return at !== undefined && state.elements.get(at)?.listed === pass;
+  }
+
+  /**
+   * Tells whether the element at an identity already stands under a new element: its children are all new, so a
+   * keyed child found there was made by a sibling before it under the same key, also in an earlier part.
+   *
+   * @param identity - The identity of the keyed child.
+   * @param parent - The new element whose children are made.
+   * @returns True for a second sibling under one key.
+   */
+  function standsUnder(identity: string, parent: Element): boolean {
+    const at = state.byIdentity.get(identity);
+
+    return at !== undefined && state.elements.get(at)?.parent === parent.entity;
+  }
+
+  /**
+   * Places one child of a list `diffChildrenAt` diffs. A keyed child whose key a sibling before it took in this diff is
+   * left out before it reaches the element of the first, with one map read; the element a keyed child placed is
+   * stamped with the number of this diff: the element of the entity `diffNode` answered, which for a component is the
+   * element its view returned. An unkeyed child pays nothing.
+   *
+   * @param root - The root being reconciled.
+   * @param parent - The element whose children are diffed.
+   * @param node - The child of this render.
+   * @param index - Its position among its siblings.
+   * @param identity - Its identity.
+   * @param instance - The identity of the nearest component instance.
+   * @param pass - The number of the diff running.
+   * @returns The entity it placed, or `undefined` when it was left out or a component threw before its first view.
+   */
+  function diffChild(
+    root: Root,
+    parent: Element,
+    node: DescriptionNode,
+    index: number,
+    identity: string,
+    instance: string | undefined,
+    pass: number
+  ): Entity | undefined {
+    if (node.key === undefined) return diffNode(root, parent, node, index, identity, instance);
+
+    if (listedIn(identity, pass)) {
+      skipDuplicate(parent, node.key);
+
+      return undefined;
+    }
+
+    const entity = diffNode(root, parent, node, index, identity, instance);
+    const element = entity === undefined ? undefined : state.elements.get(entity);
+
+    if (element !== undefined) element.listed = pass;
+
+    return entity;
+  }
+
+  /**
+   * Makes one child of a new element, for `enterChildren`. A keyed child whose key a sibling before it took is left
+   * out, also when the first was made in an earlier part.
+   *
+   * @param root - The root being built.
+   * @param parent - The new element whose children are made.
+   * @param node - The child.
+   * @param index - Its position among its siblings.
+   * @param instance - The identity of the nearest component instance.
+   * @returns The entity it made, or `undefined` when it was left out or a component threw before its first view.
+   */
+  function enterChild(
+    root: Root,
+    parent: Element,
+    node: DescriptionNode,
+    index: number,
+    instance: string | undefined
+  ): Entity | undefined {
+    const identity = identityOf(parent.identity, node, index);
+
+    if (node.key !== undefined && standsUnder(identity, parent)) {
+      skipDuplicate(parent, node.key);
+
+      return undefined;
+    }
+
+    return diffNode(root, parent, node, index, identity, instance);
   }
 
   /**
@@ -1416,7 +1559,8 @@ export function createReconciler(
       warnedOwned: nameSet(),
       warned: nameSet(),
       scrolledIn: range.isMoving(),
-      look: undefined
+      look: undefined,
+      listed: 0
     };
 
     state.styled += 1;
@@ -2375,7 +2519,8 @@ export function createReconciler(
   /**
    * The diff of `diffChildren` on the scratch buffers of one depth: the identities of this render
    * and the entities they placed, counted, so an element whose children stayed builds no array, no
-   * set and no string, and keeps its child list.
+   * set and no string, and keeps its child list. A keyed child whose key a sibling before it took
+   * is left out and logged, before it reaches the layout.
    *
    * @param root - The root being reconciled.
    * @param parent - The element whose children are diffed.
@@ -2397,6 +2542,10 @@ export function createReconciler(
 
     identityStack[level] = identities;
     entityStack[level] = placed;
+    // This diff's own number: a child's diff, deeper, takes the next ones.
+    listPass += 1;
+
+    const pass = listPass;
 
     // The old children this render leaves out leave first, so a key a new child shares with one of
     // them, or with an element under it, is the new child's (F84). The walk that names the children
@@ -2433,7 +2582,7 @@ export function createReconciler(
       if (node === undefined) continue;
 
       const identity = identities[index] ?? identityOf(parent.identity, node, index);
-      const entity = diffNode(root, parent, node, index, identity, instance);
+      const entity = diffChild(root, parent, node, index, identity, instance, pass);
 
       if (entity === undefined) continue;
       placed[count] = entity;
@@ -2494,7 +2643,7 @@ export function createReconciler(
    * frame's budget is spent (F201: a shop's track of 120 cards was made in one frame past its
    * budget); the first child of a call is always made, so a list always moves. A root shown
    * meanwhile makes the rest at once. A new element has no old children to leave, so nothing leaves
-   * here.
+   * here. A keyed child whose key a sibling before it took is left out, as `diffChildrenAt` leaves it.
    *
    * @param root - The root built aside, or shown while its parts waited.
    * @param parent - The new element whose children are made.
@@ -2531,14 +2680,7 @@ export function createReconciler(
         break;
       }
 
-      const entity = diffNode(
-        root,
-        parent,
-        node,
-        index,
-        identityOf(parent.identity, node, index),
-        instance
-      );
+      const entity = enterChild(root, parent, node, index, instance);
 
       if (entity !== undefined) next.push(entity);
     }
@@ -3616,7 +3758,7 @@ export function createReconciler(
 
   /**
    * Reconciles one dirty root: reads its current tree and projection name, then diffs it. The root
-   * stays dirty while the layout engine is not loaded, and a failure is logged for this root only.
+   * stays dirty while the layout engine is not loaded, and a failure fails this root only (`failRoot`).
    * A root of the scene `world` builds aside is reconciled like any other and counted, so the
    * reconcile after the swap finds it (spec 31).
    *
@@ -3648,12 +3790,86 @@ export function createReconciler(
 
     if (root.dirty) return;
 
-    // A failing root is logged and the other roots still reconcile.
+    // A failing root is logged and torn down, its node failed, and the other roots still reconcile.
     try {
       reconcileRoot(root);
     } catch (error) {
-      ctx.log.error("ui:root-failed", { root: root.name }, asError(error));
+      failRoot(root, error);
     }
+  }
+
+  /**
+   * Fails a root whose diff threw, here or in a part, a clipped build or a range step: one error names the root, the
+   * node the flow stands on and what was thrown, with its stack frames, and is logged as `ui:root-failed`. The root
+   * is torn down at once, with no exit, so no half-built tree stays on screen. A popup root's handler wait rejects
+   * with the error, so the node that shows it fails (rollback, retry, then `flow.safeNode`), and the root leaves. A
+   * scene root stays registered and fails the node through `flow.fail`: when a node took it, the root is built again
+   * in the next frame, from the state the rollback left; when none runs, it stays empty until its tree changes.
+   *
+   * @param root - The root that threw.
+   * @param thrown - What was thrown.
+   */
+  function failRoot(root: Root, thrown: unknown): void {
+    const popup = root.popup;
+    const error = rootFailure(root.name, ctx.deps.flow.state().path, thrown);
+
+    ctx.log.error("ui:root-failed", { root: root.name }, error);
+
+    if (state.removing.has(root.entity)) return;
+
+    dropFailed(root);
+
+    if (popup !== undefined) {
+      popup.fail?.(error);
+      unmountRoot(root.entity);
+    } else if (ctx.deps.flow.fail(error)) {
+      retrying.add(root);
+    }
+  }
+
+  /**
+   * Marks dirty the scene roots whose failure the flow took in the last frame, those still mounted, so this frame
+   * builds each again from the state the node's rollback left. A root that fails again fails the retried node
+   * again, so the retries of the flow bound the loop.
+   */
+  function rebuildFailed(): void {
+    for (const root of retrying) {
+      if (state.roots.get(root.entity) === root && !state.removing.has(root.entity))
+        root.dirty = true;
+    }
+
+    retrying.clear();
+  }
+
+  /**
+   * Drops the whole tree of a failed root at once, with no exit: its parked parts, open application and clipped
+   * builds forgotten, every element of the root dropped (also one a half-done first build left outside the root
+   * element) with its identity, key and Yoga node, and the local state of every component under the root forgotten,
+   * also of a view that threw before it placed anything.
+   *
+   * @param root - The failed root.
+   */
+  function dropFailed(root: Root): void {
+    parts.forgetParts(root);
+    clipped.forgetRoot(root);
+
+    // Collected first: a drop takes the children of an element with it.
+    const owned: Element[] = [];
+
+    for (const element of state.elements.values()) {
+      if (element.root === root.entity) owned.push(element);
+    }
+
+    for (const element of owned) {
+      if (state.elements.get(element.entity) === element) dropElement(element);
+    }
+
+    forgetInstances(state, String(root.entity));
+    state.byKey.delete(root.entity);
+    root.element = undefined;
+    root.dirty = false;
+    root.needsSolve = true;
+    hostsMoved(state);
   }
 
   /**
@@ -3746,6 +3962,9 @@ export function createReconciler(
     // A new frame of a scene build: no element entered, the budget not read, no building unit run.
     parts.beginReconcile();
 
+    // A scene root whose failure the flow took last frame is built again now, from the rolled-back state.
+    if (retrying.size > 0) rebuildFailed();
+
     // Despawn what finished exiting, and count this pass.
     sweep();
     state.reconciles += 1;
@@ -3808,7 +4027,8 @@ export function createReconciler(
       if (root === undefined || parts.holdRoot(root)) continue;
 
       clipped.finishRoot(root);
-      reconcileDirtyRoot(root);
+      // A popup root a part of this frame failed is on its way out: it is not built again.
+      if (!state.removing.has(root.entity)) reconcileDirtyRoot(root);
     }
 
     // Give the views a slot hosts their parent, take it back where the slot left, and publish the

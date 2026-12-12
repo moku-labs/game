@@ -81,7 +81,8 @@ function slotsOf(app: WindowApp, scroll: number): { entity: number; box: BoxValu
 }
 
 /**
- * The message of the error the first `ui:root-failed` entry carries.
+ * The message of the error the first `ui:root-failed` entry carries: it names the root and the node, then what was
+ * thrown.
  *
  * @param app - The running app.
  * @returns The message, or `undefined`.
@@ -355,7 +356,7 @@ describe("the props of a windowed scroll at run time", () => {
     const app = await start("zeroHeight");
 
     expect(app.ui.find("zeroHeight")).toBeUndefined();
-    expect(rootFailure(app)).toBe(
+    expect(rootFailure(app)).toContain(
       "[game] Scroll rowHeight must be above 0.\n  Give the row height in reference units."
     );
   });
@@ -364,7 +365,7 @@ describe("the props of a windowed scroll at run time", () => {
     const app = await start("partial");
 
     expect(app.ui.find("partial")).toBeUndefined();
-    expect(rootFailure(app)).toBe(
+    expect(rootFailure(app)).toContain(
       "[game] A windowed scroll needs rows, rowHeight and row.\n  Write <scroll rows={n} rowHeight={80} row={index => <Row key={ids[index]} />} />."
     );
   });

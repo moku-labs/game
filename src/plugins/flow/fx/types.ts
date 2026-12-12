@@ -151,7 +151,11 @@ export type GuideOptions = {
  * Handler of one effect kind, registered by a plugin above `flow`. `signal` is a signal that ends
  * with the node, or earlier on `fx.cancel` and, for a popup, at the body's return. A descriptor
  * with `answers` and a `guide` get a signal of their own, aborted as well when the answer arrives
- * or the narrow is lifted, so the handler unmounts what it showed.
+ * or the narrow is lifted, so the handler unmounts what it showed. The handler of a descriptor
+ * with `answers` only shows the UI, yet it can fail the wait: a throw, or a rejection before the
+ * answer, rejects `await fx(descriptor)` with that error, so the node fails (rollback, retry, then
+ * `flow.safeNode`). A rejection after the answer is ignored; a `cosmetic` descriptor only logs
+ * `flow:fx-handler-failed` and keeps waiting for the answer.
  *
  * @example
  * ```ts
@@ -279,7 +283,8 @@ export type FxInternal = {
    * while the frame loop runs the completion waits for the next `signals` phase, except
    * `schedule`, which resolves at once (its handler only writes a moment). A descriptor with
    * `answers`, and a `guide`, reach their handler with a child of the signal they got, so what
-   * they showed can be taken down before the node ends.
+   * they showed can be taken down before the node ends. The handler of a descriptor with
+   * `answers` that fails before the answer rejects the wait (not for a `cosmetic` one).
    *
    * @param descriptor - The descriptor the node awaits.
    * @param signal - A signal that ends with the node, or earlier on `fx.cancel` and, for a popup,

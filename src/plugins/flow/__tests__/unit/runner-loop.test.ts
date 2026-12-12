@@ -9,6 +9,7 @@ import type { Descriptor, FxApi, FxInternal, Hint } from "../../fx/types";
 import type { Allow, Answer, GateApi, GateInternal, GateSpec } from "../../gate/types";
 import { createHandlers } from "../../handlers";
 import type { InboxApi, InboxInternal, WorldEvent } from "../../inbox/types";
+import { createRunnerApi } from "../../runner/api";
 import { loopSeam, restorePosition, runLoop, stopRunner } from "../../runner/loop";
 import { refuseStart } from "../../runner/node";
 import type {
@@ -4107,6 +4108,130 @@ describe("the guide of a node", () => {
 
     expect(harness.gate.narrows).toEqual([{ intent: "merge" }]);
     expect(blocked).toEqual([BLOCKED]);
+    await stopRunner(harness.ctx);
+  });
+});
+
+// ─── flow.fail ────────────────────────────────────────────────
+
+/**
+ * A graph whose safe node `home` leads to the rest node `ward`, which waits for "leave". The
+ * `recover` of `home` is the one given.
+ */
+const wardGraph = (recover?: NodeOptions["recover"]): AnyFlow =>
+  flow(
+    "main",
+    {
+      home: node({
+        rest: true,
+        checkpoint: true,
+        outcomes: ["play"],
+        ...(recover ? { recover } : {})
+      }),
+      ward: waiting("leave")
+    },
+    "home",
+    { home: { play: "ward" }, ward: { leave: "home" } }
+  );
+
+describe("flow.fail", () => {
+  // Bug: a ui root of the node that throws leaves the node waiting at a gate nobody can answer.
+  it("fails the node that waits at its gate as a throw in its body: flow:error, then the retry from its rest frame", async () => {
+    const harness = setup({ main: wardGraph(), config: { safeNode: "home", retries: 1 } });
+    const api = createRunnerApi(harness.ctx, harness.modules);
+    const rootError = new Error("ward: no patient");
+
+    harness.start();
+    await tick();
+    harness.gate.reply({ intent: "play" });
+    await tick();
+
+    expect(api.fail(rootError)).toBe(true);
+    await tick();
+
+    expect(vi.mocked(harness.ctx.log.error).mock.calls).toEqual([
+      ["flow:error", { path: "ward", rolledBackTo: "ward", retry: true }, rootError]
+    ]);
+    expect(harness.gate.opened.at(-1)).toEqual({ allowed: ["leave"] });
+    await stopRunner(harness.ctx);
+  });
+
+  // Bug: a failure past the retries loops at the node instead of going to the safe node.
+  it("goes to the safe node past the retries, where recover runs and answers false", async () => {
+    const during: boolean[] = [];
+    const harness = setup({
+      main: wardGraph(() => {
+        during.push(api.fail(new Error("inside recover")));
+      }),
+      config: { safeNode: "home", retries: 1 }
+    });
+    const api = createRunnerApi(harness.ctx, harness.modules);
+
+    harness.start();
+    await tick();
+    harness.gate.reply({ intent: "play" });
+    await tick();
+    api.fail(new Error("first"));
+    await tick();
+    api.fail(new Error("second"));
+    await tick();
+
+    expect(payloadsOf(harness.emitted, "flow:error").map(entry => entry.retry)).toEqual([
+      true,
+      false
+    ]);
+    expect(during).toEqual([false]);
+    expect(harness.gate.opened.at(-1)).toEqual({ allowed: ["play"] });
+    expect(harness.ctx.log.error).toHaveBeenCalledTimes(2);
+    await stopRunner(harness.ctx);
+  });
+
+  // Bug: a failure with no node running is taken by a node entered later, or throws.
+  it("answers false and fails nothing before run() and after the stop", async () => {
+    const harness = setup({ main: wardGraph(), config: { safeNode: "home", retries: 1 } });
+    const api = createRunnerApi(harness.ctx, harness.modules);
+
+    expect(api.fail(new Error("early"))).toBe(false);
+    harness.start();
+    await tick();
+    await stopRunner(harness.ctx);
+
+    expect(api.fail(new Error("late"))).toBe(false);
+    expect(harness.ctx.log.error).not.toHaveBeenCalled();
+  });
+
+  // Bug: the fail of a node that ended on its answer stays on record and fails the next node in its stages.
+  it("answers false while the next node's onEnter stages run", async () => {
+    const harness = setup({ main: wardGraph(), config: { safeNode: "home", retries: 1 } });
+    const api = createRunnerApi(harness.ctx, harness.modules);
+    const inStages: boolean[] = [];
+
+    harness.ctx.state.runner.enterCallbacks.begin.push(info => {
+      if (info.path === "ward") inStages.push(api.fail(new Error("too early")));
+    });
+    harness.start();
+    await tick();
+    harness.gate.reply({ intent: "play" });
+    await tick();
+
+    expect(inStages).toEqual([false]);
+    expect(harness.ctx.log.error).not.toHaveBeenCalled();
+    await stopRunner(harness.ctx);
+  });
+
+  // Bug: a second failure of the same node in one frame counts twice against the retries.
+  it("answers false for a node already failed", async () => {
+    const harness = setup({ main: wardGraph(), config: { safeNode: "home", retries: 1 } });
+    const api = createRunnerApi(harness.ctx, harness.modules);
+
+    harness.start();
+    await tick();
+    harness.gate.reply({ intent: "play" });
+    await tick();
+
+    expect([api.fail(new Error("one")), api.fail(new Error("two"))]).toEqual([true, false]);
+    await tick();
+    expect(payloadsOf(harness.emitted, "flow:error")).toHaveLength(1);
     await stopRunner(harness.ctx);
   });
 });

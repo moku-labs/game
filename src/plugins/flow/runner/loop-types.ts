@@ -81,11 +81,12 @@ export type Step = {
   /** The engine log: an effect the body started with `fx.start` that fails is written there. */
   log: Log.LogApi;
   /**
-   * Fails the node from outside its body: the `guide` of the node threw after a commit. The error
-   * is kept in `failure` and the node is aborted with `"failed"`, so the wait at its gate and its
-   * body end, and the loop takes the failure path. A node already aborted ignores it.
+   * Fails the node from outside its body: the `guide` of the node threw after a commit, or
+   * `flow.fail` was called (a ui root of the node failed). The error is kept in `failure` and the
+   * node is aborted with `"failed"`, so the wait at its gate and its body end, and the loop takes
+   * the failure path. A node already aborted ignores it and answers `false`.
    */
-  fail: (error: unknown) => void;
+  fail: (error: unknown) => boolean;
   /** What `fail` recorded; `undefined` while the node did not fail from outside. */
   failure: { error: unknown } | undefined;
 };

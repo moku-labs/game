@@ -148,6 +148,7 @@ const createFakeApp = (options: AppOptions = {}) => {
       describe: (): FlowGraph => options.graph ?? graph,
       state,
       history: () => [],
+      fail: () => false,
       setMode: (mode: "live" | "fast"): void => {
         calls.push(`mode:${mode}`);
         live.mode = mode;

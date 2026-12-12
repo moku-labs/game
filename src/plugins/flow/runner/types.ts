@@ -1136,6 +1136,11 @@ export type RunnerState = {
   abort: AbortController | undefined;
   /** Failed transitions in a row. */
   failures: number;
+  /**
+   * The `fail` of the node that runs, for `flow.fail`: set once its step is built, after its
+   * stages, and cleared when it ends, however it ends. Absent between nodes and in a `recover`.
+   */
+  failing?: ((error: unknown) => boolean) | undefined;
   /** How `walk` and `restore` steer the loop. Absent until one of them needs it. */
   seam?: LoopSeam;
   /** The last `state()` and what it was read from. Absent until the first `state()`. */
@@ -1394,6 +1399,31 @@ export type RunnerApi = {
    * ```
    */
   state(): FlowState;
+
+  /**
+   * Fails the node the loop stands on, as a throw in its body would: its transaction rolls back,
+   * the log gets `flow:error` with this error and `retry: true`, and the loop retries from the
+   * last rest node; past `retries` failures in a row it goes to `safeNode`, whose `recover` runs
+   * first. For a failure the node's own body cannot see: `ui` calls it when the view of a scene
+   * root throws while the node runs. Answers `false` and does nothing when no node runs: before
+   * `run()`, after a stop, between nodes, while a node's `onEnter` stages run, during the safe
+   * node's `recover`, or when the node was already aborted.
+   *
+   * @param error - What the node fails with; `flow:error` carries it.
+   * @returns `true` when the node took the failure, `false` when no node runs.
+   * @example
+   * ```ts
+   * // ui: the scene root of "ward" threw while the node waits at its gate.
+   * ctx.require(flowPlugin).fail(rootError); // true: the node fails, then is entered again from its rest frame
+   *
+   * // A game plugin finds the state the node stands on broken.
+   * app.flow.fail(new Error("ward: no patient")); // true: flow:error, the ward node is retried
+   *
+   * // Before run(), or after app.stop(): no node runs.
+   * app.flow.fail(new Error("late")); // false
+   * ```
+   */
+  fail(error: Error): boolean;
 
   /**
    * Reads the edges taken since the last checkpoint.

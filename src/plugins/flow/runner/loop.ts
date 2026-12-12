@@ -24,7 +24,7 @@ import { recoverNode, takeRecovery } from "./recover";
 import { findNode, framePath, isRestCheckpoint, restlessCapOf } from "./registry";
 import { loopSeam, notifyGateOpen, notifyRest, takeSubstitution } from "./seam";
 import { clearNode, dropBody, enterNode } from "./timing";
-import type { AnyFlow, AnyNode, Bookmark, Modules, SlotNode } from "./types";
+import type { AnyFlow, AnyNode, Bookmark, Modules, RunnerState, SlotNode } from "./types";
 
 /**
  * In an agent build, starts the page-clock time of the node's stay at the node's entry, before its
@@ -69,6 +69,31 @@ function takeEvent(
     barrier: step.node.barrier,
     now: step.now
   });
+}
+
+/**
+ * Produces the outcome of a node whose guide entered, with its `fail` on record for `flow.fail`
+ * while it runs: cleared when it ends, however it ends.
+ *
+ * @param state - The runner state.
+ * @param modules - Injected sibling APIs.
+ * @param step - The node run.
+ * @param delivered - Where an event that ended the node is kept.
+ * @returns The outcome, with a failure from outside the body put first.
+ */
+async function runStep(
+  state: RunnerState,
+  modules: Modules,
+  step: Step,
+  delivered: Delivery
+): Promise<NodeOutcome> {
+  state.failing = step.fail;
+
+  try {
+    return failedOrAsIs(step, await nodeOutcome(modules, step, delivered, state.timing));
+  } finally {
+    if (state.failing === step.fail) state.failing = undefined;
+  }
 }
 
 /**
@@ -152,12 +177,15 @@ async function runNode(
      * Fails the node from outside its body: keeps the error and aborts the node with `"failed"`.
      *
      * @param error - What the node fails with.
+     * @returns `true` when the node took the failure, `false` when it was already aborted.
      */
-    fail: (error: unknown): void => {
-      if (abort.signal.aborted) return;
+    fail: (error: unknown): boolean => {
+      if (abort.signal.aborted) return false;
 
       step.failure = { error };
       abort.abort("failed");
+
+      return true;
     },
     failure: undefined
   };
@@ -168,7 +196,7 @@ async function runNode(
 
   const outcome: NodeOutcome =
     entered === undefined
-      ? failedOrAsIs(step, await nodeOutcome(modules, step, delivered, state.timing))
+      ? await runStep(state, modules, step, delivered)
       : { kind: "failed", error: entered };
 
   // The guide derived from state goes with the node: a commit after this derives nothing.

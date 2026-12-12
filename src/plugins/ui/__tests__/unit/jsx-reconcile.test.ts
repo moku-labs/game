@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Tappable } from "../../../input/components";
 import { Parent, Shape, Sprite } from "../../../renderer/components";
 import type { ViewportSize } from "../../../renderer/viewport/types";
@@ -303,7 +303,11 @@ function harness() {
       renderer: { viewport: { size: () => world.viewport } },
       time: { wake: vi.fn() },
       i18n: { locale: () => world.locale },
-      flow: { state: () => ({ running: false, stack: [], pending: {}, mode: "live" }) }
+      flow: {
+        state: () => ({ running: false, path: "pass/done", stack: [], pending: {}, mode: "live" }),
+        // No node runs unless a test says so: a failed scene root stays torn down.
+        fail: vi.fn((_error: Error): boolean => false)
+      }
     }
   } as unknown as UiCtx;
 
@@ -1151,7 +1155,8 @@ describe("what an equal description is resolved against", () => {
 // ─── a patch that throws on the way ────────────────────────────
 
 describe("a patch that throws before its write went through", () => {
-  it("is done in full at the next render, though the description then says the same", () => {
+  // Bug: the half-patched tree stays on screen, and the element whose write did not go through is skipped later.
+  it("tears the scene root down, and the next render builds it in full", () => {
     const h = harness();
 
     h.mount(screen());
@@ -1160,19 +1165,22 @@ describe("a patch that throws before its write went through", () => {
     });
     h.render(screen(tallerBar()));
 
+    // A scene root is logged with the error that names it and the node, and torn down: no half-patched tree stays.
     expect(h.ctx.log.error).toHaveBeenCalledWith(
       "ui:root-failed",
       { root: "screen" },
-      expect.any(Error)
+      expect.objectContaining({
+        message: expect.stringContaining(
+          'The ui root "screen" failed at node "pass/done": bad style.'
+        )
+      })
     );
-    expect(h.touched()).toEqual([]);
+    expect(elementsOfRoot(h)).toEqual([]);
 
-    vi.clearAllMocks();
     h.render(screen(tallerBar()));
 
-    expect(h.applied()).toEqual([h.entity("bar")]);
-    expect(h.touched()).toEqual([h.entity("bar")]);
-    expect(h.stored("bar", Shape)).toMatchObject({ h: 80 });
+    // Every element of the screen is entered again.
+    expect(elementsOfRoot(h)).toHaveLength(ELEMENTS);
 
     // Written through: the same description is now left alone.
     vi.clearAllMocks();
@@ -1180,6 +1188,63 @@ describe("a patch that throws before its write went through", () => {
 
     expect(h.applyStyle).not.toHaveBeenCalled();
     expect(h.touched()).toEqual([]);
+  });
+});
+
+describe("a scene root that throws", () => {
+  // Bug (F-ROOT-FAILED): a scene root whose view throws stays half built, and the node it belongs to waits at a gate
+  // nobody can answer.
+  it("fails the node through flow.fail once with the composed error, and is built again in the next frame", () => {
+    const h = harness();
+    const fail = vi.mocked(h.ctx.deps.flow.fail);
+
+    h.mount(screen());
+    fail.mockReturnValueOnce(true);
+    h.applyStyle.mockImplementationOnce(() => {
+      throw new Error("bad style");
+    });
+    h.render(screen(tallerBar()));
+
+    expect(fail.mock.calls).toEqual([[rootFailed(h)]]);
+    expect(rootFailed(h).message).toBe(
+      '[game] The ui root "screen" failed at node "pass/done": bad style.\n  Fix the view of "screen"; the flow retries the node, then goes to flow.safeNode.'
+    );
+    // Torn down in the frame it failed in, not built again in it.
+    expect(elementsOfRoot(h)).toEqual([]);
+    expect(h.root().dirty).toBe(false);
+    expect(h.root().element).toBeUndefined();
+
+    // The next frame builds it from the tree the rollback left, here the same one.
+    h.frameStep();
+
+    expect(elementsOfRoot(h)).toHaveLength(ELEMENTS);
+    expect(elementsOfRoot(h)).toContain(h.root().element);
+    expect(fail).toHaveBeenCalledTimes(1);
+  });
+
+  // Bug: a scene root that fails with no node to take it is built again every frame and fails every frame.
+  it("stays torn down and not dirty when no node took the failure, until its tree changes", () => {
+    const h = harness();
+
+    h.mount(screen());
+    h.store.get(ROOT)?.set("Tree", { node: { ...screen(), children: [brokenInput()] } });
+    h.root().dirty = true;
+    h.frameStep();
+    h.frameStep();
+    h.frameStep();
+
+    expect(vi.mocked(h.ctx.deps.flow.fail)).toHaveBeenCalledTimes(1);
+    expect(
+      vi.mocked(h.ctx.log.error).mock.calls.filter(call => call[0] === "ui:root-failed")
+    ).toHaveLength(1);
+    expect(elementsOfRoot(h)).toEqual([]);
+    expect(h.root().dirty).toBe(false);
+    expect(h.state.jsx.roots.get(ROOT)).toBe(h.root());
+
+    h.render(screen());
+
+    expect(elementsOfRoot(h)).toContain(h.root().element);
+    expect(h.element("bar")).toBeDefined();
   });
 });
 
@@ -1531,5 +1596,251 @@ describe("the child list of a render", () => {
       before[0]?.identity
     ]);
     expect(h.state.jsx.exiting.size).toBe(0);
+  });
+});
+
+// ─── two siblings under one key (F-ROOT-FAILED) ───────────────────
+
+/**
+ * A column of rows, each under the key it is handed and as wide as its place in the list times 10, so a test tells
+ * which of two siblings under one key stayed.
+ *
+ * @param keys - The keys of its rows, in order.
+ * @returns The description.
+ */
+function rowsUnder(keys: readonly string[]): DescriptionNode {
+  return {
+    type: "column",
+    key: "page",
+    props: {},
+    children: keys.map((key, index) => ({
+      type: "row",
+      key,
+      props: { style: { width: (index + 1) * 10, height: 10 } },
+      children: []
+    }))
+  };
+}
+
+/**
+ * Tells whether a list of entities names one twice.
+ *
+ * @param entities - The entities.
+ * @returns True when one stands in it twice.
+ */
+function holdsTwice(entities: readonly Entity[]): boolean {
+  return new Set(entities).size !== entities.length;
+}
+
+describe("two siblings under one key", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  // Bug (F-ROOT-FAILED, iPhone): the second sibling patches the element the first entered, the child list holds one
+  // entity twice, and Yoga's insertChild aborts on the node it is handed a second time.
+  it("keeps the first, hands the layout each entity once, and logs ui:duplicate-key once as an error in a dev build", () => {
+    vi.stubGlobal("__MOKU_GAME_DEV__", true);
+
+    const h = harness();
+
+    h.mount(rowsUnder([]));
+    h.render(rowsUnder(["a", "a", "b"]));
+    h.render(rowsUnder(["a", "a", "b"]));
+
+    const page = h.element("page");
+    const placed = vi
+      .mocked(h.layout.place)
+      .mock.calls.map(call => call[1].map(element => element.entity));
+
+    expect(page.children).toEqual([h.entity("a"), h.entity("b")]);
+    expect(h.element("a").style.width).toBe(10);
+    expect(placed.length).toBeGreaterThan(0);
+    expect(placed.some(entities => holdsTwice(entities))).toBe(false);
+    expect(vi.mocked(h.ctx.log.error).mock.calls).toEqual([
+      ["ui:duplicate-key", { key: "a", parent: "page" }]
+    ]);
+  });
+
+  // Bug: a release build logs the duplicate as an error a dashboard counts as a crash, or not at all.
+  it("logs ui:duplicate-key as a warning in a release build", () => {
+    const h = harness();
+
+    h.mount(rowsUnder(["a", "a"]));
+
+    expect(h.element("page").children).toEqual([h.entity("a")]);
+    expect(h.ctx.log.error).not.toHaveBeenCalled();
+  });
+
+  // Bug: the children of a new element made in parts take the second sibling in a later part: `layout.append` is
+  // handed the entity the first part appended already.
+  it("leaves out the second sibling made in a later part of a scene build", () => {
+    const h = harness();
+    const keys = Array.from({ length: 20 }, (_unused, index) =>
+      index === 18 ? "k0" : `k${index}`
+    );
+
+    h.ctx.deps.world.projection.left = (): number => 0;
+    h.world.building.add(ROOT);
+    h.store.set(ROOT, new Map([["Tree", { node: rowsUnder(keys) }]]));
+    h.frame.mountRoot(ROOT, "screen", "ui");
+
+    const warn = vi.mocked(h.ctx.log.warn);
+
+    for (let frame = 0; frame < 4; frame += 1) h.frameStep();
+
+    const appended = vi
+      .mocked(h.layout.append)
+      .mock.calls.filter(call => call[0].key === "page")
+      .flatMap(call => call[1].map(element => element.entity));
+
+    expect(
+      vi.mocked(h.layout.append).mock.calls.filter(call => call[0].key === "page").length
+    ).toBe(2);
+    expect(holdsTwice(appended)).toBe(false);
+    expect(h.element("page").children).toHaveLength(19);
+    expect(h.element("k0").style.width).toBe(10);
+    expect(warn.mock.calls.filter(call => call[0] === "ui:duplicate-key")).toEqual([
+      ["ui:duplicate-key", { key: "k0", parent: "page" }]
+    ]);
+  });
+});
+
+// ─── a popup root that throws (F-ROOT-FAILED) ─────────────────────
+
+/** The component name of the popup root the tests mount. */
+const PASS = "Pass";
+
+/**
+ * An `<input>` that names no local field: its enter throws, as a broken view's element would.
+ *
+ * @returns The node.
+ */
+function brokenInput(): DescriptionNode {
+  return { type: "input", key: "broken", props: {}, children: [] };
+}
+
+/**
+ * Mounts the harness root as a popup of `Pass` and runs one frame.
+ *
+ * @param h - The harness.
+ * @param node - The tree of its first render.
+ * @returns The link the handler of the popup would hold: spies for its close and its failure.
+ */
+function mountPopup(h: ReturnType<typeof harness>, node: DescriptionNode) {
+  const link = { close: vi.fn(), fail: vi.fn<(error: Error) => void>() };
+
+  h.store.set(ROOT, new Map([["Tree", { node }]]));
+  h.frame.mountRoot(ROOT, PASS, "ui", link);
+  h.frameStep();
+
+  return link;
+}
+
+/**
+ * The elements of the harness root still held.
+ *
+ * @param h - The harness.
+ * @returns Their entities.
+ */
+function elementsOfRoot(h: ReturnType<typeof harness>): Entity[] {
+  return [...h.state.jsx.elements.values()]
+    .filter(element => element.root === ROOT)
+    .map(element => element.entity);
+}
+
+/**
+ * The error the first `ui:root-failed` entry carries.
+ *
+ * @param h - The harness.
+ * @returns The error.
+ */
+function rootFailed(h: ReturnType<typeof harness>): Error {
+  const entry = vi.mocked(h.ctx.log.error).mock.calls.find(call => call[0] === "ui:root-failed");
+
+  return entry?.[2] as Error;
+}
+
+/**
+ * A row of the windowed list that throws from the sixth row on, as a row callback reading a missing item would.
+ *
+ * @param index - The index of the row.
+ * @returns The row, for the first five.
+ */
+function brokenRow(index: number): DescriptionNode {
+  if (index >= 5) throw new Error("row 5 broke");
+
+  return listRow(index);
+}
+
+describe("a popup root that throws", () => {
+  // Bug (F-ROOT-FAILED): the root stays frozen on screen and its node waits at the gate for an answer nobody can
+  // give; the log names neither the node nor where in the view it broke.
+  it("on an update: one error names the root, the node and the cause with its frames; the root is torn down and its wait failed", () => {
+    const h = harness();
+    const link = mountPopup(h, rowsUnder(["a"]));
+    const before = elementsOfRoot(h);
+
+    h.render({ ...rowsUnder(["a"]), children: [...rowsUnder(["a"]).children, brokenInput()] });
+
+    const error = rootFailed(h);
+    const cause = error.cause as Error;
+
+    expect(error.message).toBe(
+      '[game] The ui root "Pass" failed at node "pass/done": [game] An input needs a local field.\n' +
+        '  Write <input local="name" />.\n' +
+        '  Fix the view of "Pass"; the flow retries the node, then goes to flow.safeNode.'
+    );
+    expect(error.stack?.startsWith(`Error: ${error.message}\n`)).toBe(true);
+    expect(error.stack?.endsWith(cause.stack?.split("\n").slice(2).join("\n") ?? "-")).toBe(true);
+    // One header: the original's own header line is not repeated under the composed one.
+    expect(error.stack?.split("\n").filter(line => line.startsWith("Error:"))).toHaveLength(1);
+    expect(link.fail.mock.calls).toEqual([[error]]);
+    expect(elementsOfRoot(h)).toEqual([]);
+    expect(before.every(entity => !h.store.has(entity))).toBe(true);
+    expect(h.state.jsx.byKey.has(ROOT)).toBe(false);
+    expect(h.state.jsx.removing.has(ROOT)).toBe(true);
+
+    // The sweep of the solve takes the root entity and closes the popup; no second failure comes.
+    h.frame.solve();
+    h.frameStep();
+
+    expect(h.state.jsx.roots.has(ROOT)).toBe(false);
+    expect(h.store.has(ROOT)).toBe(false);
+    expect(link.close).toHaveBeenCalledTimes(1);
+    expect(link.fail).toHaveBeenCalledTimes(1);
+  });
+
+  // Bug: a first build that throws half way leaves the elements it made outside the root element: they stay on the
+  // screen with no root to take them.
+  it("at its first build: the elements made before the throw go too", () => {
+    const h = harness();
+    const link = mountPopup(h, {
+      ...rowsUnder(["a", "b"]),
+      children: [...rowsUnder(["a", "b"]).children, brokenInput()]
+    });
+
+    expect(h.ecs.spawn).toHaveBeenCalled();
+    expect(elementsOfRoot(h)).toEqual([]);
+    expect(link.fail).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(h.layout.free).mock.calls.length).toBe(3);
+  });
+
+  // Bug (F-ROOT-FAILED): a windowed row that throws while the list scrolls is only logged, and the popup stays frozen.
+  it("in the range step of a windowed list: the popup is torn down and its wait failed", () => {
+    const h = harness();
+    const link = mountPopup(h, {
+      ...list(10, 80),
+      props: { ...list(10, 80).props, row: brokenRow }
+    });
+    const scroll = h.store.get(h.entity("list"))?.get("Scroll") as { offset: number };
+
+    // Scrolled down by five rows: the offset of a scroll grows negative.
+    scroll.offset = -400;
+    h.frameStep();
+
+    expect(rootFailed(h).message).toContain('failed at node "pass/done": row 5 broke.');
+    expect(link.fail).toHaveBeenCalledTimes(1);
+    expect(elementsOfRoot(h)).toEqual([]);
   });
 });

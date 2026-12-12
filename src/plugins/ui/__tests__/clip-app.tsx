@@ -6,7 +6,7 @@
  * of phase `sync` writes the strip's `Transform` when a test asks it to: a late write, after the layout.
  */
 import { vi } from "vitest";
-import { createApp, defineGame, projection, system, Transform } from "../../../index";
+import { createApp, defineGame, projection, system, Transform, type } from "../../../index";
 import { animPlugin } from "../../anim";
 import { assetsPlugin } from "../../assets";
 import { i18nPlugin } from "../../i18n";
@@ -191,6 +191,38 @@ export function clipTree(pages: readonly DescriptionNode[], scrolled = false): D
   ) as DescriptionNode;
 }
 
+/**
+ * A page whose last leaf is an `<input>` that names no local field: its enter throws, so the build of the page fails
+ * at its last part.
+ *
+ * @param name - The page's name.
+ * @param x - Its place on the strip.
+ * @returns The page.
+ */
+export function brokenPage(name: string, x: number): DescriptionNode {
+  const node = page(name, x) as DescriptionNode;
+  const last = node.children.at(-1);
+
+  if (last === undefined) return node;
+
+  const input: DescriptionNode = { type: "input", key: `${name}Broken`, props: {}, children: [] };
+
+  return {
+    ...node,
+    children: [...node.children.slice(0, -1), { ...last, children: [...last.children, input] }]
+  };
+}
+
+/**
+ * A popup of the same shape as the root: page `q0` on show, and with `open` a broken page `q1` beside it, wholly
+ * behind the clip.
+ */
+export const ClipPopup = defineComponent("ClipPopup", {
+  outcomes: { close: type() },
+  view: (props: { open: boolean }) =>
+    clipTree(props.open ? [page("q0", 0), brokenPage("q1", PITCH)] : [page("q0", 0)])
+});
+
 /** The tree the root mounts with: page `p0` on show, nothing beside it. */
 const FIRST = clipTree([page("p0", 0)]);
 
@@ -237,7 +269,7 @@ const clipFeature = defineFeature("clip", {
   flows: [main],
   projections: [clipScreen, scrolledScreen],
   systems: [lateWrite],
-  ui: [ClipBody]
+  ui: [ClipBody, ClipPopup]
 });
 
 /** How the fixture starts: with a renderer that draws (the default), and its root under a scroll or not. */

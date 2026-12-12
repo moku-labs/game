@@ -532,7 +532,8 @@ Yoga nodes. Every row has the same height, so the range is arithmetic and the sc
   height over its style (`height`, `shrink: 0`); another height in its style is one warning
   `ui:row-height-overridden` per scroll. A callback that answers none or several nodes is one error
   `ui:row-not-one-node` with `{ key, index }` per scroll, and an empty slot of the row height stands
-  in. A callback that throws fails its root (`ui:root-failed`) like any view.
+  in. A callback that throws fails its root (`ui:root-failed`, see "A root that throws"): the root
+  is torn down and the node that stands fails.
 - **Before the diff.** Each frame the scroll step moves the content with the finger, then every
   windowed scroll cuts its range at that offset, before any root is diffed: a row never arrives a
   frame late. A range that moved re-renders only the list, on the stored node of the scroll: no view
@@ -880,6 +881,41 @@ const settings = defineNode({
 A popup root is laid out at the viewport size. A popup component draws its own backdrop, a
 full-screen `button` with a dim fill, and its panel; the panel swallows the taps on it.
 
+### A root that throws
+
+A reconcile that throws for one root (an `<input>` with no `local`, a windowed scroll whose props
+do not hold, a row callback that throws, a layout that refuses a node) fails that root alone; the
+other roots still reconcile. The log gets one error entry `ui:root-failed` with `{ root }`, and its
+error names the root, the flow node and what was thrown, with the frames of what was thrown as its
+stack and that value as its `cause`:
+
+```ts
+// [game] The ui root "Pass" failed at node "pass/done": [game] An input needs a local field.
+//   Write <input local="name" />.
+//   Fix the view of "Pass"; the flow retries the node, then goes to flow.safeNode.
+```
+
+The root is torn down at once, with no exit: every element of it goes, also one a half done first
+build left behind, so no half-built tree stays on screen.
+
+- **A popup root** leaves with its root entity. The wait of its `popup` effect rejects with that
+  error, so the node fails: rollback, a retry at the rest node, then `flow.safeNode` and its
+  `recover`. A retry shows a new root, with a fresh `local`.
+- **A scene root** stays registered and fails the node that stands through `flow.fail(error)`, with
+  the same path. When a node took the failure, the root is built again in the next frame, from the
+  state the rollback left; a view that throws again fails the retried node again, so `retries`
+  bounds it. When no node runs (`flow.fail` answers `false`: between nodes, in the `onEnter` stages
+  of a scene build, in a `recover`), the root stays empty until its tree changes.
+
+A view that throws is another case: `ui:view-failed` with `{ component, key }`, and the subtree it
+returned last stays.
+
+**Two siblings under one key.** A keyed child whose key a sibling before it in the same list took
+is left out; the first stays, and the screen draws. One entry `ui:duplicate-key` with
+`{ key, parent }` per parent element (the parent's key, or its identity): an error in a dev build,
+a warning in a release build. Two elements of one root under one key elsewhere in the tree log
+`ui:duplicate-key` with `{ key }` at the same level, and `find` answers the first.
+
 ## Hosts
 
 `screen`, `row`, `column` and `stack` take `hosts`: projection names. Every live view of those
@@ -1111,8 +1147,8 @@ in parts (spec 33, see [In parts](#in-parts)), starting in the frame after the b
 `ui`'s part of the build, registered with `world.projection.onBuild` when a renderer draws
 (`renderer.host.kind()` is not `"none"`, the condition the renderer registers its own part on), is
 done when no root of the build is dirty (its tree not diffed yet, or the layout engine not loaded), has parked parts, waits
-for its solve or is applied in parts. A root whose first diff threw (`ui:root-failed`) does not
-hold the swap. The check walks the roots and allocates nothing; with no build the reconcile and the
+for its solve or is applied in parts. A root whose first diff threw (`ui:root-failed`, torn down, see
+"A root that throws") does not hold the swap. The check walks the roots and allocates nothing; with no build the reconcile and the
 solve pay a few numbers a frame.
 
 ### In parts

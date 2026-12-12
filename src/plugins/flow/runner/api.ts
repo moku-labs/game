@@ -260,6 +260,8 @@ export function createRunnerApi(ctx: FlowCtx, modules: Modules): RunnerApi {
 
     history: (): readonly JournalEntry[] => [...state.journal],
 
+    fail: (error: Error): boolean => state.failing?.(error) ?? false,
+
     setMode: (mode: "live" | "fast"): void => {
       if (state.running !== undefined && !resting(ctx)) {
         throw new Error(

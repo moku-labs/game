@@ -37,7 +37,8 @@ function asError(error: unknown): Error {
 
 /**
  * Logs a handler failure. An effect handler lives above the graph, so its failure is never the
- * logic's problem: fire-and-forget delivery and the UI part of an answered effect only log.
+ * logic's problem: fire-and-forget delivery, a hint and the UI part of a `cosmetic` answered
+ * effect only log. The UI part of any other answered effect fails the wait (`openForAnswers`).
  *
  * @param log - The engine log.
  * @param kind - Effect kind whose handler failed.
@@ -317,11 +318,16 @@ function beginGuide(state: FxState, signal: AbortSignal): AbortSignal {
  * Opens the gate for a descriptor that carries `answers` and resolves with the player's answer in
  * both modes, stamped with `at`: `clock.now()` read when the gate's answer arrives, not when the
  * gate opened. The spread keeps a payload-less answer without a `payload` key, and `at` replaces
- * one a caller put on the answer. In live mode the handler is called as well: it only shows the UI,
- * the answer comes through the gate, so its failure is logged and does not block the node. Its
- * signal ends with the answer — that is how the popup layer knows to unmount what it showed. In
- * fast mode the call waits in `state.unshown` until the answer: when the mode goes back to live
- * first (a walk rests at this gate), `setMode` shows the popup then.
+ * one a caller put on the answer. In live mode the handler is called as well: it shows the UI, the
+ * answer comes through the gate. A handler that throws, or rejects before the answer (its signal
+ * not aborted yet), rejects the wait with its error, so the node fails and the runner takes
+ * `handleFailure`; the rejection resumes the body like any other completion, in the next `signals`
+ * phase while the frame loop runs, so effects resume in start order. A failure after the answer is
+ * ignored: the handler was told to stop. A `cosmetic` descriptor only logs the failure, and the
+ * wait goes on. Its signal ends with the answer or the failure — that is how the popup layer knows
+ * to unmount what it showed. In fast mode the call waits in `state.unshown` until the answer: when
+ * the mode goes back to live first (a walk rests at this gate), `setMode` shows the popup then,
+ * with the same failure path.
  *
  * @param ctx - Domain context of the flow plugin.
  * @param gate - Internal gate API.
@@ -342,11 +348,31 @@ function openForAnswers(
     .open({ allowed: answers })
     .then((answer): Answered => ({ ...answer, at: ctx.deps.clock.now() }));
   const shown = childOf(signal);
+  const { promise: failed, reject: fail } = Promise.withResolvers<never>();
+  /**
+   * Takes a failure of the handler: logged for a cosmetic descriptor, ignored after the answer,
+   * else the wait rejects, in the `signals` phase while the frame loop runs.
+   *
+   * @param thrown - What the handler threw or rejected with.
+   */
+  const onFailure = (thrown: unknown): void => {
+    if (descriptor.cosmetic === true) {
+      reportFailure(ctx.log, descriptor.kind, thrown);
+    } else if (!shown.signal.aborted) {
+      const error = asError(thrown);
+
+      if (state.mode === "live" && ctx.deps.time.isRunning()) {
+        enqueue(state, Promise.reject(error)).catch(fail);
+      } else {
+        fail(error);
+      }
+    }
+  };
   /**
    * Calls the handler with the signal that ends with the answer.
    */
   const show = (): void => {
-    invoke(state, ctx.log, descriptor, shown.signal);
+    showAnswered(state, descriptor, shown.signal, onFailure);
   };
 
   if (state.mode === "live") show();
@@ -357,9 +383,35 @@ function openForAnswers(
     if (state.unshown === show) state.unshown = undefined;
   });
 
-  return answered.finally(() => {
+  return Promise.race([answered, failed]).finally(() => {
     shown.abort();
   });
+}
+
+/**
+ * Calls the handler of an answered effect, the way `invoke` delivers: a thrown error and a rejected
+ * promise go to `onFailure`, never to the caller.
+ *
+ * @param state - fx module state.
+ * @param descriptor - The answered descriptor.
+ * @param signal - The signal that ends with the answer.
+ * @param onFailure - What takes a failure of the handler.
+ */
+function showAnswered(
+  state: FxState,
+  descriptor: Descriptor,
+  signal: AbortSignal,
+  onFailure: (thrown: unknown) => void
+): void {
+  const entry = handlerFor(state, descriptor.kind);
+
+  if (entry === undefined) return;
+
+  try {
+    Promise.resolve(entry.run(descriptor, { signal, mode: state.mode })).catch(onFailure);
+  } catch (error) {
+    onFailure(error);
+  }
 }
 
 /**
