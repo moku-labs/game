@@ -33,9 +33,9 @@ Six members, and two optional ones. The engine owns the type; a game fills it, u
 | `open?(url)` | Optional. `open()` hands it an `https:` or `mailto:` URL it already checked. Absent: the page opens it |
 | `copy?(text)` | Optional. `copy()` awaits it; only `true` counts as copied. Absent: the page's clipboard copies |
 
-`fromSystem` fills `open` only when `config.ts` names `opener`, and `copy` only when it names `clipboard`; otherwise it leaves them out, so the page path below runs. The page fallback (`window.open`, `navigator.clipboard`) is for the web page and the editor only; in the native shell name `opener` and `clipboard` in `config.system`, or the first call warns `platform: name opener in config.system` (or `clipboard`) once.
+`fromSystem` fills `open` only when `config.ts` names `opener`, and `copy` only when it names `clipboard`; otherwise it leaves them out, so the page path below runs. The page fallback (`window.open`, `navigator.clipboard`) is for the web page and the editor only; in the native shell name `opener` and `clipboard` in `config.system`, or the first call warns `platform:native-fallback` with `{ plugin: "opener" }` (or `"clipboard"`) once.
 
-A provider method that throws is caught and logged with `ctx.log.error("platform: the provider failed", { method })`; it never throws into the frame. A failed `keepAwake` leaves the plugin's flag where it was.
+A provider method that throws is caught and logged with `ctx.log.error("platform: the provider failed", { method })` with the exception as the third argument; it never throws into the frame. A failed `keepAwake` leaves the plugin's flag where it was.
 
 ## The Back chain
 
@@ -73,8 +73,8 @@ ctx.require(flowPlugin).fx.handle("exit", () => ctx.require(platformPlugin).exit
 
 | Where | `open(url)` | `copy(text)` |
 |---|---|---|
-| Provider with the method (the native shell) | `provider.open(href)`, the URL as parsed; a throw logs `platform: the provider failed` `{ method: "open", scheme }`, never the error, which may quote the URL | `await provider.copy(text)`, `true` only when it answers `true`; a throw or a rejection logs `platform: the provider failed` `{ method: "copy" }` and answers `false` |
-| The page | `https:` in a new tab, `window.open(url, "_blank", "noopener,noreferrer")`; `mailto:` in the same window, `window.open(url, "_self")`, which hands the letter to the mail app and leaves the page in place. A throw logs `platform: open failed` `{ scheme }` | `navigator.clipboard.writeText(text)`: `true` once written; a refusal (`NotAllowedError`: no tap activation, denied) warns `platform: copy was refused` `{ name }` and answers `false` |
+| Provider with the method (the native shell) | `provider.open(href)`, the URL as parsed; a throw logs `platform: the provider failed` `{ method: "open", scheme }` and an Error with the name and the stack frames of the throw but a withheld message, which may quote the URL | `await provider.copy(text)`, `true` only when it answers `true`; a throw or a rejection logs `platform: the provider failed` `{ method: "copy" }` with the same withheld Error and answers `false` |
+| The page | `https:` in a new tab, `window.open(url, "_blank", "noopener,noreferrer")`; `mailto:` in the same window, `window.open(url, "_self")`, which hands the letter to the mail app and leaves the page in place. A throw logs `platform: open failed` `{ scheme }` with the same withheld Error | `navigator.clipboard.writeText(text)`: `true` once written; a refusal (`NotAllowedError`: no tap activation, denied) warns `platform: copy was refused` `{ name }` and answers `false` |
 | Headless, no provider method | `platform: nothing opens urls here` (info) | `false` |
 
 Neither throws, `copy` never rejects, and the copied text is never logged.

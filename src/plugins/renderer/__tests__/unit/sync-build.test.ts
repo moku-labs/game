@@ -619,7 +619,8 @@ describe("a scene built aside: the end of the build", () => {
 
     expect(mock.log.error).toHaveBeenCalledWith(
       "renderer: sync failed for an entity",
-      expect.objectContaining({ entity: bad, error: broken })
+      expect.objectContaining({ entity: bad }),
+      broken
     );
     expect(mock.api.sync.displayOf(good)).toBeDefined();
     expect(mock.world.projection.built()).toBe(true);

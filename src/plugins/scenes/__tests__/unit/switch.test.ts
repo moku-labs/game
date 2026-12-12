@@ -1209,11 +1209,11 @@ describe("the hold of a loader whose scene leaves with a function of the switch"
       throw new Error("no light");
     });
 
-    expect(mock.log.error).toHaveBeenCalledExactlyOnceWith("scenes:leave-failed", {
-      scene: "memory",
-      to: "memory",
-      error: expect.objectContaining({ message: "no light" })
-    });
+    expect(mock.log.error).toHaveBeenCalledExactlyOnceWith(
+      "scenes:leave-failed",
+      { scene: "memory", to: "memory" },
+      expect.objectContaining({ message: "no light" })
+    );
     expect(mock.state.current).toBe("memory");
     expect(mock.world.holds).toEqual([["loading"]]);
   });

@@ -4,6 +4,7 @@
  * no focus and no key meaning; `app.input.pressKey` runs the very same listeners headless.
  */
 import type { Log } from "@moku-labs/common/browser";
+import { asError } from "./error";
 import type { KeyInput, KeyListener, State } from "./types";
 
 /** What running the listeners needs: the state that holds them and the log for a throw. */
@@ -83,7 +84,7 @@ export function runKeys(ctx: KeysCtx, key: KeyInput): boolean {
     try {
       if (listener(key) === true) handled = true;
     } catch (error) {
-      ctx.log.error("input: an onKey listener threw", { key: key.key, error });
+      ctx.log.error("input: an onKey listener threw", { key: key.key }, asError(error));
     }
   }
 

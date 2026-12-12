@@ -22,6 +22,7 @@
  * frame: the Worker's end asks for one, and the probes then find their programs cached.
  */
 
+import { asError } from "../error";
 import { noteWarming, recordStep } from "../pipelines/recording";
 import { warmUpRuns } from "../pipelines/warming";
 import { filterGlobals, quadMesh, quadShader, unitQuad } from "../quad";
@@ -685,8 +686,9 @@ function failWarm(sctx: SyncCtx, draw: WarmDraw, error: unknown): void {
   sctx.ctx.log.error(
     "renderer:warm-failed",
     typeof subject === "string"
-      ? { subject, variant, error }
-      : { subject: "filter", filter: filterName(filterOf(subject)), variant, error }
+      ? { subject, variant }
+      : { subject: "filter", filter: filterName(filterOf(subject)), variant },
+    asError(error)
   );
 }
 
@@ -729,7 +731,7 @@ function closeScope(sctx: SyncCtx, device: GPUDevice, subject: WarmSubject): voi
     .popErrorScope()
     .then(error => {
       if (error !== null) {
-        sctx.ctx.log.error("renderer:warm-invalid", { program, message: error.message });
+        sctx.ctx.log.error("renderer:warm-invalid", { program }, new Error(error.message));
       }
     })
     .catch(scopeLost);

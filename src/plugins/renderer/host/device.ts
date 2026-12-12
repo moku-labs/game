@@ -2,6 +2,7 @@
  * @file renderer/host — device loss and restore. WebGPU hands out a `device.lost` promise and
  * needs a new application; WebGL raises two canvas events and Pixi restores itself.
  */
+import { asError } from "../error";
 import type { RendererCtx } from "../types";
 import { textureUsage } from "./readback";
 import type { HostState, LossInfo } from "./types";
@@ -153,7 +154,7 @@ async function rebuildAfterLoss(
   try {
     rebuilt = await restart();
   } catch (error) {
-    ctx.log.error("renderer: restore failed", { error, attempt });
+    ctx.log.error("renderer: restore failed", { attempt }, asError(error));
 
     // A build that threw leaves the game paused: try again at the deadline, a bounded number of times.
     if (!state.restoring || state.lossRun !== run) return;
@@ -254,7 +255,9 @@ export function watchDevice(ctx: RendererCtx, restart: () => Promise<boolean>): 
 
     app.renderer.gpu.device.lost
       .then(onLost)
-      .catch((error: unknown) => ctx.log.error("renderer: restore failed", { error }));
+      .catch((error: unknown) =>
+        ctx.log.error("renderer: restore failed", undefined, asError(error))
+      );
 
     return;
   }

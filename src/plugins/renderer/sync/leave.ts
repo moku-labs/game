@@ -10,6 +10,7 @@
  * draws from then on; the meetings of the two runs (a show, a land, a drop during a transition) are decided here.
  */
 import type { ShapeValue } from "../components";
+import { asError } from "../error";
 import type { PixiContainer } from "../types";
 import type { ViewportSize } from "../viewport/types";
 import { layerContainer } from "./layers";
@@ -328,7 +329,11 @@ function ask(sctx: SyncCtx, run: LeaveRun): void {
   try {
     layer = run.look.loader?.due?.();
   } catch (error) {
-    sctx.ctx.log.error("renderer: the loader of a scene being left threw", { error });
+    sctx.ctx.log.error(
+      "renderer: the loader of a scene being left threw",
+      undefined,
+      asError(error)
+    );
   }
 
   if (layer === undefined) run.loader = "ring";

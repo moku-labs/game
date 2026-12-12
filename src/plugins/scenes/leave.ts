@@ -12,6 +12,7 @@
  * abort listener drops the look then too; the next node's `begin` drops one left over all the same.
  */
 import type { LeaveLoader, LeaveLook } from "../renderer/types";
+import { asError } from "./error";
 import { checkLeave } from "./leave-check";
 import { dropLoader, dueLoader, landLoader } from "./loader";
 import { startFeeding } from "./progress";
@@ -222,7 +223,7 @@ export function sceneLeaveOf(
 
     return result;
   } catch (error) {
-    ctx.log.error("scenes:leave-failed", { scene: scene.id, to, error });
+    ctx.log.error("scenes:leave-failed", { scene: scene.id, to }, asError(error));
 
     return undefined;
   }

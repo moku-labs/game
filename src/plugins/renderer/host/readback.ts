@@ -3,6 +3,7 @@
  * the whole canvas, some layers left out on request, and the textures the GPU holds with an
  * estimate of their memory by kind, and the idle share waiting in Pixi's pool (F236).
  */
+import { asError } from "../error";
 import type {
   PixiApplication,
   PixiContainer,
@@ -284,7 +285,7 @@ export async function extractStage(
       })
     );
   } catch (error) {
-    ctx.log.error("renderer: capture failed", { error });
+    ctx.log.error("renderer: capture failed", undefined, asError(error));
 
     return undefined;
   }
@@ -317,7 +318,7 @@ export function readPixels(
   } catch (error) {
     if (!ctx.state.host.pixelsFailed) {
       ctx.state.host.pixelsFailed = true;
-      ctx.log.error("renderer: pixel read failed", { error });
+      ctx.log.error("renderer: pixel read failed", undefined, asError(error));
     }
 
     return undefined;

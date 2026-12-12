@@ -1,6 +1,7 @@
 /**
  * @file time plugin — the frame algorithm and the API factory.
  */
+import { asError } from "./error";
 import { addMeasureListener, pageNow, runMeasuredFrame } from "./measure";
 import { capturePhases, PHASES } from "./phases";
 import {
@@ -43,7 +44,7 @@ function runPhases(ctx: TimeCtx): void {
       try {
         callback(time);
       } catch (error) {
-        ctx.log.error("time: frame callback failed", { phase: PHASES[index], error });
+        ctx.log.error("time: frame callback failed", { phase: PHASES[index] }, asError(error));
       }
     }
 

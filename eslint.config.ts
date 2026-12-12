@@ -30,6 +30,21 @@ const l2Paths = [
   }
 ];
 
+// F-LOG-EXCEPTION — the shape of an engine log call. Blocks 6c and 6e2 both set `no-restricted-syntax`, and a later
+// block replaces the whole rule, so both spread these. `log` is `log`, `ctx.log` or `x.y.log`.
+const logCall =
+  "CallExpression:matches([callee.object.name='log'], [callee.object.property.name='log'])";
+const logSelectors = [
+  {
+    selector: `${logCall}[callee.property.name='error'] > ObjectExpression > Property:matches([key.name=/^(error|reason)$/], [key.value=/^(error|reason)$/])`,
+    message: "Pass the exception as the third argument of log.error, not in data (F-LOG-EXCEPTION)."
+  },
+  {
+    selector: `${logCall}[callee.property.name=/^(error|warn|info)$/][arguments.0.type='TemplateLiteral'][arguments.0.expressions.length>0]`,
+    message: "A log name is a constant; put the value in data (F-LOG-EXCEPTION)."
+  }
+];
+
 // L1 — the module folders of model, flow, world, renderer, anim, ui and effects. A module imports a sibling module
 // only as `import type` from its types (`types.ts`, and the monitor's `log-types.ts`); index.ts injects sibling APIs.
 const l1Modules = [
@@ -616,6 +631,7 @@ export default [
       ],
       "no-restricted-syntax": [
         "error",
+        ...logSelectors,
         {
           selector: "Program > VariableDeclaration[kind='let']",
           message: "No module-scope state."
@@ -705,9 +721,10 @@ export default [
         { name: "setTimeout", message: "Use clock.scheduleAt through the schedule effect." },
         { name: "setInterval", message: "Use clock.scheduleAt through the schedule effect." }
       ],
-      // A later block replaces the whole rule, so the two module-scope selectors of 6c are repeated.
+      // A later block replaces the whole rule, so the log selectors and the two module-scope selectors of 6c are repeated.
       "no-restricted-syntax": [
         "error",
+        ...logSelectors,
         { selector: "NewExpression[callee.name='Date']", message: "Use clock.now()." },
         {
           selector: "Program > VariableDeclaration[kind='let']",

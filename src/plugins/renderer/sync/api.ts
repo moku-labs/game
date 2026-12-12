@@ -6,6 +6,7 @@ import { Layer, Order } from "../../world/ecs/define";
 import type { ComponentHandle, Entity } from "../../world/types";
 import { Display, NineSlice, Parent, Shape, Sprite, Transform } from "../components";
 import type { Unseen } from "../demand/types";
+import { asError } from "../error";
 import type { PixiContainer, PixiFilter, PixiTexture, RendererCtx, SyncModule } from "../types";
 import { provideDisplay, updateAdapterView } from "./adapters";
 import { shareAsks } from "./asks";
@@ -254,11 +255,11 @@ export function createSyncApi(ctx: RendererCtx, deps: SyncDeps): SyncModule {
    * @param error - What it threw.
    */
   const report = (entity: Entity, error: unknown): void => {
-    ctx.log.error("renderer: sync failed for an entity", {
-      entity,
-      label: state.views.get(entity)?.object.label,
-      error
-    });
+    ctx.log.error(
+      "renderer: sync failed for an entity",
+      { entity, label: state.views.get(entity)?.object.label },
+      asError(error)
+    );
   };
 
   /**

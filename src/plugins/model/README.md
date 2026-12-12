@@ -43,8 +43,8 @@ transaction that drew it, so a kill of the app cannot re-roll a chest.
 | `schemaVersion(): number` | The schema version this build writes, `config.schemaVersion`. `flow.bookmark()` keeps it as the bookmark's `version`. |
 | `flush(): Promise<void>` | Asks the provider to write what it has accumulated. The pending patches stay: they are an unfinished transition. |
 
-A failing provider is logged with `ctx.log.error("model:provider-failed", { method, error })` and the
-error is thrown again. The runner treats persistence errors as fatal.
+A failing provider is logged with `ctx.log.error("model:provider-failed", { method }, error)` (the
+error is the third argument, so the log keeps its stack) and the error is thrown again. The runner treats persistence errors as fatal.
 
 ### Transaction
 
@@ -200,7 +200,7 @@ export const createGame = (playerProvider: Model.PlayerStateProvider) =>
           return;
         }
 
-        ctx.log.error("game: the graph failed", { error });
+        ctx.log.error("game: the graph failed", undefined, error);
       });
     }
   });

@@ -5,20 +5,24 @@
  * `--serve-plugin`, and the icon fallback for links Bun left into the game. The bundle runs
  * `Bun.build` on a copy of the mini game, so those cases need Bun.
  */
+import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   statSync,
   writeFileSync
 } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { appIdOf, buildIdOf, definesOf, editorReadsOff } from "../../src/app/build";
+import { appIdOf, buildIdOf, commitOf, definesOf, editorReadsOff } from "../../src/app/build";
 import type { CliDeps } from "../../src/app/cli";
 import { runCommand } from "../../src/app/cli";
+import { captureCommand } from "../../src/cli";
 import { copyMiniGame, freshPipelines, removeCopies } from "../integration/app-helpers";
 
 /** What the stub seams saw. */
@@ -1109,5 +1113,282 @@ describe.skipIf(typeof Bun === "undefined")("moku-game build --debug, the bundle
     ]);
     expect(seen.scans).toEqual([]);
     expect(existsSync(path.join(root, "dist"))).toBe(false);
+  });
+});
+
+/** A full hash for the stubs, and a second one: a page that read the wrong one shows it. */
+const HASH = "9c41e0a3b5d7f1e2c4a6b8d0f2e4c6a8b0d2f4e6";
+
+/** The folders of the commit tests, removed after the file. */
+const repos: string[] = [];
+
+afterAll(() => {
+  removeCopies(repos);
+});
+
+/**
+ * Runs git in a folder with a name and an e-mail given on the line, whatever the machine's config says.
+ *
+ * @param cwd - The folder.
+ * @param args - The arguments after `git`.
+ * @returns What git printed on stdout.
+ * @throws {Error} When git exits with a code other than 0.
+ */
+function git(cwd: string, ...args: string[]): string {
+  const run = spawnSync(
+    // eslint-disable-next-line sonarjs/no-os-command-from-path -- the git on PATH is the one the build runs.
+    "git",
+    [
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.com",
+      "-c",
+      "commit.gpgsign=false",
+      ...args
+    ],
+    { cwd, encoding: "utf8" }
+  );
+
+  if (run.status !== 0) throw new Error(`git ${args.join(" ")} failed.\n  ${run.stderr}.`);
+
+  return run.stdout;
+}
+
+/**
+ * A temp repository with one commit of `tracked.txt`.
+ *
+ * @returns The folder.
+ */
+function repo(): string {
+  const folder = mkdtempSync(path.join(tmpdir(), "moku-commit-"));
+
+  repos.push(folder);
+  git(folder, "init", "--quiet");
+  writeFileSync(path.join(folder, "tracked.txt"), "one\n");
+  git(folder, "add", "tracked.txt");
+  git(folder, "commit", "--quiet", "-m", "first");
+
+  return folder;
+}
+
+/**
+ * A `capture` as Bun's spawn is on a machine without git.
+ *
+ * @throws {Error} Always.
+ */
+function missingGit(): never {
+  throw new Error("ENOENT: git");
+}
+
+describe("the commit of a build (commitOf)", () => {
+  // Bug: a hash read from the wrong folder or cut short, so a bug report names a commit nobody ran.
+  it.skipIf(typeof Bun === "undefined")(
+    "a clean repository reads the full hash of HEAD and dirty false",
+    async () => {
+      const folder = repo();
+      const commit = await commitOf(folder, captureCommand);
+
+      expect(commit).toEqual({ hash: git(folder, "rev-parse", "HEAD").trim(), dirty: false });
+      expect(commit?.hash).toMatch(/^[\da-f]{40}$/);
+    }
+  );
+
+  // Bug: a build of edited code reports the clean commit, and a tester's crash is read against the wrong source.
+  it.skipIf(typeof Bun === "undefined")("a modified tracked file reads dirty true", async () => {
+    const folder = repo();
+
+    writeFileSync(path.join(folder, "tracked.txt"), "two\n");
+
+    expect((await commitOf(folder, captureCommand)) ?? { dirty: undefined }).toMatchObject({
+      dirty: true
+    });
+  });
+
+  // Bug: a staged change is invisible to a diff of the working tree only, so the build reads clean.
+  it.skipIf(typeof Bun === "undefined")("a staged change reads dirty true", async () => {
+    const folder = repo();
+
+    writeFileSync(path.join(folder, "tracked.txt"), "two\n");
+    git(folder, "add", "tracked.txt");
+
+    expect((await commitOf(folder, captureCommand)) ?? { dirty: undefined }).toMatchObject({
+      dirty: true
+    });
+  });
+
+  // Bug: every game with a scratch file or a build folder outside .gitignore reads dirty for ever.
+  it.skipIf(typeof Bun === "undefined")("an untracked file alone leaves dirty false", async () => {
+    const folder = repo();
+
+    writeFileSync(path.join(folder, "scratch.txt"), "x\n");
+
+    expect((await commitOf(folder, captureCommand)) ?? { dirty: undefined }).toMatchObject({
+      dirty: false
+    });
+  });
+
+  // Bug: a game outside git fails the build, or ships the hash of a repository above it.
+  it.skipIf(typeof Bun === "undefined")(
+    "a folder outside any repository reads no commit",
+    async () => {
+      const folder = mkdtempSync(path.join(tmpdir(), "moku-no-commit-"));
+
+      repos.push(folder);
+
+      expect(await commitOf(folder, captureCommand)).toBeUndefined();
+    }
+  );
+
+  // Bug: a machine without git (Bun.spawn throws ENOENT) fails every build.
+  it("a capture that throws, as a missing git binary does, reads no commit", async () => {
+    expect(await commitOf("/anywhere", missingGit)).toBeUndefined();
+  });
+
+  // Bug: a git that prints something else on exit 0, or a hash on a failed run, ships a made-up commit.
+  it.each([
+    [
+      "a failed rev-parse that still printed a hash",
+      { exitCode: 128, stdout: `${HASH}\n`, stderr: "" }
+    ],
+    ["a hash of the wrong length", { exitCode: 0, stdout: "9c41e0\n", stderr: "" }],
+    ["a hash in capitals", { exitCode: 0, stdout: `${HASH.toUpperCase()}\n`, stderr: "" }]
+  ])("%s reads no commit", async (_name, answer) => {
+    // Only rev-parse answers wrongly: a clean status after it must not rescue the commit.
+    const capture: CliDeps["capture"] = async command =>
+      command[1] === "rev-parse" ? answer : { exitCode: 0, stdout: "", stderr: "" };
+
+    expect(await commitOf("/anywhere", capture)).toBeUndefined();
+  });
+
+  // Bug: a failed status is taken for an empty one, and the page says it is clean.
+  it("a failed git status reads no commit", async () => {
+    const answers = [
+      { exitCode: 0, stdout: `${HASH}\n`, stderr: "" },
+      { exitCode: 128, stdout: "", stderr: "fatal" }
+    ];
+
+    expect(
+      await commitOf(
+        "/anywhere",
+        async () => answers.shift() ?? answers[0] ?? { exitCode: 1, stdout: "", stderr: "" }
+      )
+    ).toBeUndefined();
+  });
+
+  it("asks git in the game folder, for HEAD and for the tracked files only", async () => {
+    const asked: { command: string[]; cwd: string | undefined }[] = [];
+
+    await commitOf("/games/timber", async (command, options) => {
+      asked.push({ command, cwd: options.cwd });
+
+      return { exitCode: 0, stdout: command[1] === "rev-parse" ? HASH : "", stderr: "" };
+    });
+
+    expect(asked).toEqual([
+      { command: ["git", "rev-parse", "HEAD"], cwd: "/games/timber" },
+      {
+        command: ["git", "--no-optional-locks", "status", "--porcelain", "--untracked-files=no"],
+        cwd: "/games/timber"
+      }
+    ]);
+  });
+});
+
+describe("the commit variables of a page (definesOf)", () => {
+  const page = {
+    level: "full" as const,
+    build: "debug-20261014T153012Z",
+    engine: "0.14.12+9c41e0",
+    editor: "127.0.0.1:47600",
+    app: undefined
+  };
+
+  // Bug: the debug page, the one a phone tester runs, is the one that misses the commit.
+  it.each([
+    ["a release page", undefined],
+    ["a debug page", page]
+  ])("%s with a commit defines both variables, and without one neither", (_name, target) => {
+    expect(definesOf(target, "e", false, { hash: HASH, dirty: false })).toMatchObject({
+      "process.env.MOKU_PUBLIC_COMMIT": JSON.stringify(HASH),
+      "process.env.MOKU_PUBLIC_DIRTY": '"0"'
+    });
+    expect(definesOf(target, "e", false, { hash: HASH, dirty: true })).toMatchObject({
+      "process.env.MOKU_PUBLIC_DIRTY": '"1"'
+    });
+    expect(definesOf(target, "e", false, undefined)).not.toHaveProperty([
+      "process.env.MOKU_PUBLIC_COMMIT"
+    ]);
+    expect(definesOf(target, "e", false)).not.toHaveProperty(["process.env.MOKU_PUBLIC_DIRTY"]);
+  });
+});
+
+/**
+ * Makes the page of a game keep the two commit variables in a global the bundler cannot drop.
+ *
+ * @param root - The game folder.
+ */
+function probeCommit(root: string): void {
+  const entry = path.join(root, "index.ts");
+
+  writeFileSync(
+    entry,
+    `${readFileSync(entry, "utf8")}\n(globalThis as { commit?: unknown }).commit = [process.env.MOKU_PUBLIC_COMMIT, process.env.MOKU_PUBLIC_DIRTY];\n`
+  );
+}
+
+describe.skipIf(typeof Bun === "undefined")("moku-game build, the commit of a page", () => {
+  // Bug: runBuild reads the commit but never hands it to the bundle, so every page reads undefined.
+  it("a release build reads git before the pack and bakes the hash and the dirty flag into the page", async () => {
+    const root = game();
+    const order: string[] = [];
+
+    probeCommit(root);
+
+    const { code, seen } = await build([], root, MANIFEST_ONLY, 0, recorded => ({
+      capture: async command => {
+        order.push(command.includes("status") ? "status" : (command[1] ?? ""));
+
+        return {
+          exitCode: 0,
+          stdout: command[1] === "rev-parse" ? HASH : " M tracked.txt\n",
+          stderr: ""
+        };
+      },
+      assets: async scan => {
+        order.push("pack");
+        recorded.scans.push(scan);
+        put(
+          path.join(root, "dist", "assets", "manifest.json"),
+          MANIFEST_ONLY["manifest.json"] ?? ""
+        );
+
+        return 0;
+      }
+    }));
+    const bundled = outputText(path.join(root, "dist", "web"));
+
+    expect(seen.errors).toEqual([]);
+    expect(seen.warnings).toEqual([]);
+    expect(code).toBe(0);
+    expect(order).toEqual(["rev-parse", "status", "pack"]);
+    expect(bundled).toContain(HASH);
+    expect(bundled).toContain('"1"');
+  });
+
+  // Bug: a machine without git fails the build, or prints a line for it.
+  it("a build without git goes on, prints nothing about it and leaves the variables undefined", async () => {
+    const root = game();
+
+    probeCommit(root);
+
+    const { code, seen } = await build([], root);
+    const bundled = outputText(path.join(root, "dist", "web"));
+
+    expect(code).toBe(0);
+    expect(seen.errors).toEqual([]);
+    expect(seen.warnings).toEqual([]);
+    expect(seen.info).toHaveLength(1);
+    expect(bundled).not.toContain(HASH);
   });
 });

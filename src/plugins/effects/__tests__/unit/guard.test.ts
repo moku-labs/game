@@ -98,12 +98,11 @@ describe("the broken state — what a broken instance draws", () => {
     expect(drawn).toHaveLength(2);
     expect(drawn[1]).toBe(standIn?.filter);
     expect(FakeFxGpuProgram.made).toHaveLength(programs + 1);
-    expect(mock.log.error).toHaveBeenCalledExactlyOnceWith("effects:broken", {
-      filter: "fixture.veiled",
-      reason: "apply",
-      message: "the device said no",
-      fallback: "fixture.softDim"
-    });
+    expect(mock.log.error).toHaveBeenCalledExactlyOnceWith(
+      "effects:broken",
+      { filter: "fixture.veiled", cause: "apply", fallback: "fixture.softDim" },
+      new Error("the device said no")
+    );
 
     mock.frame();
 

@@ -274,11 +274,11 @@ describe("the apply of a filter with an input — on the real Pixi module", () =
     expect(taken[2]).toBe(output);
     expect(instance.broken).toBe(true);
     expect(instance.filter.enabled).toBe(false);
-    expect(mock.log.error).toHaveBeenCalledExactlyOnceWith("effects:broken", {
-      filter: "fixture.soft",
-      reason: "apply",
-      message: "the device said no"
-    });
+    expect(mock.log.error).toHaveBeenCalledExactlyOnceWith(
+      "effects:broken",
+      { filter: "fixture.soft", cause: "apply" },
+      new Error("the device said no")
+    );
   });
 
   it("draws the main body only over held results, never returns them, and draws the chain again after the loan", () => {
@@ -699,12 +699,11 @@ describe("the chain — what a place is given", () => {
 
     expect(instance.broken).toBe(true);
     expect(applied.map(draw => draw.filter)).toEqual([instance.filter]);
-    expect(mock.log.error).toHaveBeenCalledExactlyOnceWith("effects:broken", {
-      filter: "fixture.steered",
-      reason: "chain",
-      message: "no blur below two pixels",
-      input: "soft"
-    });
+    expect(mock.log.error).toHaveBeenCalledExactlyOnceWith(
+      "effects:broken",
+      { filter: "fixture.steered", cause: "chain", input: "soft" },
+      new Error("no blur below two pixels")
+    );
   });
 });
 
@@ -733,7 +732,7 @@ describe("the chain — what it may return, in every build", () => {
 
     expect(mock.log.error).toHaveBeenCalledExactlyOnceWith("effects:broken", {
       filter: "fixture.refused",
-      reason: "chain",
+      cause: "chain",
       message,
       input: "soft"
     });
@@ -758,11 +757,10 @@ describe("the chain — what it may return, in every build", () => {
     const entity = viewWith(mock, Throwing());
 
     expect(instanceOf(mock, entity, "fixture.throwing").broken).toBe(true);
-    expect(mock.log.error).toHaveBeenCalledExactlyOnceWith("effects:broken", {
-      filter: "fixture.throwing",
-      reason: "chain",
-      message: "no blur for this screen",
-      input: "soft"
-    });
+    expect(mock.log.error).toHaveBeenCalledExactlyOnceWith(
+      "effects:broken",
+      { filter: "fixture.throwing", cause: "chain", input: "soft" },
+      new Error("no blur for this screen")
+    );
   });
 });

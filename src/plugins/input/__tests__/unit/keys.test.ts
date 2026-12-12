@@ -114,10 +114,27 @@ describe("runKeys", () => {
     addKeyListener(mock.state, () => true);
 
     expect(runKeys(mock.input, { key: "Enter", shift: false })).toBe(true);
-    expect(mock.log.error).toHaveBeenCalledWith("input: an onKey listener threw", {
-      key: "Enter",
+    expect(mock.log.error).toHaveBeenCalledWith(
+      "input: an onKey listener threw",
+      { key: "Enter" },
       error
+    );
+  });
+
+  it("logs a listener that throws a string as an Error", () => {
+    const mock = createMockInput();
+
+    addKeyListener(mock.state, () => {
+      throw "broken";
     });
+
+    runKeys(mock.input, { key: "Enter", shift: false });
+
+    expect(mock.log.error).toHaveBeenCalledWith(
+      "input: an onKey listener threw",
+      { key: "Enter" },
+      new Error("broken")
+    );
   });
 
   it("drops only the listener whose remover ran", () => {

@@ -26,7 +26,7 @@ import type {
 } from "../../renderer/types";
 import type { EffectsCtx } from "../types";
 import { MAX_RESOLUTION } from "./define";
-import { breakInstance, drawBroken, guardApply, messageOf } from "./guard";
+import { asError, breakInstance, drawBroken, guardApply } from "./guard";
 import { brokenMark } from "./mark";
 import type {
   CoreKind,
@@ -1649,7 +1649,7 @@ function placeSteps(
 /**
  * Runs the chain of every input for the instance's value at a resolution and places its steps: a chain that starts
  * from the view's input at the input's resolution, one that starts from back at the back's.
- * A chain that throws or returns a step it may not draw breaks the instance (reason `"chain"`).
+ * A chain that throws or returns a step it may not draw breaks the instance (cause `"chain"`).
  * The version moves when a place, a scale, a stage uniform or a resolution changed; the passes
  * become the main body plus every place.
  *
@@ -1721,7 +1721,7 @@ function runChains(
     try {
       steps = input.chain(instance.value, inputs.context);
     } catch (error) {
-      breakInstance(ectx, instance, kind, "chain", messageOf(error), { input: input.name });
+      breakInstance(ectx, instance, kind, "chain", asError(error), { input: input.name });
 
       return false;
     }

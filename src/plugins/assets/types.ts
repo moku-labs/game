@@ -919,7 +919,7 @@ export type State = {
   /** Keys reported missing since their bundle last loaded, so one key warns once per miss before a load. */
   warned: Set<string>;
   /**
-   * `<bundle>@large` bundles a dev build named in the "large copy is wanted but not loaded" warning: one line per
+   * `<bundle>@large` bundles a dev build named in the `assets:large-not-loaded` warning: one line per
    * bundle per session, whatever number of `<key>#large` asks miss.
    */
   largeWarned: Set<string>;

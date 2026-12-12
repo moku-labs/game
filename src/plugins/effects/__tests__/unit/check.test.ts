@@ -270,7 +270,7 @@ describe("the check on WebGPU", () => {
     expect(kindStatus(mock.ectx, kindOf(mock, "fx.tint"))).toBe("broken");
     expect(mock.log.error).toHaveBeenCalledWith("effects:broken", {
       filter: "fx.tint",
-      reason: "compile",
+      cause: "compile",
       message:
         "The shader does not compile on this device: read the effects:wgsl or effects:glsl lines."
     });
@@ -404,7 +404,7 @@ describe("the check on WebGL", () => {
         "effects:broken",
         {
           filter: "fixture.hazy",
-          reason: "compile",
+          cause: "compile",
           stage: "fixture.bad",
           fallback: "fixture.softDim",
           message:
@@ -422,7 +422,7 @@ describe("the check on WebGL", () => {
 
     expect(mock.log.error).toHaveBeenCalledWith("effects:broken", {
       filter: "fixture.softDim",
-      reason: "compile",
+      cause: "compile",
       message:
         "The shader does not compile on this device: read the effects:wgsl or effects:glsl lines."
     });

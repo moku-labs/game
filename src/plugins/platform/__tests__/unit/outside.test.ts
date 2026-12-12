@@ -70,7 +70,7 @@ function logged(mock: MockPlatform): string {
   );
 
   return JSON.stringify(calls, (_key, value: unknown) =>
-    value instanceof Error ? `${value.name}: ${value.message}` : value
+    value instanceof Error ? `${value.name}: ${value.message}\n${value.stack}` : value
   );
 }
 
@@ -132,10 +132,91 @@ describe("open — through the provider", () => {
     });
 
     expect(() => mock.api.open(LETTER)).not.toThrow();
-    expect(mock.log.error).toHaveBeenCalledExactlyOnceWith("platform: the provider failed", {
-      method: "open",
-      scheme: "mailto:"
+    expect(mock.log.error).toHaveBeenCalledExactlyOnceWith(
+      "platform: the provider failed",
+      { method: "open", scheme: "mailto:" },
+      expect.any(Error)
+    );
+    expect(logged(mock)).not.toContain(PLAYER_ID);
+  });
+
+  it("logs an Error that keeps the name and the frames of the throw and withholds its message", () => {
+    const mock = createMockPlatform();
+
+    mock.fake.provider.open.mockImplementation(function throwsAtTheProvider() {
+      const thrown = new RangeError(`x ${LETTER}`);
+
+      throw thrown;
     });
+
+    mock.api.open(LETTER);
+
+    const error = vi.mocked(mock.log.error).mock.calls[0]?.[2] as Error;
+
+    expect(error).toBeInstanceOf(Error);
+    expect(error.name).toBe("RangeError");
+    expect(error.message).toBe("message withheld: it may quote the url or the text");
+    expect(error.stack).toContain("RangeError: message withheld");
+    expect(error.stack).toContain("throwsAtTheProvider");
+    expect(error.stack).not.toContain(PLAYER_ID);
+  });
+
+  it("drops a stack header that went stale after the message changed", () => {
+    const mock = createMockPlatform();
+
+    mock.fake.provider.open.mockImplementation(() => {
+      const thrown = new Error(`x ${LETTER}`);
+
+      expect(thrown.stack).toContain(PLAYER_ID);
+      thrown.message = "wrapped";
+
+      throw thrown;
+    });
+
+    mock.api.open(LETTER);
+
+    const error = vi.mocked(mock.log.error).mock.calls[0]?.[2] as Error;
+
+    expect(error.stack).not.toContain(PLAYER_ID);
+    expect(error.stack?.split("\n")[0]).toBe(
+      "Error: message withheld: it may quote the url or the text"
+    );
+  });
+
+  it("keeps the frames of a JavaScriptCore stack, which has no header", () => {
+    const mock = createMockPlatform();
+
+    mock.fake.provider.open.mockImplementation(() => {
+      const thrown = new TypeError(`x ${LETTER}`);
+
+      thrown.stack = `openInPage@https://game.test/main.js:1:234\nglobal code@https://game.test/main.js:9:12\n${LETTER}`;
+
+      throw thrown;
+    });
+
+    mock.api.open(LETTER);
+
+    const error = vi.mocked(mock.log.error).mock.calls[0]?.[2] as Error;
+
+    expect(error.stack).toBe(
+      "TypeError: message withheld: it may quote the url or the text\n" +
+        "openInPage@https://game.test/main.js:1:234\n" +
+        "global code@https://game.test/main.js:9:12"
+    );
+  });
+
+  it("withholds the message of a value that is no Error", () => {
+    const mock = createMockPlatform();
+
+    mock.fake.provider.open.mockImplementation(() => {
+      throw LETTER;
+    });
+
+    mock.api.open(LETTER);
+
+    const error = vi.mocked(mock.log.error).mock.calls[0]?.[2] as Error;
+
+    expect(error.message).toBe("message withheld: it may quote the url or the text");
     expect(logged(mock)).not.toContain(PLAYER_ID);
   });
 });
@@ -195,9 +276,11 @@ describe("open — through the page", () => {
     );
 
     expect(() => mock.api.open(LETTER)).not.toThrow();
-    expect(mock.log.error).toHaveBeenCalledExactlyOnceWith("platform: open failed", {
-      scheme: "mailto:"
-    });
+    expect(mock.log.error).toHaveBeenCalledExactlyOnceWith(
+      "platform: open failed",
+      { scheme: "mailto:" },
+      expect.any(Error)
+    );
     expect(logged(mock)).not.toContain(PLAYER_ID);
   });
 
@@ -220,7 +303,9 @@ describe("the native shell without opener or clipboard", () => {
     mock.api.open(PRIVACY);
     mock.api.open(PRIVACY);
 
-    expect(mock.log.warn).toHaveBeenCalledExactlyOnceWith("platform: name opener in config.system");
+    expect(mock.log.warn).toHaveBeenCalledExactlyOnceWith("platform:native-fallback", {
+      plugin: "opener"
+    });
     expect(open).toHaveBeenCalledTimes(2);
   });
 
@@ -232,9 +317,9 @@ describe("the native shell without opener or clipboard", () => {
     await mock.api.copy(PLAYER_ID);
     await mock.api.copy(PLAYER_ID);
 
-    expect(mock.log.warn).toHaveBeenCalledExactlyOnceWith(
-      "platform: name clipboard in config.system"
-    );
+    expect(mock.log.warn).toHaveBeenCalledExactlyOnceWith("platform:native-fallback", {
+      plugin: "clipboard"
+    });
     expect(write).toHaveBeenCalledTimes(2);
     expect(logged(mock)).not.toContain(PLAYER_ID);
   });
@@ -293,9 +378,11 @@ describe("copy — through the provider", () => {
     mock.fake.provider.copy.mockImplementationOnce(copy);
 
     await expect(mock.api.copy(PLAYER_ID)).resolves.toBe(false);
-    expect(mock.log.error).toHaveBeenCalledExactlyOnceWith("platform: the provider failed", {
-      method: "copy"
-    });
+    expect(mock.log.error).toHaveBeenCalledExactlyOnceWith(
+      "platform: the provider failed",
+      { method: "copy" },
+      expect.any(Error)
+    );
     expect(logged(mock)).not.toContain(PLAYER_ID);
   });
 });

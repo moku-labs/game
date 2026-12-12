@@ -3,7 +3,7 @@
  * state. Pixi's `FilterSystem.pop` has no `try/finally`: a throw out of an `apply` skips the return of every pooled
  * texture of the view, every frame. The guard is Pixi's own extension point, the `apply` method of a filter; nothing
  * of Pixi is patched or subclassed. A shader that does not compile, an apply that throws and a chain that fails all
- * lead here: one `effects:broken` line per kind and reason, the declared fallback drawn instead (or the view
+ * lead here: one `effects:broken` line per kind and cause, the declared fallback drawn instead (or the view
  * unfiltered), a striped mark over the view in dev builds only, and never a blank frame.
  */
 import type { PixiFilter, PixiFilterManager } from "../../renderer/types";
@@ -21,76 +21,81 @@ type Output = Parameters<PixiFilter["apply"]>[2];
 type Target = Pick<PixiFilter, "apply">;
 
 /** Why a kind or an instance is broken. */
-export type BrokenReason = "compile" | "apply" | "chain";
+export type BrokenCause = "compile" | "apply" | "chain";
 
 /** What an `effects:broken` line names besides the kind: the stage that failed, or the input whose chain did. */
 type BrokenDetail = { readonly stage?: string; readonly input?: string };
 
 /**
- * The message of what an apply or a chain threw.
+ * Normalises what an apply or a chain threw into an `Error`, so the log always gets one.
  *
  * @param error - What was thrown.
- * @returns Its message.
+ * @returns The error itself, or one built from the thrown value.
  * @example
  * ```ts
- * messageOf(new Error("the device said no")); // "the device said no"
+ * asError("the device said no").message; // "the device said no"
  * ```
  */
-export function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+export function asError(error: unknown): Error {
+  return error instanceof Error ? error : new Error(String(error));
 }
 
 /**
- * Logs `effects:broken` once per kind and reason per run, in every build, with the stage or the input that failed
- * and the id of the declared fallback.
+ * Logs `effects:broken` once per kind and cause per run, in every build, with the stage or the input that failed
+ * and the id of the declared fallback. A caught throw goes as the third argument of `log.error`; a problem found
+ * without a throw is the `message` of the data.
  *
  * @param ectx - Domain context of the effects plugin.
  * @param id - The kind id.
  * @param fallback - The kind's declared fallback, if any.
- * @param reason - Why it broke.
- * @param message - What failed, in words.
+ * @param cause - Why it broke.
+ * @param problem - What failed: the caught error, or a sentence for a break nothing threw.
  * @param detail - The stage or the input that failed.
  */
 export function logBroken(
   ectx: EffectsCtx,
   id: string,
   fallback: FilterDefinition | undefined,
-  reason: BrokenReason,
-  message: string,
+  cause: BrokenCause,
+  problem: string | Error,
   detail?: BrokenDetail
 ): void {
-  const key = `broken:${reason}:${id}`;
+  const key = `broken:${cause}:${id}`;
 
   if (ectx.state.warned.has(key)) return;
 
   ectx.state.warned.add(key);
-  ectx.log.error("effects:broken", {
+
+  const data = {
     filter: id,
-    reason,
-    message,
+    cause,
+    ...(typeof problem === "string" ? { message: problem } : {}),
     ...detail,
     ...(fallback === undefined ? {} : { fallback: fallback.id })
-  });
+  };
+
+  if (typeof problem === "string") ectx.log.error("effects:broken", data);
+  else ectx.log.error("effects:broken", data, problem);
 }
 
 /**
- * Breaks an instance for good: logs it once per kind and reason, then builds the stand-in that draws in its place
+ * Breaks an instance for good: logs it once per kind and cause, then builds the stand-in that draws in its place
  * (its fallback, with the dev mark in a dev build). Without a stand-in the filter is switched off and the view draws
  * unfiltered; a stand-in that breaks in its turn gets no stand-in of its own.
  *
  * @param ectx - Domain context of the effects plugin.
  * @param instance - The instance that broke.
  * @param kind - Its kind; `undefined` only for a kind the plugin does not know.
- * @param reason - `"apply"` or `"chain"`.
- * @param message - What was thrown, or what the chain did wrong.
+ * @param cause - `"apply"` or `"chain"`.
+ * @param problem - What was thrown, as an `Error`, or what the chain did wrong, as a sentence.
  * @param detail - The input whose chain failed.
  */
 export function breakInstance(
   ectx: EffectsCtx,
   instance: FilterInstance,
   kind: FilterKind | undefined,
-  reason: BrokenReason,
-  message: string,
+  cause: BrokenCause,
+  problem: string | Error,
   detail?: BrokenDetail
 ): void {
   instance.broken = true;
@@ -99,7 +104,7 @@ export function breakInstance(
 
   const fallback = kind?.source === "wgsl" ? kind.definition.fallback : undefined;
 
-  logBroken(ectx, instance.kindId, fallback, reason, message, detail);
+  logBroken(ectx, instance.kindId, fallback, cause, problem, detail);
 
   const pixi = ectx.deps.renderer.host.pixi();
 
@@ -198,7 +203,7 @@ function guardTarget(
 
         return;
       } catch (error) {
-        breakInstance(ectx, instance, kind, "apply", messageOf(error));
+        breakInstance(ectx, instance, kind, "apply", asError(error));
       }
     }
 

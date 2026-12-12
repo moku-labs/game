@@ -350,8 +350,8 @@ describe("the debug switches, the trigger counter and the overlay call in a game
     const release = bundle("screen", "release");
     const agent = bundle("screen", "agent");
 
-    expect(release).not.toContain("did not load");
-    expect(agent).toContain("did not load");
+    expect(release).not.toContain("assets:astc-fallback");
+    expect(agent).toContain("assets:astc-fallback");
   }, 60_000);
 });
 

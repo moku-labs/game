@@ -149,10 +149,7 @@ function warnLargeMissing(ctx: AssetsCtx, bundle: string, record: BundleRecord |
     if (asksQuietly(ctx.deps.renderer.sync.textures)) return;
 
     ctx.state.largeWarned.add(bundle);
-    ctx.log.warn(
-      `assets: a large copy is wanted but ${bundle} is not loaded — name it in the window's bundles`,
-      { bundle }
-    );
+    ctx.log.warn("assets:large-not-loaded", { bundle });
   }
 }
 

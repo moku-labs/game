@@ -376,7 +376,7 @@ task, so a probe never shows. One probe draw is one subject in one target:
   leaves unbalanced breaks every filter of the frames after it.
 - a quad's draw runs in a `device.pushErrorScope("validation")`: a program that does not fit its
   pipeline fails asynchronously, as a blank view with nothing in the logs. An error logs
-  `renderer:warm-invalid` at error level with `program` and `message`, and the warm-up goes on: the
+  `renderer:warm-invalid` at error level with `program`, the message of the error as the third argument, and the warm-up goes on: the
   draw failed, not Pixi's filter stack.
 
 The probes hang in a tree of their own, never in the stage, and only during their own render. The
@@ -384,7 +384,7 @@ queue asks `demand` for the next frame (`"request"`), so a renderer drawing on d
 it; a draw is counted only after its render call ran in a drawn frame. A probe whose render throws
 ends the warm-up of the application: Pixi's filter stack may be left unbalanced, which no public API
 rebalances, so no probe is drawn after it. It is logged once at error level (`renderer:warm-failed`
-with `subject`, `variant`, `error` and, for a filter, `filter`: its program's name or its class),
+with `subject`, `variant` and, for a filter, `filter`: its program's name or its class; the error is the third argument),
 every waiting promise answers `false` and its filter is forgotten (its caller may destroy it); a
 new application after a restore warms again. A Pixi that cannot build the probe tree ends the
 warm-up of the device too (`renderer:warm-failed`, `subject: "probes"`, a warning: nothing was

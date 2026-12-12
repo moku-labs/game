@@ -3,6 +3,7 @@
  * of a feature travel with the bundle named like it. A companion's `load` runs next to the files
  * of a load, its `unload` after the textures of a bundle were destroyed or its load broke.
  */
+import { asError } from "./error";
 import type { AssetsCtx, BundleCompanion, State } from "./types";
 
 /**
@@ -57,7 +58,7 @@ export function unloadCompanions(
     try {
       companion.unload(bundle);
     } catch (error) {
-      ctx.log.error("assets: a companion failed to unload", { bundle, error: String(error) });
+      ctx.log.error("assets: a companion failed to unload", { bundle }, asError(error));
     }
   }
 }

@@ -271,7 +271,7 @@ describe("filter inputs on a running app", () => {
     ).toEqual([
       {
         filter: "fixture.hazy",
-        reason: "compile",
+        cause: "compile",
         stage: "fixture.bad",
         fallback: "fixture.softDim",
         message:

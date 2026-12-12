@@ -7,6 +7,7 @@
  * a hook throws.
  */
 import { enforceBudget } from "./budget";
+import { asError } from "./error";
 import { kindOf, resolveBaseUrl, sourceOptionsOf, sumMb, textureMb } from "./manifest";
 import { type Batch, batchesOf, indexPaths, type Owner, type PathIndex, refusalOf } from "./paths";
 import { changedPaths, stampsOf } from "./stamp";
@@ -24,7 +25,7 @@ import type {
   Texture
 } from "./types";
 
-// Twins of Reload, reloadPage and reasonOf live in text/display.ts: a change edits both.
+// Twins of Reload and reloadPage live in text/display.ts: a change edits both.
 /** What a refused or a broken swap calls: the page reload, or the spy of a test. */
 type Reload = () => void;
 
@@ -44,7 +45,7 @@ type Fresh =
   | { kind: "audio"; owner: Owner; audio: AudioAsset };
 
 /** A file that could not be replaced, as the log names it. */
-type Failure = { path: string; reason: string };
+type Failure = { path: string; error: Error };
 
 /** One running swap: the context, the io the files come through and what a failure calls. */
 type Swap = { ctx: AssetsCtx; io: AssetsIo; reload: Reload };
@@ -56,20 +57,6 @@ type Swap = { ctx: AssetsCtx; io: AssetsIo; reload: Reload };
  */
 function reloadPage(): void {
   globalThis.location?.reload();
-}
-
-/**
- * Says why a file could not be replaced.
- *
- * @param error - What the load threw.
- * @returns The message of an error, or the value as a string.
- * @example
- * ```ts
- * reasonOf(new Error("The source image could not be decoded.")); // "The source image could not be decoded."
- * ```
- */
-function reasonOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /**
@@ -160,7 +147,7 @@ async function loadAll(
     owners.map(owner =>
       loadFresh(run, owner).then(
         loaded => fresh.push(loaded),
-        (error: unknown) => failures.push({ path: owner.path, reason: reasonOf(error) })
+        (error: unknown) => failures.push({ path: owner.path, error: asError(error) })
       )
     )
   );
@@ -298,7 +285,8 @@ function publish(ctx: AssetsCtx, batch: Batch, record: BundleRecord): void {
  * @param sizes - Every new texture of the bundle.
  */
 function discard(swap: Swap, failures: readonly Failure[], sizes: Sizes): void {
-  for (const failure of failures) swap.ctx.log.error("assets:replace-failed", failure);
+  for (const { path, error } of failures)
+    swap.ctx.log.error("assets:replace-failed", { path }, error);
 
   for (const texture of sizes.keys()) swap.io.destroyTexture(texture);
 }
@@ -351,10 +339,10 @@ async function replaceAll(swap: Swap, batches: readonly Batch[]): Promise<void> 
     try {
       await replaceBundle(swap, batch);
     } catch (error) {
-      const reason = reasonOf(error);
+      const failure = asError(error);
 
       for (const { path } of batch.owners) {
-        swap.ctx.log.error("assets:replace-failed", { path, reason });
+        swap.ctx.log.error("assets:replace-failed", { path }, failure);
       }
 
       swap.reload();

@@ -195,20 +195,20 @@ describe("the apply guard — on the real Pixi module", () => {
 
     expect(second.broken).toBe(true);
     expect(mock.log.error).toHaveBeenCalledTimes(1);
-    expect(mock.log.error).toHaveBeenCalledWith("effects:broken", {
-      filter: "fx.tint",
-      reason: "apply",
-      message: DESTROYED
-    });
+    expect(mock.log.error).toHaveBeenCalledWith(
+      "effects:broken",
+      { filter: "fx.tint", cause: "apply" },
+      new Error(DESTROYED)
+    );
 
     shade.filter.apply(manager, INPUT, OUTPUT, true);
 
     expect(mock.log.error).toHaveBeenCalledTimes(2);
-    expect(mock.log.error).toHaveBeenLastCalledWith("effects:broken", {
-      filter: "fx.shade",
-      reason: "apply",
-      message: DESTROYED
-    });
+    expect(mock.log.error).toHaveBeenLastCalledWith(
+      "effects:broken",
+      { filter: "fx.shade", cause: "apply" },
+      new Error(DESTROYED)
+    );
   });
 
   it("a second throw while drawing straight through is swallowed", () => {

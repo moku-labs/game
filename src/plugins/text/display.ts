@@ -66,7 +66,7 @@ type PixiBitmapText = InstanceType<PixiModule["BitmapText"]>;
 /** A bitmap text the renderer may be handed a paint on, before its first draw. */
 type PaintedText = PixiBitmapText & { [SDF_PAINT]?: SdfPaint };
 
-// Twins of Reload, reloadPage and reasonOf live in assets/swap.ts: a change edits both.
+// Twins of Reload and reloadPage live in assets/swap.ts: a change edits both.
 /** What a font replace that failed calls: the page reload, or the spy of a test. */
 type Reload = () => void;
 
@@ -197,17 +197,17 @@ function reloadPage(): void {
 }
 
 /**
- * Says why a font could not be installed again.
+ * Normalises what a font install threw into an `Error`, so the log always gets one.
  *
  * @param error - What the install threw.
- * @returns The message of an error, or the value as a string.
+ * @returns The error itself, or one built from the thrown value.
  * @example
  * ```ts
- * reasonOf(new Error("The page is gone.")); // "The page is gone."
+ * asError("The page is gone.").message; // "The page is gone."
  * ```
  */
-function reasonOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+function asError(error: unknown): Error {
+  return error instanceof Error ? error : new Error(String(error));
 }
 
 /**
@@ -228,7 +228,7 @@ function reinstallFonts(ctx: TextCtx, fonts: readonly string[], reload: Reload):
       dropFont(ctx, key);
       installFont(ctx, key);
     } catch (error) {
-      ctx.log.error("text:font-replace-failed", { key, reason: reasonOf(error) });
+      ctx.log.error("text:font-replace-failed", { key }, asError(error));
       reload();
 
       return false;
