@@ -84,8 +84,17 @@ describe("focusRoot", () => {
 
   it("takes the first uncovered popup over every screen root", () => {
     const hud = rootOf({ entity: 1 });
-    const settings = rootOf({ entity: 2, order: 1, covered: true, popup: { close: () => 0 } });
-    const confirm = rootOf({ entity: 3, order: 2, popup: { close: () => 0 } });
+    const settings = rootOf({
+      entity: 2,
+      order: 1,
+      covered: true,
+      popup: { close: () => 0, fail: () => undefined }
+    });
+    const confirm = rootOf({
+      entity: 3,
+      order: 2,
+      popup: { close: () => 0, fail: () => undefined }
+    });
 
     expect(focusRoot(stateOf([hud, settings, confirm]), ["ui"])?.entity).toBe(3);
     expect(focusRoot(stateOf([hud, settings]), ["ui"])?.entity).toBe(1);
@@ -93,7 +102,11 @@ describe("focusRoot", () => {
 
   it("skips a root on its way out and a root with no element yet", () => {
     const hud = rootOf({ entity: 1 });
-    const leaving = rootOf({ entity: 2, order: 1, popup: { close: () => 0 } });
+    const leaving = rootOf({
+      entity: 2,
+      order: 1,
+      popup: { close: () => 0, fail: () => undefined }
+    });
     const empty = rootOf({ entity: 3, element: undefined });
 
     expect(focusRoot(stateOf([hud, leaving, empty], [2]), ["ui"])?.entity).toBe(1);

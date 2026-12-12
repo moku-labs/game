@@ -1,10 +1,13 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { createApp, defineGame, projection, type } from "../../../../index";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createApp, defineGame, defineScene, projection, screen, type } from "../../../../index";
 import { animPlugin } from "../../../anim";
 import { assetsPlugin } from "../../../assets";
+import type { Manifest } from "../../../assets/types";
 import { i18nPlugin } from "../../../i18n";
 import { inputPlugin } from "../../../input";
 import { rendererPlugin } from "../../../renderer";
+import { installFakeDom } from "../../../renderer/__tests__/fake-dom";
+import { createFakePixi, FakeTexture } from "../../../renderer/__tests__/fake-pixi";
 import { scenesPlugin } from "../../../scenes";
 import { textPlugin } from "../../../text";
 import { worldPlugin } from "../../../world";
@@ -256,7 +259,7 @@ function rootsOf(app: FailedApp, component: string): number {
  * @param event - The event name.
  * @returns The data of the entries.
  */
-function logged<T>(app: FailedApp, event: string): T[] {
+function logged<T>(app: Pick<FailedApp, "log">, event: string): T[] {
   return app.log
     .trace()
     .filter(entry => entry.event === event)
@@ -412,5 +415,131 @@ describe("a scene root that throws", () => {
     // The recover wrote a state the screen can draw: the root is built again, whole.
     expect(app.ui.find("wardTitle")).toBeDefined();
     expect(app.ui.find("wardField")).toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A scene root built aside in the node's onEnter scene stage, on the fake page: the build throws on its FIRST build,
+// while the node's stages still run, before the node rests.
+// ---------------------------------------------------------------------------
+
+/** How often the safe node of the aside game ran its `recover`. */
+const asideRecovered = { count: 0 };
+
+/** The one scene bundle, with no files to fetch. */
+const asideManifest: Manifest = {
+  version: 2,
+  bundles: { wardScene: { feature: "aside", tier: "lazy", mb: 0, files: [] } }
+};
+
+/** The scene root of the ward: its view always throws at the first build (an input with no local field). */
+const asideRoot = projection({
+  name: "aside.ward",
+  layer: "scene",
+  from: () => ({ id: "ward" }),
+  view: () => (
+    <column key="asideRoot" style={{ width: 1080, height: 1920 }}>
+      <text key="asideTitle" style={{ width: 200, height: 40 }} content="ward" />
+      {/* @ts-expect-error — an input without `local` throws at its enter: the failure under test. */}
+      <input key="asideField" style={{ width: 200, height: 40 }} />
+    </column>
+  )
+});
+
+const asideScene = defineScene("wardScene", {
+  bundle: "wardScene",
+  layers: { scene: {} },
+  projections: [asideRoot]
+});
+const asideHome = defineNode({
+  rest: true,
+  checkpoint: true,
+  outcomes: { play: type() },
+  recover: () => {
+    asideRecovered.count += 1;
+  }
+});
+const asideWard = defineNode({ rest: true, scene: "wardScene", outcomes: { leave: type() } });
+const asideMain = defineFlow("main", {
+  nodes: { home: asideHome, ward: asideWard },
+  start: "home",
+  outcomes: {},
+  edges: { home: { play: "ward" }, ward: { leave: "home" } }
+});
+const asideFeature = defineFeature("aside", {
+  flows: [asideMain],
+  scenes: [asideScene],
+  projections: [asideRoot]
+});
+
+const asideRunning: Array<{ stop(): Promise<void> }> = [];
+
+describe("a scene root built aside that throws on its first build", () => {
+  afterEach(async () => {
+    for (const app of asideRunning.splice(0)) await app.stop();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  // Bug (F-ROOT-FAILED, the node enters): the failure of a root built in the node's onEnter stages found no node
+  // running, was dropped, and the player rested at the node with an open gate over an empty root.
+  it("fails the node in its stages: retried, then the safe node with its recover, never resting over an empty root", async () => {
+    installFakeDom({ width: 1080, height: 1920 });
+
+    const pixi = createFakePixi();
+    const app = createApp({
+      plugins: [...screen, asideFeature],
+      pluginConfigs: {
+        assets: { manifest: asideManifest },
+        flow: { mainFlow: asideMain, safeNode: "home", retries: 2 },
+        i18n: { locale: "en", fallback: "en" },
+        model: { initialPlayer: { broken: false }, initialSession: {}, seed: 1 },
+        renderer: { mount: "#game", loadPixi: () => Promise.resolve(pixi.module) }
+      }
+    });
+
+    asideRecovered.count = 0;
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    await app.start();
+    asideRunning.push(app);
+    app.renderer.sync.textures.provide(() => new FakeTexture({}) as never);
+    app.flow.run().catch(() => undefined);
+
+    let resting = 0;
+
+    /**
+     * Steps frames of 16 ms, the runner given its turn before each; counts the frames the player rests at the ward
+     * with an open gate.
+     *
+     * @param count - How many.
+     */
+    const frames = async (count: number): Promise<void> => {
+      for (let frame = 0; frame < count; frame += 1) {
+        await tick(80);
+        app.time.step(16);
+
+        if (app.flow.state().path === "ward" && app.flow.gate.state().open) resting += 1;
+      }
+    };
+
+    await frames(6);
+
+    expect(app.flow.state().path).toBe("home");
+    expect(app.flow.gate.answer({ intent: "play" })).toBe(true);
+
+    await frames(40);
+
+    const errors = logged<FlowError>(app, "flow:error");
+
+    expect(errors.map(entry => [entry.path, entry.retry])).toEqual([
+      ["ward", true],
+      ["ward", true],
+      ["ward", false]
+    ]);
+    expect(asideRecovered.count).toBe(1);
+    expect(app.flow.state().path).toBe("home");
+    expect(resting).toBe(0);
+    expect(app.ui.find("asideRoot")).toBeUndefined();
+    expect(app.ui.find("asideTitle")).toBeUndefined();
   });
 });

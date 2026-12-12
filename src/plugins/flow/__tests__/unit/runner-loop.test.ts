@@ -4200,22 +4200,56 @@ describe("flow.fail", () => {
     expect(harness.ctx.log.error).not.toHaveBeenCalled();
   });
 
-  // Bug: the fail of a node that ended on its answer stays on record and fails the next node in its stages.
-  it("answers false while the next node's onEnter stages run", async () => {
+  // Bug: a ui root built in the node's onEnter scene stage throws on its first build; the failure
+  // is dropped (answered false) and the node rests with an open gate over an empty root.
+  it("fails the node while its onEnter stages run: flow:error with the error, the gate reopens after the retry", async () => {
     const harness = setup({ main: wardGraph(), config: { safeNode: "home", retries: 1 } });
     const api = createRunnerApi(harness.ctx, harness.modules);
+    const rootError = new Error("ward: root threw in the stage");
     const inStages: boolean[] = [];
 
     harness.ctx.state.runner.enterCallbacks.begin.push(info => {
-      if (info.path === "ward") inStages.push(api.fail(new Error("too early")));
+      if (info.path === "ward" && inStages.length === 0) inStages.push(api.fail(rootError));
     });
     harness.start();
     await tick();
     harness.gate.reply({ intent: "play" });
     await tick();
+    await tick();
 
-    expect(inStages).toEqual([false]);
-    expect(harness.ctx.log.error).not.toHaveBeenCalled();
+    expect(inStages).toEqual([true]);
+    expect(vi.mocked(harness.ctx.log.error).mock.calls).toEqual([
+      ["flow:error", { path: "ward", rolledBackTo: expect.any(String), retry: true }, rootError]
+    ]);
+    expect(payloadsOf(harness.emitted, "flow:error")).toEqual([
+      expect.objectContaining({ path: "ward", retry: true })
+    ]);
+    expect(harness.gate.opened.at(-1)).toEqual({ allowed: ["leave"] });
+    await stopRunner(harness.ctx);
+  });
+
+  // Bug: a failure kept in the stages ignores the retries and loops at the node instead of going to
+  // the safe node.
+  it("goes to the safe node when a failure kept in the stages is past the retries", async () => {
+    const harness = setup({ main: wardGraph(), config: { safeNode: "home", retries: 0 } });
+    const api = createRunnerApi(harness.ctx, harness.modules);
+    const rootError = new Error("ward: kept");
+    let failed = false;
+
+    harness.ctx.state.runner.enterCallbacks.begin.push(info => {
+      if (info.path === "ward" && !failed) {
+        failed = true;
+        api.fail(rootError);
+      }
+    });
+    harness.start();
+    await tick();
+    harness.gate.reply({ intent: "play" });
+    await tick();
+    await tick();
+
+    expect(payloadsOf(harness.emitted, "flow:error").map(entry => entry.path)).toEqual(["ward"]);
+    expect(harness.gate.opened.at(-1)).toEqual({ allowed: ["play"] });
     await stopRunner(harness.ctx);
   });
 

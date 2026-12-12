@@ -12,6 +12,7 @@ import type {
 } from "../../../world/types";
 import { LocalWrite, type UiCountersValue } from "../../components";
 import { createJsxApi } from "../../jsx/api";
+import { defineComponent } from "../../jsx/component";
 import { componentsOf, createReconciler } from "../../jsx/reconcile";
 import { createJsxState } from "../../jsx/state";
 import type { DescriptionNode, Element, ElementMotion, Root } from "../../jsx/types";
@@ -1082,7 +1083,7 @@ describe("what an equal description is resolved against", () => {
       element: undefined,
       dirty: false,
       needsSolve: false,
-      popup: { close: nothing, over: ROOT }
+      popup: { close: nothing, fail: nothing, over: ROOT }
     });
     h.root().covered = true;
     h.render(screen());
@@ -1632,6 +1633,15 @@ function holdsTwice(entities: readonly Entity[]): boolean {
   return new Set(entities).size !== entities.length;
 }
 
+/**
+ * A node of the component `Tile` under the key `a`.
+ *
+ * @returns The node.
+ */
+function tile(): DescriptionNode {
+  return { type: "Tile", key: "a", props: {}, children: [] };
+}
+
 describe("two siblings under one key", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -1702,6 +1712,41 @@ describe("two siblings under one key", () => {
     expect(h.element("k0").style.width).toBe(10);
     expect(warn.mock.calls.filter(call => call[0] === "ui:duplicate-key")).toEqual([
       ["ui:duplicate-key", { key: "k0", parent: "page" }]
+    ]);
+  });
+
+  // Bug (F-ROOT-FAILED, iPhone): two sibling COMPONENTS under one key expand to elements that share one entity; the
+  // panel holds it twice and Yoga's insertChild aborts in the popup the player is shown.
+  it("keeps the first of two sibling components in a popup: the panel and the layout hold its entity once", () => {
+    vi.stubGlobal("__MOKU_GAME_DEV__", true);
+
+    const Tile = defineComponent("Tile", {
+      view: (): DescriptionNode => ({
+        type: "row",
+        props: { style: { width: 10, height: 10 } },
+        children: []
+      })
+    });
+    const h = harness();
+
+    h.state.jsx.components.set("Tile", Tile as never);
+    mountPopup(h, {
+      type: "panel",
+      key: "panel",
+      props: { style: { width: 100, height: 100 } },
+      children: [tile(), tile()]
+    });
+
+    const handed = [
+      ...vi.mocked(h.layout.place).mock.calls.map(call => call[1].map(element => element.entity)),
+      ...vi.mocked(h.layout.append).mock.calls.map(call => call[1].map(element => element.entity))
+    ];
+
+    expect(h.element("panel").children).toEqual([h.entity("a")]);
+    expect(handed.length).toBeGreaterThan(0);
+    expect(handed.some(entities => holdsTwice(entities))).toBe(false);
+    expect(vi.mocked(h.ctx.log.error).mock.calls).toEqual([
+      ["ui:duplicate-key", { key: "a", parent: "panel" }]
     ]);
   });
 });

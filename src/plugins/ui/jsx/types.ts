@@ -458,7 +458,7 @@ export type PosedEnter = {
  */
 export type PopupLink = {
   close: () => void;
-  fail?: (error: Error) => void;
+  fail: (error: Error) => void;
   released?: boolean;
   over?: Entity;
 };

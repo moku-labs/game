@@ -3820,7 +3820,7 @@ export function createReconciler(
     dropFailed(root);
 
     if (popup !== undefined) {
-      popup.fail?.(error);
+      popup.fail(error);
       unmountRoot(root.entity);
     } else if (ctx.deps.flow.fail(error)) {
       retrying.add(root);
