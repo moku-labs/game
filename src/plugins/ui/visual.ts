@@ -561,6 +561,95 @@ export function keptMovedPatch(
   return kept.record;
 }
 
+/**
+ * The patch of a visual written again (F-STYLE-OVER-MOTION): the fields of this render whose value is not the one the
+ * look before wrote, but the ones `owned` leaves to others, written into a record kept per component name and read at
+ * once by the write it is passed to, which copies it (`ecs.set`). A field the style says again is not written: what a
+ * motion or a game's system left there since stays (a hold panel faded to 0 stays at 0 through a resize). A field
+ * compares by identity, so a new object in a render is written. Fields that change get a new record.
+ *
+ * @param cache - The kept patches of such writes, by component name.
+ * @param name - The component name.
+ * @param value - The value of this render.
+ * @param before - The value the look before wrote.
+ * @param owned - The fields left alone.
+ * @returns The fields to write, or nothing when none changed.
+ */
+export function keptChangedPatch(
+  cache: Map<string, KeptFields>,
+  name: string,
+  value: object,
+  before: object,
+  owned: readonly string[]
+): object | undefined {
+  const values = value as Readonly<Record<string, unknown>>;
+  const last = before as Readonly<Record<string, unknown>>;
+  let kept = cache.get(name);
+  let slot = 0;
+  let same = kept !== undefined;
+
+  // Per write: `for…in` over the value, as `keptMovedPatch` walks it: no key array, no new object while the fields stand.
+  for (const field in values) {
+    if (values[field] === last[field] || owned.includes(field)) continue;
+
+    same = writeSlot(kept, slot, field, values[field]) && same;
+    slot++;
+  }
+
+  if (slot === 0) return undefined;
+  if (same && kept !== undefined && slot === kept.names.length) return kept.record;
+
+  kept = keepFields(cache, name);
+
+  // `undefined` first, as in `keptMovedPatch`: the record's shape holds each field untyped, so a number is not boxed again.
+  for (const field in values) {
+    if (values[field] === last[field] || owned.includes(field)) continue;
+
+    kept.names.push(field);
+    kept.record[field] = undefined;
+  }
+
+  for (const field of kept.names) kept.record[field] = values[field];
+
+  return kept.record;
+}
+
+/** What `keepWritten` records for a field ui did not write: equal to no value, so the next write writes it. */
+const UNWRITTEN: unique symbol = Symbol("unwritten");
+
+/**
+ * Keeps the fields of the visual ui just wrote on an element with no `change` hook of it (F-STYLE-OVER-MOTION): copied
+ * into its `written` record in place, made at the first write; a tag keeps none. A field the write left alone, or one
+ * the value no longer has, is recorded as not written, so a later render that names it writes it. The record holds each
+ * field untyped (`undefined` first, as `keptMovedPatch` does), so a number read from the value is not boxed again.
+ *
+ * @param element - The live element.
+ * @param value - The fields of its visual as this render has them, or `true` for a tag.
+ * @param left - The fields the write left alone.
+ */
+export function keepWritten(element: Element, value: object | true, left: readonly string[]): void {
+  if (value === true) {
+    element.written = undefined;
+
+    return;
+  }
+
+  const fields = value as Readonly<Record<string, unknown>>;
+  let written = element.written;
+
+  if (written === undefined) {
+    written = {};
+    for (const field in fields) written[field] = undefined;
+    element.written = written;
+  }
+
+  for (const field in written) {
+    if (!(field in fields)) written[field] = UNWRITTEN;
+  }
+
+  for (const field in fields) written[field] = left.includes(field) ? UNWRITTEN : fields[field];
+}
+
 /** The sizes of a sprite ui leaves alone, by axis: one list each, never a new one. */
 const LEFT_NONE: readonly string[] = [];
 const LEFT_WIDTH: readonly string[] = ["width"];

@@ -422,6 +422,13 @@ export type Element = {
   listed?: number;
   /** The value of its visual before that pass: a second write in the pass plays the hook from it. */
   lookFrom?: object | undefined;
+  /**
+   * The fields of its visual as ui last wrote them, with no `change` hook of it, copied in place (F-STYLE-OVER-MOTION):
+   * a write of the same visual again writes only the fields its render changed against these, so what a motion or a
+   * game's system left in the others stays. The kept values of a visual are written in place, so `look` cannot tell.
+   * Made at the first such write, dropped when a hook of the visual decides the write or the visual is traded.
+   */
+  written?: Record<string, unknown> | undefined;
 };
 
 /**

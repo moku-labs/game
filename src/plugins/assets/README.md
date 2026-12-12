@@ -120,8 +120,12 @@ spawn waits under an owned motion is not waited for: `world.projection.waiting()
 behind any motion (a sheet's behind a ring's pulse), and waiting for it held every `ready` for the whole 400 ms cap
 (0.15.204–0.15.207). A game whose window must be built before it opens waits out its own motion first. Once the view
 rests (`left()` infinite) `ready` waits for
-`renderer.sync.warming()` too (pipeline probes left, or effects' filters not handed over): there is **no cap** for
-this part, because the warm-up always ends at rest (drawn, failed, or stopped). While a build is
+`renderer.sync.warming()` too (pipeline probes left, or effects' filters not handed over), for at most
+`READY_WARMING_CAP_MS` of game clock at rest (F-READY-CAP): the renderer's own cap on compiling the prefix, 30 s, so a
+real cold-open warm-up is never cut. It is a safety net, not a timeout: a hand-over token of `filters.expect()` that is
+never closed keeps `warming()` true for ever, and a node resting on `ready` waited for ever. When it passes, one warn
+`assets:ready-warming-capped` `{ waitedMs, reason }` is logged, the `ready` posts, and no `ready` waits for that
+warm-up again until `warming()` answers false. While a build is
 in work the 400 ms cap decides as above, whatever `warming()` says, because the probes are paused during a build; a
 re-ask after that post, while the view still does not rest, answers `true`. `ready([])` waits for the warm view and the
 warm-up alone. A restore in the middle of the wait can turn `warming()` false for a moment and let the post go early;

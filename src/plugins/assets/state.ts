@@ -94,6 +94,8 @@ export function createAssetsState(): State {
     warmed: emptyMap(),
     readyWait: "none",
     readySince: -1,
+    readyWarmingSince: -1,
+    readyWarmingStuck: false,
     readyWarmAsk: 0
   };
 }

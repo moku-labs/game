@@ -49,6 +49,8 @@ import {
   ANCHOR,
   CONTENT,
   fieldsLeftAlone,
+  keepWritten,
+  keptChangedPatch,
   keptLivePatch,
   keptMovedPatch,
   livePatch,
@@ -1217,6 +1219,8 @@ export function createReconciler(
   let movedOnly = false;
   // The patches of moved writes, kept by component name apart from the whole writes', so neither builds the other's.
   const movedPatches = new Map<string, KeptFields>();
+  // The patches of a visual written again with the fields its render changed (F-STYLE-OVER-MOTION), kept apart too.
+  const changedPatches = new Map<string, KeptFields>();
   // The roots the reconcile of this frame diffed: a render may bring a scroll a new `offset` prop.
   let rendered = 0;
   // Whether an entity belongs to the scene `world` builds aside (spec 31). Asked every time: the
@@ -1879,21 +1883,19 @@ export function createReconciler(
     const previous = look === undefined || look.type !== value.type ? true : look.value;
     const next = value.value;
 
-    // Moved, with no hook: the render wrote the rest of the look, and what a motion or a system wrote since stays. A
-    // sprite that drops its `detail` is written whole below: a patch of its rect fields would keep it.
-    if (
-      movedOnly &&
-      !isHooked &&
-      previous !== true &&
-      !dropsDetail(element.entity, value) &&
-      writeMoved(element, value)
-    ) {
+    // No hook: what the render changed is written, what a motion or a system wrote since in the rest stays.
+    if (!isHooked) {
+      writeUnhooked(element, value, previous === true);
+
       return;
     }
-    // Written whole, as before F85: no hook can play, nothing to compare, a value the entity lacks, or a sprite that
-    // drops its `detail` (a patch would keep it).
+
+    // A hook decides the write: what ui wrote without one is no longer the look before.
+    element.written = undefined;
+
+    // Written whole, as before F85: nothing to compare, a value the entity lacks, or a sprite that drops its `detail`
+    // (a patch would keep it).
     const writesWhole =
-      !isHooked ||
       previous === true ||
       next === true ||
       !ecs.has(element.entity, value.type) ||
@@ -1930,6 +1932,57 @@ export function createReconciler(
     const name = type.componentName;
     const owned = leftAlone(element, type, ecs.typeOf(name)?.owned ?? NO_OWNED);
     const patch = keptMovedPatch(movedPatches, name, value.value, fields, owned);
+
+    if (patch !== undefined) ecs.set(element.entity, asHandle(type), patch);
+
+    return true;
+  }
+
+  /**
+   * Writes the visual of a live element with no `change` hook of it (F-STYLE-OVER-MOTION). A visual traded in, a value
+   * the entity lacks or a sprite that drops its `detail` is written whole. Else a moved element takes the fields of its
+   * rect alone (`writeMoved`, F249), and a render of the same visual the fields it changed against what ui last wrote
+   * (`writeChanged`): a field the style says again keeps what a motion or a game's system left there, so a panel faded
+   * to 0 stays at 0 through a new viewport, and a `view.set` of an `enter` stays through a render that widens it. What
+   * ui wrote is kept for the next write (`keepWritten`).
+   *
+   * @param element - The live element.
+   * @param value - The visual of this render.
+   * @param traded - The look before is not one of this visual.
+   */
+  function writeUnhooked(element: Element, value: AnyComponentValue, traded: boolean): void {
+    const patches = !traded && !dropsDetail(element.entity, value);
+    const patched =
+      patches && (movedOnly ? writeMoved(element, value) : writeChanged(element, value));
+
+    if (!patched) writeValue(element, value);
+
+    const { type } = value;
+
+    keepWritten(
+      element,
+      value.value,
+      leftAlone(element, type, ecs.typeOf(type.componentName)?.owned ?? NO_OWNED)
+    );
+  }
+
+  /**
+   * Writes the fields of the visual of a live element whose value is not the one ui last wrote (`keptChangedPatch`),
+   * never a field `leftAlone` keeps.
+   *
+   * @param element - The live element, the same visual as its look before.
+   * @param value - The visual of this render.
+   * @returns False when nothing was written before, the value is a tag or the entity lacks it: it is written whole.
+   */
+  function writeChanged(element: Element, value: AnyComponentValue): boolean {
+    const { type } = value;
+    const last = element.written;
+
+    if (last === undefined || value.value === true || !ecs.has(element.entity, type)) return false;
+
+    const name = type.componentName;
+    const owned = leftAlone(element, type, ecs.typeOf(name)?.owned ?? NO_OWNED);
+    const patch = keptChangedPatch(changedPatches, name, value.value, last, owned);
 
     if (patch !== undefined) ecs.set(element.entity, asHandle(type), patch);
 
@@ -3050,8 +3103,23 @@ export function createReconciler(
 
     for (const value of componentsOf(element, root)) {
       ecs.add(element.entity, value);
-      // The look a `change` hook of the visual gets as the value before, at its first change.
-      if (VISUALS.includes(value.type)) element.look = value;
+      // The look a `change` hook of the visual gets as the value before, at its first change; without a hook, what ui
+      // wrote, so the next write of the same visual writes only what its render changed (F-STYLE-OVER-MOTION).
+      if (VISUALS.includes(value.type)) {
+        element.look = value;
+        if (element.motion?.change?.[value.type.componentName] === undefined) {
+          // A field a plugin or a game's system owns is not counted as written, whatever the add stored.
+          keepWritten(
+            element,
+            value.value,
+            fieldsLeftAlone(
+              element,
+              value.type,
+              ecs.typeOf(value.type.componentName)?.owned ?? NO_OWNED
+            )
+          );
+        } else element.written = undefined;
+      }
     }
 
     element.live = true;

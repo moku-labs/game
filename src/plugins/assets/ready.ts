@@ -10,6 +10,7 @@
  */
 
 import type { NodeInfo } from "../flow/types";
+import { PREFIX_CAP_MS } from "../renderer/pipelines/runner";
 import { emptyAssets, isAbortError, loadBundle, unknownBundle } from "./tiers";
 import type { AssetsCtx, State, WarmEntry } from "./types";
 
@@ -141,9 +142,17 @@ export function ageReadyWaiting(state: State): void {
  * The longest a `ready` waits for a build in work (F202) once its bundles settled, in
  * game-clock ms: then it posts anyway, so a build that never ends never holds a window. The cap applies only while the
  * view does not rest, whatever `renderer.sync.warming()` says (the probes are paused during a build, so the warm-up
- * cannot end then). Once the view rests, the wait for the warm-up has no cap: it always ends (drawn, failed, stopped).
+ * cannot end then). Once the view rests, the wait for the warm-up has its own cap, `READY_WARMING_CAP_MS`.
  */
 export const READY_WARM_CAP_MS = 400;
+
+/**
+ * The longest a `ready` waits for the renderer's warm-up once the view rests, in game-clock ms (F-READY-CAP): the
+ * renderer's own cap on compiling the prefix, so a real cold-open warm-up is never cut (F258). A safety net, not a
+ * timeout: a hand-over token of `filters.expect` that never closes keeps `warming()` true for ever, and without it a
+ * node resting on `ready` waited for ever.
+ */
+export const READY_WARMING_CAP_MS = PREFIX_CAP_MS;
 
 /**
  * Tells whether the warm view is at rest: no build in work (`world.projection.left()` is infinite). A warm record
@@ -179,7 +188,22 @@ function warmInWork(ctx: AssetsCtx): boolean {
 function warmPending(ctx: AssetsCtx): boolean {
   if (warmInWork(ctx)) return true;
 
-  return viewRests(ctx) && ctx.deps.renderer.sync.warming();
+  return viewRests(ctx) && warmingWaited(ctx);
+}
+
+/**
+ * Tells whether a `ready` waits for the renderer's warm-up (F258): `warming()` is true and its cap has not posted on
+ * this run of it (F-READY-CAP). A `warming()` that answers false ends a stuck run, so the next warm-up is waited for.
+ *
+ * @param ctx - Domain context of the plugin.
+ * @returns True while a `ready` waits for the warm-up.
+ */
+function warmingWaited(ctx: AssetsCtx): boolean {
+  const warming = ctx.deps.renderer.sync.warming();
+
+  if (!warming) ctx.state.readyWarmingStuck = false;
+
+  return warming && !ctx.state.readyWarmingStuck;
 }
 
 /**
@@ -220,13 +244,43 @@ function bundlesSettled(ctx: AssetsCtx, live: boolean, ask: number): void {
 }
 
 /**
+ * Counts the wait for the renderer's warm-up at rest against `READY_WARMING_CAP_MS` (F-READY-CAP): the first frame
+ * starts it, a later one checks it. When it passes, the run is marked stuck, so no `ready` waits on it again until
+ * `warming()` answers false, and one warn `assets:ready-warming-capped` says why the post waited.
+ *
+ * @param ctx - Domain context of the plugin.
+ * @param now - The game clock of this frame.
+ * @returns True when the cap passed and the `ready` posts.
+ */
+function warmingCapped(ctx: AssetsCtx, now: number): boolean {
+  const state = ctx.state;
+
+  if (state.readyWarmingSince < 0) {
+    state.readyWarmingSince = now;
+
+    return false;
+  }
+
+  if (now - state.readyWarmingSince < READY_WARMING_CAP_MS) return false;
+
+  state.readyWarmingStuck = true;
+  ctx.log.warn("assets:ready-warming-capped", {
+    waitedMs: now - state.readyWarmingSince,
+    reason:
+      "renderer.sync.warming() stayed true: a filters.expect() hand-over token was never closed, or a probe was never drawn"
+  });
+
+  return true;
+}
+
+/**
  * One frame of the system `assets.ready` (phase `sync`): with no wait it reads one field. A `ready` waiting for the
  * warm view in work posts once the view rests (`left()` turns infinite and no record waits: the record became ready, or
  * was discarded, paused or dropped by a scene build or a restore: every end of it counts) and the renderer's warm-up
  * ended. Before the view rests the cap decides: `READY_WARM_CAP_MS` after its first frame it posts, whatever
  * `warming()` says, and waives the wait until the view rests, so the re-ask goes on and nothing posts again. At rest
- * with `warming()` true it keeps waiting with no cap and starts the cap again for a later build; the warm-up always
- * ends. A waived wait ends when the view rests.
+ * with `warming()` true it keeps waiting, at most `READY_WARMING_CAP_MS` of rest (F-READY-CAP: then it warns and
+ * posts), and starts the build's cap again for a later build. A waived wait ends when the view rests.
  *
  * @param ctx - Domain context of the plugin.
  * @param frame - What the system run gets: the frame's `Time`.
@@ -252,25 +306,26 @@ export function stepReady(
     return;
   }
 
-  // View at rest, the warm-up still runs: keep waiting with no cap, the cap starts again for a later build.
-  const warming = rests && ctx.deps.renderer.sync.warming();
+  const now = frame.time.elapsed;
 
-  if (rests && warming) {
+  // View at rest, the warm-up still runs: keep waiting until its cap, the build's cap starts again for a later build.
+  if (rests && warmingWaited(ctx)) {
     state.readySince = -1;
-
-    return;
+    if (!warmingCapped(ctx, now)) return;
   }
 
-  // View at rest, the warm-up ended: post.
+  // View at rest, the warm-up ended or its cap passed: post.
   if (rests) {
     state.readyWait = "none";
+    state.readyWarmingSince = -1;
     postReady(ctx);
 
     return;
   }
 
-  // View in work: the first frame starts the cap, a later one checks it.
-  const now = frame.time.elapsed;
+  // View in work: the warm-up waits for the build, so its cap starts again once the view rests. The first frame starts
+  // the build's cap, a later one checks it.
+  state.readyWarmingSince = -1;
 
   if (state.readySince < 0) {
     state.readySince = now;
@@ -287,7 +342,7 @@ export function stepReady(
  * `{ type: "ready" }` into `flow.inbox` once all of them settled and, in live mode, the warm view in
  * work is built (F202: the open view of a gated window, built under its dim;
  * at most `READY_WARM_CAP_MS` later, see `stepReady`) and the renderer's pipeline warm-up ended (F258,
- * with no cap once the view rests; `ready([])` waits for these alone), for the rest this ask leads to only (F204,
+ * at most `READY_WARMING_CAP_MS` once the view rests; `ready([])` waits for these alone), for the rest this ask leads to only (F204,
  * `settleAsk`): a `ready` nobody rests on would end the next wait at once. The posting does not
  * wait on the node's signal: the warm is shared work. Every bundle of a list it answers `false` for
  * is rested on (`readyWaiting`), also one that is there (F282), until a `ready` that names it answers `true`: neither the budget nor the `"leave"`
