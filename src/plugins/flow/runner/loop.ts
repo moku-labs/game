@@ -447,6 +447,7 @@ function enterBookmark(ctx: FlowCtx, modules: Modules, bookmark: Bookmark, safe:
   // guide go with it. The node of the bookmark derives its guide again when it is entered.
   safe.inside = false;
   safe.recover = false;
+  delete safe.failed;
   modules.gate.dropHeld();
   state.guide = undefined;
 

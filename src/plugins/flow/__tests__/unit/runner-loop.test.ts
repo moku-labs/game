@@ -11,7 +11,10 @@ import { createHandlers } from "../../handlers";
 import type { InboxApi, InboxInternal, WorldEvent } from "../../inbox/types";
 import { createRunnerApi } from "../../runner/api";
 import { loopSeam, restorePosition, runLoop, stopRunner } from "../../runner/loop";
+import type { Safe } from "../../runner/loop-types";
 import { refuseStart } from "../../runner/node";
+import { recoverNode, takeRecovery } from "../../runner/recover";
+import { findNode } from "../../runner/registry";
 import type {
   AnyFlow,
   AnyNode,
@@ -1636,6 +1639,7 @@ describe("recover on the safe node", () => {
     const [context] = seen;
 
     expect(Object.keys(context ?? {}).toSorted()).toEqual([
+      "failed",
       "fx",
       "now",
       "player",
@@ -4267,5 +4271,123 @@ describe("flow.fail", () => {
     await tick();
     expect(payloadsOf(harness.emitted, "flow:error")).toHaveLength(1);
     await stopRunner(harness.ctx);
+  });
+});
+
+// ─── recover: the failure that made the loop give up ──────────
+
+/** A `recover` that keeps the context it got. */
+const keeping =
+  (seen: AnyRecoverContext[]) =>
+  (context: AnyRecoverContext): void => {
+    seen.push(context);
+  };
+
+describe("recover gets the failure that made the loop give up", () => {
+  // Bug: recover cannot tell which node failed, so a game cannot switch off the one that loops.
+  it("names the failing node and the thrown error, the one of flow:error", async () => {
+    const boom = new Error("boom");
+    const seen: AnyRecoverContext[] = [];
+    const harness = setup({
+      main: failingBoot(safeHome(keeping(seen)), boom),
+      config: safeConfig
+    });
+
+    harness.start();
+    await tick();
+
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.failed?.path).toBe("boot");
+    expect(seen[0]?.failed?.error).toBe(boom);
+    expect(payloadsOf(harness.emitted, "flow:error").at(-1)).toMatchObject({
+      path: seen[0]?.failed?.path,
+      error: boom,
+      retry: false
+    });
+    await stopRunner(harness.ctx);
+  });
+
+  // Bug: a failure handed to flow.fail reaches flow:error but recover sees another error.
+  it("carries the error given to flow.fail", async () => {
+    const seen: AnyRecoverContext[] = [];
+    const harness = setup({
+      main: wardGraph(keeping(seen)),
+      config: { safeNode: "home", retries: 1 }
+    });
+    const api = createRunnerApi(harness.ctx, harness.modules);
+    const first = new Error("first");
+    const second = new Error("second");
+
+    harness.start();
+    await tick();
+    harness.gate.reply({ intent: "play" });
+    await tick();
+    api.fail(first);
+    await tick();
+    api.fail(second);
+    await tick();
+
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.failed).toEqual({ path: "ward", error: second });
+    expect(seen[0]?.failed?.error).toBe(second);
+    await stopRunner(harness.ctx);
+  });
+
+  // Bug: a later give-up still reports the first failure.
+  it("carries the new failure on a second give-up, not the old one", async () => {
+    const seen: AnyRecoverContext[] = [];
+    const harness = setup({
+      main: wardGraph(keeping(seen)),
+      config: { safeNode: "home", retries: 1 }
+    });
+    const api = createRunnerApi(harness.ctx, harness.modules);
+    const errors = [new Error("a1"), new Error("a2"), new Error("b1"), new Error("b2")];
+
+    harness.start();
+    await tick();
+
+    for (const pair of [errors.slice(0, 2), errors.slice(2)]) {
+      harness.gate.reply({ intent: "play" });
+      await tick();
+
+      for (const error of pair) {
+        api.fail(error);
+        await tick();
+      }
+    }
+
+    expect(seen.map(context => context.failed?.error)).toEqual([errors[1], errors[3]]);
+    await stopRunner(harness.ctx);
+  });
+
+  // Bug: a failure left on the loop after its recovery is read by a recovery nothing failed for.
+  it("is used up by the recovery: no failure stays behind, and none is invented", async () => {
+    const main = wardGraph();
+    const harness = setup({ main, config: { safeNode: "home", retries: 1 } });
+    const location = findNode(main, "home");
+
+    if (location === undefined) throw new Error("The test graph has no home.");
+
+    const seen: Array<AnyRecoverContext["failed"] | "absent"> = [];
+    const node = safeHome(context => {
+      seen.push("failed" in context ? context.failed : "absent");
+    });
+    const place = { location, node, path: "home" };
+    const owed: Safe = { inside: true, recover: true, failed: { path: "ward", error: "x" } };
+    const none: Safe = { inside: true, recover: true };
+
+    await recoverNode(harness.ctx, harness.modules, place, owed);
+    await recoverNode(harness.ctx, harness.modules, place, none);
+
+    expect(seen).toEqual([{ path: "ward", error: "x" }, "absent"]);
+    expect(owed).not.toHaveProperty("failed");
+  });
+
+  // Bug: a safe node without recover leaves the failure for the next safe node that has one.
+  it("is used up by a safe node without recover as well", () => {
+    const safe: Safe = { inside: true, recover: true, failed: { path: "ward", error: "x" } };
+
+    expect(takeRecovery(safe, safeHome())).toBe(false);
+    expect(safe).not.toHaveProperty("failed");
   });
 });
