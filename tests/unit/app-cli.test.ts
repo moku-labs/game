@@ -751,6 +751,34 @@ describe("moku-game dev, the parent", () => {
     );
   });
 
+  it("opens the scenario watcher before the child starts, and reads a scenario saved before it opened", async () => {
+    // Bug: the watcher opened after the spawn. A parent that lost the CPU there opened it after the
+    // child printed its URL, and a scenario saved at once reached no watcher: main.ts never named it.
+    const root = makeGame({ "tests/scenarios/ready.ts": "export default () => ({});\n" });
+    const order: string[] = [];
+
+    const { code } = await run(["dev"], root, {
+      watch: () => {
+        order.push("watch");
+        // Saved after the page was written and before the watcher runs: no event reports it.
+        put(path.join(root, "tests/scenarios/fresh.ts"), "export default () => ({});\n");
+
+        return { close: () => order.push("close") };
+      },
+      spawn: () => {
+        order.push("spawn");
+
+        return { exited: Promise.resolve(0), kill: () => undefined };
+      }
+    });
+
+    expect(code).toBe(0);
+    expect(order).toEqual(["watch", "spawn", "close"]);
+    expect(read(root, ".moku/main.ts")).toContain(
+      'scenarios: { "fresh": scenario0, "ready": scenario1 }'
+    );
+  });
+
   it("a spawn that throws leaves no scenario watcher open", async () => {
     const root = makeGame({ "tests/scenarios/ready.ts": "export default () => ({});\n" });
     const { code, seen } = await run(["dev"], root, {

@@ -12,7 +12,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { openProject } from "../../src/project";
 import { diffIndexes } from "../../src/project/change";
-import { openSession, reindexPath, syncWithDisk } from "../../src/project/session";
+import { openSession, reindexPath, serialize, syncWithDisk } from "../../src/project/session";
 import type { ProjectChange, ProjectIndex } from "../../src/project/types";
 import { createBatcher, createHub, type WatchFunction, watchTree } from "../../src/project/watch";
 
@@ -27,11 +27,12 @@ import { createBatcher, createHub, type WatchFunction, watchTree } from "../../s
 /** How much longer a slow box may take: every real-watcher window is multiplied by it. */
 const TIMING_SLACK = Number(process.env.PROJECT_TIMING_SLACK ?? 1);
 
-/** How long a real-watcher test waits for its batch before it fails. */
-const WAIT_MS = 8000 * TIMING_SLACK;
-
-/** How long a real-watcher test waits for the walk at start to run. */
-const QUIET_MS = 300 * TIMING_SLACK;
+/**
+ * How long a real-watcher test waits for its batch before it fails. On a loaded Mac the events of
+ * fs.watch reach the process seconds late (a full run once saw 10 s for two batches), so only a
+ * watcher that never reports fails at this ceiling; a passing test waits no longer for it.
+ */
+const WAIT_MS = 30_000 * TIMING_SLACK;
 
 /** A backstop period no test reaches: the hub walks only when the platform reports an event. */
 const NO_BACKSTOP_MS = 10 * 60 * 1000;
@@ -770,7 +771,7 @@ describe("createHub", () => {
 
   it.skipIf(process.platform !== "darwin")(
     "hears a write through the native fs.watch with no backstop walk",
-    { timeout: WAIT_MS * 2 },
+    { timeout: WAIT_MS * 3 },
     async () => {
       const root = writeGame();
       const session = await openSession({ root });
@@ -785,15 +786,28 @@ describe("createHub", () => {
 
       hub.add(listener);
 
-      // The walk at start finds nothing; the write comes after it, so only the watcher can report it.
-      await new Promise(resolve => setTimeout(resolve, QUIET_MS));
+      // On macOS the stream goes live a while after fs.watch returns, and a write before that is
+      // never reported. A probe under a skipped folder, which pokes no batch, is written until
+      // the watcher reports it; each round waits on a timer longer than the quiet period, so the
+      // walk at start is queued by then, and an update queued after it waits for it to end.
+      await vi.waitFor(
+        () => {
+          put(root, "node_modules/probe.txt", String(reported.length));
+          expect(reported).toContain("node_modules/probe.txt");
+        },
+        { timeout: WAIT_MS, interval: 50 }
+      );
+      await serialize(session, () => Promise.resolve());
+
+      // The walk at start found nothing and is over, so only the watcher can report this write.
+      expect(listener).not.toHaveBeenCalled();
       put(root, "features/home.ts", `// heard by the watcher\n${HOME}`);
 
       await vi.waitFor(() => expect(listener).toHaveBeenCalledTimes(1), { timeout: WAIT_MS });
 
       hub.close();
 
-      expect(reported.length).toBeGreaterThan(0);
+      expect(reported).toContain("features/home.ts");
       expect(listener.mock.calls[0]?.[1]).toMatchObject({ files: ["features/home.ts"] });
     }
   );
@@ -818,7 +832,7 @@ describe("createHub", () => {
 
 describe("ProjectApi.watch", () => {
   it("calls every caller once per batch, stops one caller, and closes", {
-    timeout: WAIT_MS * 2.5
+    timeout: WAIT_MS * 3
   }, async () => {
     const root = writeGame();
     const project = await openProject({ root, debounceMs: 20 });
