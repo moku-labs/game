@@ -63,8 +63,13 @@ export type ServeRun = {
 export type ChildRun = {
   /** The working directory of the child. */
   cwd: string;
-  /** Opens what lives exactly as long as the child, such as the scenario watcher; gets the started child. */
-  whileRunning?: (child: Child) => Watcher | undefined;
+  /**
+   * Opens what lives as long as the child, such as the scenario watcher. It opens before the spawn, so
+   * it already runs when the child prints its URL, and closes when the child exits.
+   */
+  whileRunning?: () => Watcher | undefined;
+  /** Gets the child once it is spawned. */
+  onSpawn?: (child: Child) => void;
 };
 
 /** What the dev parent keeps of its running child: the child, and whether its exit restarts it. */
@@ -431,7 +436,8 @@ function ignoresMoku(folder: string, own = true): boolean {
 /**
  * Watches `tests/scenarios/` while the dev server runs: a file added or removed rewrites `main.ts`,
  * and Bun reloads the page with the new registry. An edit of a scenario needs nothing: Bun
- * watches the import itself.
+ * watches the import itself. Once the watcher is open, `main.ts` is checked against the folder:
+ * a scenario saved after the page was written and before the watcher opened is in it too.
  *
  * @param root - The game folder.
  * @param settings - The resolved config.
@@ -448,9 +454,7 @@ function watchScenarios(
 
   if (!isFolder(folder)) return undefined;
 
-  return deps.watch(folder, event => {
-    if (event !== "rename") return;
-
+  const rewrite = (): void => {
     try {
       writeIfChanged(main, mainOf(root, settings));
     } catch (error) {
@@ -458,7 +462,15 @@ function watchScenarios(
 
       deps.ui.warn(`[game] dev: main.ts was not rewritten: ${reason}.`);
     }
+  };
+
+  const watcher = deps.watch(folder, event => {
+    if (event === "rename") rewrite();
   });
+
+  rewrite();
+
+  return watcher;
 }
 
 /**
@@ -525,10 +537,9 @@ async function serveUntilStopped(
   // The child serves the page from the game folder; the scenario watcher lives as long as it.
   const code = await runChild(devChildCommand(run, page, deps), deps, {
     cwd: run.root,
-    whileRunning: child => {
+    whileRunning: () => watchScenarios(run.root, settings, deps),
+    onSpawn: child => {
       live.child = child;
-
-      return watchScenarios(run.root, settings, deps);
     }
   });
 
@@ -623,8 +634,11 @@ export async function runChild(command: string[], deps: CliDeps, child: ChildRun
   );
   let watcher: Watcher | undefined;
 
-  // What lives as long as the child opens once it runs and closes when it exits.
+  // What lives as long as the child opens before it starts and closes when it exits: a parent that
+  // lost the CPU right after the spawn could open it after the child printed its URL.
   try {
+    watcher = child.whileRunning?.();
+
     const started = deps.spawn(command, {
       cwd: child.cwd,
       env: { ...deps.env, MOKU_GAME_CHILD: "1" },
@@ -633,7 +647,7 @@ export async function runChild(command: string[], deps: CliDeps, child: ChildRun
     });
 
     running.child = started;
-    watcher = child.whileRunning?.(started);
+    child.onSpawn?.(started);
 
     return await started.exited;
   } finally {
