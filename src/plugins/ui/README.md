@@ -340,6 +340,15 @@ that its loop raised to 0.9 keeps 0.9 when the counter it is anchored on grows. 
 lacks, or one traded for another, is written whole; one with a `change` hook of its name goes the
 way above. The rest of the visual is still recorded from the style's look.
 
+A render or restyle of an element with no `change` hook of its visual (a new viewport, a variant, a
+new prop) writes only the fields of that visual whose value is not the one ui last wrote
+(F-STYLE-OVER-MOTION). A field the style says again keeps what a motion or a game's system left
+there: a full-screen hold panel of style alpha 0.02 that a tween faded to 0 stays at 0 through a
+resize, and a `view.set(Shape, …)` in an `enter` stays through a later render that widens the
+element. A field ui left alone (a plugin's, a bound format's style) or the value dropped is written
+again by the next render that names it. The rest pose is still the style's: `view.toRest` brings
+the element back to it.
+
 ```tsx
 // The XP arc of the level ring walks to a new share in 520 ms instead of jumping.
 const arcMotion: Ui.ElementMotion = {

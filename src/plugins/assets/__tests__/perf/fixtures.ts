@@ -66,7 +66,7 @@ export function readyStep(waiting: boolean): () => void {
 
 /**
  * One frame of the system `assets.ready` (F258) while a `ready` waits at rest for the renderer's pipeline warm-up: the
- * view rests, `warming()` stays true, the wait has no cap.
+ * view rests, `warming()` stays true, the clock stands, so the wait stays under its cap (F-READY-CAP).
  *
  * @returns The run the world makes in phase `sync`.
  */

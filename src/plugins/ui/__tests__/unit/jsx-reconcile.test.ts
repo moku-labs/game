@@ -599,6 +599,8 @@ type Case = {
   resolved: 0 | 1;
   /** Whether the style is written onto the layout node, and a solve asked for. */
   applied: boolean;
+  /** Whether the write pass writes a component of the element; false when its look changes no field before the solve. */
+  writes?: boolean;
 };
 
 const CASES: readonly Case[] = [
@@ -607,7 +609,10 @@ const CASES: readonly Case[] = [
     key: "bar",
     props: { style: { width: 400, height: 90, fill: 0x11_11_11 } },
     resolved: 1,
-    applied: true
+    applied: true,
+    // The new height reaches the look only with the solve: the write of this pass changes no field of it, so it writes
+    // none, and a field a motion left stays (F-STYLE-OVER-MOTION).
+    writes: false
   },
   {
     name: "a style field that changes the look only",
@@ -658,7 +663,13 @@ const CASES: readonly Case[] = [
 ];
 
 describe("one prop changed alone", () => {
-  it.each(CASES)("patches exactly that element: $name", ({ key, props, resolved, applied }) => {
+  it.each(CASES)("patches exactly that element: $name", ({
+    key,
+    props,
+    resolved,
+    applied,
+    writes
+  }) => {
     const h = harness();
 
     h.mount(screen());
@@ -667,7 +678,7 @@ describe("one prop changed alone", () => {
     const changed = h.entity(key);
 
     // The look, the input and the extras of that element are written, and of no other.
-    expect(h.touched()).toEqual([changed]);
+    expect(h.touched()).toEqual(writes === false ? [] : [changed]);
     expect(h.counters.written).toBe(1);
 
     // Its style is resolved again only when its `style` or its flags changed.

@@ -388,6 +388,8 @@ export function releaseAll(state: State): void {
   state.restedLive = false;
   state.readyWait = "none";
   state.readySince = -1;
+  state.readyWarmingSince = -1;
+  state.readyWarmingStuck = false;
   state.stamps = undefined;
   state.swapping = undefined;
   state.io = undefined;

@@ -1,15 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { NodeInfo } from "../../../flow/types";
 import { ready } from "../../bundles";
 import { createHandlers } from "../../handlers";
-import { READY_WARM_CAP_MS } from "../../ready";
+import { READY_WARM_CAP_MS, READY_WARMING_CAP_MS } from "../../ready";
 import { createMockAssets, graphOf, leaving, type MockAssets, manifestOf } from "./mock-assets";
 
 // ---------------------------------------------------------------------------
 // Unit (spec 33, slice F, F202, W5; F258, F268): the `ready` effect waits for the warm view the world builds aside. While
 // `world.projection.left()` is finite or a warm record waits (`waiting()`) a `ready` answers `false`, and its post waits
 // until the build ended, at most `READY_WARM_CAP_MS` of game clock after the bundles settled; the system `assets.ready`
-// (phase `sync`) posts it. Once the view rests, `renderer.sync.warming()` is waited for too, with no cap.
+// (phase `sync`) posts it. Once the view rests, `renderer.sync.warming()` is waited for too, at most
+// `READY_WARMING_CAP_MS` (F-READY-CAP).
 // ---------------------------------------------------------------------------
 
 const manifest = manifestOf({
@@ -169,7 +170,8 @@ describe("the ready effect waits for a warm view in work (F202)", () => {
 
 describe("the ready effect waits for the pipeline warm-up (F258)", () => {
   // Bug: the open of a gated window shows while the pipeline probes still draw: its first frames take the compile hits.
-  it("answers false while warming() is true and posts once it ends, however long that takes", async () => {
+  // Bug (F-READY-CAP): the safety net cuts a real cold-open warm-up, or warns about one that ended in time.
+  it("answers false while warming() is true and posts once it ends, up to the warm-up cap, with no warn", async () => {
     const mock = await started();
 
     await mock.api.warm("board");
@@ -177,19 +179,66 @@ describe("the ready effect waits for the pipeline warm-up (F258)", () => {
 
     expect(askReady(mock)).toBe(false);
 
-    // Far past the cap: at rest the warm-up has no cap.
+    // Far past the build's cap, a frame short of the warm-up's: still waiting.
     mock.world.sync(0);
     mock.world.sync(10 * READY_WARM_CAP_MS);
-    mock.world.sync(100 * READY_WARM_CAP_MS);
+    mock.world.sync(READY_WARMING_CAP_MS - 1);
 
     expect(mock.flow.posted).toEqual([]);
 
     mock.renderer.warming = false;
-    mock.world.sync(100 * READY_WARM_CAP_MS + 16);
-    mock.world.sync(100 * READY_WARM_CAP_MS + 32);
+    mock.world.sync(READY_WARMING_CAP_MS + 16);
+    mock.world.sync(READY_WARMING_CAP_MS + 32);
 
     expect(mock.flow.posted).toEqual([{ type: "ready" }]);
     expect(askReady(mock)).toBe(true);
+    expect(mock.log.warn).not.toHaveBeenCalledWith(
+      "assets:ready-warming-capped",
+      expect.anything()
+    );
+  });
+
+  // Bug (F-READY-CAP, A Memory Missing's album): a hand-over token of `filters.expect()` never closed keeps warming()
+  // true for ever, and the node resting on ready waited for ever (1200 frames on an empty page in the editor).
+  it("posts at the warm-up cap with a token never closed, warns once, and waits for it no more", async () => {
+    const mock = await started();
+
+    await mock.api.warm("board");
+    mock.renderer.warming = true;
+
+    expect(askReady(mock)).toBe(false);
+
+    mock.world.sync(1000);
+    mock.world.sync(1000 + READY_WARMING_CAP_MS - 1);
+
+    expect(mock.flow.posted).toEqual([]);
+
+    mock.world.sync(1000 + READY_WARMING_CAP_MS);
+
+    expect(mock.flow.posted).toEqual([{ type: "ready" }]);
+    expect(mock.log.warn).toHaveBeenCalledWith(
+      "assets:ready-warming-capped",
+      expect.objectContaining({ waitedMs: READY_WARMING_CAP_MS })
+    );
+
+    // Still warming: the next ask goes on at once, and nothing posts or warns again.
+    expect(askReady(mock)).toBe(true);
+
+    mock.world.sync(1000 + 3 * READY_WARMING_CAP_MS);
+
+    expect(mock.flow.posted).toHaveLength(1);
+    expect(
+      vi.mocked(mock.log.warn).mock.calls.filter(([name]) => name === "assets:ready-warming-capped")
+    ).toHaveLength(1);
+
+    // The token closed; a new warm-up is waited for again.
+    mock.renderer.warming = false;
+
+    expect(askReady(mock)).toBe(true);
+
+    mock.renderer.warming = true;
+
+    expect(askReady(mock)).toBe(false);
   });
 
   // Bug: `ready([])` answers true at once: a node that only waits for the warm-up opens on the probes.
@@ -321,12 +370,12 @@ describe("the ready effect waits for the pipeline warm-up (F258)", () => {
     expect(askReady(mock)).toBe(false);
 
     mock.world.sync(READY_WARM_CAP_MS + 32);
-    mock.world.sync(100 * READY_WARM_CAP_MS);
+    mock.world.sync(READY_WARM_CAP_MS + READY_WARMING_CAP_MS);
 
     expect(mock.flow.posted).toHaveLength(1);
 
     mock.renderer.warming = false;
-    mock.world.sync(100 * READY_WARM_CAP_MS + 16);
+    mock.world.sync(READY_WARM_CAP_MS + READY_WARMING_CAP_MS + 16);
 
     expect(mock.flow.posted).toHaveLength(2);
   });

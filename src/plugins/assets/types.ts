@@ -978,6 +978,16 @@ export type State = {
   readyWait: "none" | "warm" | "waived";
   /** The game clock (`Time.elapsed`) of the first frame the `"warm"` wait was seen, the start of its cap; -1 before. */
   readySince: number;
+  /**
+   * The game clock of the first frame a `"warm"` wait saw the view at rest with the renderer's warm-up still running,
+   * the start of `READY_WARMING_CAP_MS` (F-READY-CAP); -1 while it does not.
+   */
+  readyWarmingSince: number;
+  /**
+   * True once the warm-up cap posted with `renderer.sync.warming()` still true (a hand-over token never closed): a
+   * `ready` waits for the warm-up no more until `warming()` answers false again (F-READY-CAP).
+   */
+  readyWarmingStuck: boolean;
   /** The number of the ask (`readyAsk`) whose post the `"warm"` wait holds; its post goes through `settleAsk` (F204). */
   readyWarmAsk: number;
 };
