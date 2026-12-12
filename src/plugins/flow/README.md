@@ -202,15 +202,17 @@ A thrown value that is no `Error` is logged as `new Error(String(value))`. The e
 value as it was thrown. The fatal failure inside the safe node is no log entry and no event.
 
 **A failure from outside the node.** `flow.fail(error)` fails the node the loop stands on, for a
-failure its body cannot see: `ui` calls it when the view of a scene root throws (`ui:root-failed`).
-The node is aborted with reason `"failed"` and goes the way of a throw: rollback, `flow:error` with
-this error, a retry, then `safeNode` and its `recover`. It answers `true` when the node took the
-failure. It answers `false` and does nothing when no node runs: before `run()`, after a stop,
-between nodes, while a node's `onEnter` stages run, during the safe node's `recover`, or when the
-node was already aborted (a second `fail` in the same turn counts once).
+failure its body cannot see: `ui` calls it when the view of a scene root throws (`ui:root-failed`),
+also while the node's `onEnter` stages build its scene. The node is aborted with reason `"failed"`
+(a scene built aside is discarded) and goes the way of a throw: rollback and `flow:error` with this
+error, `retry: true` and the rest node again while the failures in a row stay within `retries`, else
+`retry: false`, `safeNode` and its `recover`. It answers `true` when the node took the failure. It
+answers `false` and does nothing when no node runs: before `run()`, after a stop, between nodes,
+during the safe node's `recover`, or when the node was already aborted (a second `fail` in the same
+turn counts once).
 
 ```ts
-app.flow.fail(new Error("ward: no patient")); // true: flow:error at "ward", the node is entered again
+app.flow.fail(new Error("ward: no patient")); // true: flow:error at "ward", the node entered again while within retries
 app.flow.fail(new Error("late")); // false after app.stop(): nothing happens
 ```
 

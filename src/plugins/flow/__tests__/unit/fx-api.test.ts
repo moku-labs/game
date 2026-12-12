@@ -765,12 +765,13 @@ describe("an answered effect whose handler fails", () => {
 
     api.handle("popup", () => Promise.reject(new Error("broken popup")));
     api.run({ kind: "popup", answers: ["claim"] }, signal()).catch(failed);
-    await tick();
+    // The handler's rejection takes more turns than `tick` gives under Node before it is queued.
+    for (let turn = 0; turn < 20; turn += 1) await tick();
 
     expect(failed).not.toHaveBeenCalled();
 
     api.flushSettled();
-    await tick();
+    for (let turn = 0; turn < 20; turn += 1) await tick();
 
     expect(failed).toHaveBeenCalledWith(new Error("broken popup"));
   });

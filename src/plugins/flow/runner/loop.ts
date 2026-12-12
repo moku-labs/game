@@ -72,6 +72,77 @@ function takeEvent(
 }
 
 /**
+ * Runs the `onEnter` stages of a node, with a `fail` on record for `flow.fail` while they run: a
+ * failure from outside (a ui root of the scene being built threw) is kept and aborts the node with
+ * `"failed"`, so the stage in progress ends (`scenes` discards a build aside at the abort) and the
+ * node fails with that error once the stages returned or threw. A kept failure is read before the
+ * abort check: the rejection the abort caused is not taken for a stop. Cleared on every exit.
+ *
+ * @param ctx - Domain context of the flow plugin.
+ * @param modules - Injected sibling APIs.
+ * @param place - Where the node sits, the node and its path.
+ * @param abort - The node's abort controller.
+ * @param safe - Whether the loop is already recovering.
+ * @returns The outcome that ends this turn when a stage failed or the node was aborted, or
+ *   `undefined` when the node goes on to its body.
+ */
+async function enterStages(
+  ctx: FlowCtx,
+  modules: Modules,
+  place: Pick<Step, "location" | "node" | "path">,
+  abort: AbortController,
+  safe: Safe
+): Promise<StepOutcome | undefined> {
+  const state = ctx.state.runner;
+  const kept: { failure: { error: unknown } | undefined } = { failure: undefined };
+  /**
+   * Fails the node from outside while its stages run.
+   *
+   * @param error - What the node fails with.
+   * @returns `true` when the node took the failure, `false` when it was already aborted.
+   */
+  const fail = (error: unknown): boolean => {
+    if (abort.signal.aborted) return false;
+
+    kept.failure = { error };
+    abort.abort("failed");
+
+    return true;
+  };
+
+  state.failing = fail;
+
+  try {
+    await runEnterCallbacks(ctx, nodeInfo(place.path, place.location, place.node), abort.signal);
+  } catch (error) {
+    if (kept.failure !== undefined) {
+      return handleFailure(ctx, modules, undefined, kept.failure.error, place.path, safe);
+    }
+
+    // A stop or a restore landed while a stage awaited: the `AbortError` of the download it
+    // cancelled is that abort, not a failure of the node.
+    if (isAbortRejection(abort.signal, error)) {
+      return handleAbort(modules, undefined, abortReason(abort.signal));
+    }
+
+    // The node ends in its stages: what an earlier stage started for it (the veil `scenes` shows
+    // at `begin`) hears the abort now, before the rollback, a safe node's `recover` or a fatal end.
+    abort.abort("failed");
+
+    return handleFailure(ctx, modules, undefined, error, place.path, safe);
+  } finally {
+    if (state.failing === fail) state.failing = undefined;
+  }
+
+  // The stages returned after a failure from outside: the node fails with it.
+  if (kept.failure !== undefined) {
+    return handleFailure(ctx, modules, undefined, kept.failure.error, place.path, safe);
+  }
+
+  return undefined;
+}
+
+/**
  * Produces the outcome of a node whose guide entered, with its `fail` on record for `flow.fail`
  * while it runs: cleared when it ends, however it ends.
  *
@@ -138,21 +209,9 @@ async function runNode(
 
   enterTiming(ctx);
 
-  try {
-    await runEnterCallbacks(ctx, nodeInfo(path, location, node), abort.signal);
-  } catch (error) {
-    // A stop or a restore landed while a stage awaited: the `AbortError` of the download it
-    // cancelled is that abort, not a failure of the node.
-    if (isAbortRejection(abort.signal, error)) {
-      return handleAbort(modules, undefined, abortReason(abort.signal));
-    }
+  const staged = await enterStages(ctx, modules, { location, node, path }, abort, safe);
 
-    // The node ends in its stages: what an earlier stage started for it (the veil `scenes` shows
-    // at `begin`) hears the abort now, before the rollback, a safe node's `recover` or a fatal end.
-    abort.abort("failed");
-
-    return handleFailure(ctx, modules, undefined, error, path, safe);
-  }
+  if (staged !== undefined) return staged;
 
   // The scene stands now: a cold scene's load and build ran in the stages, so the node's moment,
   // its body's `now` and its edge's journal entry are read after them, once.

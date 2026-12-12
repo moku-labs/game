@@ -904,8 +904,10 @@ build left behind, so no half-built tree stays on screen.
 - **A scene root** stays registered and fails the node that stands through `flow.fail(error)`, with
   the same path. When a node took the failure, the root is built again in the next frame, from the
   state the rollback left; a view that throws again fails the retried node again, so `retries`
-  bounds it. When no node runs (`flow.fail` answers `false`: between nodes, in the `onEnter` stages
-  of a scene build, in a `recover`), the root stays empty until its tree changes.
+  bounds it. A scene root built in the `onEnter` stages of its node fails that node too: the build
+  is discarded and the player never rests at the node over an empty scene. When no node runs
+  (`flow.fail` answers `false`: between nodes, in a `recover`), the root stays empty until its tree
+  changes.
 
 A view that throws is another case: `ui:view-failed` with `{ component, key }`, and the subtree it
 returned last stays.

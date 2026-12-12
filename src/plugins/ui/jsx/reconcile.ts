@@ -3834,11 +3834,20 @@ export function createReconciler(
    */
   function rebuildFailed(): void {
     for (const root of retrying) {
-      if (state.roots.get(root.entity) === root && !state.removing.has(root.entity))
-        root.dirty = true;
+      if (isStillMounted(root)) root.dirty = true;
     }
 
     retrying.clear();
+  }
+
+  /**
+   * Tells whether a root is still the registered root of its entity and not on its way out.
+   *
+   * @param root - The root.
+   * @returns `true` while it is mounted and not removing.
+   */
+  function isStillMounted(root: Root): boolean {
+    return state.roots.get(root.entity) === root && !state.removing.has(root.entity);
   }
 
   /**
