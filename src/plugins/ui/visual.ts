@@ -567,13 +567,18 @@ const UNWRITTEN: unique symbol = Symbol("unwritten");
 
 /**
  * The changed fields of the write under way, by slot, filled in place by `keptChangedPatch` and never shrunk: their
- * names, their values (each read once: a fractional number read twice is boxed twice) and how many slots are filled.
+ * names, their values (each read once: a fractional number read twice is boxed twice), how many slots are filled, and
+ * the ordinal of the next field `take` looks at, which is that field's bit in the mask.
  */
-const slots: { names: string[]; values: unknown[]; filled: number } = {
+const slots: { names: string[]; values: unknown[]; filled: number; ordinal: number } = {
   names: [],
   values: [],
-  filled: 0
+  filled: 0,
+  ordinal: 0
 };
+
+/** The bits of a mask: a field past the last one shares a bit, which only costs a record built again. */
+const MASK_BITS = 32;
 
 /**
  * The patch of a visual written again (F-STYLE-OVER-MOTION): the fields of this render whose value is not the one ui
@@ -608,6 +613,7 @@ export function keptChangedPatch(
   }
 
   slots.filled = 0;
+  slots.ordinal = 0;
 
   const mask =
     name === Shape.componentName
@@ -621,39 +627,48 @@ export function keptChangedPatch(
 
 /**
  * Takes one field into the next slot when it changed: its value read once, `written` brought up to date with it. A
- * field left alone is not taken.
+ * field left alone is not taken. Each call is the next field in order, so its bit in the mask is its ordinal.
  *
  * @param changed - Whether the field's value is not the one written.
  * @param values - The value of this render.
  * @param written - What ui last wrote.
  * @param field - The field.
  * @param owned - The fields left alone.
- * @param bit - The field's bit in the mask.
- * @returns The bit when it was taken, else 0.
+ * @returns The field's bit when it was taken, else 0.
  */
 function take(
   changed: boolean,
   values: Readonly<Record<string, unknown>>,
   written: Record<string, unknown>,
   field: string,
-  owned: readonly string[],
-  bit: number
+  owned: readonly string[]
 ): number {
+  const bit = 1 << (slots.ordinal++ % MASK_BITS);
+
   if (!changed || owned.includes(field)) return 0;
 
-  const next = values[field];
-
-  slots.names[slots.filled] = field;
-  slots.values[slots.filled] = next;
-  written[field] = next;
-  slots.filled++;
+  fill(written, field, values[field]);
 
   return bit;
 }
 
 /**
- * The changed fields of a value of any visual, by a `for…in` over it: bit `i` for its `i`-th field (past 31 fields the
- * bits wrap: a shared bit only costs a record built again). Each field is read once; a fractional number boxes there.
+ * Fills the next slot with a changed field and brings `written` up to date with it.
+ *
+ * @param written - What ui last wrote.
+ * @param field - The field.
+ * @param next - Its value of this render.
+ */
+function fill(written: Record<string, unknown>, field: string, next: unknown): void {
+  slots.names[slots.filled] = field;
+  slots.values[slots.filled] = next;
+  written[field] = next;
+  slots.filled++;
+}
+
+/**
+ * The changed fields of a value of any visual, by a `for…in` over it: bit `i` for its `i`-th field, as `take` counts
+ * them. Each field is read once; a fractional number boxes there.
  *
  * @param values - The value of this render.
  * @param written - What ui last wrote.
@@ -666,25 +681,15 @@ function fieldsChanged(
   owned: readonly string[]
 ): number {
   let mask = 0;
-  let index = 0;
 
   for (const field in values) {
-    if (owned.includes(field)) {
-      index++;
-      continue;
-    }
-
+    const bit = 1 << (slots.ordinal++ % MASK_BITS);
     const next = values[field];
 
-    if (next !== written[field]) {
-      mask |= 1 << (index & 31);
-      slots.names[slots.filled] = field;
-      slots.values[slots.filled] = next;
-      written[field] = next;
-      slots.filled++;
-    }
+    if (next === written[field] || owned.includes(field)) continue;
 
-    index++;
+    fill(written, field, next);
+    mask |= bit;
   }
 
   return mask;
@@ -710,19 +715,19 @@ function shapeChanged(
   const arc = after.sweep !== undefined || after.cap !== undefined;
 
   return (
-    take(after.kind !== written.kind, values, written, "kind", owned, 1) |
-    take(after.w !== written.w, values, written, "w", owned, 2) |
-    take(after.h !== written.h, values, written, "h", owned, 4) |
-    take(after.fill !== written.fill, values, written, "fill", owned, 8) |
-    take(after.fillAlpha !== written.fillAlpha, values, written, "fillAlpha", owned, 16) |
-    take(after.alpha !== written.alpha, values, written, "alpha", owned, 32) |
-    take(after.radius !== written.radius, values, written, "radius", owned, 64) |
-    take(after.stroke !== written.stroke, values, written, "stroke", owned, 128) |
-    take(after.strokeWidth !== written.strokeWidth, values, written, "strokeWidth", owned, 256) |
-    take(after.dash !== written.dash, values, written, "dash", owned, 512) |
-    take(after.clip !== written.clip, values, written, "clip", owned, 1024) |
-    take(arc && after.sweep !== written.sweep, values, written, "sweep", owned, 2048) |
-    take(arc && after.cap !== written.cap, values, written, "cap", owned, 4096)
+    take(after.kind !== written.kind, values, written, "kind", owned) |
+    take(after.w !== written.w, values, written, "w", owned) |
+    take(after.h !== written.h, values, written, "h", owned) |
+    take(after.fill !== written.fill, values, written, "fill", owned) |
+    take(after.fillAlpha !== written.fillAlpha, values, written, "fillAlpha", owned) |
+    take(after.alpha !== written.alpha, values, written, "alpha", owned) |
+    take(after.radius !== written.radius, values, written, "radius", owned) |
+    take(after.stroke !== written.stroke, values, written, "stroke", owned) |
+    take(after.strokeWidth !== written.strokeWidth, values, written, "strokeWidth", owned) |
+    take(after.dash !== written.dash, values, written, "dash", owned) |
+    take(after.clip !== written.clip, values, written, "clip", owned) |
+    take(arc && after.sweep !== written.sweep, values, written, "sweep", owned) |
+    take(arc && after.cap !== written.cap, values, written, "cap", owned)
   );
 }
 

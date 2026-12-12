@@ -188,17 +188,18 @@ function warmInWork(ctx: AssetsCtx): boolean {
 function warmPending(ctx: AssetsCtx): boolean {
   if (warmInWork(ctx)) return true;
 
-  return viewRests(ctx) && warmingWaited(ctx);
+  return viewRests(ctx) && warmingStillWaited(ctx);
 }
 
 /**
- * Tells whether a `ready` waits for the renderer's warm-up (F258): `warming()` is true and its cap has not posted on
- * this run of it (F-READY-CAP). A `warming()` that answers false ends a stuck run, so the next warm-up is waited for.
+ * Tells whether a `ready` still waits for the renderer's warm-up (F258): `warming()` is true and its cap has not
+ * posted on this run of it (F-READY-CAP). It also ends a stuck run when `warming()` answers false: it clears the stuck
+ * mark, so the next warm-up is waited for.
  *
  * @param ctx - Domain context of the plugin.
  * @returns True while a `ready` waits for the warm-up.
  */
-function warmingWaited(ctx: AssetsCtx): boolean {
+function warmingStillWaited(ctx: AssetsCtx): boolean {
   const warming = ctx.deps.renderer.sync.warming();
 
   if (!warming) ctx.state.readyWarmingStuck = false;
@@ -309,7 +310,7 @@ export function stepReady(
   const now = frame.time.elapsed;
 
   // View at rest, the warm-up still runs: keep waiting until its cap, the build's cap starts again for a later build.
-  if (rests && warmingWaited(ctx)) {
+  if (rests && warmingStillWaited(ctx)) {
     state.readySince = -1;
     if (!warmingCapped(ctx, now)) return;
   }

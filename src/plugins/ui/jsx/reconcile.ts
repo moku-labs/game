@@ -3088,6 +3088,28 @@ export function createReconciler(
   }
 
   /**
+   * Records the first look of a visual just spawned: the value a `change` hook of the visual gets as the value before,
+   * at its first change; without a hook, what ui wrote, so the next write of the same visual writes only what its
+   * render changed (F-STYLE-OVER-MOTION). A field a plugin or a game's system owns is not counted as written, whatever
+   * the add stored.
+   *
+   * @param element - The element just spawned.
+   * @param value - The visual it spawned with.
+   */
+  function recordFirstLook(element: Element, value: AnyComponentValue): void {
+    element.look = value;
+
+    if (element.motion?.change?.[value.type.componentName] !== undefined) {
+      element.written = undefined;
+      return;
+    }
+
+    const owned = ecs.typeOf(value.type.componentName)?.owned ?? NO_OWNED;
+
+    keepWritten(element, value.value, fieldsLeftAlone(element, value.type, owned));
+  }
+
+  /**
    * Applies the first solved rect to an element that just entered: it takes its rect and rest
    * pose with no motion, then gets every component and becomes live.
    *
@@ -3111,23 +3133,7 @@ export function createReconciler(
 
     for (const value of componentsOf(element, root)) {
       ecs.add(element.entity, value);
-      // The look a `change` hook of the visual gets as the value before, at its first change; without a hook, what ui
-      // wrote, so the next write of the same visual writes only what its render changed (F-STYLE-OVER-MOTION).
-      if (VISUALS.includes(value.type)) {
-        element.look = value;
-        if (element.motion?.change?.[value.type.componentName] === undefined) {
-          // A field a plugin or a game's system owns is not counted as written, whatever the add stored.
-          keepWritten(
-            element,
-            value.value,
-            fieldsLeftAlone(
-              element,
-              value.type,
-              ecs.typeOf(value.type.componentName)?.owned ?? NO_OWNED
-            )
-          );
-        } else element.written = undefined;
-      }
+      if (VISUALS.includes(value.type)) recordFirstLook(element, value);
     }
 
     element.live = true;
