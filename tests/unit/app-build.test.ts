@@ -1287,7 +1287,10 @@ describe("the commit of a build (commitOf)", () => {
 
     expect(asked).toEqual([
       { command: ["git", "rev-parse", "HEAD"], cwd: "/games/timber" },
-      { command: ["git", "status", "--porcelain", "--untracked-files=no"], cwd: "/games/timber" }
+      {
+        command: ["git", "--no-optional-locks", "status", "--porcelain", "--untracked-files=no"],
+        cwd: "/games/timber"
+      }
     ]);
   });
 });
@@ -1344,7 +1347,7 @@ describe.skipIf(typeof Bun === "undefined")("moku-game build, the commit of a pa
 
     const { code, seen } = await build([], root, MANIFEST_ONLY, 0, recorded => ({
       capture: async command => {
-        order.push(command[1] ?? "");
+        order.push(command.includes("status") ? "status" : (command[1] ?? ""));
 
         return {
           exitCode: 0,

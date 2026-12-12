@@ -498,9 +498,12 @@ export async function commitOf(
 
     if (head.exitCode !== 0 || !COMMIT_HASH.test(hash)) return undefined;
 
-    const status = await capture(["git", "status", "--porcelain", "--untracked-files=no"], {
-      cwd: root
-    });
+    const status = await capture(
+      ["git", "--no-optional-locks", "status", "--porcelain", "--untracked-files=no"],
+      {
+        cwd: root
+      }
+    );
 
     if (status.exitCode !== 0) return undefined;
 

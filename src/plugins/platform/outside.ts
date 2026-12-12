@@ -17,6 +17,9 @@ const NEW_TAB_FEATURES = "noopener,noreferrer";
 /** The message of an error that may have quoted the URL or the copied text. */
 const WITHHELD = "message withheld: it may quote the url or the text";
 
+/** One stack frame: V8 `    at fn (file:1:2)`, or JavaScriptCore and Gecko `fn@file:1:2`. */
+const STACK_FRAME = /^(\s+at\s.*:\d+:\d+\)?|[^@\n]*@\S*:\d+:\d+)$/;
+
 /** The part of the page's clipboard `copy` writes through. */
 type PageClipboard = { writeText(text: string): Promise<void> };
 
@@ -74,8 +77,9 @@ function warnNativeFallback(ctx: KernelSlice, plugin: "opener" | "clipboard"): v
 
 /**
  * Rebuilds a caught value as an error that is safe to log: the `name` and the stack frames of the
- * original, never its message, which may quote the URL or the copied text. A runtime that writes
- * `name: message` as the first stack lines gets that header replaced.
+ * original, never its message, which may quote the URL or the copied text. Only the lines that read
+ * as frames are kept (V8 `    at …`, JavaScriptCore and Gecko `name@file:line:column`), so a header
+ * that went stale, a hand-set stack or a multi-line message leaves nothing behind.
  *
  * @param error - What the page or the provider threw.
  * @returns An error with the original name and frames and a message that says it was withheld.
@@ -89,14 +93,10 @@ function withheld(error: unknown): Error {
 
   if (!(error instanceof Error)) return redacted;
 
-  const header = error.message === "" ? error.name : `${error.name}: ${error.message}`;
-  const stack = error.stack ?? "";
-  let frames = stack === "" ? "" : `\n${stack}`;
-
-  if (stack.startsWith(header)) frames = stack.slice(header.length);
+  const frames = (error.stack ?? "").split("\n").filter(line => STACK_FRAME.test(line));
 
   redacted.name = error.name;
-  redacted.stack = `${error.name}: ${WITHHELD}${frames}`;
+  redacted.stack = [`${error.name}: ${WITHHELD}`, ...frames].join("\n");
 
   return redacted;
 }

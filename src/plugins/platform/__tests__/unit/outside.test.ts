@@ -161,6 +161,50 @@ describe("open — through the provider", () => {
     expect(error.stack).not.toContain(PLAYER_ID);
   });
 
+  it("drops a stack header that went stale after the message changed", () => {
+    const mock = createMockPlatform();
+
+    mock.fake.provider.open.mockImplementation(() => {
+      const thrown = new Error(`x ${LETTER}`);
+
+      expect(thrown.stack).toContain(PLAYER_ID);
+      thrown.message = "wrapped";
+
+      throw thrown;
+    });
+
+    mock.api.open(LETTER);
+
+    const error = vi.mocked(mock.log.error).mock.calls[0]?.[2] as Error;
+
+    expect(error.stack).not.toContain(PLAYER_ID);
+    expect(error.stack?.split("\n")[0]).toBe(
+      "Error: message withheld: it may quote the url or the text"
+    );
+  });
+
+  it("keeps the frames of a JavaScriptCore stack, which has no header", () => {
+    const mock = createMockPlatform();
+
+    mock.fake.provider.open.mockImplementation(() => {
+      const thrown = new TypeError(`x ${LETTER}`);
+
+      thrown.stack = `openInPage@https://game.test/main.js:1:234\nglobal code@https://game.test/main.js:9:12\n${LETTER}`;
+
+      throw thrown;
+    });
+
+    mock.api.open(LETTER);
+
+    const error = vi.mocked(mock.log.error).mock.calls[0]?.[2] as Error;
+
+    expect(error.stack).toBe(
+      "TypeError: message withheld: it may quote the url or the text\n" +
+        "openInPage@https://game.test/main.js:1:234\n" +
+        "global code@https://game.test/main.js:9:12"
+    );
+  });
+
   it("withholds the message of a value that is no Error", () => {
     const mock = createMockPlatform();
 
