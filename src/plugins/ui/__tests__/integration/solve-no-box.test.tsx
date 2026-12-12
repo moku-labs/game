@@ -166,13 +166,16 @@ async function startWard() {
   return { app, frame, frames, resize };
 }
 
+/** The running app of a test. */
+type App = Awaited<ReturnType<typeof startWard>>["app"];
+
 /**
  * The layout failures the world logged: a system that threw and was turned off.
  *
  * @param app - The running app.
  * @returns Their events.
  */
-function failuresOf(app: Awaited<ReturnType<typeof startWard>>["app"]): unknown[] {
+function failuresOf(app: App): ReturnType<App["log"]["trace"]> {
   return app.log.trace().filter(entry => entry.event === "world:system-failed");
 }
 
@@ -182,7 +185,7 @@ function failuresOf(app: Awaited<ReturnType<typeof startWard>>["app"]): unknown[
  * @param app - The running app.
  * @returns The frame's width, the column's x and the cells whose x is not the column's.
  */
-function placesOf(app: Awaited<ReturnType<typeof startWard>>["app"]) {
+function placesOf(app: App) {
   const { ecs } = app.world;
   const frame = ecs.get(app.ui.find("eventRoot") ?? 0, Box);
   const column = ecs.get(app.ui.find("column") ?? 0, Box);
