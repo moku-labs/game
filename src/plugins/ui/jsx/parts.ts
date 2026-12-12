@@ -106,6 +106,9 @@ export function createParts(ctx: UiCtx, reconcile: PartsReconcile) {
   // The roots whose parts wait, parked or in an open application. The drain and the application
   // step walk the roots only while one does: windows held warm and at rest cost one size read.
   const busy = rootSet();
+  // The roots whose application ended in this solve: their last elements' components are still queued until the flush
+  // of phase `layout`, so the root is solved again in the next frame, not in this one (F-SOLVE-NO-BOX).
+  const landedNow = rootSet();
 
   /**
    * Notes whether parts of a root wait now, after its queue or its application changed.
@@ -141,6 +144,8 @@ export function createParts(ctx: UiCtx, reconcile: PartsReconcile) {
   function beginSolve(): void {
     applied = 0;
     landed = false;
+    // Per frame: one size read while no application ended.
+    if (landedNow.size > 0) landedNow.clear();
   }
 
   /**
@@ -150,6 +155,17 @@ export function createParts(ctx: UiCtx, reconcile: PartsReconcile) {
    */
   function hasLanded(): boolean {
     return landed;
+  }
+
+  /**
+   * Tells whether the application of a root ended in this solve. Its last elements took their first application here,
+   * and their components land only at the flush of phase `layout`: a live write to one of them now finds no `Box`.
+   *
+   * @param root - The root.
+   * @returns True when its last part was applied in this solve.
+   */
+  function landedIn(root: Root): boolean {
+    return landedNow.size > 0 && landedNow.has(root);
   }
 
   /**
@@ -468,6 +484,7 @@ export function createParts(ctx: UiCtx, reconcile: PartsReconcile) {
     cursorPool.push(cursor);
     track(root);
     landed = true;
+    landedNow.add(root);
 
     for (const host of state.hosts) {
       if (lookup(host)?.root === root.entity) state.risen.add(host);
@@ -477,7 +494,7 @@ export function createParts(ctx: UiCtx, reconcile: PartsReconcile) {
   /**
    * Applies the next part of every open application of a root built aside, in mount order, while
    * the frame's budget lasts. It runs before any root is solved: a root whose application ends
-   * here is solved again in the same call when it asks for it.
+   * here and asks for a solve is solved in the next frame, once its last part's components landed.
    */
   function applyParts(): void {
     // Per frame: one number while no part waits, also with windows held warm and at rest.
@@ -498,6 +515,7 @@ export function createParts(ctx: UiCtx, reconcile: PartsReconcile) {
     beginReconcile,
     beginSolve,
     hasLanded,
+    landedIn,
     parks,
     stops,
     park,
