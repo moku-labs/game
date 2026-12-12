@@ -1,8 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Transform } from "../../../renderer/components";
+import { Tree } from "../../../world/ecs/define";
+import { popup } from "../../components";
 import {
+  brokenPage,
   type Clip,
   type ClipOptions,
+  ClipPopup,
   clipTree,
   ENTER_DY,
   late,
@@ -306,5 +310,92 @@ describe("a subtree wholly behind its clip, built in parts (spec 33 G)", () => {
     }
 
     expect(seen).toEqual([true, true, true, false]);
+  });
+});
+
+// ─── a part that throws (F-ROOT-FAILED) ─────────────────────────
+
+/**
+ * The entity of the popup root of the clip fixture, while one stands.
+ *
+ * @param clip - The started fixture.
+ * @returns The entity, or `undefined`.
+ */
+function popupRoot(clip: Clip): number | undefined {
+  for (const [entity, tree] of clip.app.world.ecs.query(Tree)) {
+    if (tree.node.type === ClipPopup.name) return entity;
+  }
+
+  return undefined;
+}
+
+/**
+ * The data of every `ui:root-failed` entry, in order.
+ *
+ * @param clip - The started fixture.
+ * @returns The root and the message of each.
+ */
+function rootFailures(clip: Clip): Array<{ root: string; message: string | undefined }> {
+  return clip.app.log
+    .trace()
+    .filter(entry => entry.event === "ui:root-failed")
+    .map(entry => {
+      const data = entry.data as { root: string; error?: { message?: string } };
+
+      return { root: data.root, message: data.error?.message };
+    });
+}
+
+describe("a part of a build behind its clip that throws", () => {
+  // Bug (F-ROOT-FAILED): a clipped part that throws is logged with the bare error: no root's name, no node.
+  it("fails its scene root through the root's failure: named, torn down while no node takes it", async () => {
+    const clip = await start();
+
+    clip.render(clipTree([page("p0", 0), brokenPage("p1", PITCH)]));
+    made(clip, 6);
+
+    expect(rootFailures(clip)).toEqual([
+      {
+        root: "clip",
+        message: expect.stringContaining(
+          // The fixture's flow stands on no node.
+          'The ui root "clip" failed outside any flow node: [game] An input needs a local field.'
+        )
+      }
+    ]);
+    // No node runs: the root stays torn down, not built again every frame.
+    made(clip, 3);
+    expect(clip.keyed("p0")).toBeUndefined();
+    expect(rootFailures(clip)).toHaveLength(1);
+  });
+
+  // Bug: the build of a popup root fails at its finish; the failure forgets the build, and the finish then closes the
+  // build that moved into its place, another root's: that root's page is never made.
+  it("tears a popup root down at the finish of its build, and the build of another root goes on", async () => {
+    const clip = await start();
+
+    clip.app.flow.fx.dispatch(popup(ClipPopup, { open: false }));
+    made(clip, 2);
+
+    const entity = popupRoot(clip) ?? -1;
+    const reopen = (): void => {
+      clip.app.world.ecs.set(entity, Tree, {
+        node: { type: ClipPopup.name, props: { open: true }, children: [] }
+      });
+    };
+
+    // The popup opens the build of q1 first; the scene root opens the build of p1 behind it.
+    reopen();
+    made(clip, 1);
+    clip.render(beside());
+    made(clip, 1);
+    // A render of the popup finishes its build at once: the broken last leaf of q1 throws there.
+    reopen();
+    made(clip, 8);
+
+    expect(rootFailures(clip).map(entry => entry.root)).toEqual([ClipPopup.name]);
+    expect(popupRoot(clip)).toBeUndefined();
+    expect(clip.keyed("q1")).toBeUndefined();
+    for (const key of leavesOf("p1")) expect(clip.keyed(key)).toBeDefined();
   });
 });

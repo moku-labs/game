@@ -11,7 +11,6 @@
 import type { AxisPose } from "../../renderer/sync/types";
 import type { Entity } from "../../world/types";
 import { drawnPoseInto, readerOf } from "../drawn";
-import { asError } from "../errors";
 import type { Rect } from "../layout/types";
 import type { ResolvedStyle } from "../styles/types";
 import type { UiCtx } from "../types";
@@ -69,6 +68,8 @@ export type ClipReconcile = {
   isMoving(): boolean;
   /** Releases the held enters: the solve of this frame poses them, `ui.enter` plays them. */
   released(): void;
+  /** Logs a root that threw, and tears a popup root down (its builds forgotten here): its node fails. */
+  failRoot(root: Root, thrown: unknown): void;
 };
 
 /**
@@ -533,7 +534,7 @@ export function createClipped(ctx: UiCtx, reconcile: ClipReconcile) {
     try {
       reconcile.enterChildren(build.root, element, part.nodes, part.instance, part.from);
     } catch (error) {
-      ctx.log.error("ui:root-failed", { root: build.root.name }, asError(error));
+      reconcile.failRoot(build.root, error);
     } finally {
       state.building = cause;
       making = before;
@@ -587,7 +588,8 @@ export function createClipped(ctx: UiCtx, reconcile: ClipReconcile) {
   /**
    * Finishes a build in one block: every part left is made now, whole, the marks come off, and the held enters are
    * released, so the solve of this frame lays the subtree out and applies it, its enters play in this frame's
-   * `ui.enter`, and the frame draws it whole.
+   * `ui.enter`, and the frame draws it whole. A part that failed a popup root forgot the build with the root: there
+   * is nothing left to finish, and the open list moved.
    *
    * @param index - The build's place in the open list.
    */
@@ -611,6 +613,8 @@ export function createClipped(ctx: UiCtx, reconcile: ClipReconcile) {
     } finally {
       finishing = false;
     }
+
+    if (builds[index] !== build) return;
 
     unmark(build.top);
     build.root.needsSolve = true;

@@ -95,7 +95,7 @@ const NODES: readonly DescriptionNode[] = [{ type: "stack", key: "dot", props: {
  * The parts over a jsx state with one root built aside, on a budget that is spent at its first
  * read, and the diff the reconcile lends, as a spy.
  *
- * @returns The parts, the state, the root, the diff spy and the error log.
+ * @returns The parts, the state, the root, the diff spy, the error log and the failure the reconcile lends.
  */
 function harness() {
   const jsx = createJsxState();
@@ -106,13 +106,19 @@ function harness() {
     deps: { world: { projection: { left: () => 0, isBuilding: () => true } } }
   } as unknown as UiCtx;
   const enterChildren = vi.fn<PartsReconcile["enterChildren"]>();
-  const parts = createParts(ctx, { enterChildren, applyElement: vi.fn(), isMoving: () => false });
+  const failRoot = vi.fn<PartsReconcile["failRoot"]>();
+  const parts = createParts(ctx, {
+    enterChildren,
+    applyElement: vi.fn(),
+    isMoving: () => false,
+    failRoot
+  });
   const root = rootOf();
 
   jsx.roots.set(ROOT, root);
   jsx.asideRoots = 1;
 
-  return { parts, jsx, root, enterChildren, error };
+  return { parts, jsx, root, enterChildren, error, failRoot };
 }
 
 describe("a parked part whose element left before it ran", () => {
@@ -138,5 +144,28 @@ describe("a parked part whose element left before it ran", () => {
     expect(error).not.toHaveBeenCalled();
     expect(root.parked).toEqual([]);
     expect(parts.waits(root)).toBe(false);
+  });
+});
+
+describe("a parked part that throws", () => {
+  // Bug (F-ROOT-FAILED): a part that throws is only logged, so a popup root built in parts stays half made and its
+  // node waits at the gate forever instead of failing.
+  it("hands its root and the error to the failure of the reconcile", () => {
+    const { parts, jsx, root, enterChildren, failRoot, error } = harness();
+    const broken = elementOf(2);
+    const thrown = new Error("bad row");
+
+    jsx.elements.set(broken.entity, broken);
+    parts.park(root, broken, NODES, undefined, 0);
+    enterChildren.mockImplementationOnce(() => {
+      throw thrown;
+    });
+
+    parts.beginReconcile();
+    parts.drainParked();
+
+    expect(failRoot.mock.calls).toEqual([[root, thrown]]);
+    expect(error).not.toHaveBeenCalled();
+    expect(root.needsSolve).toBe(true);
   });
 });

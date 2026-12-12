@@ -33,6 +33,7 @@ Only the public half of each module reaches the root. `gate.open`, `inbox.take`,
 | `describe(): FlowGraph` | The whole graph as JSON, built without running the game. After `run()` sealed the features it is rendered once and the same frozen graph answers every call. |
 | `state(): FlowState` | `{ running, path, stack, pending, mode }`, frozen. The same object comes back while the graph did not move: no edge, no gate opened or closed, no mode switch. |
 | `history(): readonly JournalEntry[]` | Edges since the last checkpoint. |
+| `fail(error): boolean` | Fails the node the loop stands on, as a throw in its body would. `false` when no node runs. See [A failure from outside the node](#a-failure-from-outside-the-node). |
 | `setMode(mode): void` | `"live"` or `"fast"`. Legal before `run()` and while the loop rests. It throws while a transit node waits at the gate, also right after a `restore` into one. |
 | `edgeTimes(): Readonly<EdgeTiming> \| undefined` | Agent builds (dev pages and `--debug` builds) with `time.agentClock()`: the ring of the last 256 edges and the page-clock milliseconds of each part. `undefined` in a release build. The renderer's monitor drains it every frame. See [The edge timer](#the-edge-timer). |
 | `gate.answer(answer): boolean` | The one entry of player answers. The gate closes before the answer is handed on, so a double tap hits a closed door. An answer to a closed gate is refused and held for the next gate. See [The gate hold](#the-gate-hold). |
@@ -199,6 +200,21 @@ app.log.trace().filter(entry => entry.event === "flow:error");
 
 A thrown value that is no `Error` is logged as `new Error(String(value))`. The event carries the
 value as it was thrown. The fatal failure inside the safe node is no log entry and no event.
+
+**A failure from outside the node.** `flow.fail(error)` fails the node the loop stands on, for a
+failure its body cannot see: `ui` calls it when the view of a scene root throws (`ui:root-failed`),
+also while the node's `onEnter` stages build its scene. The node is aborted with reason `"failed"`
+(a scene built aside is discarded) and goes the way of a throw: rollback and `flow:error` with this
+error, `retry: true` and the rest node again while the failures in a row stay within `retries`, else
+`retry: false`, `safeNode` and its `recover`. It answers `true` when the node took the failure. It
+answers `false` and does nothing when no node runs: before `run()`, after a stop, between nodes,
+during the safe node's `recover`, or when the node was already aborted (a second `fail` in the same
+turn counts once).
+
+```ts
+app.flow.fail(new Error("ward: no patient")); // true: flow:error at "ward", the node entered again while within retries
+app.flow.fail(new Error("late")); // false after app.stop(): nothing happens
+```
 
 **A mapper that throws.** The mapper of a `to()` edge is game code. When it throws, the node whose
 edge it maps fails like any other: rollback, retry, then the safe node; `run()` goes on. The error
@@ -447,6 +463,16 @@ app.log.trace().filter(entry => entry.event === "flow:fx-cosmetic-failed");
 | A `play` of an animation no feature lists | This entry in a release build. A dev build writes the error entry `anim:not-registered` with `{ animation }` instead: `anim` resolves the effect. |
 | After the abort of the node | Nothing is written: the handler was told to stop, so its rejection is no failure. |
 | A hint (`fx.emit`) and `fx.dispatch` | Not this entry. A handler that fails there writes the error entry `flow:fx-handler-failed` with `{ kind }`. |
+| A cosmetic effect with `answers` | Not this entry: the error entry `flow:fx-handler-failed` with `{ kind }`, and the wait for the answer goes on. |
+
+**An answered effect whose handler fails.** The handler of a descriptor with `answers` (a `popup`)
+only shows the UI; the answer comes through the gate. Yet a broken UI must not leave the node
+waiting at a gate nobody can answer. A handler that throws, or rejects before the answer, rejects
+`await fx(...)` with its error: the node fails, and the runner takes its failure path (rollback,
+`flow:error` with `retry: true` and the rest node again, then `flow.safeNode` and its `recover`).
+The rejection resumes the body in the next `signals` phase while the frame loop runs, as every
+completion does, so effects resume in start order. A rejection after the answer is ignored: the
+handler was told to stop. `ui` rejects the wait of a popup whose root throws (`ui:root-failed`).
 
 ### What an effect resolves with
 

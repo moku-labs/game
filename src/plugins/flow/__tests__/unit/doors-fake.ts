@@ -176,6 +176,7 @@ export function createDoorsFake(): DoorsFake {
       describe: (): FlowGraph => graph,
       state: (): FlowState => live.state,
       history: (): readonly JournalEntry[] => [...live.journal],
+      fail: (): boolean => false,
       setMode: vi.fn(),
       edgeTimes: () => undefined,
       gate: {

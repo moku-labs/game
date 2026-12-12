@@ -72,6 +72,103 @@ function takeEvent(
 }
 
 /**
+ * Ends a node whose body did not produce a result: it failed, was aborted or an event ended it.
+ *
+ * @param ctx - Domain context of the flow plugin.
+ * @param modules - Injected sibling APIs.
+ * @param step - The node run.
+ * @param outcome - The outcome of the node, not a result.
+ * @param safe - Whether the loop is already recovering.
+ * @returns The outcome that ends this turn.
+ */
+function endWithoutResult(
+  ctx: FlowCtx,
+  modules: Modules,
+  step: Step,
+  outcome: Exclude<NodeOutcome, { kind: "result" }>,
+  safe: Safe
+): Promise<StepOutcome> | StepOutcome {
+  if (outcome.kind === "failed") {
+    return handleFailure(ctx, modules, step.transaction, outcome.error, step.path, safe);
+  }
+
+  if (outcome.kind === "aborted") return handleAbort(modules, step.transaction, outcome.reason);
+
+  return takeEvent(ctx, modules, step, outcome.event, safe);
+}
+
+/**
+ * Builds the `fail` a node has on record for `flow.fail` while its `onEnter` stages run: a failure
+ * from outside (a ui root of the scene being built threw) is kept and aborts the node with
+ * `"failed"`, so the stage in progress ends (`scenes` discards a build aside at the abort).
+ *
+ * @param abort - The node's abort controller.
+ * @returns The holder of the kept failure and the `fail` that fills it.
+ */
+function keepStageFailure(abort: AbortController): {
+  kept: { failure: { error: unknown } | undefined };
+  fail: (error: unknown) => boolean;
+} {
+  const kept: { failure: { error: unknown } | undefined } = { failure: undefined };
+
+  return {
+    kept,
+    /**
+     * Fails the node from outside while its stages run.
+     *
+     * @param error - What the node fails with.
+     * @returns `true` when the node took the failure, `false` when it was already aborted.
+     */
+    fail: (error: unknown): boolean => {
+      if (abort.signal.aborted) return false;
+
+      kept.failure = { error };
+      abort.abort("failed");
+
+      return true;
+    }
+  };
+}
+
+/**
+ * Decides how a node ends when its `onEnter` stages threw. A kept failure is read before the abort
+ * check: the rejection the abort caused is not taken for a stop.
+ *
+ * @param ctx - Domain context of the flow plugin.
+ * @param modules - Injected sibling APIs.
+ * @param stage - What the stages threw, the kept failure and the node's abort controller.
+ * @param stage.error - What the stages threw.
+ * @param stage.failure - The failure from outside kept while the stages ran, if any.
+ * @param stage.abort - The node's abort controller.
+ * @param path - The node's path.
+ * @param safe - Whether the loop is already recovering.
+ * @returns The outcome that ends this turn.
+ */
+function stagesThrew(
+  ctx: FlowCtx,
+  modules: Modules,
+  stage: { error: unknown; failure: { error: unknown } | undefined; abort: AbortController },
+  path: string,
+  safe: Safe
+): Promise<StepOutcome> | StepOutcome {
+  if (stage.failure !== undefined) {
+    return handleFailure(ctx, modules, undefined, stage.failure.error, path, safe);
+  }
+
+  // A stop or a restore landed while a stage awaited: the `AbortError` of the download it
+  // cancelled is that abort, not a failure of the node.
+  if (isAbortRejection(stage.abort.signal, stage.error)) {
+    return handleAbort(modules, undefined, abortReason(stage.abort.signal));
+  }
+
+  // The node ends in its stages: what an earlier stage started for it (the veil `scenes` shows
+  // at `begin`) hears the abort now, before the rollback, a safe node's `recover` or a fatal end.
+  stage.abort.abort("failed");
+
+  return handleFailure(ctx, modules, undefined, stage.error, path, safe);
+}
+
+/**
  * Runs one node: wait for the pointer, the recovery the loop owes the safe node, `onEnter` stages,
  * read the node's moment (`clock.now()`, once, after the stages), open the transaction, derive the
  * node's guide, produce the outcome, then commit on the edge or recover. A `guide` that throws on
@@ -113,20 +210,22 @@ async function runNode(
 
   enterTiming(ctx);
 
+  // `flow.fail` has a `fail` on record while the stages run; cleared on every exit.
+  const { kept, fail } = keepStageFailure(abort);
+
+  state.failing = fail;
+
   try {
     await runEnterCallbacks(ctx, nodeInfo(path, location, node), abort.signal);
   } catch (error) {
-    // A stop or a restore landed while a stage awaited: the `AbortError` of the download it
-    // cancelled is that abort, not a failure of the node.
-    if (isAbortRejection(abort.signal, error)) {
-      return handleAbort(modules, undefined, abortReason(abort.signal));
-    }
+    return stagesThrew(ctx, modules, { error, failure: kept.failure, abort }, path, safe);
+  } finally {
+    if (state.failing === fail) state.failing = undefined;
+  }
 
-    // The node ends in its stages: what an earlier stage started for it (the veil `scenes` shows
-    // at `begin`) hears the abort now, before the rollback, a safe node's `recover` or a fatal end.
-    abort.abort("failed");
-
-    return handleFailure(ctx, modules, undefined, error, path, safe);
+  // The stages returned after a failure from outside: the node fails with it.
+  if (kept.failure !== undefined) {
+    return handleFailure(ctx, modules, undefined, kept.failure.error, path, safe);
   }
 
   // The scene stands now: a cold scene's load and build ran in the stages, so the node's moment,
@@ -152,12 +251,15 @@ async function runNode(
      * Fails the node from outside its body: keeps the error and aborts the node with `"failed"`.
      *
      * @param error - What the node fails with.
+     * @returns `true` when the node took the failure, `false` when it was already aborted.
      */
-    fail: (error: unknown): void => {
-      if (abort.signal.aborted) return;
+    fail: (error: unknown): boolean => {
+      if (abort.signal.aborted) return false;
 
       step.failure = { error };
       abort.abort("failed");
+
+      return true;
     },
     failure: undefined
   };
@@ -166,10 +268,18 @@ async function runNode(
 
   if (entered !== undefined) abort.abort("failed");
 
-  const outcome: NodeOutcome =
-    entered === undefined
-      ? failedOrAsIs(step, await nodeOutcome(modules, step, delivered, state.timing))
-      : { kind: "failed", error: entered };
+  let outcome: NodeOutcome = { kind: "failed", error: entered };
+
+  if (entered === undefined) {
+    // `flow.fail` has the node's `fail` on record while its body runs: cleared when it ends.
+    state.failing = step.fail;
+
+    try {
+      outcome = failedOrAsIs(step, await nodeOutcome(modules, step, delivered, state.timing));
+    } finally {
+      if (state.failing === step.fail) state.failing = undefined;
+    }
+  }
 
   // The guide derived from state goes with the node: a commit after this derives nothing.
   state.guide = undefined;
@@ -178,13 +288,7 @@ async function runNode(
   // The visual of a guide belongs to the narrow: both end where the node ends.
   modules.fx.endGuides();
 
-  if (outcome.kind === "failed") {
-    return handleFailure(ctx, modules, step.transaction, outcome.error, path, safe);
-  }
-
-  if (outcome.kind === "aborted") return handleAbort(modules, step.transaction, outcome.reason);
-
-  if (outcome.kind === "event") return takeEvent(ctx, modules, step, outcome.event, safe);
+  if (outcome.kind !== "result") return endWithoutResult(ctx, modules, step, outcome, safe);
 
   return finishNode(
     ctx,

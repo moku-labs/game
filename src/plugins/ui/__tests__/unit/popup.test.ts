@@ -65,7 +65,10 @@ describe("popup roots", () => {
   it("warns and covers nothing when over names no mounted popup", () => {
     const { ctx, state, warn } = parts();
 
-    state.roots.set(5, rootOf({ entity: 5, name: "Confirm", popup: { close: vi.fn() } }));
+    state.roots.set(
+      5,
+      rootOf({ entity: 5, name: "Confirm", popup: { close: vi.fn(), fail: vi.fn() } })
+    );
     coverPopup(ctx, state, "Settings", 5);
 
     expect(warn).toHaveBeenCalledWith("ui:popup-over-missing", { over: "Settings" });
@@ -78,7 +81,12 @@ describe("popup roots", () => {
 
     state.roots.set(
       3,
-      rootOf({ entity: 3, name: "Settings", covered: true, popup: { close: vi.fn() } })
+      rootOf({
+        entity: 3,
+        name: "Settings",
+        covered: true,
+        popup: { close: vi.fn(), fail: vi.fn() }
+      })
     );
     settlePopups(ctx, state, unmount);
 
@@ -88,9 +96,12 @@ describe("popup roots", () => {
 
   it("ignores the abort of a handler that no longer owns the root", () => {
     const { ctx, state } = parts();
-    const stale: PopupLink = { close: vi.fn() };
+    const stale: PopupLink = { close: vi.fn(), fail: vi.fn() };
 
-    state.roots.set(3, rootOf({ entity: 3, name: "Settings", popup: { close: vi.fn() } }));
+    state.roots.set(
+      3,
+      rootOf({ entity: 3, name: "Settings", popup: { close: vi.fn(), fail: vi.fn() } })
+    );
     releasePopup(ctx, state, 3, stale);
 
     expect(stale.released).toBeUndefined();

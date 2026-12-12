@@ -6,7 +6,6 @@
  */
 import type { Entity } from "../../world/types";
 import { Scroll } from "../components";
-import { asError } from "../errors";
 import type { LayoutModule, RowRange } from "../layout/types";
 import type { ResolvedStyle, Style } from "../styles/types";
 import type { UiCtx } from "../types";
@@ -35,6 +34,8 @@ export type RangeReconcile = {
   forgetSubtree(element: Element): void;
   /** Despawns an element and everything under it, and frees the Yoga nodes. */
   despawnTree(element: Element): void;
+  /** Logs a root that threw, and tears a popup root down: its node fails. */
+  failRoot(root: Root, thrown: unknown): void;
 };
 
 /**
@@ -312,7 +313,7 @@ export function createRange(ctx: UiCtx, layout: LayoutModule, reconcile: RangeRe
       try {
         moveWindow(root, scroll, window, range);
       } catch (error) {
-        ctx.log.error("ui:root-failed", { root: root.name }, asError(error));
+        reconcile.failRoot(root, error);
       }
     }
   }

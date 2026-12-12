@@ -292,8 +292,8 @@ describe("a scene built in parts", () => {
     expect(builtAt).toBeLessThan(20);
   });
 
-  // Bug: a parked part that throws stops the frame's reconcile, or holds the swap for good.
-  it("logs a parked part that throws for its root and goes on with the next part", async () => {
+  // Bug: a parked part that throws stops the frame's reconcile, holds the swap for good, or leaves the root half built.
+  it("fails the root of a parked part that throws and tears it down, and the build still ends", async () => {
     const parts = await start();
 
     parts.build(["parts.broken"], 0);
@@ -305,9 +305,12 @@ describe("a scene built in parts", () => {
       .filter(entry => entry.event === "ui:root-failed")
       .map(entry => (entry.data as { root?: string }).root);
 
-    expect(failed).toEqual(["parts.broken"]);
-    expect(parts.app.ui.find("k1")).toBeDefined();
-    expect(parts.app.ui.find("n1")).toBeDefined();
+    // The root fails the node that stands, and is built again a frame later: these frames run back to back, before
+    // the node's rollback, so it fails once more, and no node takes that failure.
+    expect(failed).toEqual(["parts.broken", "parts.broken"]);
+    // Torn down: the parts made before the throw and the ones after it are gone alike.
+    expect(parts.app.ui.find("k1")).toBeUndefined();
+    expect(parts.app.ui.find("n1")).toBeUndefined();
     expect(parts.app.ui.find("brokenField")).toBeUndefined();
   });
 

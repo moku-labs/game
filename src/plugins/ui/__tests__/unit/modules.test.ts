@@ -193,8 +193,8 @@ describe("sortedRoots", () => {
 
     state.roots.set(1, rootOf({ entity: 1, layer: "board" }));
     state.roots.set(2, rootOf({ entity: 2, layer: "ui" }));
-    state.roots.set(3, rootOf({ entity: 3, order: 1, popup: { close } }));
-    state.roots.set(4, rootOf({ entity: 4, order: 9, popup: { close } }));
+    state.roots.set(3, rootOf({ entity: 3, order: 1, popup: { close, fail: vi.fn() } }));
+    state.roots.set(4, rootOf({ entity: 4, order: 9, popup: { close, fail: vi.fn() } }));
 
     expect(sortedRoots(state, ["board", "ui"]).map(root => root.entity)).toEqual([4, 3, 1, 2]);
   });
@@ -214,7 +214,7 @@ describe("sortedRoots", () => {
 
     state.roots.set(1, rootOf({ entity: 1 }));
     state.roots.set(2, rootOf({ entity: 2, order: 1 }));
-    state.roots.set(3, rootOf({ entity: 3, popup: { close } }));
+    state.roots.set(3, rootOf({ entity: 3, popup: { close, fail: vi.fn() } }));
 
     expect(sortedRoots(state, ["ui"], entity => entity === 2).map(root => root.entity)).toEqual([
       3, 1

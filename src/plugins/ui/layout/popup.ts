@@ -63,8 +63,10 @@ function spawnRoot(ctx: UiCtx, state: LayoutState, component: string, props: obj
 
 /**
  * Builds the `popup` handler. Its promise resolves when the root is gone or another handler took
- * it back. The node never waits for it: the runner resolves a descriptor with `answers` with the
- * gate answer, so the node goes on while the root still stands and plays its exit.
+ * it back, and rejects when the root threw: the reconcile tore it down, and the wait of the node
+ * fails with that error. The node never waits for the resolve: the runner resolves a descriptor
+ * with `answers` with the gate answer, so the node goes on while the root still stands and plays
+ * its exit.
  *
  * @param ctx - Domain context of the ui plugin.
  * @param state - The layout state, which counts the draw order of the popup roots.
@@ -83,8 +85,8 @@ export function createPopupHandler(ctx: UiCtx, state: LayoutState, jsx: JsxModul
 
     if (mode === "fast") return;
 
-    return new Promise<void>(resolve => {
-      const link: PopupLink = { close: resolve };
+    return new Promise<void>((resolve, reject) => {
+      const link: PopupLink = { close: resolve, fail: reject };
 
       // A node that ended before its popup was shown gets a root that leaves at once.
       if (signal.aborted) {

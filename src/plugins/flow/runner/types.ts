@@ -1136,6 +1136,12 @@ export type RunnerState = {
   abort: AbortController | undefined;
   /** Failed transitions in a row. */
   failures: number;
+  /**
+   * The `fail` of the node that runs, for `flow.fail`: set when its `onEnter` stages start, then
+   * the one of its step, and cleared when it ends, however it ends. Absent between nodes and in a
+   * `recover`.
+   */
+  failing?: ((error: unknown) => boolean) | undefined;
   /** How `walk` and `restore` steer the loop. Absent until one of them needs it. */
   seam?: LoopSeam;
   /** The last `state()` and what it was read from. Absent until the first `state()`. */
@@ -1394,6 +1400,32 @@ export type RunnerApi = {
    * ```
    */
   state(): FlowState;
+
+  /**
+   * Fails the node the loop stands on, as a throw in its body would: its transaction rolls back
+   * and the log gets `flow:error` with this error. While the failures in a row stay within
+   * `retries`, the entry carries `retry: true` and the loop retries from the last rest node; the
+   * failure after that carries `retry: false` and the loop goes to `safeNode`, whose `recover`
+   * runs first. For a failure the node's own body cannot see: `ui` calls it when a scene root
+   * throws, also while the node's `onEnter` stages build its scene, so the node never rests over
+   * an empty scene. Answers `false` and does nothing when no node runs: before `run()`, after a
+   * stop, between nodes, during the safe node's `recover`, or when the node was already aborted.
+   *
+   * @param error - What the node fails with; `flow:error` carries it.
+   * @returns `true` when the node took the failure, `false` when no node runs.
+   * @example
+   * ```ts
+   * // ui: the scene root of "ward" threw while the node waits at its gate.
+   * ctx.require(flowPlugin).fail(rootError); // true: flow:error, the node is entered again from its rest frame while within retries, else safeNode
+   *
+   * // A game plugin finds the state the node stands on broken.
+   * app.flow.fail(new Error("ward: no patient")); // true: flow:error with retry: true while within retries, else retry: false and safeNode
+   *
+   * // Before run(), or after app.stop(): no node runs.
+   * app.flow.fail(new Error("late")); // false
+   * ```
+   */
+  fail(error: Error): boolean;
 
   /**
    * Reads the edges taken since the last checkpoint.

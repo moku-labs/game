@@ -415,6 +415,11 @@ export type Element = {
   look?: AnyComponentValue | undefined;
   /** The write pass in which a `change` hook of its visual last returned a motion. */
   lookPass?: number | undefined;
+  /**
+   * The number of the child-list diff that placed the element last, for a keyed child: a second sibling of that list
+   * with the same key finds it stamped and is left out, so Yoga never takes one node twice. 0 from its enter.
+   */
+  listed?: number;
   /** The value of its visual before that pass: a second write in the pass plays the hook from it. */
   lookFrom?: object | undefined;
 };
@@ -448,10 +453,12 @@ export type PosedEnter = {
 /**
  * The popup side of a root: the handler that shows it now and the root it was opened over.
  * `released` turns true when that handler's effect ended (answered, or its node aborted): the
- * root then stays until the flow rests on a node that shows no popup of its component.
+ * root then stays until the flow rests on a node that shows no popup of its component. `fail` rejects the wait of
+ * that handler when the root throws: the root is torn down, and the node that shows it fails.
  */
 export type PopupLink = {
   close: () => void;
+  fail: (error: Error) => void;
   released?: boolean;
   over?: Entity;
 };

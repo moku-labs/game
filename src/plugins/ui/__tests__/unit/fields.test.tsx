@@ -113,7 +113,7 @@ describe("the input tag", () => {
 
     const failed = error.mock.calls.find(call => call[0] === "ui:root-failed");
 
-    expect(failed?.[2]?.message).toBe(
+    expect(failed?.[2]?.message).toContain(
       '[game] An input needs a local field.\n  Write <input local="name" />.'
     );
   });

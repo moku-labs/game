@@ -8,7 +8,6 @@
  * reconcile owns the diff and the application of one element and lends them in.
  */
 import type { Entity } from "../../world/types";
-import { asError } from "../errors";
 import type { UiCtx } from "../types";
 import type { ApplyCursor, DescriptionNode, Element, Parked, Root } from "./types";
 
@@ -45,6 +44,8 @@ export type PartsReconcile = {
   applyElement(element: Element, quiet: boolean): void;
   /** True while the range step diffs a windowed list. */
   isMoving(): boolean;
+  /** Logs a root that threw, and tears a popup root down: its node fails. */
+  failRoot(root: Root, thrown: unknown): void;
 };
 
 /**
@@ -268,7 +269,7 @@ export function createParts(ctx: UiCtx, reconcile: PartsReconcile) {
     try {
       reconcile.enterChildren(root, element, part.nodes, part.instance, part.from);
     } catch (error) {
-      ctx.log.error("ui:root-failed", { root: root.name }, asError(error));
+      reconcile.failRoot(root, error);
     } finally {
       state.building = cause;
     }

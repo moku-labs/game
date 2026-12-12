@@ -766,7 +766,7 @@ describe("S9: the vertical lists", () => {
     const [failed] = logged(app, "ui:root-failed") as { error?: { message?: string } }[];
 
     expect(app.ui.find("sideRows")).toBeUndefined();
-    expect(failed?.error?.message).toBe(
+    expect(failed?.error?.message).toContain(
       '[game] A windowed scroll moves on y only.\n  Drop axis "x" or use the children form.'
     );
   });
