@@ -24,8 +24,12 @@ import { copyMiniGame, removeCopies } from "./app-helpers";
 /** How much longer a slow box may take: every window of this file is multiplied by it. */
 const TIMING_SLACK = Number(process.env.PROJECT_TIMING_SLACK ?? 1);
 
-/** How long a test waits for a scan before it fails. */
-const WAIT_MS = 8000 * TIMING_SLACK;
+/**
+ * How long a test waits for a scan before it fails. On a loaded Mac the events of fs.watch reach
+ * the process seconds late, so only a watch that never scans fails at this ceiling; a passing test
+ * waits no longer for it.
+ */
+const WAIT_MS = 60_000 * TIMING_SLACK;
 
 /** The English strings of the mini game, under the game folder. */
 const ENGLISH = "features/home/strings/en.json";

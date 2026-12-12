@@ -45,10 +45,17 @@ const CYCLE_MS = 4000;
 /** How much longer a slow box may take: every wait window and quiet period is multiplied by it. */
 const TIMING_SLACK = Number(process.env.PROJECT_TIMING_SLACK ?? 1);
 
-/** How long a step waits for its batch before it fails. */
-const BATCH_TIMEOUT_MS = 5000 * TIMING_SLACK;
+/**
+ * How long a step waits for the index to take its writes before it fails. On a loaded Mac the
+ * events of fs.watch reach the process seconds late, so only a watcher that never catches up
+ * fails at this ceiling; a passing step waits no longer for it.
+ */
+const BATCH_TIMEOUT_MS = 60_000 * TIMING_SLACK;
 
-/** How long a step waits with no batch to be sure no other batch comes. */
+/** How much longer a cycle may take on a loaded box than on a quiet one, for the test timeout. */
+const LOADED_FACTOR = 10;
+
+/** How long the same-bytes step waits to be sure no batch calls anybody. */
 const QUIET_MS = 300 * TIMING_SLACK;
 
 /** The node file the burst moves to another folder and back: no other step touches it. */
@@ -139,21 +146,38 @@ function diskHashes(folder = ""): Record<string, string> {
 }
 
 /**
- * Waits until the watcher was called more than a number of times, then until it is quiet.
+ * Whether the index holds the bytes of every source file on disk, and no other file.
+ *
+ * @returns True when the indexed hashes equal the disk's.
+ */
+function indexMatchesDisk(): boolean {
+  const indexed = Object.fromEntries(
+    Object.entries(project.index.files).map(([file, entry]) => [file, entry.hash])
+  );
+
+  return (
+    JSON.stringify(indexed) ===
+    JSON.stringify(Object.fromEntries(Object.entries(diskHashes()).toSorted()))
+  );
+}
+
+/**
+ * Waits until the watcher was called more than a number of times and the index holds every
+ * write of the step. A step may come in several batches, and on a loaded Mac their events arrive
+ * seconds apart; once the index equals the disk, a later batch finds the same bytes and calls
+ * nobody, so no call of this step lands in the next one.
  *
  * @param before - The number of calls before the step.
  * @returns The calls the step brought.
  */
 async function settle(before: number): Promise<Call[]> {
-  await vi.waitFor(() => expect(calls.length).toBeGreaterThan(before), {
-    timeout: BATCH_TIMEOUT_MS
-  });
-
-  // More batches may follow the first one: wait until the calls stop.
-  for (let seen = -1; seen !== calls.length; ) {
-    seen = calls.length;
-    await new Promise(resolve => setTimeout(resolve, QUIET_MS));
-  }
+  await vi.waitFor(
+    () => {
+      expect(calls.length).toBeGreaterThan(before);
+      expect(indexMatchesDisk()).toBe(true);
+    },
+    { timeout: BATCH_TIMEOUT_MS }
+  );
 
   return calls.slice(before);
 }
@@ -211,16 +235,8 @@ function lineProblem(key: string, found: Found): string | undefined {
 async function verify(): Promise<string[]> {
   const problems: string[] = [];
   const index = project.index;
-  const disk = diskHashes();
-  const indexed = Object.fromEntries(
-    Object.entries(index.files).map(([file, entry]) => [file, entry.hash])
-  );
 
-  if (
-    JSON.stringify(indexed) !== JSON.stringify(Object.fromEntries(Object.entries(disk).toSorted()))
-  ) {
-    problems.push("the indexed hashes differ from the disk");
-  }
+  if (!indexMatchesDisk()) problems.push("the indexed hashes differ from the disk");
 
   for (const key of Object.keys(index.symbols)) {
     for (const found of await project.find(key)) {
@@ -250,7 +266,7 @@ afterAll(() => {
 
 describe("the project index under an agent burst", () => {
   it(`keeps every key on the right line through ${STRESS_CYCLES} cycles of the burst`, {
-    timeout: STRESS_CYCLES * CYCLE_MS + 30_000 * TIMING_SLACK
+    timeout: STRESS_CYCLES * CYCLE_MS * LOADED_FACTOR + BATCH_TIMEOUT_MS
   }, async ({ annotate }) => {
     const random = seeded(7);
     // Every file of the game but the one that moves: twenty files.

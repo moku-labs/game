@@ -55,13 +55,22 @@ async function statusOf(url: string): Promise<number> {
 }
 
 /**
- * Waits until a condition holds, checking every 50 ms, for at most 20 seconds.
+ * How long a test waits for the platform watcher to report a write. On a loaded Mac the events of
+ * fs.watch reach the process seconds late (a full run once saw 20 s and more), so only a watcher
+ * that never reports fails at this ceiling.
+ */
+const EVENT_WAIT_MS = 60_000;
+
+/**
+ * Waits until a condition holds, checking every 50 ms, for at most `EVENT_WAIT_MS`.
  *
  * @param holds - The condition.
- * @returns Resolves once it holds.
+ * @returns Resolves once it holds, or at the ceiling: the caller's expect then fails.
  */
 async function waitFor(holds: () => boolean): Promise<void> {
-  for (let tries = 0; tries < 400 && !holds(); tries += 1) {
+  const deadline = Date.now() + EVENT_WAIT_MS;
+
+  while (!holds() && Date.now() < deadline) {
     await new Promise(resolve => setTimeout(resolve, 50));
   }
 }
@@ -210,28 +219,32 @@ describe("moku-game dev on copies of the mini game", () => {
     }
   }, 60_000);
 
-  it("a new scenario file rewrites main.ts with its key", async () => {
-    const root = game("dev-scenario");
-    const started = startBin(["dev", "--root", root, "--port", "0"]);
-    const main = path.join(root, ".moku", "main.ts");
+  it(
+    "a new scenario file rewrites main.ts with its key",
+    async () => {
+      const root = game("dev-scenario");
+      const started = startBin(["dev", "--root", root, "--port", "0"]);
+      const main = path.join(root, ".moku", "main.ts");
 
-    try {
-      await urlOf(started);
-      expect(readFileSync(main, "utf8")).toContain('scenarios: { "ready": scenario0 }');
+      try {
+        await urlOf(started);
+        expect(readFileSync(main, "utf8")).toContain('scenarios: { "ready": scenario0 }');
 
-      writeFileSync(
-        path.join(root, "tests", "scenarios", "fresh.ts"),
-        "export default () => ({ player: { count: 11 } });\n"
-      );
-      await waitFor(() => readFileSync(main, "utf8").includes('"fresh"'));
+        writeFileSync(
+          path.join(root, "tests", "scenarios", "fresh.ts"),
+          "export default () => ({ player: { count: 11 } });\n"
+        );
+        await waitFor(() => readFileSync(main, "utf8").includes('"fresh"'));
 
-      expect(readFileSync(main, "utf8")).toContain(
-        'scenarios: { "fresh": scenario0, "ready": scenario1 }'
-      );
-    } finally {
-      expect(await interrupt(started)).toBe(0);
-    }
-  }, 60_000);
+        expect(readFileSync(main, "utf8")).toContain(
+          'scenarios: { "fresh": scenario0, "ready": scenario1 }'
+        );
+      } finally {
+        expect(await interrupt(started)).toBe(0);
+      }
+    },
+    EVENT_WAIT_MS * 2
+  );
 
   // Bug: the route is missing (the file is read from the static folder only), or it answers with a
   // stale copy taken at start.
