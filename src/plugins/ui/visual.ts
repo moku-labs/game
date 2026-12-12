@@ -8,6 +8,7 @@ import {
   arcDefaults,
   NineSlice,
   Shape,
+  type ShapeValue,
   Sprite,
   type SpriteBlend,
   type SpriteFit,
@@ -561,61 +562,234 @@ export function keptMovedPatch(
   return kept.record;
 }
 
+/** What `keepWritten` records for a field ui did not write: equal to no value, so the next write writes it. */
+const UNWRITTEN: unique symbol = Symbol("unwritten");
+
 /**
- * The patch of a visual written again (F-STYLE-OVER-MOTION): the fields of this render whose value is not the one the
- * look before wrote, but the ones `owned` leaves to others, written into a record kept per component name and read at
- * once by the write it is passed to, which copies it (`ecs.set`). A field the style says again is not written: what a
- * motion or a game's system left there since stays (a hold panel faded to 0 stays at 0 through a resize). A field
- * compares by identity, so a new object in a render is written. Fields that change get a new record.
+ * The changed fields of the write under way, by slot, filled in place by `keptChangedPatch` and never shrunk: their
+ * names, their values (each read once: a fractional number read twice is boxed twice) and how many slots are filled.
+ */
+const slots: { names: string[]; values: unknown[]; filled: number } = {
+  names: [],
+  values: [],
+  filled: 0
+};
+
+/**
+ * The patch of a visual written again (F-STYLE-OVER-MOTION): the fields of this render whose value is not the one ui
+ * last wrote (`written`, see `keepWritten`), but the ones `owned` leaves to others, written into a record kept per
+ * component name and per set of changed fields, and read at once by the write it is passed to, which copies it
+ * (`ecs.set`). A field the style says again is not written: what a motion or a game's system left there since stays (a
+ * hold panel faded to 0 stays at 0 through a resize). A field compares by identity, so a new object in a render is
+ * written. `written` is brought up to date in place: a changed field takes its new value, a field left alone is marked
+ * not written. Each field of the value is read once. Two elements that change other fields in one pass (one resized,
+ * one faded) each find their own record, so neither builds the other's.
  *
- * @param cache - The kept patches of such writes, by component name.
+ * @param cache - The kept patches of such writes, by component name, then by the mask of the changed fields.
  * @param name - The component name.
  * @param value - The value of this render.
- * @param before - The value the look before wrote.
+ * @param written - What ui last wrote of this visual, brought up to date.
  * @param owned - The fields left alone.
  * @returns The fields to write, or nothing when none changed.
  */
 export function keptChangedPatch(
-  cache: Map<string, KeptFields>,
+  cache: Map<string, Map<number, KeptFields>>,
   name: string,
   value: object,
-  before: object,
+  written: Record<string, unknown>,
   owned: readonly string[]
 ): object | undefined {
-  const values = value as Readonly<Record<string, unknown>>;
-  const last = before as Readonly<Record<string, unknown>>;
-  let kept = cache.get(name);
-  let slot = 0;
-  let same = kept !== undefined;
+  // A field left alone is not written: the next write that names it writes it.
+  // eslint-disable-next-line unicorn/no-for-loop -- the hot path walks by index: a `for…of` here cost 497 B a moved pass (anchor.perf)
+  for (let index = 0; index < owned.length; index++) {
+    const field = owned[index];
 
-  // Per write: `for…in` over the value, as `keptMovedPatch` walks it: no key array, no new object while the fields stand.
-  for (const field in values) {
-    if (values[field] === last[field] || owned.includes(field)) continue;
-
-    same = writeSlot(kept, slot, field, values[field]) && same;
-    slot++;
+    if (field !== undefined && Object.hasOwn(written, field)) written[field] = UNWRITTEN;
   }
 
-  if (slot === 0) return undefined;
-  if (same && kept !== undefined && slot === kept.names.length) return kept.record;
+  slots.filled = 0;
 
-  kept = keepFields(cache, name);
+  const mask =
+    name === Shape.componentName
+      ? shapeChanged(value as Readonly<ShapeValue>, written, owned)
+      : fieldsChanged(value as Readonly<Record<string, unknown>>, written, owned);
 
-  // `undefined` first, as in `keptMovedPatch`: the record's shape holds each field untyped, so a number is not boxed again.
-  for (const field in values) {
-    if (values[field] === last[field] || owned.includes(field)) continue;
+  if (slots.filled === 0) return undefined;
 
-    kept.names.push(field);
-    kept.record[field] = undefined;
-  }
-
-  for (const field of kept.names) kept.record[field] = values[field];
-
-  return kept.record;
+  return keptRecord(cache, name, mask, slots.filled);
 }
 
-/** What `keepWritten` records for a field ui did not write: equal to no value, so the next write writes it. */
-const UNWRITTEN: unique symbol = Symbol("unwritten");
+/**
+ * Takes one field into the next slot when it changed: its value read once, `written` brought up to date with it. A
+ * field left alone is not taken.
+ *
+ * @param changed - Whether the field's value is not the one written.
+ * @param values - The value of this render.
+ * @param written - What ui last wrote.
+ * @param field - The field.
+ * @param owned - The fields left alone.
+ * @param bit - The field's bit in the mask.
+ * @returns The bit when it was taken, else 0.
+ */
+function take(
+  changed: boolean,
+  values: Readonly<Record<string, unknown>>,
+  written: Record<string, unknown>,
+  field: string,
+  owned: readonly string[],
+  bit: number
+): number {
+  if (!changed || owned.includes(field)) return 0;
+
+  const next = values[field];
+
+  slots.names[slots.filled] = field;
+  slots.values[slots.filled] = next;
+  written[field] = next;
+  slots.filled++;
+
+  return bit;
+}
+
+/**
+ * The changed fields of a value of any visual, by a `for…in` over it: bit `i` for its `i`-th field (past 31 fields the
+ * bits wrap: a shared bit only costs a record built again). Each field is read once; a fractional number boxes there.
+ *
+ * @param values - The value of this render.
+ * @param written - What ui last wrote.
+ * @param owned - The fields left alone.
+ * @returns The mask of the fields taken.
+ */
+function fieldsChanged(
+  values: Readonly<Record<string, unknown>>,
+  written: Record<string, unknown>,
+  owned: readonly string[]
+): number {
+  let mask = 0;
+  let index = 0;
+
+  for (const field in values) {
+    if (owned.includes(field)) {
+      index++;
+      continue;
+    }
+
+    const next = values[field];
+
+    if (next !== written[field]) {
+      mask |= 1 << (index & 31);
+      slots.names[slots.filled] = field;
+      slots.values[slots.filled] = next;
+      written[field] = next;
+      slots.filled++;
+    }
+
+    index++;
+  }
+
+  return mask;
+}
+
+/**
+ * The changed fields of a `Shape`, the visual kept in place on most elements (F244): each field compared by name, so
+ * a fractional number is compared unboxed and only a changed one is read again (16 B for a fractional one), as
+ * `shapeMoved` reads them. One bit per field, in the order of its type.
+ *
+ * @param after - The value of this render.
+ * @param written - What ui last wrote.
+ * @param owned - The fields left alone.
+ * @returns The mask of the fields taken.
+ */
+function shapeChanged(
+  after: Readonly<ShapeValue>,
+  written: Record<string, unknown>,
+  owned: readonly string[]
+): number {
+  const values = after as unknown as Readonly<Record<string, unknown>>;
+  // An arc's share and ends: a value without them leaves them out, as a patch does.
+  const arc = after.sweep !== undefined || after.cap !== undefined;
+
+  return (
+    take(after.kind !== written.kind, values, written, "kind", owned, 1) |
+    take(after.w !== written.w, values, written, "w", owned, 2) |
+    take(after.h !== written.h, values, written, "h", owned, 4) |
+    take(after.fill !== written.fill, values, written, "fill", owned, 8) |
+    take(after.fillAlpha !== written.fillAlpha, values, written, "fillAlpha", owned, 16) |
+    take(after.alpha !== written.alpha, values, written, "alpha", owned, 32) |
+    take(after.radius !== written.radius, values, written, "radius", owned, 64) |
+    take(after.stroke !== written.stroke, values, written, "stroke", owned, 128) |
+    take(after.strokeWidth !== written.strokeWidth, values, written, "strokeWidth", owned, 256) |
+    take(after.dash !== written.dash, values, written, "dash", owned, 512) |
+    take(after.clip !== written.clip, values, written, "clip", owned, 1024) |
+    take(arc && after.sweep !== written.sweep, values, written, "sweep", owned, 2048) |
+    take(arc && after.cap !== written.cap, values, written, "cap", owned, 4096)
+  );
+}
+
+/**
+ * The record of the patch of `count` changed fields in the slots, kept under the component name and the mask: filled
+ * in place while its fields stand, built anew when they do not.
+ *
+ * @param cache - The kept patches, by component name, then by mask.
+ * @param name - The component name.
+ * @param mask - The mask of the changed fields.
+ * @param count - How many slots are filled.
+ * @returns The record to write.
+ */
+function keptRecord(
+  cache: Map<string, Map<number, KeptFields>>,
+  name: string,
+  mask: number,
+  count: number
+): object {
+  let byMask = cache.get(name);
+
+  if (byMask === undefined) {
+    byMask = new Map();
+    cache.set(name, byMask);
+  }
+
+  const kept = byMask.get(mask);
+  let same = kept !== undefined && kept.names.length === count;
+
+  for (let slot = 0; slot < count; slot++) {
+    same = writeSlot(kept, slot, slots.names[slot] ?? "", slots.values[slot]) && same;
+  }
+
+  if (same && kept !== undefined) return kept.record;
+
+  const built: KeptFields = { names: slots.names.slice(0, count), record: {} };
+
+  // `undefined` first, as in `keptMovedPatch`: the record's shape holds each field untyped, so a number is not boxed again.
+  for (const field of built.names) built.record[field] = undefined;
+  for (let slot = 0; slot < count; slot++)
+    built.record[slots.names[slot] ?? ""] = slots.values[slot];
+
+  byMask.set(mask, built);
+
+  return built.record;
+}
+
+/**
+ * Marks fields of what ui last wrote as not written (F-STYLE-OVER-MOTION): the fields of its rect a moved element wrote
+ * (`movedFieldsOf`). Nothing is read, so nothing is boxed; the next write of the same visual writes them again, which
+ * is right for a field ui gives from the rect.
+ *
+ * @param element - The live element.
+ * @param fields - The fields to mark.
+ */
+export function forgetWritten(element: Element, fields: readonly string[]): void {
+  const written = element.written;
+
+  if (written === undefined) return;
+
+  // eslint-disable-next-line unicorn/no-for-loop -- the hot path walks by index: a `for…of` here cost 497 B a moved pass (anchor.perf)
+  for (let index = 0; index < fields.length; index++) {
+    const field = fields[index];
+
+    if (field !== undefined && Object.hasOwn(written, field)) written[field] = UNWRITTEN;
+  }
+}
 
 /**
  * Keeps the fields of the visual ui just wrote on an element with no `change` hook of it (F-STYLE-OVER-MOTION): copied

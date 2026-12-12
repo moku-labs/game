@@ -49,6 +49,7 @@ import {
   ANCHOR,
   CONTENT,
   fieldsLeftAlone,
+  forgetWritten,
   keepWritten,
   keptChangedPatch,
   keptLivePatch,
@@ -1220,7 +1221,7 @@ export function createReconciler(
   // The patches of moved writes, kept by component name apart from the whole writes', so neither builds the other's.
   const movedPatches = new Map<string, KeptFields>();
   // The patches of a visual written again with the fields its render changed (F-STYLE-OVER-MOTION), kept apart too.
-  const changedPatches = new Map<string, KeptFields>();
+  const changedPatches = new Map<string, Map<number, KeptFields>>();
   // The roots the reconcile of this frame diffed: a render may bring a scroll a new `offset` prop.
   let rendered = 0;
   // Whether an entity belongs to the scene `world` builds aside (spec 31). Asked every time: the
@@ -1944,21 +1945,28 @@ export function createReconciler(
    * rect alone (`writeMoved`, F249), and a render of the same visual the fields it changed against what ui last wrote
    * (`writeChanged`): a field the style says again keeps what a motion or a game's system left there, so a panel faded
    * to 0 stays at 0 through a new viewport, and a `view.set` of an `enter` stays through a render that widens it. What
-   * ui wrote is kept for the next write (`keepWritten`).
+   * ui wrote is kept for the next write: whole (`keepWritten`), the changed fields in place, the moved fields marked
+   * not written (`forgetWritten`), so a restyle reads each field once and a move reads none.
    *
    * @param element - The live element.
    * @param value - The visual of this render.
    * @param traded - The look before is not one of this visual.
    */
   function writeUnhooked(element: Element, value: AnyComponentValue, traded: boolean): void {
-    const patches = !traded && !dropsDetail(element.entity, value);
-    const patched =
-      patches && (movedOnly ? writeMoved(element, value) : writeChanged(element, value));
-
-    if (!patched) writeValue(element, value);
-
     const { type } = value;
+    const patches = !traded && !dropsDetail(element.entity, value);
 
+    // Moved: the fields of its rect are written, and marked so the next write writes them again; nothing is read.
+    if (patches && movedOnly && writeMoved(element, value)) {
+      forgetWritten(element, movedFieldsOf(element, type) ?? NO_OWNED);
+
+      return;
+    }
+
+    // Written again: the changed fields, and the record brought up to date with them.
+    if (patches && !movedOnly && writeChanged(element, value)) return;
+
+    writeValue(element, value);
     keepWritten(
       element,
       value.value,

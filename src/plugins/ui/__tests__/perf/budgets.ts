@@ -185,6 +185,14 @@ export const BUDGET = {
    */
   lookWrite: 0,
   /**
+   * F-STYLE-OVER-MOTION: two panels with no `change` hook written again in one pass, one resized (whole `w`, `h`),
+   * one faded by its style (`alpha` 1 or 0.5): the patch of the fields each render changed (`keptChangedPatch`, kept by
+   * component name and by the set of changed fields) and the record of what ui wrote, in place. A `Shape` is compared
+   * field by field unboxed; the one changed fractional field is read once and boxed: 16 B, measured. The record kept by
+   * name alone (the review's case) rebuilt itself at every pass: 112 B; with one generic read per field: 40 B.
+   */
+  changedPatch: 16,
+  /**
    * F99 (change 2026-10-27-f99-f98-layout-guide): the system `ui.anchor` over two anchors whose
    * targets stand: the tutorial's window on a world sprite, and a window on a seat of the strip
    * inside a container drawn at half its size. Each target's root pose is walked into the anchor's
