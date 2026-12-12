@@ -3409,7 +3409,9 @@ export function createReconciler(
    * root in a slot also when its slot was resized. A root built aside waits while parts of it wait,
    * and is applied in parts. Its solve, which cannot be split (3–5 ms for a shop on a Galaxy A26),
    * waits for the next frame once the frame's budget is spent, and runs there whatever it has left.
-   * A root shown before its parts were done is applied whole and still.
+   * A root shown before its parts were done is applied whole and still. A root whose application ended
+   * in this solve waits for the next frame: the components of its last part land only at the flush of
+   * phase `layout` (F-SOLVE-NO-BOX).
    *
    * @param root - The root.
    * @param box - The viewport, or the slot's content box.
@@ -3427,6 +3429,11 @@ export function createReconciler(
 
     if (!root.needsSolve && !resized) return false;
     if (solveWaits(root)) return false;
+    // Its last part landed in this solve, its components still queued: the next frame solves it (F-SOLVE-NO-BOX).
+    if (parts.landedIn(root)) {
+      ctx.deps.time.wake();
+      return false;
+    }
     // Kept: a copy, the box may be scratch.
     if (root.slot !== undefined) root.slotRect = { x: box.x, y: box.y, w: box.w, h: box.h };
 
