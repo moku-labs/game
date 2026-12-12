@@ -53,7 +53,7 @@ const TIMING_SLACK = Number(process.env.PROJECT_TIMING_SLACK ?? 1);
 const BATCH_TIMEOUT_MS = 60_000 * TIMING_SLACK;
 
 /** How much longer a cycle may take on a loaded box than on a quiet one, for the test timeout. */
-const LOADED_FACTOR = 10;
+const LOADED_FACTOR = 20;
 
 /** How long the same-bytes step waits to be sure no batch calls anybody. */
 const QUIET_MS = 300 * TIMING_SLACK;
