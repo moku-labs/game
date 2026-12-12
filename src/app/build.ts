@@ -95,6 +95,14 @@ type DebugPage = {
   linkKey?: string | undefined;
 };
 
+/** The commit a build reads from git: the full hash of `HEAD` and whether tracked files differ from it. */
+export type BuildCommit = {
+  /** The 40-character lowercase hash of `HEAD`. */
+  hash: string;
+  /** True when a tracked file differs from `HEAD`; untracked files do not count. */
+  dirty: boolean;
+};
+
 /** The address the page agent of a debug page dials without `--editor`. */
 const DEFAULT_EDITOR = "127.0.0.1:47600";
 
@@ -407,19 +415,35 @@ export function editorReadsOff(version: string | undefined): boolean {
  * @param engine - The engine id of a release page; `undefined` leaves the define out. A debug page
  *   carries its own.
  * @param pipelines - The build copies a fresh `generated/pipelines.json` beside the page: true only then.
+ * @param commit - The commit the build read from git; every page, release and debug, defines
+ *   `process.env.MOKU_PUBLIC_COMMIT` and `process.env.MOKU_PUBLIC_DIRTY` from it. `undefined` (outside git, or
+ *   without git) leaves both out, so they read `undefined`. A value in the environment still wins: `Bun.build`
+ *   inlines `MOKU_PUBLIC_*` before it applies a define.
  * @returns The defines for `Bun.build`.
  * @example
  * ```ts
  * definesOf(undefined, "0.14.12+9c41e0").__MOKU_GAME_ENGINE__; // '"0.14.12+9c41e0"'
  * definesOf(undefined, "0.14.12+9c41e0").__MOKU_GAME_PIPELINES__; // "false"
  * definesOf(undefined)["process.env"]; // "{}"
+ * definesOf(undefined, undefined, false, { hash: "9c41e0".padEnd(40, "0"), dirty: true })[
+ *   "process.env.MOKU_PUBLIC_DIRTY"
+ * ]; // '"1"'
  * ```
  */
 export function definesOf(
   page: DebugPage | undefined,
   engine?: string | undefined,
-  pipelines = false
+  pipelines = false,
+  commit?: BuildCommit | undefined
 ): Record<string, string> {
+  const commitDefines =
+    commit === undefined
+      ? {}
+      : {
+          "process.env.MOKU_PUBLIC_COMMIT": JSON.stringify(commit.hash),
+          "process.env.MOKU_PUBLIC_DIRTY": JSON.stringify(commit.dirty ? "1" : "0")
+        };
+
   if (page === undefined) {
     return {
       "process.env": "{}",
@@ -427,7 +451,8 @@ export function definesOf(
       __MOKU_GAME_DEV__: "false",
       __MOKU_GAME_AGENT__: "false",
       __MOKU_GAME_CONTROL__: "false",
-      ...(engine === undefined ? {} : { __MOKU_GAME_ENGINE__: JSON.stringify(engine) })
+      ...(engine === undefined ? {} : { __MOKU_GAME_ENGINE__: JSON.stringify(engine) }),
+      ...commitDefines
     };
   }
 
@@ -440,8 +465,49 @@ export function definesOf(
     __MOKU_GAME_BUILD__: JSON.stringify(page.build),
     __MOKU_GAME_ENGINE__: JSON.stringify(page.engine),
     __MOKU_GAME_EDITOR__: JSON.stringify(page.editor),
-    ...(page.app === undefined ? {} : { __MOKU_GAME_APP__: JSON.stringify(page.app) })
+    ...(page.app === undefined ? {} : { __MOKU_GAME_APP__: JSON.stringify(page.app) }),
+    ...commitDefines
   };
+}
+
+/** A full git object name: 40 lowercase hexadecimal digits. */
+const COMMIT_HASH = /^[0-9a-f]{40}$/;
+
+/**
+ * Reads the commit of the game folder from git: the hash of `HEAD` and whether a tracked file differs
+ * from it (`git status --porcelain --untracked-files=no`; untracked files do not count). Anything that
+ * goes wrong, a folder outside a repository, no `git` binary (the spawn throws), a failed command or an
+ * unexpected hash, answers `undefined`. It prints nothing and never fails the build.
+ *
+ * @param root - The game folder; git runs there.
+ * @param capture - Runs a command and answers its exit code and stdout, `CliDeps.capture`.
+ * @returns The commit, or `undefined` when it could not be read.
+ * @example
+ * ```ts
+ * await commitOf("/games/timber", deps.capture); // { hash: "9c41e0a3b5d7f1e2c4a6b8d0f2e4c6a8b0d2f4e6", dirty: false }
+ * await commitOf("/tmp/not-a-repository", deps.capture); // undefined
+ * ```
+ */
+export async function commitOf(
+  root: string,
+  capture: CliDeps["capture"]
+): Promise<BuildCommit | undefined> {
+  try {
+    const head = await capture(["git", "rev-parse", "HEAD"], { cwd: root });
+    const hash = head.stdout.trim();
+
+    if (head.exitCode !== 0 || !COMMIT_HASH.test(hash)) return undefined;
+
+    const status = await capture(["git", "status", "--porcelain", "--untracked-files=no"], {
+      cwd: root
+    });
+
+    if (status.exitCode !== 0) return undefined;
+
+    return { hash, dirty: status.stdout.trim() !== "" };
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -500,6 +566,7 @@ function pageFiles(
  * @param page - What a debug page is built with; `undefined` for a release page.
  * @param engine - The engine id of a release page, when it could be read.
  * @param pipelines - The build ships a fresh `generated/pipelines.json` (`__MOKU_GAME_PIPELINES__`).
+ * @param commit - The commit read from git, when it could be read.
  * @returns Resolves when the page is written.
  * @throws {Error} With one Bun log per line when the page did not bundle.
  */
@@ -508,7 +575,8 @@ async function bundlePage(
   settings: ResolvedGameConfig,
   page: DebugPage | undefined,
   engine: string | undefined,
-  pipelines: boolean
+  pipelines: boolean,
+  commit: BuildCommit | undefined
 ): Promise<void> {
   const result = await Bun.build({
     entrypoints: [path.join(run.root, ".moku", "build", "index.html")],
@@ -519,7 +587,7 @@ async function bundlePage(
     target: "browser",
     // E21: `MOKU_PUBLIC_*` inlined, nothing else of the environment; `definesOf` ends `process.env`.
     env: PUBLIC_ENV,
-    define: definesOf(page, engine, pipelines),
+    define: definesOf(page, engine, pipelines, commit),
     naming: {
       entry: "[name].[ext]",
       chunk: "page/[name]-[hash].[ext]",
@@ -916,11 +984,13 @@ function linkKeyOf(run: BuildRun, testApp: boolean, deps: CliDeps): string | und
  * recorded again on macOS first, and never fails the build). Every page defines the engine id: a release
  * page without one (the engine could not be fingerprinted) gets one warning line. A debug
  * run first checks that the game resolves the editor's agent and fingerprints the engine, makes the
- * link key under `--editor`, and prints one warning before the size line.
+ * link key under `--editor`, and prints one warning before the size line. Before the pack it reads the
+ * commit of the game folder from git; every page defines `MOKU_PUBLIC_COMMIT` and `MOKU_PUBLIC_DIRTY` from it
+ * (see `commitOf`), and a build outside git or without git goes on without them.
  *
  * @param run - The flags of the run.
- * @param deps - The process seams: the asset scanner, the resolver, the clock, the environment and
- *   the console.
+ * @param deps - The process seams: the asset scanner, the resolver, the clock, the environment, git
+ *   (`capture`) and the console.
  * @returns The exit code: the pack's when it failed, 130 or 143 when Ctrl+C or SIGTERM stopped the recording of the
  *   pipeline file, else `0`.
  * @throws {Error} When the game, the output folder, the profile or the bundle is refused, a debug
@@ -933,6 +1003,10 @@ export async function runBuild(run: BuildRun, deps: CliDeps): Promise<number> {
   const settings = await loadGame(run.root);
 
   refuseOut(run.root, run.out);
+
+  // The commit is read before the pack writes anything, so the state it names is the one the build started
+  // from; a missing git leaves it `undefined` and the page reads both variables as `undefined`.
+  const commit = await commitOf(run.root, deps.capture);
 
   // A debug run resolves the agent before anything is written.
   const debug = run.debug === undefined ? undefined : debugPageOf(run, run.debug, settings, deps);
@@ -959,7 +1033,7 @@ export async function runBuild(run: BuildRun, deps: CliDeps): Promise<number> {
 
   // The page bundles in the game folder, as the dev child serves from it: a `--serve-plugin` such
   // as the tree recipe resolves the game's packages from the working directory.
-  await inFolder(run.root, () => bundlePage(run, settings, page, releaseEngine, pipelines));
+  await inFolder(run.root, () => bundlePage(run, settings, page, releaseEngine, pipelines, commit));
   relinkIcons(run, settings);
 
   if (debug === undefined) refuseAgent(run.out);

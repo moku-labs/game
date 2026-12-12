@@ -134,10 +134,7 @@ describe("load", () => {
     await expect(api.load()).rejects.toBe(failure);
     expect(state.store.pending).toEqual([{ op: "replace", path: [], value: state.store.doc }]);
     expect(state.store.loaded).toBe(false);
-    expect(log.error).toHaveBeenCalledWith("model:provider-failed", {
-      method: "commit",
-      error: failure
-    });
+    expect(log.error).toHaveBeenCalledWith("model:provider-failed", { method: "commit" }, failure);
   });
 
   it("draws a seed once for a brand-new player", async () => {
@@ -248,10 +245,7 @@ describe("load", () => {
 
     await expect(api.load()).rejects.toBe(failure);
     expect(state.store.loaded).toBe(false);
-    expect(log.error).toHaveBeenCalledWith("model:provider-failed", {
-      method: "load",
-      error: failure
-    });
+    expect(log.error).toHaveBeenCalledWith("model:provider-failed", { method: "load" }, failure);
   });
 });
 
@@ -563,10 +557,7 @@ describe("markRest", () => {
     expect(() => api.markRest()).toThrow(failure);
     expect(state.store.restPoint).toBe(restPoint);
     expect(state.store.pending).toBe(pending);
-    expect(log.error).toHaveBeenCalledWith("model:provider-failed", {
-      method: "commit",
-      error: failure
-    });
+    expect(log.error).toHaveBeenCalledWith("model:provider-failed", { method: "commit" }, failure);
   });
 });
 
@@ -629,10 +620,11 @@ describe("markBarrier", () => {
 
     await expect(api.markBarrier("tx-1")).rejects.toBe(failure);
     expect(state.store.pending).toBe(pending);
-    expect(log.error).toHaveBeenCalledWith("model:provider-failed", {
-      method: "commitDurable",
-      error: failure
-    });
+    expect(log.error).toHaveBeenCalledWith(
+      "model:provider-failed",
+      { method: "commitDurable" },
+      failure
+    );
   });
 });
 
@@ -844,10 +836,7 @@ describe("flush", () => {
     const { api, log } = setup({ provider });
 
     await expect(api.flush()).rejects.toBe(failure);
-    expect(log.error).toHaveBeenCalledWith("model:provider-failed", {
-      method: "flush",
-      error: failure
-    });
+    expect(log.error).toHaveBeenCalledWith("model:provider-failed", { method: "flush" }, failure);
   });
 });
 

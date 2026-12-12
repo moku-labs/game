@@ -167,9 +167,11 @@ describe("time.measure in an agent build", () => {
     tickFrame(ctx, 16);
 
     expect(after).toHaveBeenCalledTimes(1);
-    expect(ctx.log.error).toHaveBeenCalledWith("time: measure listener failed", {
-      error: new Error("listener boom")
-    });
+    expect(ctx.log.error).toHaveBeenCalledWith(
+      "time: measure listener failed",
+      undefined,
+      new Error("listener boom")
+    );
   });
 
   it("reports in each frame what the listeners took in the frame before", () => {

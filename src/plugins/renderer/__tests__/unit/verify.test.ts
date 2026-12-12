@@ -186,8 +186,10 @@ describe("the pixel oracle", () => {
     frame();
 
     expect(mock.log.error).toHaveBeenCalledTimes(1);
-    expect(mock.log.error).toHaveBeenCalledWith("renderer: pixel read failed", {
-      error: expect.any(Error)
-    });
+    expect(mock.log.error).toHaveBeenCalledWith(
+      "renderer: pixel read failed",
+      undefined,
+      expect.any(Error)
+    );
   });
 });

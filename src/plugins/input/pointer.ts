@@ -6,6 +6,7 @@
  * themselves; the machine owns every decision.
  */
 import type { Log } from "@moku-labs/common/browser";
+import { asError } from "./error";
 import type { PointerListener, RawSample, State } from "./types";
 
 /** What the DOM listeners need: the state that holds the queue and the log for a throw. */
@@ -114,7 +115,7 @@ function runPointerListeners(ctx: PointerCtx, sample: RawSample): void {
     try {
       listener(sample);
     } catch (error) {
-      ctx.log.error("input: an onPointer listener threw", { kind: sample.kind, error });
+      ctx.log.error("input: an onPointer listener threw", { kind: sample.kind }, asError(error));
     }
   }
 }

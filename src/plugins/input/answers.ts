@@ -6,6 +6,7 @@ import type { Answer } from "../flow/types";
 import type { Json } from "../model/types";
 import type { Entity } from "../world/types";
 import type { CarryValue, IntentValue, TapValue } from "./components";
+import { asError } from "./error";
 import { lostAnswer } from "./lost";
 import type { Direction, InputCtx, Point, State, TapListener } from "./types";
 
@@ -141,7 +142,7 @@ export function notifyTap(ctx: InputCtx, entity: Entity): void {
     try {
       listener(entity);
     } catch (error) {
-      ctx.log.error("input: an onTap listener threw", { entity, error });
+      ctx.log.error("input: an onTap listener threw", { entity }, asError(error));
     }
   }
 }

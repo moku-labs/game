@@ -610,7 +610,8 @@ describe("Touchable and the onTap listeners", () => {
 
     expect(mock.log.error).toHaveBeenCalledWith(
       "input: an onTap listener threw",
-      expect.objectContaining({ entity: mock.boxes[0]?.entity })
+      { entity: mock.boxes[0]?.entity },
+      new Error("boom")
     );
     expect(mock.answers).toEqual([{ intent: "found", payload: {} }]);
   });

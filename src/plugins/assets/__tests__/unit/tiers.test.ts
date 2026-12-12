@@ -430,11 +430,11 @@ describe("loadBundle", () => {
 
     expect(mock.ctx.state.records.get("board")?.status).toBe("idle");
     expect(mock.io.destroyed).toHaveLength(mock.io.created.length);
-    expect(mock.log.error).toHaveBeenCalledWith("assets: bundle failed", {
-      bundle: "board",
-      file: "features/board/assets/item.png",
-      status: 404
-    });
+    expect(mock.log.error).toHaveBeenCalledWith(
+      "assets: bundle failed",
+      { bundle: "board", file: "features/board/assets/item.png", status: 404 },
+      expect.objectContaining({ message: expect.stringContaining("(404)") })
+    );
   });
 
   it("slices a v1 file that carries an atlas, and fails it when its page is not listed", async () => {
@@ -582,11 +582,11 @@ describe("loadBundle of a packed bundle", () => {
 
     expect(mock.io.sliced).toEqual([]);
     expect(mock.ctx.state.records.get("ui")?.status).toBe("idle");
-    expect(mock.log.error).toHaveBeenCalledWith("assets: bundle failed", {
-      bundle: "ui",
-      file: "ui/main-0-3b1d55a0c9.webp",
-      status: 404
-    });
+    expect(mock.log.error).toHaveBeenCalledWith(
+      "assets: bundle failed",
+      { bundle: "ui", file: "ui/main-0-3b1d55a0c9.webp", status: 404 },
+      expect.any(Error)
+    );
   });
 
   it("destroys the slices before their page when the load fails", async () => {
@@ -883,12 +883,16 @@ describe("a file the protocol answers with index.html", () => {
 
     expect(mock.ctx.state.records.get("board")?.status).toBe("idle");
     expect(mock.io.destroyed).toHaveLength(mock.io.created.length);
-    expect(mock.log.error).toHaveBeenCalledWith("assets: bundle failed", {
-      bundle: "board",
-      file: "features/board/assets/item.png",
-      status: 200,
-      contentType: "text/html"
-    });
+    expect(mock.log.error).toHaveBeenCalledWith(
+      "assets: bundle failed",
+      {
+        bundle: "board",
+        file: "features/board/assets/item.png",
+        status: 200,
+        contentType: "text/html"
+      },
+      expect.any(Error)
+    );
   });
 
   it("keeps the content type of a 404 in the log entry", async () => {
@@ -903,7 +907,8 @@ describe("a file the protocol answers with index.html", () => {
     );
     expect(mock.log.error).toHaveBeenCalledWith(
       "assets: bundle failed",
-      expect.objectContaining({ status: 404, contentType: "text/html; charset=utf-8" })
+      expect.objectContaining({ status: 404, contentType: "text/html; charset=utf-8" }),
+      expect.any(Error)
     );
   });
 
@@ -1202,10 +1207,11 @@ describe("loadBundle with companions", () => {
     expect(mock.io.destroyed).toHaveLength(2);
     expect(broken.unload.mock.calls).toEqual([["board"]]);
     expect(fine.unload.mock.calls).toEqual([["board"]]);
-    expect(mock.log.error).toHaveBeenCalledWith("assets: bundle failed", {
-      bundle: "board",
-      error: "Error: no strings"
-    });
+    expect(mock.log.error).toHaveBeenCalledWith(
+      "assets: bundle failed",
+      { bundle: "board" },
+      new Error("no strings")
+    );
     expect(eventsOf(mock)).not.toContain("assets:bundle-loaded");
   });
 

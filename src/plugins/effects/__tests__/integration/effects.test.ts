@@ -557,10 +557,14 @@ describe("effects plugin integration", () => {
     const broken = app.log.trace().filter(entry => entry.event === "effects:broken");
 
     expect(broken).toHaveLength(1);
+    // The log merges the Error of the third argument into the data of the line, with its stack.
     expect(broken[0]?.data).toEqual({
       filter: "fx.tint",
-      reason: "apply",
-      message: "the resource bound as 'uMap' was destroyed"
+      cause: "apply",
+      error: {
+        message: "the resource bound as 'uMap' was destroyed",
+        stack: expect.stringContaining("the resource bound as 'uMap' was destroyed")
+      }
     });
     expect(enabled).toEqual([true, false, false, false, false]);
     expect(app.world.ecs.get(entity, Tint)?.enabled).toBe(true);

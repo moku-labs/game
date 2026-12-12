@@ -112,7 +112,8 @@ describe("app.input.press", () => {
     const api = createInputApi(mock.ctx);
 
     expect(api.press(entity)).toBe(false);
-    expect(mock.log.warn).toHaveBeenCalledWith("input: target has no Pressable", {
+    expect(mock.log.warn).toHaveBeenCalledWith("input:no-component", {
+      component: "Pressable",
       target: entity
     });
   });
@@ -163,7 +164,10 @@ describe("app.input.drag", () => {
     const api = createInputApi(mock.ctx);
 
     expect(api.drag(from, to)).toBe(false);
-    expect(mock.log.warn).toHaveBeenCalledWith("input: target has no Draggable", { target: from });
+    expect(mock.log.warn).toHaveBeenCalledWith("input:no-component", {
+      component: "Draggable",
+      target: from
+    });
   });
 
   it("warns and answers false when the destination carries no DropTarget", () => {
@@ -173,7 +177,10 @@ describe("app.input.drag", () => {
     const api = createInputApi(mock.ctx);
 
     expect(api.drag(from, to)).toBe(false);
-    expect(mock.log.warn).toHaveBeenCalledWith("input: target has no DropTarget", { target: to });
+    expect(mock.log.warn).toHaveBeenCalledWith("input:no-component", {
+      component: "DropTarget",
+      target: to
+    });
     expect(mock.answers).toEqual([]);
   });
 });
@@ -194,7 +201,8 @@ describe("app.input.swipe", () => {
     const api = createInputApi(mock.ctx);
 
     expect(api.swipe(entity, "up")).toBe(false);
-    expect(mock.log.warn).toHaveBeenCalledWith("input: target has no Swipeable", {
+    expect(mock.log.warn).toHaveBeenCalledWith("input:no-component", {
+      component: "Swipeable",
       target: entity
     });
   });
@@ -295,7 +303,8 @@ describe("app.input.onTap", () => {
     expect(api.tap(entity)).toBe(true);
     expect(mock.log.error).toHaveBeenCalledWith(
       "input: an onTap listener threw",
-      expect.objectContaining({ entity })
+      { entity },
+      new Error("boom")
     );
     expect(mock.calls).toEqual(["second", "answer"]);
   });
@@ -417,10 +426,12 @@ describe("app.input.trace", () => {
 
     expect(api.trace([at("b3"), at("f3")])).toBe(false);
     expect(api.trace([at("b3"), at("gone")])).toBe(false);
-    expect(mock.log.warn).toHaveBeenCalledWith("input: target has no Traceable", {
+    expect(mock.log.warn).toHaveBeenCalledWith("input:no-component", {
+      component: "Traceable",
       target: at("f3")
     });
-    expect(mock.log.warn).toHaveBeenCalledWith("input: target has no Traceable", {
+    expect(mock.log.warn).toHaveBeenCalledWith("input:no-component", {
+      component: "Traceable",
       target: at("gone")
     });
     expect(mock.answers).toEqual([]);

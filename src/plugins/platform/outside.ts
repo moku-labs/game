@@ -2,7 +2,8 @@
  * @file platform plugin — the two calls outside the game. `open` hands an `https:` or `mailto:`
  * URL to the system browser or the mail app, `copy` puts text on the clipboard. Each goes through
  * the provider when it has the method, else through the page, else nowhere. Neither throws, and
- * neither logs the URL or the text: a letter's body and a copied id can carry the player id.
+ * neither logs the URL or the text, nor the message of an error that may quote them: a letter's
+ * body and a copied id can carry the player id.
  */
 import type { Log } from "@moku-labs/common/browser";
 import type { KernelSlice, PlatformProvider } from "./types";
@@ -12,6 +13,9 @@ const UNKNOWN_SCHEME = "unknown";
 
 /** The features of a page opened in a new tab: it gets no handle back to the game. */
 const NEW_TAB_FEATURES = "noopener,noreferrer";
+
+/** The message of an error that may have quoted the URL or the copied text. */
+const WITHHELD = "message withheld: it may quote the url or the text";
 
 /** The part of the page's clipboard `copy` writes through. */
 type PageClipboard = { writeText(text: string): Promise<void> };
@@ -65,7 +69,36 @@ function warnNativeFallback(ctx: KernelSlice, plugin: "opener" | "clipboard"): v
   if (ctx.state.warned.has(key)) return;
 
   ctx.state.warned.add(key);
-  ctx.log.warn(`platform: name ${plugin} in config.system`);
+  ctx.log.warn("platform:native-fallback", { plugin });
+}
+
+/**
+ * Rebuilds a caught value as an error that is safe to log: the `name` and the stack frames of the
+ * original, never its message, which may quote the URL or the copied text. A runtime that writes
+ * `name: message` as the first stack lines gets that header replaced.
+ *
+ * @param error - What the page or the provider threw.
+ * @returns An error with the original name and frames and a message that says it was withheld.
+ * @example
+ * ```ts
+ * withheld(new TypeError("bad https://x.test")).message; // "message withheld: it may quote the url or the text"
+ * ```
+ */
+function withheld(error: unknown): Error {
+  const redacted = new Error(WITHHELD);
+
+  if (!(error instanceof Error)) return redacted;
+
+  const header = error.message === "" ? error.name : `${error.name}: ${error.message}`;
+  const stack = error.stack ?? "";
+  let frames = stack === "" ? "" : `\n${stack}`;
+
+  if (stack.startsWith(header)) frames = stack.slice(header.length);
+
+  redacted.name = error.name;
+  redacted.stack = `${error.name}: ${WITHHELD}${frames}`;
+
+  return redacted;
 }
 
 /**
@@ -86,9 +119,9 @@ function openInPage(log: Log.LogApi, url: string, scheme: string): void {
   try {
     if (scheme === "mailto:") globalThis.open(url, "_self");
     else globalThis.open(url, "_blank", NEW_TAB_FEATURES);
-  } catch {
-    // The error of the page may quote the URL, so only the scheme is logged.
-    log.error("platform: open failed", { scheme });
+  } catch (error) {
+    // The error of the page may quote the URL, so its message is withheld.
+    log.error("platform: open failed", { scheme }, withheld(error));
   }
 }
 
@@ -121,15 +154,15 @@ export function openUrl(ctx: KernelSlice, url: string): void {
 
   try {
     provider.open(href);
-  } catch {
-    // The error of the provider may quote the URL, so only the scheme is logged.
-    ctx.log.error("platform: the provider failed", { method: "open", scheme });
+  } catch (error) {
+    // The error of the provider may quote the URL, so its message is withheld.
+    ctx.log.error("platform: the provider failed", { method: "open", scheme }, withheld(error));
   }
 }
 
 /**
- * Copies through the provider. A throw or a rejection is logged without the error, which may quote
- * the text.
+ * Copies through the provider. A throw or a rejection is logged with its message withheld, which
+ * may quote the text.
  *
  * @param log - The engine log.
  * @param provider - The provider, with its `copy`.
@@ -143,8 +176,8 @@ async function copyThroughProvider(
 ): Promise<boolean> {
   try {
     return (await provider.copy?.(text)) === true;
-  } catch {
-    log.error("platform: the provider failed", { method: "copy" });
+  } catch (error) {
+    log.error("platform: the provider failed", { method: "copy" }, withheld(error));
 
     return false;
   }

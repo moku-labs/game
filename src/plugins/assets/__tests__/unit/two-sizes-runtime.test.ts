@@ -21,8 +21,7 @@ import { makeTree, removeTree } from "./scan-fixtures";
 // ---------------------------------------------------------------------------
 
 /** The dev warning of a large copy whose `@large` bundle nobody named (R5). */
-const LARGE_WARNING =
-  "assets: a large copy is wanted but board@large is not loaded — name it in the window's bundles";
+const LARGE_WARNING = "assets:large-not-loaded";
 
 /**
  * Builds one dev entry of an item drawn 42 units on the board and 128 in its window.

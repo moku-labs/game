@@ -302,10 +302,11 @@ describe("onPointer, the one synchronous door", () => {
     canvas.dispatch("pointercancel", { pointerId: 1, clientX: 0, clientY: 0 });
 
     expect(kinds).toEqual(["cancel"]);
-    expect(mock.log.error).toHaveBeenCalledWith("input: an onPointer listener threw", {
-      kind: "cancel",
+    expect(mock.log.error).toHaveBeenCalledWith(
+      "input: an onPointer listener threw",
+      { kind: "cancel" },
       error
-    });
+    );
   });
 
   it("is never called by record alone, the path a frame or a test takes", () => {

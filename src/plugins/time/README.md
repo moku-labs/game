@@ -15,7 +15,7 @@ Every frame runs the six phases in this order:
 | `signals` | the flow graph's frame slot (effect completions) |
 | `render` | drawing |
 
-Callbacks of one phase run in registration order. A callback registered during a frame runs from the next frame on. A throwing callback is caught, reported through `ctx.log.error("time: frame callback failed", { phase, error })`, and the remaining callbacks still run.
+Callbacks of one phase run in registration order. A callback registered during a frame runs from the next frame on. A throwing callback is caught, reported through `ctx.log.error("time: frame callback failed", { phase }, error)` (the error is the third argument), and the remaining callbacks still run.
 
 ## API
 

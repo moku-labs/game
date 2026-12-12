@@ -999,15 +999,22 @@ describe("a `leave` that is a function of the switch", () => {
       },
       "no light"
     ],
+    [
+      "throws a string",
+      (): never => {
+        throw "no light";
+      },
+      "no light"
+    ],
     ["returns a veil of the wrong shape", () => ({ cover: { alpha: 2 } }), "leave.cover.alpha is 2"]
   ] as const)("logs once and shows the config's look when it %s, and the switch lands", async (_case, leave, text) => {
     const { mock, entering } = await leavingMemory(leave, "board");
 
-    expect(mock.log.error).toHaveBeenCalledExactlyOnceWith("scenes:leave-failed", {
-      scene: "memory",
-      to: "board",
-      error: expect.objectContaining({ message: expect.stringContaining(text) })
-    });
+    expect(mock.log.error).toHaveBeenCalledExactlyOnceWith(
+      "scenes:leave-failed",
+      { scene: "memory", to: "board" },
+      expect.objectContaining({ message: expect.stringContaining(text) })
+    );
     expect(mock.renderer.sync.leave.show).toHaveBeenCalledExactlyOnceWith({
       cover: VEIL,
       loader: { afterMs: 400 }
@@ -1040,11 +1047,11 @@ describe("a `leave` that is a function of the switch", () => {
       { buildMs: "auto", leave: false }
     );
 
-    expect(mock.log.error).toHaveBeenCalledExactlyOnceWith("scenes:leave-failed", {
-      scene: "memory",
-      to: "board",
-      error: expect.any(Error)
-    });
+    expect(mock.log.error).toHaveBeenCalledExactlyOnceWith(
+      "scenes:leave-failed",
+      { scene: "memory", to: "board" },
+      expect.any(Error)
+    );
   });
 
   // Bug: the "nothing" answer of `begin` is kept by the signal alone, so a scene stage that switches to another scene

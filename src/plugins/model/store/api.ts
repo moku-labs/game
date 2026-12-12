@@ -21,6 +21,20 @@ import type {
 const allRoots: readonly Root[] = Object.freeze(["player", "session", "rng"]);
 
 /**
+ * Normalises what a provider threw into an `Error`, so the log always gets one.
+ *
+ * @param error - What the provider threw.
+ * @returns The error itself, or one built from the thrown value.
+ * @example
+ * ```ts
+ * asError("disk full").message; // "disk full"
+ * ```
+ */
+function asError(error: unknown): Error {
+  return error instanceof Error ? error : new Error(String(error));
+}
+
+/**
  * Draws the seed of a brand-new player.
  *
  * This is the one non-deterministic act of the plugin, and it happens exactly once in the life of
@@ -82,7 +96,7 @@ export function createStoreApi(ctx: ModelCtx, deps: { createRngView: CreateRngVi
    * @throws {unknown} Always, the error of the provider.
    */
   const fail = (method: string, error: unknown): never => {
-    ctx.log.error("model:provider-failed", { method, error });
+    ctx.log.error("model:provider-failed", { method }, asError(error));
 
     throw error;
   };

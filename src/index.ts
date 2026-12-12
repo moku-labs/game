@@ -191,7 +191,7 @@ const framework = createCore(coreConfig, {
  * // The entry point of a game. The graph is started by the game, never by the plugin.
  * const app = createApp({
  *   pluginConfigs: { flow: { mainFlow, safeNode: "home" } },
- *   onStart: ctx => void ctx.flow.run().catch(error => ctx.log.error("game: failed", { error }))
+ *   onStart: ctx => void ctx.flow.run().catch(error => ctx.log.error("game: failed", undefined, error))
  * });
  * ```
  */

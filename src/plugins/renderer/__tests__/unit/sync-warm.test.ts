@@ -564,12 +564,11 @@ describe("the warm-up of a filter", () => {
     expect(heard).toEqual([]);
     expect(warmed.mock.log.warn).not.toHaveBeenCalled();
     expect(warmed.mock.log.error).toHaveBeenCalledTimes(1);
-    expect(warmed.mock.log.error).toHaveBeenCalledWith("renderer:warm-failed", {
-      subject: "filter",
-      filter: "AlphaFilter",
-      variant: "canvas",
-      error: expect.any(Error)
-    });
+    expect(warmed.mock.log.error).toHaveBeenCalledWith(
+      "renderer:warm-failed",
+      { subject: "filter", filter: "AlphaFilter", variant: "canvas" },
+      expect.any(Error)
+    );
 
     // Nothing more on this application: not the queue, not a filter handed over now, not the text of a new font.
     const late = watchAnswer(warmed.mock.api.sync.filters.warm(new pixi.AlphaFilter()));
@@ -793,10 +792,11 @@ describe("the warm-up of a filter's quad", () => {
     warmed.frames(12);
     await settle();
 
-    expect(warmed.mock.ctx.log.error).toHaveBeenCalledWith("renderer:warm-invalid", {
-      program: "kind.quad",
-      message: "layout mismatch"
-    });
+    expect(warmed.mock.ctx.log.error).toHaveBeenCalledWith(
+      "renderer:warm-invalid",
+      { program: "kind.quad" },
+      new Error("layout mismatch")
+    );
     expect(answer.answer).toBe(true);
     expect(next.answer).toBe(true);
     expect(warmed.mock.ctx.state.sync.warm.failed).toBe(false);
@@ -843,7 +843,8 @@ describe("the warm-up of a filter's quad", () => {
     expect(warmed.mock.ctx.state.sync.warm.quads.size).toBe(0);
     expect(warmed.mock.ctx.log.error).toHaveBeenCalledWith(
       "renderer:warm-failed",
-      expect.objectContaining({ subject: "filter", variant: "canvas" })
+      expect.objectContaining({ subject: "filter", variant: "canvas" }),
+      expect.any(Error)
     );
   });
 });

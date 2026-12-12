@@ -265,7 +265,7 @@ With neither `texture` nor `projection` the loader is a white ring the engine dr
   below). A fast walk, a world that does not run live and a headless app call nothing. The first scene of a run shows
   no look, but is asked once for its hold when it stands live. No call is made in a frame, and the `scene` stage of a
   node does not ask again for a switch whose look its `begin` stage found to be nothing. The result is checked like a value written in the scene; a function that throws or a
-  result of the wrong shape is logged (`scenes:leave-failed`, with the scene, `to` and the error) and the scene is read
+  result of the wrong shape is logged (`scenes:leave-failed`, with the scene and `to`, and the error as the third argument) and the scene is read
   as having written nothing, so the switch goes on with the config's look. `config.leave` stays a value: a function
   there throws at `createApp`.
 - **When.** Only a real scene change on a live run, while the world runs live, with a drawing renderer

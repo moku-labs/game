@@ -157,7 +157,11 @@ describe("an atlas page with a KTX2", () => {
     expect(
       vi
         .mocked(mock.log.warn)
-        .mock.calls.filter(call => String(call[0]).includes('ASTC file of "ui/main-0"'))
+        .mock.calls.filter(
+          call =>
+            call[0] === "assets:astc-fallback" &&
+            (call[1] as { key?: string } | undefined)?.key === "ui/main-0"
+        )
     ).toHaveLength(1);
     expect(mock.api.usage().textureMb).toBe(0.584);
   });

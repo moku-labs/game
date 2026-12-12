@@ -2,6 +2,7 @@
  * @file renderer/host — the unsupported-device screen: a plain `<div role="alert">`, no Pixi.
  * The logic of the game keeps running, exactly as it does headless.
  */
+import { asError } from "../error";
 import type { RendererCtx } from "../types";
 import { destroyApplication } from "./init";
 
@@ -29,5 +30,5 @@ export function showUnsupported(ctx: RendererCtx, mount: HTMLElement, error: unk
     state.unsupported = element;
   }
 
-  ctx.log.error("renderer: no WebGPU and no WebGL", { error });
+  ctx.log.error("renderer: no WebGPU and no WebGL", undefined, asError(error));
 }

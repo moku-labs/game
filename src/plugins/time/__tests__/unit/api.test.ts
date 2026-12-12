@@ -642,10 +642,26 @@ describe("a throwing frame callback", () => {
     });
     api.step(16);
 
-    expect(ctx.log.error).toHaveBeenCalledWith("time: frame callback failed", {
-      phase: "layout",
-      error: failure
+    expect(ctx.log.error).toHaveBeenCalledWith(
+      "time: frame callback failed",
+      { phase: "layout" },
+      failure
+    );
+  });
+
+  it("is reported as an Error when the callback threw a plain value", () => {
+    const { api, ctx } = createApi();
+
+    api.onFrame("layout", () => {
+      throw "just text";
     });
+    api.step(16);
+
+    expect(ctx.log.error).toHaveBeenCalledWith(
+      "time: frame callback failed",
+      { phase: "layout" },
+      new Error("just text")
+    );
   });
 });
 

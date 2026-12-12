@@ -353,10 +353,13 @@ describe("the assets:replaced hook — a font", () => {
 
     expect(() => mock.hooks["assets:replaced"]({ bundle: "ui", keys: [BODY] })).not.toThrow();
     expect(mock.log.error).toHaveBeenCalledTimes(1);
-    expect(mock.log.error).toHaveBeenCalledWith("text:font-replace-failed", {
-      key: BODY,
-      reason: expect.stringContaining('Font "ui.font-body" is not BMFont XML or JSON.')
-    });
+    expect(mock.log.error).toHaveBeenCalledWith(
+      "text:font-replace-failed",
+      { key: BODY },
+      expect.objectContaining({
+        message: expect.stringContaining('Font "ui.font-body" is not BMFont XML or JSON.')
+      })
+    );
     expect(mock.reload).toHaveBeenCalledTimes(1);
     expect(mock.state.generation).toBe(0);
   });
@@ -370,10 +373,11 @@ describe("the assets:replaced hook — a font", () => {
     mock.hooks["assets:replaced"]({ bundle: "ui", keys: [BODY, DIGITS] });
 
     expect(mock.log.error).toHaveBeenCalledTimes(1);
-    expect(mock.log.error).toHaveBeenCalledWith("text:font-replace-failed", {
-      key: BODY,
-      reason: "the page is gone"
-    });
+    expect(mock.log.error).toHaveBeenCalledWith(
+      "text:font-replace-failed",
+      { key: BODY },
+      new Error("the page is gone")
+    );
     expect(mock.reload).toHaveBeenCalledTimes(1);
   });
 

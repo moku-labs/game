@@ -6,6 +6,7 @@
  */
 import { bundleKeys, enforceBudget, invalidateStandIns, releaseAssets } from "./budget";
 import { loadCompanions, unloadCompanions } from "./companions";
+import { asError } from "./error";
 import { readKtx2 } from "./ktx2";
 import {
   fileUrl,
@@ -398,7 +399,7 @@ export function astcWarner(ctx: AssetsCtx): (key: string, reason: string) => voi
       if (ctx.state.astcWarned.has(key)) return;
 
       ctx.state.astcWarned.add(key);
-      ctx.log.warn(`assets: the ASTC file of "${key}" did not load (${reason}); using WebP.`);
+      ctx.log.warn("assets:astc-fallback", { key, reason });
     };
   }
 
@@ -940,17 +941,21 @@ function fail(ctx: AssetsCtx, load: Attempt, assets: LoadedAssets, error: unknow
   const detail = failureDetail(error);
 
   if (detail === undefined) {
-    ctx.log.error("assets: bundle failed", { bundle, error: String(error) });
+    ctx.log.error("assets: bundle failed", { bundle }, asError(error));
 
     return;
   }
 
-  ctx.log.error("assets: bundle failed", {
-    bundle: detail.bundle,
-    file: detail.file,
-    status: detail.status,
-    contentType: detail.contentType
-  });
+  ctx.log.error(
+    "assets: bundle failed",
+    {
+      bundle: detail.bundle,
+      file: detail.file,
+      status: detail.status,
+      contentType: detail.contentType
+    },
+    asError(error)
+  );
 }
 
 /**

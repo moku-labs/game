@@ -379,7 +379,8 @@ describe("sync views", () => {
 
     expect(mock.log.error).toHaveBeenCalledWith(
       "renderer: sync failed for an entity",
-      expect.objectContaining({ entity })
+      expect.objectContaining({ entity }),
+      expect.any(Error)
     );
     expect(mock.ctx.state.sync.views.has(healthy)).toBe(true);
   });

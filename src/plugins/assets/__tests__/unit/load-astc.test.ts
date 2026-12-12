@@ -219,9 +219,10 @@ describe("T11: the load of a marked picture", () => {
 
       expect(fetchedFiles(io)).toContain(url(CARD_WEBP));
       expect(mock.api.texture("ui.card")).toBeDefined();
-      expect(mock.log.warn).toHaveBeenCalledWith(
-        `assets: the ASTC file of "ui.card" did not load (${reason}); using WebP.`
-      );
+      expect(mock.log.warn).toHaveBeenCalledWith("assets:astc-fallback", {
+        key: "ui.card",
+        reason
+      });
 
       mock.api.unload("ui");
       await mock.api.load("ui");
@@ -230,7 +231,11 @@ describe("T11: the load of a marked picture", () => {
       expect(
         vi
           .mocked(mock.log.warn)
-          .mock.calls.filter(([message]) => String(message).includes('"ui.card"'))
+          .mock.calls.filter(
+            ([message, data]) =>
+              message === "assets:astc-fallback" &&
+              (data as { key?: string } | undefined)?.key === "ui.card"
+          )
       ).toHaveLength(1);
     }
   });
@@ -272,9 +277,10 @@ describe("T11: the load of a marked picture", () => {
     expect(io.created).toHaveLength(1);
     expect(mock.api.texture("ui.card")).toBe(io.created[0]);
     expect(mock.log.warn).toHaveBeenCalledTimes(1);
-    expect(mock.log.warn).toHaveBeenCalledWith(
-      'assets: the ASTC file of "ui.card" did not load (ktx2: not a KTX 2.0 file); using WebP.'
-    );
+    expect(mock.log.warn).toHaveBeenCalledWith("assets:astc-fallback", {
+      key: "ui.card",
+      reason: "ktx2: not a KTX 2.0 file"
+    });
   });
 
   // Bug caught: skipping the guard for every file would hand a dev server's index.html to the image decoder as a

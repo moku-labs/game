@@ -112,7 +112,8 @@ describe("host device loss", () => {
 
     expect(mock.log.error).toHaveBeenCalledWith(
       "renderer: restore failed",
-      expect.objectContaining({ error: expect.any(Error) })
+      undefined,
+      new Error("no info")
     );
     expect(mock.emitted).toHaveLength(0);
   });

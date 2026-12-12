@@ -499,9 +499,10 @@ describe("unloadBundle and the companions", () => {
     unloadBundle(mock.assetsCtx, "alpha", "request");
 
     expect(next).toHaveBeenCalledExactlyOnceWith("alpha");
-    expect(mock.log.error).toHaveBeenCalledWith("assets: a companion failed to unload", {
-      bundle: "alpha",
-      error: "Error: strings are gone"
-    });
+    expect(mock.log.error).toHaveBeenCalledWith(
+      "assets: a companion failed to unload",
+      { bundle: "alpha" },
+      new Error("strings are gone")
+    );
   });
 });

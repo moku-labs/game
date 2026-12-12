@@ -129,7 +129,11 @@ describe("host init", () => {
     const alert = mock.dom?.mount.children.find(child => child.attributes.role === "alert");
 
     expect(alert?.textContent).toBe("This device cannot run the game.");
-    expect(mock.log.error).toHaveBeenCalled();
+    expect(mock.log.error).toHaveBeenCalledWith(
+      "renderer: no WebGPU and no WebGL",
+      undefined,
+      expect.any(Error)
+    );
   });
 
   it("shows the unsupported screen when the Pixi module itself cannot be loaded", async () => {

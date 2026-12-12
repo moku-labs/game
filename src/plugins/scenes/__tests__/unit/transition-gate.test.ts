@@ -394,13 +394,13 @@ describe("a `leave` function that gives a bad transition", () => {
 
     await entering;
 
-    expect(mock.log.error).toHaveBeenCalledExactlyOnceWith("scenes:leave-failed", {
-      scene: "home",
-      to: "board",
-      error: expect.objectContaining({
+    expect(mock.log.error).toHaveBeenCalledExactlyOnceWith(
+      "scenes:leave-failed",
+      { scene: "home", to: "board" },
+      expect.objectContaining({
         message: expect.stringContaining('Scene "home": leave.transition.ms is 0.')
       })
-    });
+    );
     expect(mock.renderer.sync.leave.show).toHaveBeenCalledExactlyOnceWith({
       cover: VEIL,
       loader: { afterMs: 400 }

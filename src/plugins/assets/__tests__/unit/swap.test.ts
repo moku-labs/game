@@ -593,10 +593,13 @@ describe("the dev hot swap: a file that fails keeps the old asset", () => {
     mock.io.status.set(url(CELL), 404);
     await swap(stamps);
 
-    expect(mock.log.error).toHaveBeenCalledExactlyOnceWith("assets:replace-failed", {
-      path: CELL,
-      reason: `[game] assets: bundle "board" failed at "${CELL}" (404).`
-    });
+    expect(mock.log.error).toHaveBeenCalledExactlyOnceWith(
+      "assets:replace-failed",
+      { path: CELL },
+      expect.objectContaining({
+        message: `[game] assets: bundle "board" failed at "${CELL}" (404).`
+      })
+    );
     expect(reload).not.toHaveBeenCalled();
     // The old texture is alive and it is still what the key answers.
     expect(mock.api.texture("board.cell")).toBe(old);
@@ -615,10 +618,11 @@ describe("the dev hot swap: a file that fails keeps the old asset", () => {
     vi.spyOn(mock.io, "decode").mockRejectedValueOnce("the image could not be decoded");
     await swap(saved(CELL));
 
-    expect(mock.log.error).toHaveBeenCalledExactlyOnceWith("assets:replace-failed", {
-      path: CELL,
-      reason: "the image could not be decoded"
-    });
+    expect(mock.log.error).toHaveBeenCalledExactlyOnceWith(
+      "assets:replace-failed",
+      { path: CELL },
+      new Error("the image could not be decoded")
+    );
     expect(reload).not.toHaveBeenCalled();
     expect(mock.api.texture("board.cell")).toBe(old);
     expect(mock.io.destroyed).toEqual([]);
@@ -632,10 +636,13 @@ describe("the dev hot swap: a file that fails keeps the old asset", () => {
     mock.io.status.set(url(PAGE_1), 404);
     await swap(saved(PAGE_1));
 
-    expect(mock.log.error).toHaveBeenCalledExactlyOnceWith("assets:replace-failed", {
-      path: FNT,
-      reason: `[game] assets: bundle "ui" failed at "${PAGE_1}" (404).`
-    });
+    expect(mock.log.error).toHaveBeenCalledExactlyOnceWith(
+      "assets:replace-failed",
+      { path: FNT },
+      expect.objectContaining({
+        message: `[game] assets: bundle "ui" failed at "${PAGE_1}" (404).`
+      })
+    );
     expect(reload).not.toHaveBeenCalled();
     expect(mock.ctx.state.records.get("ui")?.fonts.get("ui.body")).toBe(old);
     expect(mock.api.font("ui.body")?.texture).toBe(old?.texture);
@@ -673,10 +680,11 @@ describe("the dev hot swap: a file that fails keeps the old asset", () => {
     expect(mock.api.texture("ui.icon")).toBe(icon);
     expect(mock.ctx.state.manifest).toEqual(before);
     expect(mock.api.usage().textureMb).toBe(0.459);
-    expect(mock.log.error).toHaveBeenCalledExactlyOnceWith("assets:replace-failed", {
-      path: PANEL,
-      reason: `[game] assets: bundle "ui" failed at "${PANEL}" (404).`
-    });
+    expect(mock.log.error).toHaveBeenCalledExactlyOnceWith(
+      "assets:replace-failed",
+      { path: PANEL },
+      expect.objectContaining({ message: `[game] assets: bundle "ui" failed at "${PANEL}" (404).` })
+    );
     expect(reload).not.toHaveBeenCalled();
     expect(mock.emitted).toEqual([]);
     expect(mock.renderer.invalidated).toEqual([]);
@@ -792,14 +800,16 @@ describe("the dev hot swap: what reloads the page instead", () => {
     await swap(saved(ICON, PANEL));
 
     expect(mock.log.error).toHaveBeenCalledTimes(2);
-    expect(mock.log.error).toHaveBeenCalledWith("assets:replace-failed", {
-      path: ICON,
-      reason: "the device is lost"
-    });
-    expect(mock.log.error).toHaveBeenCalledWith("assets:replace-failed", {
-      path: PANEL,
-      reason: "the device is lost"
-    });
+    expect(mock.log.error).toHaveBeenCalledWith(
+      "assets:replace-failed",
+      { path: ICON },
+      new Error("the device is lost")
+    );
+    expect(mock.log.error).toHaveBeenCalledWith(
+      "assets:replace-failed",
+      { path: PANEL },
+      new Error("the device is lost")
+    );
     expect(reload).toHaveBeenCalledOnce();
     expect(mock.emitted).toEqual([]);
   });

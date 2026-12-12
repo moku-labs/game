@@ -387,9 +387,11 @@ describe("renderer capture", () => {
     mock.setPaused(true);
 
     await expect(mock.api.capture()).resolves.toBeUndefined();
-    expect(mock.log.error).toHaveBeenCalledWith("renderer: capture failed", {
-      error: expect.any(Error)
-    });
+    expect(mock.log.error).toHaveBeenCalledWith(
+      "renderer: capture failed",
+      undefined,
+      expect.any(Error)
+    );
   });
 
   it("answers undefined to a capture still waiting when the renderer stops", async () => {
@@ -584,9 +586,11 @@ describe("capture layers", () => {
 
     await expect(mock.api.capture({ layers: ["board"] })).resolves.toBeUndefined();
     expect(layer(mock, "hud").visible).toBe(true);
-    expect(mock.log.error).toHaveBeenCalledWith("renderer: capture failed", {
-      error: expect.any(Error)
-    });
+    expect(mock.log.error).toHaveBeenCalledWith(
+      "renderer: capture failed",
+      undefined,
+      expect.any(Error)
+    );
   });
 
   it("tells to declare the layers when the scene has none", async () => {

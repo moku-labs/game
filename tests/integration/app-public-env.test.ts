@@ -86,3 +86,75 @@ describe("the environment of a page (E21)", () => {
     expect(code).not.toContain("process");
   }, 60_000);
 });
+
+/**
+ * Bundles a tiny entry that reads `MOKU_PUBLIC_COMMIT`, with the page options and a commit in the defines, in a Bun
+ * child whose environment holds the given value, or none.
+ *
+ * @param fromEnv - The value of `MOKU_PUBLIC_COMMIT` in the child's environment; `undefined` leaves it unset.
+ * @returns The bundled code.
+ */
+function bundleCommit(fromEnv: string | undefined): string {
+  const entry = path.join(folder, "commit-entry.ts");
+
+  writeFileSync(
+    entry,
+    "read.push(process.env.MOKU_PUBLIC_COMMIT, process.env.MOKU_PUBLIC_DIRTY);\n"
+  );
+
+  const scriptFile = path.join(folder, "commit-bundle.ts");
+
+  writeFileSync(
+    scriptFile,
+    `
+    import { definesOf } from ${JSON.stringify(path.join(REPO, "src", "app", "build.ts"))};
+    import { PUBLIC_ENV } from ${JSON.stringify(path.join(REPO, "src", "app", "generate.ts"))};
+    const result = await Bun.build({
+      entrypoints: [${JSON.stringify(entry)}],
+      target: "browser",
+      minify: true,
+      env: PUBLIC_ENV,
+      define: definesOf(undefined, undefined, false, { hash: "fromdefine", dirty: true })
+    });
+    if (!result.success) {
+      console.error(result.logs.map(String).join(" "));
+      process.exit(1);
+    }
+    process.stdout.write(await result.outputs[0].text());
+  `
+  );
+
+  const env: NodeJS.ProcessEnv = { ...process.env };
+
+  delete env.MOKU_PUBLIC_COMMIT;
+  delete env.MOKU_PUBLIC_DIRTY;
+
+  if (fromEnv !== undefined) env.MOKU_PUBLIC_COMMIT = fromEnv;
+
+  // eslint-disable-next-line sonarjs/no-os-command-from-path -- the Bun on PATH is the one the project scripts run.
+  const built = spawnSync("bun", [scriptFile], { encoding: "utf8", env });
+
+  if (built.status !== 0) throw new Error(`The Bun build failed.\n  ${built.stderr}.`);
+
+  return built.stdout;
+}
+
+describe("the commit of a page and the environment", () => {
+  // Bug: the define of the build overrides what the game's own .env or CI set, so a release cannot name its own build.
+  it("a MOKU_PUBLIC_COMMIT in the environment wins over the define of the read commit, per variable", () => {
+    const read: unknown[] = [];
+
+    vm.runInNewContext(bundleCommit("fromenv"), { read });
+
+    expect(read).toEqual(["fromenv", "1"]);
+  }, 60_000);
+
+  // Bug: the define never reaches a page when the environment has nothing to say.
+  it("without one the define of the read commit is what the page reads", () => {
+    const read: unknown[] = [];
+
+    vm.runInNewContext(bundleCommit(undefined), { read });
+
+    expect(read).toEqual(["fromdefine", "1"]);
+  }, 60_000);
+});

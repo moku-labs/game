@@ -3,6 +3,7 @@
  * read `performance.now()`: the clock measures the page, never the game, whose time is `Time`. Nothing here runs
  * without the agent flag: `runFrame` reaches it only inside the agent branch.
  */
+import { asError } from "./error";
 import { capturePhases, PHASES } from "./phases";
 import type { FrameCallback, FrameMeasure, MeasureListener, MeasureState, TimeCtx } from "./types";
 
@@ -69,7 +70,7 @@ function timePhase(
     try {
       callbacks[index]?.(time);
     } catch (error) {
-      ctx.log.error("time: frame callback failed", { phase: PHASES[phase], error });
+      ctx.log.error("time: frame callback failed", { phase: PHASES[phase] }, asError(error));
     }
   }
 
@@ -137,7 +138,7 @@ export function runMeasuredFrame(
     try {
       listeners[index]?.(record);
     } catch (error) {
-      ctx.log.error("time: measure listener failed", { error });
+      ctx.log.error("time: measure listener failed", undefined, asError(error));
     }
   }
 

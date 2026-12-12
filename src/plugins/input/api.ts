@@ -53,7 +53,7 @@ function find<Value extends object>(
   const value = entity === undefined ? undefined : ctx.deps.world.ecs.get(entity, component);
 
   if (entity === undefined || value === undefined) {
-    ctx.log.warn(`input: target has no ${component.componentName}`, { target });
+    ctx.log.warn("input:no-component", { component: component.componentName, target });
 
     return undefined;
   }
