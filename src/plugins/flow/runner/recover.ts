@@ -13,7 +13,7 @@ import { clearNode } from "./timing";
 import type { AnyNode, AnyRecoverContext, Modules } from "./types";
 
 /** One recovery in progress: a node run that has no input. */
-type Recovery = Omit<Step, "abort" | "input" | "fail" | "failure">;
+type Recovery = Omit<Step, "abort" | "input" | "fail" | "failure"> & Pick<Safe, "failed">;
 
 /** The safe node the loop stands on: what `runNode` knows when it starts a recovery. */
 type Place = Pick<Step, "location" | "node" | "path">;
@@ -30,6 +30,9 @@ export function takeRecovery(safe: Safe, node: AnyNode): boolean {
   if (!safe.recover) return false;
 
   safe.recover = false;
+
+  // A node without `recover` uses the failure up as well: `recoverNode` takes it for the others.
+  if (node.recover === undefined) delete safe.failed;
 
   return node.recover !== undefined;
 }
@@ -53,7 +56,8 @@ function recoverContext(
     rng: recovery.transaction.rng,
     fx: nodeFx(modules, recovery, open),
     signal: recovery.signal,
-    now: recovery.now
+    now: recovery.now,
+    ...(recovery.failed && { failed: recovery.failed })
   };
 }
 
@@ -150,6 +154,7 @@ export async function recoverNode(
 
   const recovery: Recovery = {
     ...place,
+    ...(safe.failed && { failed: safe.failed }),
     transaction: ctx.deps.model.store.begin(),
     signal: abort.signal,
     now: ctx.deps.clock.now(),
@@ -161,6 +166,10 @@ export async function recoverNode(
     },
     log: ctx.log
   };
+
+  // Used up: a later give-up carries its own failure, never this one.
+  delete safe.failed;
+
   const outcome = await Promise.race([callRecover(modules, recovery), abortOutcome(abort.signal)]);
 
   // eslint-disable-next-line unicorn/no-useless-undefined -- `undefined` lifts a running guide.

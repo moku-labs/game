@@ -162,7 +162,8 @@ export type NodeRun<Game extends GameState, Input, Tags extends OutcomeTags> = (
  * The one object the `recover` of a rest node receives: the node context without `input` and
  * `out`. The transition that led here failed, so there is no input, and a recovery ends with no
  * outcome: the node is entered right after it. `player` and `session` are drafts of the
- * recovery's own transaction, `now` is `clock.now()` read once when the recovery starts.
+ * recovery's own transaction, `now` is `clock.now()` read once when the recovery starts. `failed`
+ * names the failure that made the loop give up: the node it came from and what it failed with.
  *
  * @example
  * ```ts
@@ -180,6 +181,21 @@ export type RecoverContext<Game extends GameState = GameState> = {
   fx: NodeFx;
   signal: AbortSignal;
   now: number;
+  /**
+   * The failure that made the loop give up, past `retries`. `path` is the node whose failure it
+   * was, the `path` of the `flow:error` with `retry: false`; `error` is what it failed with, the
+   * value that event carries (`flow.fail(error)` passes its own). A node left by the loop gives the
+   * next give-up its own failure, never this one. Absent when no failure led to the recovery.
+   *
+   * @example
+   * ```ts
+   * // The tick of the reward threw "boom" again and again: the loop gave up on "ward/tick/reward".
+   * recover: ({ session, failed }) => {
+   *   if (failed?.path === "ward/tick/reward") session.rewardOff = true;
+   * }
+   * ```
+   */
+  failed?: { path: string; error: unknown };
 };
 
 /**
@@ -723,7 +739,8 @@ export type AnyNodeContext = {
 /**
  * The recovery context as the runner builds it. Every typed `RecoverContext` is assignable to it.
  */
-export type AnyRecoverContext = Omit<AnyNodeContext, "input" | "out">;
+export type AnyRecoverContext = Omit<AnyNodeContext, "input" | "out"> &
+  Pick<RecoverContext, "failed">;
 
 /**
  * Any node as the runner holds it. `run` and `recover` are methods on purpose: method parameters

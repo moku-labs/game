@@ -219,6 +219,7 @@ describe("recover of a rest node", () => {
         expectTypeOf(context.player).toEqualTypeOf<Player>();
         expectTypeOf(context.now).toBeNumber();
         expectTypeOf(context.signal).toEqualTypeOf<AbortSignal>();
+        expectTypeOf(context.failed).toEqualTypeOf<{ path: string; error: unknown } | undefined>();
         context.session.screen = "home";
       }
     });
@@ -234,7 +235,7 @@ describe("recover of a rest node", () => {
       outcomes: { play: type() },
       recover: context => {
         expectTypeOf<keyof typeof context>().toEqualTypeOf<
-          "player" | "session" | "rng" | "fx" | "signal" | "now"
+          "player" | "session" | "rng" | "fx" | "signal" | "now" | "failed"
         >();
         expectTypeOf(context).not.toHaveProperty("input");
         expectTypeOf(context).not.toHaveProperty("out");

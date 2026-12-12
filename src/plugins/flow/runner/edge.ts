@@ -157,6 +157,7 @@ export function handleFailure(
   if (!retry) {
     safe.inside = true;
     safe.recover = true;
+    safe.failed = { path, error };
     state.failures = 0;
     // The position moves to the safe node: a press made in the failed transition stays behind.
     modules.gate.dropHeld();

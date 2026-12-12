@@ -263,10 +263,25 @@ const home = defineNode({
 |---|---|
 | Runs | In the safe node, once, after the last failure. Before the `onEnter` stages and before the gate. |
 | Does not run | On a retry. After a `restore`. In a node that is not the safe node: `run()` logs `flow:graph-warning`. |
-| Gets | `{ player, session, rng, fx, signal, now }`: the node context without `input` and `out`. |
+| Gets | `{ player, session, rng, fx, signal, now, failed }`: the node context without `input` and `out`, and `failed`, the failure that made the loop give up (see below). |
 | Writes | One transaction. It is committed as an edge of the node onto itself: `flow:edge` with `outcome: "recover"`, then `flow:rest`. A later rollback returns to this state. |
 | Throws | `run()` rejects, as for any failure inside the safe node. |
 | On a transit node | A compile error, and an error of `run()`. |
+
+**`failed`.** `recover` learns which node failed and why: `failed.path` is the path of the node whose
+failure used the retries up (the `path` of the `flow:error` with `retry: false`), `failed.error` is
+what it failed with, the same value the event carries (the error given to `flow.fail`, or what the
+body threw). The key is absent when no failure led to the recovery. A later give-up carries its own
+failure, never the earlier one. A game uses it to switch off what keeps failing, so the loop does not
+come back to the same node:
+
+```ts
+recover: ({ session, failed }) => {
+  session.windows = {};
+  // The reward tick of the ward threw every time: leave it out from now on.
+  if (failed?.path === "ward/tick/reward") session.rewardOff = true;
+}
+```
 
 ## Doors for the editor
 
