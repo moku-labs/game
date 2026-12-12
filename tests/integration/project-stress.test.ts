@@ -50,7 +50,7 @@ const TIMING_SLACK = Number(process.env.PROJECT_TIMING_SLACK ?? 1);
  * events of fs.watch reach the process seconds late, so only a watcher that never catches up
  * fails at this ceiling; a passing step waits no longer for it.
  */
-const BATCH_TIMEOUT_MS = 60_000 * TIMING_SLACK;
+const BATCH_TIMEOUT_MS = 30_000 * TIMING_SLACK;
 
 /** How much longer a cycle may take on a loaded box than on a quiet one, for the test timeout. */
 const LOADED_FACTOR = 20;

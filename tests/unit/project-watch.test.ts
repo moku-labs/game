@@ -32,7 +32,7 @@ const TIMING_SLACK = Number(process.env.PROJECT_TIMING_SLACK ?? 1);
  * fs.watch reach the process seconds late (a full run once saw 10 s for two batches), so only a
  * watcher that never reports fails at this ceiling; a passing test waits no longer for it.
  */
-const WAIT_MS = 60_000 * TIMING_SLACK;
+const WAIT_MS = 30_000 * TIMING_SLACK;
 
 /** A backstop period no test reaches: the hub walks only when the platform reports an event. */
 const NO_BACKSTOP_MS = 10 * 60 * 1000;

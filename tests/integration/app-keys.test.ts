@@ -29,7 +29,7 @@ const TIMING_SLACK = Number(process.env.PROJECT_TIMING_SLACK ?? 1);
  * the process seconds late, so only a watch that never scans fails at this ceiling; a passing test
  * waits no longer for it.
  */
-const WAIT_MS = 60_000 * TIMING_SLACK;
+const WAIT_MS = 30_000 * TIMING_SLACK;
 
 /** The English strings of the mini game, under the game folder. */
 const ENGLISH = "features/home/strings/en.json";

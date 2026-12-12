@@ -59,7 +59,7 @@ async function statusOf(url: string): Promise<number> {
  * fs.watch reach the process seconds late (a full run once saw 20 s and more), so only a watcher
  * that never reports fails at this ceiling.
  */
-const EVENT_WAIT_MS = 60_000;
+const EVENT_WAIT_MS = 30_000;
 
 /**
  * Waits until a condition holds, checking every 50 ms, for at most `EVENT_WAIT_MS`.
