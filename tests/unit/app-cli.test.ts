@@ -1148,7 +1148,7 @@ describe("the command line", () => {
       "moku-game <command> [options]",
       "",
       "  dev [--port 3000] [--packed]          serve the game with hot reload",
-      "  build [--out dist/web] [--no-astc] [--debug [--editor host:port|lan] [--astc-try <page ids>|passing [--astc-edge n]]]  pack the assets and build the page; --debug adds the editor agent and control",
+      "  build [--out dist/web] [--no-astc] [--debug [--editor host:port|lan] [--astc-try <page ids>|passing [--astc-edge n]]] [--build-number <n>]  pack the assets and build the page; --debug adds the editor agent and control; --build-number <n> sets MOKU_PUBLIC_BUILD_NUMBER",
       "  native build <target> [--simulator] [--debug [--editor host:port|lan]]  build the native app (ios, macos, android)",
       "  native build <target> --store --build-number <n>  a store build: an .aab on android, an .ipa on ios",
       "  native build <target> --store --dev --build-number <n> [--editor host:port|lan]  a store-signed test app from native.dev",
@@ -1830,6 +1830,22 @@ describe("native --store", () => {
 
       expect(seen.natives[0]?.options.store?.buildNumber).toBe(number);
     }
+  });
+
+  // Bug: `moku-game build` takes a bad number as it is (it ships a page that reads "abc"), or its error
+  // names `native` for a command that is not native.
+  it("build --build-number checks its value like native and names build", async () => {
+    const root = makeGame({ "config.ts": bare });
+
+    expect(await errorsOf(["build", "--build-number", "abc"], root)).toEqual([
+      '[game] build: --build-number takes an integer from 1 to 2100000000, got "abc".'
+    ]);
+    expect(await errorsOf(["build", "--build-number=0"], root)).toEqual([
+      '[game] build: --build-number takes an integer from 1 to 2100000000, got "0".'
+    ]);
+    expect(
+      await errorsOf(["native", "build", "ios", "--store", "--build-number", "abc"], root)
+    ).toEqual(['[game] native: --build-number takes an integer from 1 to 2100000000, got "abc".']);
   });
 
   // Bug: runNative gets the checks' seams from nowhere, or the version of the wrong folder.

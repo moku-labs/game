@@ -239,7 +239,7 @@ const VISUAL_FLAGS =
 /** The flags of one command besides the global ones. */
 const COMMAND_OPTIONS: Readonly<Record<Command, readonly (keyof typeof ALL_OPTIONS)[]>> = {
   dev: ["port", "packed"],
-  build: ["out", "debug", "editor", "no-astc", "astc-try", "astc-edge"],
+  build: ["out", "debug", "editor", "no-astc", "astc-try", "astc-edge", "build-number"],
   native: [
     "simulator",
     "debug",
@@ -309,7 +309,7 @@ const USAGE = [
   "moku-game <command> [options]",
   "",
   "  dev [--port 3000] [--packed]          serve the game with hot reload",
-  "  build [--out dist/web] [--no-astc] [--debug [--editor host:port|lan] [--astc-try <page ids>|passing [--astc-edge n]]]  pack the assets and build the page; --debug adds the editor agent and control",
+  "  build [--out dist/web] [--no-astc] [--debug [--editor host:port|lan] [--astc-try <page ids>|passing [--astc-edge n]]] [--build-number <n>]  pack the assets and build the page; --debug adds the editor agent and control; --build-number <n> sets MOKU_PUBLIC_BUILD_NUMBER",
   "  native build <target> [--simulator] [--debug [--editor host:port|lan]]  build the native app (ios, macos, android)",
   "  native build <target> --store --build-number <n>  a store build: an .aab on android, an .ipa on ios",
   "  native build <target> --store --dev --build-number <n> [--editor host:port|lan]  a store-signed test app from native.dev",
@@ -963,21 +963,22 @@ function nativeDebugOf(
  * Reads `--build-number`: a whole number from 1 to the top of an Android `versionCode`.
  *
  * @param value - The value of the flag.
+ * @param command - The command that reads it, named in the error: `native` or `build`.
  * @returns The number.
  * @throws {Error} When the value is anything else.
  * @example
  * ```ts
- * buildNumberOf("12"); // 12
+ * buildNumberOf("12", "build"); // 12
  * ```
  */
-function buildNumberOf(value: string): number {
+function buildNumberOf(value: string, command: "native" | "build"): number {
   const number = Number(value);
   const isBuildNumber = /^\d+$/.test(value) && number >= 1 && number <= MAX_BUILD_NUMBER;
 
   if (isBuildNumber) return number;
 
   throw new Error(
-    `[game] native: --build-number takes an integer from 1 to ${MAX_BUILD_NUMBER}, got "${value}".`
+    `[game] ${command}: --build-number takes an integer from 1 to ${MAX_BUILD_NUMBER}, got "${value}".`
   );
 }
 
@@ -1052,7 +1053,7 @@ function nativeStoreOf(
     throw new Error("[game] native: --store needs --build-number, the number of this upload.");
   }
 
-  const buildNumber = buildNumberOf(number);
+  const buildNumber = buildNumberOf(number, "native");
 
   if (upload === true && target !== "ios") {
     throw new Error("[game] native: --upload goes with ios.");
@@ -1229,15 +1230,18 @@ function hop(argv: readonly string[], parsed: Parsed, deps: CliDeps): Promise<nu
 /**
  * Runs `moku-game build`: a release page, or with `--debug` a debug page whose agent dials
  * `--editor`, `lan` read to the LAN address (`--debug=read` for the rare read-only page).
+ * `--build-number` sets `MOKU_PUBLIC_BUILD_NUMBER` of the page.
  *
  * @param parsed - The command line.
  * @param deps - The process seams.
  * @returns The exit code of the build.
- * @throws {Error} When an argument, `--debug` or `--editor` is refused.
+ * @throws {Error} When an argument, `--debug`, `--editor`, `--astc-try` or `--build-number` is
+ *   refused, or `--editor` or `--astc-try` comes without `--debug`.
  */
 function runBuildCommand(parsed: Parsed, deps: CliDeps): Promise<number> {
   refuseExtra(parsed, 0);
 
+  // The flags that go with `--debug` only.
   const debug = debugLevelOf(parsed.values.debug);
   const editor = parsed.values.editor;
 
@@ -1251,8 +1255,13 @@ function runBuildCommand(parsed: Parsed, deps: CliDeps): Promise<number> {
     throw new Error("[game] build: --astc-try goes with --debug.");
   }
 
+  // The store build number, checked as native checks it.
+  const numberText = parsed.values["build-number"];
+  const buildNumber = numberText === undefined ? undefined : buildNumberOf(numberText, "build");
+
   noteFullAlias(parsed, deps.ui);
 
+  // The run, from the flags that were given.
   const out = parsed.values.out ?? path.join(parsed.root, "dist", "web");
   const run: BuildRun = {
     root: parsed.root,
@@ -1262,7 +1271,8 @@ function runBuildCommand(parsed: Parsed, deps: CliDeps): Promise<number> {
     ...(parsed.values["no-astc"] === true ? { noAstc: true as const } : {}),
     ...(astcTry === undefined ? {} : { astcTry }),
     ...(debug === undefined ? {} : { debug }),
-    ...(editor === undefined ? {} : { editor: editorOf(editor, "build", deps.interfaces) })
+    ...(editor === undefined ? {} : { editor: editorOf(editor, "build", deps.interfaces) }),
+    ...(buildNumber === undefined ? {} : { buildNumber })
   };
 
   return runBuild(run, deps);
