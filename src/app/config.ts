@@ -176,13 +176,34 @@ function checkSigning(signing: NonNullable<GameConfig["native"]>["signing"]): vo
 }
 
 /**
+ * Throws for an icon path that is an empty string.
+ *
+ * @param path - The field under `config.native`, such as `ios.icon`.
+ * @param icon - The value, or `undefined` when the field is left out.
+ * @throws {Error} When the icon is an empty string.
+ * @example
+ * ```ts
+ * checkIconFilled("android.icon", ""); // throws "[game] config.native.android.icon is empty. ..."
+ * ```
+ */
+function checkIconFilled(path: string, icon: string | undefined): void {
+  if (icon !== "") return;
+
+  throw new Error(
+    `[game] config.native.${path} is empty.\n  Name a 1024 px PNG, or leave the field out.`
+  );
+}
+
+/**
  * Throws for a value of `native.ios` that would fail deep in a build.
  *
  * @param ios - `native.ios` of the config.
- * @throws {Error} When `minimumVersion` is no iOS version, or a value of `infoPlist`, at any depth,
- * is no plist value.
+ * @throws {Error} When `minimumVersion` is no iOS version, a value of `infoPlist`, at any depth,
+ * is no plist value, or `icon` is an empty string.
  */
 function checkIos(ios: NonNullable<GameConfig["native"]>["ios"]): void {
+  checkIconFilled("ios.icon", ios?.icon);
+
   const minimum: unknown = ios?.minimumVersion;
   const isIosVersion = typeof minimum === "string" && IOS_VERSION.test(minimum);
 
@@ -204,11 +225,21 @@ function checkIos(ios: NonNullable<GameConfig["native"]>["ios"]): void {
 }
 
 /**
+ * Throws for a `native.android` that would fail deep in a build.
+ *
+ * @param android - `native.android` of the config.
+ * @throws {Error} When `icon` is an empty string.
+ */
+function checkAndroid(android: NonNullable<GameConfig["native"]>["android"]): void {
+  checkIconFilled("android.icon", android?.icon);
+}
+
+/**
  * Throws for a `native.dev` that cannot name a test app.
  *
  * @param native - `native` of the config.
  * @throws {Error} When the block has no `identifier`, or one that does not end in `.dev` or is
- * `native.identifier` itself, or when `name` or `icon` is an empty string.
+ * `native.identifier` itself, or when `name`, `icon`, `ios.icon` or `android.icon` is an empty string.
  */
 function checkTestApp(native: GameConfig["native"]): void {
   const dev = native?.dev;
@@ -237,11 +268,9 @@ function checkTestApp(native: GameConfig["native"]): void {
     );
   }
 
-  if (dev.icon === "") {
-    throw new Error(
-      "[game] config.native.dev.icon is empty.\n  Name a 1024 px PNG, or leave the field out."
-    );
-  }
+  checkIconFilled("dev.icon", dev.icon);
+  checkIconFilled("dev.ios.icon", dev.ios?.icon);
+  checkIconFilled("dev.android.icon", dev.android?.icon);
 }
 
 /**
@@ -430,7 +459,8 @@ function checkBootPlace(boot: NonNullable<GameConfig["page"]["boot"]>): void {
  * `debug.overlay` is not a start mode, `assets.density` is not a finite number above 0, `page.boot` has no image, `page.boot.fadeMs` is not a finite number of 0
  * or more, the placement of `page.boot` (`frame`, `rect`, `aspect`, `orientation`, a placed `image`) cannot
  * place the picture, `native.signing` is half filled, `native.ios.minimumVersion` is no iOS version, a value of
- * `native.ios.infoPlist` is no plist value, or `native.dev` cannot name a test app.
+ * `native.ios.infoPlist` is no plist value, `native.ios.icon` or `native.android.icon` is an empty string, or
+ * `native.dev` cannot name a test app.
  */
 function checkConfig(config: GameConfig): void {
   if (config.save !== undefined && !saveKinds().has(config.save)) {
@@ -490,6 +520,7 @@ function checkConfig(config: GameConfig): void {
 
   checkSigning(config.native?.signing);
   checkIos(config.native?.ios);
+  checkAndroid(config.native?.android);
   checkTestApp(config.native);
 }
 
@@ -545,7 +576,8 @@ function resolveBoot(
  * `debug.overlay` is not a start mode, `assets.density` is not a finite number above 0, `page.boot` has no image, `page.boot.fadeMs` is not a finite number of 0
  * or more, the placement of `page.boot` (`frame`, `rect`, `aspect`, `orientation`, a placed `image`) cannot
  * place the picture, `native.signing` is half filled, `native.ios.minimumVersion` is no iOS version, a value of
- * `native.ios.infoPlist` is no plist value, or `native.dev` cannot name a test app.
+ * `native.ios.infoPlist` is no plist value, `native.ios.icon` or `native.android.icon` is an empty string, or
+ * `native.dev` cannot name a test app.
  * @example
  * ```ts
  * resolveConfig({ page: { title: "T" } }).save; // "memory"

@@ -209,7 +209,7 @@ export default {
 | `page.icons` | none | `{ favicon?, appleTouch? }`: files relative to the game, written as `<link>` tags |
 | `page.head` | none | Raw tags for `<head>`, verbatim, in order |
 | `page.boot` | none | `{ image, width?, fadeMs?, frame?, rect?, aspect?, orientation? }`: the boot picture, shown from the first paint until the first scene drew. `image` is a file relative to the game; `width` its CSS width, `"40vmin"`; `fadeMs` the fade, `300` (`0` removes it in that frame). The page writes `<img id="moku-boot">` before `#game`, centred, above the canvas; the build copies it beside the page like the icons. With `frame: { width, height }` and `rect: { x, y, width, height }` the picture stands where the game draws it instead: `frame` is the canvas the place is given in, laid over the game frame like CSS `cover`, `rect` the picture on it; the game frame is fitted with `aspect` (`{ min: 4 / 3, max: 21 / 9 }`, the renderer's default: a game with its own `renderer.aspect` repeats it here) and `orientation` (`page.orientation` when it is `"portrait"` or `"landscape"`, else `"portrait"`: a landscape game with `"any"` sets it). `width` is not read then, and `image` must be a `.png` or `.webp`. The CSS reads the window as `100vw` × `100vh`, the box the renderer measures in a native WebView and a desktop window; in a mobile browser tab with a collapsing toolbar `100vh` can be taller, and the picture stands a little off. A native build with a placement gets `app.launch`: the shell shows the same picture at the same place before the page exists (Android 11 and later, with no system splash icon; not yet iOS) and drops it when the page calls `globalThis.__mokuLaunch.ready()` in the first scene frame |
-| `native` | none | `{ name, identifier, icon?, targets?, signing?, ios?, dev? }`. Left out, the game has no native build. See [Store builds](#store-builds) and [The test app](#the-test-app) |
+| `native` | none | `{ name, identifier, icon?, targets?, signing?, ios?, android?, dev? }`. `ios.icon` and `android.icon` give a platform its own icon, `native.icon` by default. Left out, the game has no native build. See [Store builds](#store-builds) and [The test app](#the-test-app) |
 | `system` | `[]` | The system plugins the shell wires: `lifecycle`, `back`, `haptics`, `keepAwake`, `store`, `clipboard`, `opener`; and `purchases`, which turns on store purchases (Google Play Billing) in the native Android build, iOS later, and loads no page module: the game builds its provider with `storePurchases(table)` |
 | `save` | `"memory"` | `"memory"`, `"local"` or `"store"` |
 | `assets.layers` | `{}` | Asset layers by folder: `{ shared: "ui" }` becomes `--layer shared=ui` |
@@ -220,6 +220,7 @@ A value TypeScript would refuse, in a file that skips `satisfies`, stops `moku-g
 - `[game] config.save is "disk".` with `Use "memory", "local" or "store".`
 - `[game] config.system names "tray", which the game shell does not wire.`
 - `[game] config.page.title is empty.`
+- `[game] config.native.ios.icon is empty.` with `Name a 1024 px PNG, or leave the field out.`, and the same for `native.android.icon`, `native.dev.icon`, `native.dev.ios.icon` and `native.dev.android.icon`.
 - `[game] config.ts: debug.overlay must be "closed", "pill" or "open", got "card".`
 - `[game] moku-game: page.background "url(x)" is not a CSS color.`, and the same for `page.lang`.
 - `[game] moku-game: page.icons.favicon "assets/icon.png" is not a file in the game.`, and the same for `page.boot.image`.
@@ -351,7 +352,7 @@ const { app } = game.screen({ platform: fromSystem(system) }); // Back, pause, h
 
 | Native config | From |
 |---|---|
-| `app.name`, `app.identifier`, `app.icon` | `native.name`, `native.identifier`, `native.icon`. An iOS debug app: `<name> (debug)`, `<identifier>.debug`. A test app: `native.dev` |
+| `app.name`, `app.identifier`, `app.icon` | `native.name`, `native.identifier`, and the icon: `native.ios.icon` or `native.android.icon` for that platform, then `native.icon` (macOS: `native.icon`). An iOS debug app: `<name> (debug)`, `<identifier>.debug`, the same icon. A test app: `native.dev` (its icon order is under [The test app](#the-test-app)) |
 | `app.orientation`, `app.backgroundColor` | `page.orientation`, `page.background` |
 | `app.version` | `version` of the game's `package.json` when it is `x.y.z`, else left out and native falls back to `0.1.0` |
 | `app.buildNumber` | `--build-number`, as a string, with `--store` only |
@@ -519,6 +520,7 @@ moku-game native build ios --store --build-number 12 --upload  # the same, then 
 | `ios.minimumVersion` | The lowest iOS, `"26.0"` or `"26.0.1"`. Default `"26.0"`, on every iOS build |
 | `ios.infoPlist` | Keys merged into `Info.plist`: strings, booleans, arrays and dictionaries (`PlistValue`), nested as deep as a key needs. `page.orientation` wins a key it shares. A number or `null` is refused when the config is read |
 | `ios.privacyManifest` | The privacy manifest, relative to the game folder. The bundle holds it as `PrivacyInfo.xcprivacy` |
+| `ios.icon`, `android.icon` | A 1024 px PNG for that platform, relative to the game folder. `native.icon` by default. A store build takes only these two and `native.icon`, never a test app icon. An empty string is refused when the config is read |
 
 Every field is optional, and a half-filled `signing` block is refused when the config is read, an App Store Connect key named in part too: `[game] config.native.signing.apple has apiKeyId but no apiIssuer, apiKeyPath.` A game without them builds as before, except the iOS minimum.
 
@@ -589,7 +591,8 @@ native: {
   dev: {
     identifier: "com.mokulabs.timber.dev",
     name: "Городок DEV",
-    icon: "assets/icon-dev.png"
+    icon: "assets/icon-dev.png",
+    android: { icon: "assets/icon-dev-android.png" }
   }
 }
 ```
@@ -603,7 +606,10 @@ moku-game native build ios --store --dev --build-number 13       # dist-native-d
 |---|---|
 | `dev.identifier` | Required in the block. Ends in `.dev`, and is not `native.identifier` |
 | `dev.name` | The name under the icon. `"<name> DEV"` by default |
-| `dev.icon` | A second 1024 px PNG, relative to the game folder. `native.icon` by default. The engine draws nothing on an icon |
+| `dev.icon` | A second 1024 px PNG, relative to the game folder. The platform's icon, then `native.icon`, by default. The engine draws nothing on an icon |
+| `dev.ios.icon`, `dev.android.icon` | The test app's icon for that platform. Beats `dev.icon` there |
+
+The test app's icon is the first one set of `dev.<platform>.icon`, `dev.icon`, `native.<platform>.icon`, `native.icon`. macOS has no platform field: `dev.icon`, then `native.icon`.
 
 The block is checked when the config is read: `[game] config.native.dev…`. `--dev` without `--store` is refused before `config.ts` is read, `--dev` with no `native.dev` right after, `[game] native --dev: config.ts has no native.dev.`, and `--store --debug` stays refused: one word must not turn a players' build into a test build.
 

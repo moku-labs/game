@@ -17,6 +17,16 @@ const android = {
 };
 
 /**
+ * The message of an empty icon field.
+ *
+ * @param path - The field under `config.native`, such as `ios.icon`.
+ * @returns The message.
+ */
+function empty(path: string): string {
+  return `[game] config.native.${path} is empty.\n  Name a 1024 px PNG, or leave the field out.`;
+}
+
+/**
  * A config with a raw part of `native`, as a `config.ts` that skips `satisfies` writes it.
  *
  * @param part - The fields over the name and the identifier.
@@ -532,6 +542,35 @@ describe("resolveConfig", () => {
         '[game] config.native.dev.identifier is "com.acme.t.dev", the same as native.identifier.\n  The test app needs an id of its own.'
       )
     );
+  });
+
+  // Bug: an empty platform icon passes the config and fails deep in a native build.
+  it("refuses an empty native.ios.icon and native.android.icon, and the test app's platform icons", () => {
+    const dev = { identifier: "com.acme.t.dev" };
+    const refusals: [object, string][] = [
+      [{ ios: { icon: "" } }, empty("ios.icon")],
+      [{ android: { icon: "" } }, empty("android.icon")],
+      [{ dev: { ...dev, ios: { icon: "" } } }, empty("dev.ios.icon")],
+      [{ dev: { ...dev, android: { icon: "" } } }, empty("dev.android.icon")]
+    ];
+
+    for (const [part, message] of refusals) {
+      expect(() => resolveConfig(nativeWith(part))).toThrow(new Error(message));
+    }
+  });
+
+  it("takes a platform icon beside the other platform's block, and the test app's", () => {
+    const part = {
+      ios: { icon: "assets/icon-ios.png" },
+      android: { icon: "assets/icon-android.png" },
+      dev: {
+        identifier: "com.acme.t.dev",
+        ios: { icon: "assets/icon-dev-ios.png" },
+        android: { icon: "assets/icon-dev-android.png" }
+      }
+    };
+
+    expect(resolveConfig(nativeWith(part)).native).toMatchObject(part);
   });
 
   it("takes a native.dev with its identifier alone, and one with a name and an icon", () => {

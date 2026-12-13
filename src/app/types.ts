@@ -241,6 +241,22 @@ export type GameConfig = {
       infoPlist?: Readonly<Record<string, PlistValue>>;
       /** The privacy manifest, relative to the game folder. The bundle holds it as `PrivacyInfo.xcprivacy`. */
       privacyManifest?: string;
+      /** A 1024 px PNG for iOS, relative to the game folder. `native.icon` by default. */
+      icon?: string;
+    };
+    /**
+     * What an Android app takes of its own. None by default.
+     *
+     * @example
+     * ```ts
+     * // config.ts of A Memory Missing: a redrawn Android icon, the full-bleed one on iOS.
+     * native: { name: "A Memory Missing", identifier: "com.mokulabs.memory", ios: { icon: "assets/icon-ios.png" }, android: { icon: "assets/icon-android.png" } }
+     * // `moku-game native build android` hands native app.icon "assets/icon-android.png"
+     * ```
+     */
+    android?: {
+      /** A 1024 px PNG for Android, relative to the game folder. `native.icon` by default. */
+      icon?: string;
     };
     /**
      * The test app of `--store --dev`: signed as the store app, with the overlay and no link to the
@@ -251,8 +267,15 @@ export type GameConfig = {
       identifier: string;
       /** The app name under the icon. `"<name> DEV"` by default. */
       name?: string;
-      /** Its own 1024 px PNG, relative to the game folder. The game's `icon` by default. */
+      /**
+       * Its own 1024 px PNG, relative to the game folder. The platform's icon, then `native.icon`,
+       * by default.
+       */
       icon?: string;
+      /** Its own iOS icon, a 1024 px PNG. Beats `dev.icon` on iOS. */
+      ios?: { icon?: string };
+      /** Its own Android icon, a 1024 px PNG. Beats `dev.icon` on Android. */
+      android?: { icon?: string };
     };
   };
   /** The system plugins the shell wires. Default `[]`, a web page with no shell. */

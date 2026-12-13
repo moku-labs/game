@@ -191,6 +191,35 @@ const withTestApp: NonNullable<GameConfig["native"]> = {
   dev: { identifier: "com.acme.t.dev", name: "T Test", icon: "assets/icon-dev.png" }
 };
 
+/** A native section that draws each platform's icon, and the test app each one's own. */
+const withPlatformIcons: NonNullable<GameConfig["native"]> = {
+  ...withTestApp,
+  ios: { icon: "assets/icon-ios.png" },
+  android: { icon: "assets/icon-android.png" },
+  dev: {
+    identifier: "com.acme.t.dev",
+    icon: "assets/icon-dev.png",
+    ios: { icon: "assets/icon-dev-ios.png" },
+    android: { icon: "assets/icon-dev-android.png" }
+  }
+};
+
+/**
+ * The icon native gets for one run.
+ *
+ * @param native - The native section of the game.
+ * @param target - The target of the run.
+ * @param extras - The test app flag or the debug profile of the run.
+ * @returns `app.icon` of the native config.
+ */
+function iconOfRun(
+  native: NonNullable<GameConfig["native"]>,
+  target: "ios" | "android" | "macos",
+  extras: Parameters<typeof nativeConfigOf>[3] = {}
+): string | undefined {
+  return nativeConfigOf(settingsOf({ native }), where, target, extras).app.icon;
+}
+
 /**
  * A resolved config of a game with a native section.
  *
@@ -451,6 +480,56 @@ describe("nativeConfigOf", () => {
     const { app } = nativeConfigOf(settings, where, "android", { dev: true, buildNumber: 13 });
 
     expect(app).toMatchObject({ name: "T DEV", icon: "assets/icon.png" });
+  });
+
+  // Bug: a platform's icon goes to the other platform, or the platform icon is ignored.
+  it("a run takes the icon of its own platform: android its android file, iOS its iOS file", () => {
+    expect(iconOfRun(withPlatformIcons, "android")).toBe("assets/icon-android.png");
+    expect(iconOfRun(withPlatformIcons, "ios")).toBe("assets/icon-ios.png");
+  });
+
+  // Bug: a platform with no icon of its own ships no icon, or takes the other platform's.
+  it("a platform with no icon of its own takes native.icon", () => {
+    const native = { ...shippable, icon: "assets/icon.png", ios: { icon: "assets/icon-ios.png" } };
+
+    expect(iconOfRun(native, "android")).toBe("assets/icon.png");
+    expect(iconOfRun({ ...shippable, icon: "assets/icon.png" }, "ios")).toBe("assets/icon.png");
+  });
+
+  // Bug: the test app's own icon loses to dev.icon, or dev.icon loses to the game's platform icon.
+  it("a test app takes dev.<platform>.icon, then dev.icon, then the platform's icon, then native.icon", () => {
+    const extras = { dev: true as const, buildNumber: 13 };
+    const base = { ...withPlatformIcons, icon: "assets/icon.png" };
+    const withDevIcon = {
+      ...base,
+      dev: { identifier: "com.acme.t.dev", icon: "assets/icon-dev.png" }
+    };
+    const bare = { identifier: "com.acme.t.dev" };
+
+    expect(iconOfRun(base, "android", extras)).toBe("assets/icon-dev-android.png");
+    expect(iconOfRun(base, "ios", extras)).toBe("assets/icon-dev-ios.png");
+    expect(iconOfRun(withDevIcon, "android", extras)).toBe("assets/icon-dev.png");
+    expect(iconOfRun({ ...base, dev: bare }, "android", extras)).toBe("assets/icon-android.png");
+    expect(iconOfRun({ ...shippable, icon: "assets/icon.png", dev: bare }, "android", extras)).toBe(
+      "assets/icon.png"
+    );
+  });
+
+  // Bug: a players' store build, or the iOS debug app, takes the test app's icon.
+  it("a store build and an iOS debug app never take a test app icon", () => {
+    expect(iconOfRun(withPlatformIcons, "ios", { buildNumber: 12 })).toBe("assets/icon-ios.png");
+    expect(iconOfRun(withPlatformIcons, "android", { buildNumber: 12 })).toBe(
+      "assets/icon-android.png"
+    );
+    expect(iconOfRun(withPlatformIcons, "ios", { debug: { level: "full" } })).toBe(
+      "assets/icon-ios.png"
+    );
+  });
+
+  // Bug: a macOS app takes an iOS or Android icon, or a test app on macOS takes a platform's dev icon.
+  it("macOS has no platform icon: native.icon, and in a test app dev.icon", () => {
+    expect(iconOfRun(withPlatformIcons, "macos")).toBe("assets/icon.png");
+    expect(iconOfRun(withPlatformIcons, "macos", { dev: true })).toBe("assets/icon-dev.png");
   });
 
   // Bug: a players' build goes out under the test id, or into the test folders.
@@ -964,6 +1043,19 @@ describe("runNative", () => {
       ["stop"]
     ]);
     expect(recorder.configs[0]?.web.build).toContain("build --debug --editor 192.168.1.20:47600");
+  });
+
+  // Bug: the platform icon resolves but the build never hands it to native, which keeps the placeholder.
+  it("a build for android hands native the android icon", async () => {
+    const native = {
+      ...shippable,
+      icon: "assets/icon.png",
+      android: { icon: "assets/icon-android.png" }
+    };
+
+    await runNative("build", settingsOf({ native }), where, { target: "android" });
+
+    expect(recorder.configs[0]?.app.icon).toBe("assets/icon-android.png");
   });
 
   // Bug caught: the app of the phone trial is built without the pages it is to try (F275).

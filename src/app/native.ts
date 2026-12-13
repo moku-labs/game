@@ -620,6 +620,36 @@ function webBuildOf(
 }
 
 /**
+ * The icon of the app this run builds. A test app takes its platform's icon, then its own, then the
+ * game's platform icon, then the game's; any other run skips the two test app icons. macOS has no
+ * platform field.
+ *
+ * @param native - The native section.
+ * @param target - The target of the verb.
+ * @param isTestApp - Whether this run builds the test app.
+ * @returns The icon path, or `undefined` for native's placeholder.
+ * @example
+ * ```ts
+ * iconOf({ name: "T", identifier: "com.x.t", icon: "a.png", android: { icon: "b.png" } }, "android", false); // "b.png"
+ * ```
+ */
+function iconOf(
+  native: NativeSection,
+  target: Target | undefined,
+  isTestApp: boolean
+): string | undefined {
+  const platform = target === "ios" || target === "android" ? target : undefined;
+  const own = platform === undefined ? undefined : native[platform]?.icon;
+  const game = own ?? native.icon;
+
+  if (!isTestApp) return game;
+
+  const testApp = platform === undefined ? undefined : native.dev?.[platform]?.icon;
+
+  return testApp ?? native.dev?.icon ?? game;
+}
+
+/**
  * The app this run builds: the game's, the test app of a dev build, or on iOS the debug app, which
  * the engine names since native renames only on Android.
  *
@@ -637,15 +667,17 @@ function appIdentityOf(
   target: Target | undefined,
   extras: NativeExtras
 ): AppIdentity {
-  const { name, identifier, icon, dev } = native;
+  const { name, identifier, dev } = native;
 
   if (extras.dev === true && dev !== undefined) {
     return {
       name: dev.name ?? `${name} DEV`,
       identifier: dev.identifier,
-      icon: dev.icon ?? icon
+      icon: iconOf(native, target, true)
     };
   }
+
+  const icon = iconOf(native, target, false);
 
   return target === "ios" && extras.debug !== undefined
     ? { name: `${name} (debug)`, identifier: `${identifier}.debug`, icon }
