@@ -227,6 +227,16 @@ export const BUDGET = {
    */
   movedWrite: 2030,
   /**
+   * F-FOLLOW-QUIET-VISUAL (change 2026-12-13-follow-quiet-visual): `applyAnchored` of the window on the world piece
+   * (a rectangle with a `change.Shape` hook) and the image inside it (a `change.Sprite` hook), each moved quietly
+   * between 64 u and 80 u square in turn, as an anchor whose size follows its targets moves them. Both take the moved
+   * write of `movedWrite`: the rect fields at once, no hook. Before the fix each call played both hooks and left two
+   * rest tracks the window never steps: the heap ran out. After it: 2 232 B run alone, 2 360 B after the other windows
+   * of the file, most of it the new `Sprite` value `visualOf` builds at every write (see `movedWrite`). The line keeps
+   * 10 B over the measure.
+   */
+  movedQuietHooked: 2370,
+  /**
    * F98 (change 2026-10-27-f99-f98-layout-guide): the system `ui.guide` over the guide of a rest
    * node standing on a world sprite: the target's root pose walked into the guide's kept pose, the
    * window padded and the four rects of the veil written in place, the viewport read, nothing

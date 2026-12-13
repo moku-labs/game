@@ -124,14 +124,20 @@ export type MovedPerf = { app: ReturnType<typeof createAnchorApp>; moving: Step 
 const SIDES = [64, 80] as const;
 
 /**
- * Starts the fixture with the piece and an anchor on it holding an image, a filled rectangle and a
- * nine-slice, and catches the module the anchor pass applies an element with. Its `moving` step
- * gives each child the other of two square sizes in place, as the pass's relayout writes it, and
- * applies it as a follow of the anchor's size does: each is a moved element, written again (F249).
+ * Starts the fixture with the piece and a screen of an anchor on it, and catches the module the anchor pass applies an
+ * element with. Its `moving` step gives each keyed element the other of two square sizes in place, as the pass's
+ * relayout writes it, and applies it as a follow of the anchor's size does: each is a moved element, written again
+ * quietly (F249, F-FOLLOW-QUIET-VISUAL).
  *
+ * @param screen - The projection of the anchor: `pieceHand` (visuals with no hook) or `looking` (visuals with a
+ *   `change` hook).
+ * @param keys - The elements the step moves.
  * @returns The app and its step.
  */
-export async function startMovedPerf(): Promise<MovedPerf> {
+export async function startMovedPerf(
+  screen: "pieceHand" | "looking" = "pieceHand",
+  keys: readonly string[] = ["pieceImage", "pieceFill", "pieceFrame"]
+): Promise<MovedPerf> {
   const caught: { ctx?: UiCtx; jsx?: AnchoredJsx } = {};
   const create = anchorModule.createAnchorPass;
 
@@ -147,11 +153,11 @@ export async function startMovedPerf(): Promise<MovedPerf> {
 
   if (ctx === undefined || jsx === undefined) throw new Error("perf: ui made no anchor pass");
 
-  mount(app, ["board.pieces", "pieceHand"]);
+  mount(app, ["board.pieces", screen]);
   frames(app, 5);
 
-  const children = ["pieceImage", "pieceFill", "pieceFrame"].map(key => {
-    const element = ctx.state.jsx.elements.get(entityOf(app, { projection: "pieceHand", key }));
+  const children = keys.map(key => {
+    const element = ctx.state.jsx.elements.get(entityOf(app, { projection: screen, key }));
 
     if (element === undefined) throw new Error(`perf: no element "${key}"`);
 

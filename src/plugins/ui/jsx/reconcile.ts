@@ -1218,6 +1218,8 @@ export function createReconciler(
   let keyKept = true;
   // Whether that pass writes a moved element: its visual takes the fields of its rect alone (F249).
   let movedOnly = false;
+  // Whether that moved write is quiet: a `change` hook of its visual plays no more than its `change.Box` (F-FOLLOW-QUIET-VISUAL).
+  let movedQuiet = false;
   // The patches of moved writes, kept by component name apart from the whole writes', so neither builds the other's.
   const movedPatches = new Map<string, KeptFields>();
   // The patches of a visual written again with the fields its render changed (F-STYLE-OVER-MOTION), kept apart too.
@@ -1830,12 +1832,21 @@ export function createReconciler(
    *   written into `Text.style` even when the markup says the same (F182).
    * @param moved - Whether a solve or the anchor pass only moved the element: its visual takes the
    *   fields of its rect alone (`writeVisual`, F249).
+   * @param quiet - Whether that move is quiet: a visual with a `change` hook takes its rect fields at once too,
+   *   and the hook plays no more than the element's `change.Box` (F-FOLLOW-QUIET-VISUAL).
    */
-  function writeLive(element: Element, keepsText: boolean, keepsKey = true, moved = false): void {
+  function writeLive(
+    element: Element,
+    keepsText: boolean,
+    keepsKey = true,
+    moved = false,
+    quiet = false
+  ): void {
     state.written += 1;
     textKept = keepsText;
     keyKept = keepsKey;
     movedOnly = moved;
+    movedQuiet = moved && quiet;
     writeOrder(element);
 
     // Remove the visuals and inputs the element no longer carries. Per restyle: the two lists are
@@ -1868,7 +1879,10 @@ export function createReconciler(
    * visual takes the fields of its rect alone (`writeMoved`, F249). With a hook, the look decides
    * what is written (`writeLook`, F85): nothing for the same look, the other fields alone, or the
    * hook's play, after which the track brings the numbers home; an element held for the swap of a
-   * scene build plays none and is written whole.
+   * scene build plays none and is written whole. A quiet move (an anchor whose size follows its
+   * targets, a root whose slot changed) plays no hook: the visual takes the fields of its rect at
+   * once, as its `Box` does (F-FOLLOW-QUIET-VISUAL). Only a track of the hook still running toward
+   * the old rest makes the hook play again, so it ends at the new one.
    *
    * @param element - The live element.
    * @param value - The visual of this render.
@@ -1893,6 +1907,16 @@ export function createReconciler(
 
     // A hook decides the write: what ui wrote without one is no longer the look before.
     element.written = undefined;
+
+    // A quiet move lands the rect's fields, as the `Box` lands: a hook would take a follow for a change of the look. A
+    // track of the hook still running aims at the old rest, so the hook plays again and aims it at the new one.
+    const lands =
+      movedQuiet &&
+      previous !== true &&
+      element.extraHandles.get(value.type.componentName)?.active() !== true &&
+      !dropsDetail(element.entity, value);
+
+    if (lands && writeMoved(element, value)) return;
 
     // Written whole, as before F85: nothing to compare, a value the entity lacks, or a sprite that drops its `detail`
     // (a patch would keep it).
@@ -3037,10 +3061,12 @@ export function createReconciler(
    * Applies a solved rect to an element that is already live. A moved one gets its `Box`, its
    * visual size and its `change.Box` motion; its rest pose then plays `change.Transform` unless
    * the `change` hook already moves it. One that slid with its parent by the same step writes its
-   * `Box` alone: its rest pose, relative to the parent, and its visual stand. A quiet one plays neither: its root changed its place (a
-   * slot came or went), so its rects changed units, not places. One of a root applied still plays
-   * neither and takes its new rest pose at once: the window opened on another item than the one it
-   * was built for, and stands where a cold open would (F200).
+   * `Box` alone: its rest pose, relative to the parent, and its visual stand. A quiet one plays
+   * neither motion and no `change` hook of its visual, whose rect fields land at once
+   * (F-FOLLOW-QUIET-VISUAL): its root changed its place (a slot came or went) or its anchor's size
+   * followed its targets, so its rects changed units, not places. One of a root applied still
+   * plays neither and takes its new rest pose at once: the window opened on another item than the
+   * one it was built for, and stands where a cold open would (F200).
    *
    * @param element - The live element to apply.
    * @param parent - The rect of its parent, or nothing for a root.
@@ -3057,7 +3083,7 @@ export function createReconciler(
       if (element.slid === true) ecs.set(element.entity, Box, element.rect);
       else {
         modules.layout.commit(element, parent);
-        writeLive(element, true, true, true);
+        writeLive(element, true, true, true, quiet);
       }
 
       if (!quiet) hooked = modules.layout.change(element, element.previous, hint);
