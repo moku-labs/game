@@ -18,7 +18,7 @@ import { ownRect } from "./jsx/state";
 import type { Anchor, Element, JsxModule } from "./jsx/types";
 import { keepSize } from "./layout/apply";
 import { handleOf, still } from "./layout/motion";
-import { fitInto } from "./layout/solve";
+import { calculateNode, fitInto } from "./layout/solve";
 import type { Rect } from "./layout/types";
 import type { UiCtx } from "./types";
 import { ANCHOR, CONTENT, samePose } from "./visual";
@@ -581,8 +581,8 @@ export function createAnchorPass(ctx: UiCtx, jsx: Pick<JsxModule, "applyAnchored
     node.setHeight(element.rect.h);
     // The style write skips a value its kept record holds: the record learns this size.
     keepSize(layout.kept.get(node), element.rect);
-    node.calculateLayout(element.rect.w, element.rect.h, yoga.DIRECTION_LTR);
-    layout.solves += 1;
+
+    calculateNode(layout, yoga, node, element, element.rect.w, element.rect.h);
     placeUnder(element);
   }
 

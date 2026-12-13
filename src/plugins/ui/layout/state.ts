@@ -52,6 +52,7 @@ function scrollPatches(): ScrollPatches {
 export function createLayoutState(): LayoutState {
   return {
     yoga: undefined,
+    aborted: undefined,
     byEntity: emptyMap(),
     tables: undefined,
     kept: emptyMap(),

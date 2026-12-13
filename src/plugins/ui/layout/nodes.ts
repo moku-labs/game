@@ -6,6 +6,7 @@ import type { Yoga, Node as YogaNode } from "yoga-layout/load";
 import type { Element } from "../jsx/types";
 import { ANCHOR } from "../visual";
 import { freshKept, styleTablesOf } from "./apply";
+import { placedTwice, yogaFailure } from "./fault";
 import type { KeptStyle, LayoutState, StyleTables } from "./types";
 
 /**
@@ -219,13 +220,58 @@ export function freeNode(state: LayoutState, element: Element): void {
     state.spare.push(node);
     state.spareKept.push(kept);
   } else {
-    node.free();
+    freeYogaNode(state, node, element);
   }
 
   // The element no longer owns a node.
   state.kept.delete(node);
   state.byEntity.delete(element.entity);
   state.nodes -= 1;
+}
+
+/**
+ * Frees a node for good; what Yoga throws is named for the element.
+ *
+ * @param state - The layout state.
+ * @param node - The node, out of its parent.
+ * @param element - The element that owned it.
+ */
+function freeYogaNode(state: LayoutState, node: YogaNode, element: Element): void {
+  try {
+    node.free();
+  } catch (error) {
+    throw yogaFailure(state, "free", element, undefined, error);
+  }
+}
+
+/**
+ * Inserts a child's node into its parent's. A node that `parents` already places is refused first, with an error that
+ * names both elements: Yoga's `insertChild` aborts the wasm module on it, and every call after that fails. One map
+ * lookup, no allocation. `parents` holds only placements every removal path forgets, so it never refuses a free
+ * node; a placement it does not know of reaches Yoga, and what Yoga throws is named the same way.
+ *
+ * @param state - The layout state.
+ * @param node - The parent's node.
+ * @param childNode - The child's node.
+ * @param index - Where it goes among the parent's children.
+ * @param parent - The parent element.
+ * @param child - The child element.
+ */
+function insertChecked(
+  state: LayoutState,
+  node: YogaNode,
+  childNode: YogaNode,
+  index: number,
+  parent: Element,
+  child: Element
+): void {
+  if (state.parents.has(childNode)) throw placedTwice(parent, child);
+
+  try {
+    node.insertChild(childNode, index);
+  } catch (error) {
+    throw yogaFailure(state, "insertChild", child, parent, error);
+  }
 }
 
 /**
@@ -267,7 +313,7 @@ export function placeChildren(
 
     if (childNode === undefined || child.type === ANCHOR) continue;
 
-    node.insertChild(childNode, index);
+    insertChecked(state, node, childNode, index, parent, child);
     placed.push(childNode);
     state.parents.set(childNode, node);
     index += 1;
@@ -361,7 +407,7 @@ export function appendChildren(
 
     if (childNode === undefined || child.type === ANCHOR) continue;
 
-    node.insertChild(childNode, index);
+    insertChecked(state, node, childNode, index, parent, child);
     if (tracked) {
       placed.push(childNode);
       state.parents.set(childNode, node);

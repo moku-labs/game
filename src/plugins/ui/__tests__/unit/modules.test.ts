@@ -350,6 +350,18 @@ describe("createLayoutApi", () => {
     expect(set).toHaveBeenCalledOnce();
   });
 
+  // Bug: a Yoga abort of the last run stays marked after Yoga is loaded fresh, and every error of the new run blames it.
+  it("forgets the Yoga abort of the module it replaces when Yoga is loaded again", async () => {
+    const { ctx } = layoutParts();
+    const { createLayoutApi } = await import("../../layout/api");
+    const layout = createLayoutApi(ctx);
+
+    ctx.state.layout.aborted = 'insertChild of <row key="dup"> in <column key="list">';
+    await layout.load();
+
+    expect(ctx.state.layout.aborted).toBeUndefined();
+  });
+
   // Bug: the rest pose a `change.Transform` hook was handed is written in place by the next repose once the element has
   // no hook any more, so a value the game kept moves under it.
   it("keeps the pose a change.Transform hook was handed as it was after a later repose with no hook", async () => {

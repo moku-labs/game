@@ -4,9 +4,10 @@
  * `fit: "contain"` is laid out at its own size, out of the flow, then centred in the content box
  * of its parent with the scale that fits it; its children keep their natural rects.
  */
-import type { Node as YogaNode } from "yoga-layout/load";
+import type { Yoga, Node as YogaNode } from "yoga-layout/load";
 import type { Element } from "../jsx/types";
 import { ANCHOR } from "../visual";
+import { yogaFailure } from "./fault";
 import type { ElementLookup, LayoutState, Rect } from "./types";
 
 /**
@@ -365,8 +366,7 @@ export function solveRoot(
 
   // Whole units rounded up: Yoga rounds a root of 874.31 to 874, and a full-screen fill would stop short of the
   // frame's last device row (F116). What reaches past the frame is less than one unit, off the canvas.
-  node.calculateLayout(Math.ceil(size.w), Math.ceil(size.h), state.yoga.DIRECTION_LTR);
-  state.solves += 1;
+  calculateNode(state, state.yoga, node, rootElement, Math.ceil(size.w), Math.ceil(size.h));
 
   // The root is placed in the box it is solved in.
   const frame = frameAt(state, 0);
@@ -379,6 +379,35 @@ export function solveRoot(
   frame.content.h = size.h;
 
   return place(state, rootElement, 0, ROOT_STEP, lookup);
+}
+
+/**
+ * Lays out the tree of one node with Yoga, left to right, and counts the solve: a root in its viewport, an anchor
+ * in its rect. What Yoga throws is named for the element laid out, the thrown value as its cause; nothing is made
+ * while Yoga answers.
+ *
+ * @param state - The layout state.
+ * @param yoga - The loaded Yoga module.
+ * @param node - The node whose tree is laid out.
+ * @param element - The element that owns it.
+ * @param width - The width it is laid out in.
+ * @param height - The height it is laid out in.
+ */
+export function calculateNode(
+  state: LayoutState,
+  yoga: Yoga,
+  node: YogaNode,
+  element: Element,
+  width: number,
+  height: number
+): void {
+  try {
+    node.calculateLayout(width, height, yoga.DIRECTION_LTR);
+  } catch (error) {
+    throw yogaFailure(state, "calculateLayout", element, undefined, error);
+  }
+
+  state.solves += 1;
 }
 
 /**

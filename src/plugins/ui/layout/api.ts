@@ -107,6 +107,7 @@ export function createLayoutApi(ctx: UiCtx): LayoutModule {
       const yoga = await loadYogaModule();
 
       state.yoga = yoga;
+      state.aborted = undefined;
       state.tables = styleTablesOf(yoga);
     },
 

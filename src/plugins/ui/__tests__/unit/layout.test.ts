@@ -9,7 +9,13 @@ import { applyTap } from "../../jsx/tap";
 import type { Element, Instance } from "../../jsx/types";
 import { applyStyleToNode } from "../../layout/apply";
 import { beginExit } from "../../layout/exit";
-import { createNode, detachNode, freeNode, placeChildren } from "../../layout/nodes";
+import {
+  appendChildren,
+  createNode,
+  detachNode,
+  freeNode,
+  placeChildren
+} from "../../layout/nodes";
 import { contentRectOf, solveRoot } from "../../layout/solve";
 import { createLayoutState } from "../../layout/state";
 import { loadYogaModule } from "../../layout/yoga";
@@ -323,3 +329,148 @@ describe("solveRoot in a fractional viewport", () => {
     expect(ground.rect).toEqual({ x: 0, y: 0, w: 404, h: 875 });
   });
 });
+
+// ─── F-ERROR-CAUSE: a Yoga call that fails names its call and its elements ─────
+
+/**
+ * A layout state with Yoga loaded and the nodes of the elements made, each styled.
+ *
+ * @param elements - The elements.
+ * @returns The state.
+ */
+async function loaded(...elements: Element[]): Promise<ReturnType<typeof createLayoutState>> {
+  const state = createLayoutState();
+  const yoga = await loadYogaModule();
+
+  state.yoga = yoga;
+  for (const element of elements) {
+    const node = createNode(state, element);
+
+    if (node !== undefined) applyStyleToNode(yoga, node, element.style, element.type, undefined);
+  }
+
+  return state;
+}
+
+describe("a child placed where its node already sits", () => {
+  // Bug (iPhone, ui:root-failed on 0.15.264): a key used twice in one list reaches Yoga's insertChild, which aborts
+  // the wasm module with a bare "Aborted()", and every later Yoga call fails with errors of its own.
+  it("is refused before Yoga with both elements named, and Yoga still lays out after", async () => {
+    const list = elementOf({ entity: 1, type: "column", key: "list", style: { width: 100 } });
+    const row = elementOf({ entity: 2, key: "merges100", style: { height: 30 } });
+    const state = await loaded(list, row);
+
+    list.children = [row.entity];
+    expect(() => placeChildren(state, list, [row, row])).toThrow(
+      '[game] Yoga insertChild refused <row key="merges100"> in <column key="list">: its node already sits in a ' +
+        "parent.\n  Give each child of one list its own key, and each entity one parent."
+    );
+    expect(state.aborted).toBeUndefined();
+
+    placeChildren(state, list, [row]);
+    solveRoot(state, list, { x: 0, y: 0, w: 100, h: 100 }, entity =>
+      entity === 2 ? row : undefined
+    );
+
+    expect(row.rect).toEqual({ x: 0, y: 0, w: 100, h: 30 });
+  });
+
+  // Bug: a removal path that forgets the placement makes the check refuse a node that sits in no parent.
+  it("is not refused once its first parent was freed", async () => {
+    const first = elementOf({ entity: 1, type: "column", key: "first" });
+    const second = elementOf({ entity: 2, type: "column", key: "second" });
+    const row = elementOf({ entity: 3 });
+    const state = await loaded(first, second, row);
+
+    placeChildren(state, first, [row]);
+    freeNode(state, first);
+    placeChildren(state, second, [row]);
+
+    expect(state.byEntity.get(second.entity)?.getChildCount()).toBe(1);
+  });
+
+  // Bug: a placement the check does not know of aborts Yoga, and the log holds only "Aborted()".
+  it("that reaches Yoga is wrapped with the call and the elements, and the next Yoga error names that abort", async () => {
+    const list = elementOf({ entity: 1, type: "column", key: "list" });
+    const row = elementOf({ entity: 2, key: "dup" });
+    const state = await loaded(list, row);
+    // An append to a parent with no record of its children does not record them either: the check cannot see it.
+    const thrown = captured(() => appendChildren(state, list, [row, row]));
+
+    // Yoga's own words after "Aborted()" belong to its build, not to this test.
+    expect(thrown?.message).toMatch(
+      /^\[game\] Yoga insertChild failed for <row key="dup"> in <column key="list">: Aborted\(\).*\.\n {2}Its cause is what Yoga threw; check the style and the measure of that element\.$/
+    );
+    expect(thrown?.cause).toBeInstanceOf(WebAssembly.RuntimeError);
+    // The next failure points at the first abort.
+    expect(captured(() => appendChildren(state, list, [row]))?.message).toMatch(
+      /^\[game\] Yoga insertChild failed for <row key="dup"> in <column key="list">: .+\.\n {2}Yoga aborted before, in insertChild of <row key="dup"> in <column key="list">: the module may be broken after an abort, so fix that one first\.$/
+    );
+  });
+});
+
+describe("a solve whose Yoga call throws", () => {
+  // Bug: a measure that throws inside calculateLayout reaches ui:root-failed without the call or the root element.
+  it("names calculateLayout and the root, keeps the error as the cause, and marks no abort", async () => {
+    const list = elementOf({ entity: 1, type: "column", key: "list" });
+    const label = elementOf({ entity: 2, type: "text", key: "label" });
+    const state = await loaded(list, label);
+    const broken = new Error("measure broke");
+
+    // A leaf whose height Yoga asks for: its measure throws.
+    state.byEntity.get(label.entity)?.setMeasureFunc(() => {
+      throw broken;
+    });
+    placeChildren(state, list, [label]);
+    const thrown = captured(() =>
+      solveRoot(state, list, { x: 0, y: 0, w: 100, h: 100 }, () => undefined)
+    );
+
+    expect(thrown?.message).toBe(
+      '[game] Yoga calculateLayout failed for <column key="list">: measure broke.\n' +
+        "  Its cause is what Yoga threw; check the style and the measure of that element."
+    );
+    expect(thrown?.cause).toBe(broken);
+    expect(state.aborted).toBeUndefined();
+  });
+});
+
+describe("a node freed for good whose Yoga free throws", () => {
+  // Bug: a failing free reaches the log as Yoga's bare words, with no element named.
+  it("names free and the element, with what Yoga threw as the cause", async () => {
+    const row = elementOf({ entity: 1, key: "gone" });
+    const state = await loaded(row);
+    const node = state.byEntity.get(row.entity);
+    const broken = new Error("free broke");
+
+    if (node === undefined) throw new Error("no node");
+    // A node with no kept record is freed for good, not put aside.
+    state.kept.delete(node);
+    node.free = () => {
+      throw broken;
+    };
+    const thrown = captured(() => freeNode(state, row));
+
+    expect(thrown?.message).toBe(
+      '[game] Yoga free failed for <row key="gone">: free broke.\n' +
+        "  Its cause is what Yoga threw; check the style and the measure of that element."
+    );
+    expect(thrown?.cause).toBe(broken);
+  });
+});
+
+/**
+ * Runs a call that should throw and hands back what it threw.
+ *
+ * @param call - The call.
+ * @returns The error, or `undefined` when it did not throw.
+ */
+function captured(call: () => unknown): Error | undefined {
+  try {
+    call();
+  } catch (error) {
+    return asError(error);
+  }
+
+  return undefined;
+}
