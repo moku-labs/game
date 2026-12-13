@@ -41,13 +41,13 @@ export function elementName(element: Named): string {
  * @example
  * ```ts
  * placedTwice({ type: "column", key: "list", index: 0 }, { type: "box", key: "a", index: 2 }).message;
- * // '[game] Yoga insertChild refused <box key="a"> in <column key="list">: its node already sits in a parent. An element is placed twice: a key used twice in one list, or one entity under two parents.'
+ * // '[game] Yoga insertChild refused <box key="a"> in <column key="list">: its node already sits in a parent.\n  Give each child of one list its own key, and each entity one parent.'
  * ```
  */
 export function placedTwice(parent: Named, child: Named): Error {
   return new Error(
     `[game] Yoga insertChild refused ${elementName(child)} in ${elementName(parent)}: its node already sits in a ` +
-      "parent. An element is placed twice: a key used twice in one list, or one entity under two parents."
+      "parent.\n  Give each child of one list its own key, and each entity one parent."
   );
 }
 
@@ -76,15 +76,15 @@ export function yogaFailure(
     parent === undefined
       ? elementName(element)
       : `${elementName(element)} in ${elementName(parent)}`;
-  const earlier =
+  const next =
     state.aborted === undefined
-      ? ""
-      : ` Yoga aborted before, in ${state.aborted}: the module may be broken after an abort, so fix that one first.`;
+      ? "Its cause is what Yoga threw; check the style and the measure of that element."
+      : `Yoga aborted before, in ${state.aborted}: the module may be broken after an abort, so fix that one first.`;
 
   // The first abort is the one to fix; it is kept until Yoga is loaded again.
   if (state.aborted === undefined && isWasmAbort(thrown)) state.aborted = `${call} of ${where}`;
 
-  const error = new Error(`[game] Yoga ${call} failed for ${where}: ${said}.${earlier}`, {
+  const error = new Error(`[game] Yoga ${call} failed for ${where}: ${said}.\n  ${next}`, {
     cause: thrown
   });
   const frames = framesOf(original);

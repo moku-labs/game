@@ -363,7 +363,7 @@ describe("a child placed where its node already sits", () => {
     list.children = [row.entity];
     expect(() => placeChildren(state, list, [row, row])).toThrow(
       '[game] Yoga insertChild refused <row key="merges100"> in <column key="list">: its node already sits in a ' +
-        "parent. An element is placed twice: a key used twice in one list, or one entity under two parents."
+        "parent.\n  Give each child of one list its own key, and each entity one parent."
     );
     expect(state.aborted).toBeUndefined();
 
@@ -397,14 +397,14 @@ describe("a child placed where its node already sits", () => {
     // An append to a parent with no record of its children does not record them either: the check cannot see it.
     const thrown = captured(() => appendChildren(state, list, [row, row]));
 
-    expect(thrown?.message).toBe(
-      '[game] Yoga insertChild failed for <row key="dup"> in <column key="list">: Aborted(). Build with -sASSERTIONS ' +
-        "for more info."
+    // Yoga's own words after "Aborted()" belong to its build, not to this test.
+    expect(thrown?.message).toMatch(
+      /^\[game\] Yoga insertChild failed for <row key="dup"> in <column key="list">: Aborted\(\).*\.\n {2}Its cause is what Yoga threw; check the style and the measure of that element\.$/
     );
     expect(thrown?.cause).toBeInstanceOf(WebAssembly.RuntimeError);
     // The next failure points at the first abort.
     expect(captured(() => appendChildren(state, list, [row]))?.message).toMatch(
-      /^\[game\] Yoga insertChild failed for <row key="dup"> in <column key="list">: .+\. Yoga aborted before, in insertChild of <row key="dup"> in <column key="list">: the module may be broken after an abort, so fix that one first\.$/
+      /^\[game\] Yoga insertChild failed for <row key="dup"> in <column key="list">: .+\.\n {2}Yoga aborted before, in insertChild of <row key="dup"> in <column key="list">: the module may be broken after an abort, so fix that one first\.$/
     );
   });
 });
@@ -427,10 +427,35 @@ describe("a solve whose Yoga call throws", () => {
     );
 
     expect(thrown?.message).toBe(
-      '[game] Yoga calculateLayout failed for <column key="list">: measure broke.'
+      '[game] Yoga calculateLayout failed for <column key="list">: measure broke.\n' +
+        "  Its cause is what Yoga threw; check the style and the measure of that element."
     );
     expect(thrown?.cause).toBe(broken);
     expect(state.aborted).toBeUndefined();
+  });
+});
+
+describe("a node freed for good whose Yoga free throws", () => {
+  // Bug: a failing free reaches the log as Yoga's bare words, with no element named.
+  it("names free and the element, with what Yoga threw as the cause", async () => {
+    const row = elementOf({ entity: 1, key: "gone" });
+    const state = await loaded(row);
+    const node = state.byEntity.get(row.entity);
+    const broken = new Error("free broke");
+
+    if (node === undefined) throw new Error("no node");
+    // A node with no kept record is freed for good, not put aside.
+    state.kept.delete(node);
+    node.free = () => {
+      throw broken;
+    };
+    const thrown = captured(() => freeNode(state, row));
+
+    expect(thrown?.message).toBe(
+      '[game] Yoga free failed for <row key="gone">: free broke.\n' +
+        "  Its cause is what Yoga threw; check the style and the measure of that element."
+    );
+    expect(thrown?.cause).toBe(broken);
   });
 });
 
