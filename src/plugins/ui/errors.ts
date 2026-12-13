@@ -29,7 +29,7 @@ export function asError(thrown: unknown): Error {
  * framesOf(Object.assign(new Error("boom"), { stack: "Error: boom\n    at view (a.ts:1:1)" })); // "    at view (a.ts:1:1)"
  * ```
  */
-function framesOf(error: Error): string {
+export function framesOf(error: Error): string {
   const stack = error.stack ?? "";
   const head = error.message === "" ? error.name : `${error.name}: ${error.message}`;
 

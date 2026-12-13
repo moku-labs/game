@@ -7,6 +7,7 @@
 import type { Node as YogaNode } from "yoga-layout/load";
 import type { Element } from "../jsx/types";
 import { ANCHOR } from "../visual";
+import { yogaFailure } from "./fault";
 import type { ElementLookup, LayoutState, Rect } from "./types";
 
 /**
@@ -365,7 +366,12 @@ export function solveRoot(
 
   // Whole units rounded up: Yoga rounds a root of 874.31 to 874, and a full-screen fill would stop short of the
   // frame's last device row (F116). What reaches past the frame is less than one unit, off the canvas.
-  node.calculateLayout(Math.ceil(size.w), Math.ceil(size.h), state.yoga.DIRECTION_LTR);
+  try {
+    node.calculateLayout(Math.ceil(size.w), Math.ceil(size.h), state.yoga.DIRECTION_LTR);
+  } catch (error) {
+    throw yogaFailure(state, "calculateLayout", rootElement, undefined, error);
+  }
+
   state.solves += 1;
 
   // The root is placed in the box it is solved in.

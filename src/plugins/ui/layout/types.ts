@@ -152,6 +152,11 @@ export type StyleTables = {
  */
 export type LayoutState = {
   yoga: Yoga | undefined;
+  /**
+   * The first Yoga call that aborted the wasm module, with the element it was made for: calls after an abort can
+   * fail with errors of their own, and each error names this one. None while Yoga answers; cleared when Yoga is loaded again.
+   */
+  aborted: string | undefined;
   byEntity: Map<Entity, YogaNode>;
   /** The style tables of the loaded module; none before Yoga loads. */
   tables: StyleTables | undefined;
