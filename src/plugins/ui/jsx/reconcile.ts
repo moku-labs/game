@@ -1879,9 +1879,10 @@ export function createReconciler(
    * visual takes the fields of its rect alone (`writeMoved`, F249). With a hook, the look decides
    * what is written (`writeLook`, F85): nothing for the same look, the other fields alone, or the
    * hook's play, after which the track brings the numbers home; an element held for the swap of a
-   * scene build plays none and is written whole. A quiet move (an anchor whose size follows its targets, a root whose
-   * slot changed) plays no hook: the visual takes the fields of its rect at once, as its `Box` does
-   * (F-FOLLOW-QUIET-VISUAL), unless a track of the hook still runs toward the old rest: the hook plays again then.
+   * scene build plays none and is written whole. A quiet move (an anchor whose size follows its
+   * targets, a root whose slot changed) plays no hook: the visual takes the fields of its rect at
+   * once, as its `Box` does (F-FOLLOW-QUIET-VISUAL). Only a track of the hook still running toward
+   * the old rest makes the hook play again, so it ends at the new one.
    *
    * @param element - The live element.
    * @param value - The visual of this render.
@@ -3060,11 +3061,12 @@ export function createReconciler(
    * Applies a solved rect to an element that is already live. A moved one gets its `Box`, its
    * visual size and its `change.Box` motion; its rest pose then plays `change.Transform` unless
    * the `change` hook already moves it. One that slid with its parent by the same step writes its
-   * `Box` alone: its rest pose, relative to the parent, and its visual stand. A quiet one plays neither, nor a `change`
-   * hook of its visual, whose rect fields land at once (F-FOLLOW-QUIET-VISUAL): its root changed its place (a slot came or
-   * went) or its anchor's size followed its targets, so its rects changed units, not places. One of a root applied still plays
-   * neither and takes its new rest pose at once: the window opened on another item than the one it
-   * was built for, and stands where a cold open would (F200).
+   * `Box` alone: its rest pose, relative to the parent, and its visual stand. A quiet one plays
+   * neither motion and no `change` hook of its visual, whose rect fields land at once
+   * (F-FOLLOW-QUIET-VISUAL): its root changed its place (a slot came or went) or its anchor's size
+   * followed its targets, so its rects changed units, not places. One of a root applied still
+   * plays neither and takes its new rest pose at once: the window opened on another item than the
+   * one it was built for, and stands where a cold open would (F200).
    *
    * @param element - The live element to apply.
    * @param parent - The rect of its parent, or nothing for a root.
