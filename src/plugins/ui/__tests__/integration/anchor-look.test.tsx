@@ -1,7 +1,16 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { NineSlice, Sprite } from "../../../renderer/components";
+import { NineSlice, Shape, Sprite } from "../../../renderer/components";
 import { Box } from "../../components";
-import { type AnchorApp, entityOf, frames, mount, press, startAnchorApp } from "../anchor-app";
+import {
+  type AnchorApp,
+  entityOf,
+  frames,
+  looks,
+  mount,
+  PIECE,
+  press,
+  startAnchorApp
+} from "../anchor-app";
 
 // ---------------------------------------------------------------------------
 // Integration: what a moved element writes (F249). A solve or the anchor pass
@@ -161,5 +170,59 @@ describe("an image on an anchor whose target resizes (F249)", () => {
 
     expect(glow.width).toBe(Math.round(boxOf(app, PRINT).w / 2));
     expect(glow.alpha).toBe(1);
+  });
+});
+
+/** The window on the world piece: a `change.Shape` hook. */
+const LOOK_PIECE = { projection: "looking", key: "lookPiece" };
+
+/** The hand inside it, filling it: a `change.Sprite` hook. */
+const LOOK_HAND = { projection: "looking", key: "lookHand" };
+
+/**
+ * Starts the fixture with the world piece and the looking windows mounted, after two frames.
+ *
+ * @returns The app.
+ */
+async function looking(): Promise<AnchorApp> {
+  running = await startAnchorApp();
+  mount(running, ["board.pieces", "looking"]);
+  frames(running, 2);
+
+  return running;
+}
+
+describe("the visuals of an anchor whose size follows its target (F-FOLLOW-QUIET-VISUAL)", () => {
+  it("takes the new size at once and plays no change.Shape or change.Sprite hook", async () => {
+    // Bug caught (F-FOLLOW-QUIET-VISUAL): the follow kept `change.Box` quiet but played the visual's
+    // hooks, so the game's tutorial veil took a pressed target's scale for a new target and glided
+    // some strips while others landed: one strip drew twice, a dark band.
+    const app = await looking();
+    const shapes = looks.shape;
+    const sprites = looks.sprite;
+
+    app.world.ecs.set(entityOf(app, PIECE), Sprite, { width: 80, height: 80 });
+    frames(app, 1);
+
+    const shape = app.world.ecs.get(entityOf(app, LOOK_PIECE), Shape);
+    const hand = app.world.ecs.get(entityOf(app, LOOK_HAND), Sprite);
+
+    expect(looks.shape).toBe(shapes);
+    expect(looks.sprite).toBe(sprites);
+    expect([shape?.w, shape?.h]).toEqual([80, 80]);
+    expect([hand?.width, hand?.height]).toEqual([80, 80]);
+  });
+
+  it("still plays both hooks for a render that changes the look", async () => {
+    // Bug caught: a fix that silences the visual hooks of every write of a moved element, or of
+    // every element under an anchor, loses a real restyle's tween.
+    const app = await looking();
+    const shapes = looks.shape;
+    const sprites = looks.sprite;
+
+    press(app, "go-round", "looking");
+
+    expect(looks.shape).toBe(shapes + 1);
+    expect(looks.sprite).toBe(sprites + 1);
   });
 });

@@ -211,14 +211,34 @@ const rootAnchor = projection({
   )
 });
 
-/** The look the looking windows take: a change of their rectangle's numbers tweens over 300 ms. */
+/** How often the looking windows played their `change.Shape` hook, and the hand inside one its `change.Sprite`. */
+export const looks = { shape: 0, sprite: 0 };
+
+/** The look the looking windows take: a change of their rectangle's numbers tweens over 300 ms, and is counted. */
 const lookTween: ElementMotion = {
-  change: { Shape: view => view.toRest(Shape, { ms: 300 }) }
+  change: {
+    Shape: view => {
+      looks.shape += 1;
+
+      return view.toRest(Shape, { ms: 300 });
+    }
+  }
+};
+
+/** The look of the hand inside the window on the world piece: a change of its numbers tweens over 300 ms, and is counted. */
+const handTween: ElementMotion = {
+  change: {
+    Sprite: view => {
+      looks.sprite += 1;
+
+      return view.toRest(Sprite, { ms: 300 });
+    }
+  }
 };
 
 /**
  * Two windows whose rectangles round their corners on `go-round`, which plays their look tween:
- * one on the first seat of the strip, one on the world piece.
+ * one on the first seat of the strip, one on the world piece holding a hand that `go-round` dims.
  */
 export const Looking = defineComponent("Looking", {
   local: { round: false },
@@ -235,7 +255,14 @@ export const Looking = defineComponent("Looking", {
         to={PIECE}
         motion={lookTween}
         style={{ radius: local.round ? 12 : 0 }}
-      />
+      >
+        <image
+          key="lookHand"
+          texture="ui.coin"
+          motion={handTween}
+          style={{ width: "100%", height: "100%", alpha: local.round ? 0.5 : 1 }}
+        />
+      </anchor>
       <button
         key="go-round"
         local={{ round: true }}
@@ -427,6 +454,8 @@ async function tick(times = 60): Promise<void> {
 export function createAnchorApp() {
   glides.box = 0;
   loops.started = 0;
+  looks.shape = 0;
+  looks.sprite = 0;
 
   return createApp({
     plugins: [
