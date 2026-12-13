@@ -409,6 +409,31 @@ describe("a child placed where its node already sits", () => {
   });
 });
 
+describe("a solve whose Yoga call throws", () => {
+  // Bug: a measure that throws inside calculateLayout reaches ui:root-failed without the call or the root element.
+  it("names calculateLayout and the root, keeps the error as the cause, and marks no abort", async () => {
+    const list = elementOf({ entity: 1, type: "column", key: "list" });
+    const label = elementOf({ entity: 2, type: "text", key: "label" });
+    const state = await loaded(list, label);
+    const broken = new Error("measure broke");
+
+    // A leaf whose height Yoga asks for: its measure throws.
+    state.byEntity.get(label.entity)?.setMeasureFunc(() => {
+      throw broken;
+    });
+    placeChildren(state, list, [label]);
+    const thrown = captured(() =>
+      solveRoot(state, list, { x: 0, y: 0, w: 100, h: 100 }, () => undefined)
+    );
+
+    expect(thrown?.message).toBe(
+      '[game] Yoga calculateLayout failed for <column key="list">: measure broke.'
+    );
+    expect(thrown?.cause).toBe(broken);
+    expect(state.aborted).toBeUndefined();
+  });
+});
+
 /**
  * Runs a call that should throw and hands back what it threw.
  *

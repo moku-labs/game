@@ -276,6 +276,13 @@ export const BUDGET = {
    */
   spareSaves: 1000,
   /**
+   * F-ERROR-CAUSE: fifty rows placed again through `placeChildren`, each insert checked against `parents` and called
+   * inside a `try`, over the same Yoga calls and map writes with neither (`place-check.fixture.ts`). Measured 0 B on
+   * the Mac (Node, warm): 15 914 B a re-placement both ways, all of it Yoga's own wrappers. The line is the drift of
+   * two windows, as `spareOverPlacement`.
+   */
+  placeCheckOverControl: 64,
+  /**
    * hp-2ab: `resolve` of a defined row style (`resolve.fixture.ts`): 96 B, the resolved object and nothing else. Was
    * 1 401 B before the change (a rest copy of the style, an entries array per variant, a copy of every padding). The
    * line keeps 32 B for the drift of two windows.
