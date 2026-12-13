@@ -443,6 +443,7 @@ export function definesOf(
   commit?: BuildCommit | undefined,
   buildNumber?: number | undefined
 ): Record<string, string> {
+  // The number of a store build, and the commit read from git, when the run has them.
   const numberDefines =
     buildNumber === undefined
       ? {}
@@ -1003,7 +1004,8 @@ function linkKeyOf(run: BuildRun, testApp: boolean, deps: CliDeps): string | und
  * run first checks that the game resolves the editor's agent and fingerprints the engine, makes the
  * link key under `--editor`, and prints one warning before the size line. Before the pack it reads the
  * commit of the game folder from git; every page defines `MOKU_PUBLIC_COMMIT` and `MOKU_PUBLIC_DIRTY` from it
- * (see `commitOf`), and a build outside git or without git goes on without them.
+ * (see `commitOf`), and a build outside git or without git goes on without them. A run with
+ * `buildNumber` (`--build-number`, a store build) defines `MOKU_PUBLIC_BUILD_NUMBER` too.
  *
  * @param run - The flags of the run.
  * @param deps - The process seams: the asset scanner, the resolver, the clock, the environment, git

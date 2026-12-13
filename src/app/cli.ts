@@ -1230,15 +1230,18 @@ function hop(argv: readonly string[], parsed: Parsed, deps: CliDeps): Promise<nu
 /**
  * Runs `moku-game build`: a release page, or with `--debug` a debug page whose agent dials
  * `--editor`, `lan` read to the LAN address (`--debug=read` for the rare read-only page).
+ * `--build-number` sets `MOKU_PUBLIC_BUILD_NUMBER` of the page.
  *
  * @param parsed - The command line.
  * @param deps - The process seams.
  * @returns The exit code of the build.
- * @throws {Error} When an argument, `--debug` or `--editor` is refused.
+ * @throws {Error} When an argument, `--debug`, `--editor`, `--astc-try` or `--build-number` is
+ *   refused, or `--editor` or `--astc-try` comes without `--debug`.
  */
 function runBuildCommand(parsed: Parsed, deps: CliDeps): Promise<number> {
   refuseExtra(parsed, 0);
 
+  // The flags that go with `--debug` only.
   const debug = debugLevelOf(parsed.values.debug);
   const editor = parsed.values.editor;
 
@@ -1252,11 +1255,13 @@ function runBuildCommand(parsed: Parsed, deps: CliDeps): Promise<number> {
     throw new Error("[game] build: --astc-try goes with --debug.");
   }
 
-  const number = parsed.values["build-number"];
-  const buildNumber = number === undefined ? undefined : buildNumberOf(number, "build");
+  // The store build number, checked as native checks it.
+  const numberText = parsed.values["build-number"];
+  const buildNumber = numberText === undefined ? undefined : buildNumberOf(numberText, "build");
 
   noteFullAlias(parsed, deps.ui);
 
+  // The run, from the flags that were given.
   const out = parsed.values.out ?? path.join(parsed.root, "dist", "web");
   const run: BuildRun = {
     root: parsed.root,
