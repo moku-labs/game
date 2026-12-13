@@ -1,5 +1,5 @@
 /**
- * @file time — turns a caught value into the `Error` the log takes as the third argument of `log.error`.
+ * @file time — the one shared helper every plugin imports to turn a caught value into the `Error` the log takes as the third argument of `log.error`.
  */
 
 /**

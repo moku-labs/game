@@ -2,8 +2,10 @@
  * @file world/projection — one reconcile: keyed items of the model against the live views, with
  * the cause table, the component diff, the retarget policy and the despawn queue.
  */
+
 import type { Hint } from "../../flow/types";
 import type { Snapshot } from "../../model/types";
+import { asError } from "../../time/error";
 import type { AnyComponentValue, Entity } from "../ecs/types";
 import { deepEquals, diffComponents } from "./diff";
 import { cancelTracks } from "./driver";
@@ -39,14 +41,7 @@ import type {
   ReconcileOptions,
   View
 } from "./types";
-import {
-  asError,
-  collectView,
-  createViewRecord,
-  spawnFlagged,
-  storedValue,
-  writeValue
-} from "./views";
+import { collectView, createViewRecord, spawnFlagged, storedValue, writeValue } from "./views";
 import { coolShown, type HeldRecord, heldFor, sameItem, showHeld, writeDifference } from "./warm";
 
 /**

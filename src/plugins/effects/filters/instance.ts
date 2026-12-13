@@ -24,9 +24,10 @@ import type {
   PixiModule,
   PixiTexture
 } from "../../renderer/types";
+import { asError } from "../../time/error";
 import type { EffectsCtx } from "../types";
 import { MAX_RESOLUTION } from "./define";
-import { asError, breakInstance, drawBroken, guardApply } from "./guard";
+import { breakInstance, drawBroken, guardApply } from "./guard";
 import { brokenMark } from "./mark";
 import type {
   CoreKind,

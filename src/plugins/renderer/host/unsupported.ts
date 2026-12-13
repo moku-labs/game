@@ -2,7 +2,7 @@
  * @file renderer/host — the unsupported-device screen: a plain `<div role="alert">`, no Pixi.
  * The logic of the game keeps running, exactly as it does headless.
  */
-import { asError } from "../error";
+import { asError } from "../../time/error";
 import type { RendererCtx } from "../types";
 import { destroyApplication } from "./init";
 

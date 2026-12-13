@@ -6,7 +6,9 @@
  * lead here: one `effects:broken` line per kind and cause, the declared fallback drawn instead (or the view
  * unfiltered), a striped mark over the view in dev builds only, and never a blank frame.
  */
+
 import type { PixiFilter, PixiFilterManager } from "../../renderer/types";
+import { asError } from "../../time/error";
 import type { EffectsCtx } from "../types";
 import { createStandIn } from "./instance";
 import type { FilterDefinition, FilterInstance, FilterKind } from "./types";
@@ -25,20 +27,6 @@ export type BrokenCause = "compile" | "apply" | "chain";
 
 /** What an `effects:broken` line names besides the kind: the stage that failed, or the input whose chain did. */
 type BrokenDetail = { readonly stage?: string; readonly input?: string };
-
-/**
- * Normalises what an apply or a chain threw into an `Error`, so the log always gets one.
- *
- * @param error - What was thrown.
- * @returns The error itself, or one built from the thrown value.
- * @example
- * ```ts
- * asError("the device said no").message; // "the device said no"
- * ```
- */
-export function asError(error: unknown): Error {
-  return error instanceof Error ? error : new Error(String(error));
-}
 
 /**
  * Logs `effects:broken` once per kind and cause per run, in every build, with the stage or the input that failed

@@ -5,8 +5,9 @@
  * once (`state.resolveNow`). They hit-test nothing, answer nothing and write no component
  * themselves; the machine owns every decision.
  */
+
 import type { Log } from "@moku-labs/common/browser";
-import { asError } from "./error";
+import { asError } from "../time/error";
 import type { PointerListener, RawSample, State } from "./types";
 
 /** What the DOM listeners need: the state that holds the queue and the log for a throw. */

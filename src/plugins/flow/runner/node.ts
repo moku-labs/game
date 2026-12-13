@@ -1,13 +1,14 @@
 /**
  * @file flow/runner — the node context and running one node.
  */
+
 import type { Json } from "../../model/types";
+import { asError } from "../../time/error";
 import type { Descriptor, Hint, NodeFx } from "../fx/types";
 import type { Allow } from "../gate/types";
 import { childOf } from "../signal";
 import type { FlowCtx } from "../types";
 import { createOut } from "./define";
-import { asError } from "./edge";
 import type {
   Aborted,
   AbortReason,

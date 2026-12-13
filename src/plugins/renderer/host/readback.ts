@@ -3,7 +3,7 @@
  * the whole canvas, some layers left out on request, and the textures the GPU holds with an
  * estimate of their memory by kind, and the idle share waiting in Pixi's pool (F236).
  */
-import { asError } from "../error";
+import { asError } from "../../time/error";
 import type {
   PixiApplication,
   PixiContainer,

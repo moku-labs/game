@@ -2,7 +2,7 @@
  * @file renderer/host — device loss and restore. WebGPU hands out a `device.lost` promise and
  * needs a new application; WebGL raises two canvas events and Pixi restores itself.
  */
-import { asError } from "../error";
+import { asError } from "../../time/error";
 import type { RendererCtx } from "../types";
 import { textureUsage } from "./readback";
 import type { HostState, LossInfo } from "./types";

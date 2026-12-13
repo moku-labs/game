@@ -9,8 +9,8 @@
  * running a step reads three fields. A look with a transition (spec 36) ends its run at `play`, which `transition.ts`
  * draws from then on; the meetings of the two runs (a show, a land, a drop during a transition) are decided here.
  */
+import { asError } from "../../time/error";
 import type { ShapeValue } from "../components";
-import { asError } from "../error";
 import type { PixiContainer } from "../types";
 import type { ViewportSize } from "../viewport/types";
 import { layerContainer } from "./layers";

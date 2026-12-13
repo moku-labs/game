@@ -2,11 +2,11 @@
  * @file renderer/sync — API factory. One pass owns every display object: nothing else in the
  * engine creates, moves, sorts or destroys a Pixi node.
  */
+import { asError } from "../../time/error";
 import { Layer, Order } from "../../world/ecs/define";
 import type { ComponentHandle, Entity } from "../../world/types";
 import { Display, NineSlice, Parent, Shape, Sprite, Transform } from "../components";
 import type { Unseen } from "../demand/types";
-import { asError } from "../error";
 import type { PixiContainer, PixiFilter, PixiTexture, RendererCtx, SyncModule } from "../types";
 import { provideDisplay, updateAdapterView } from "./adapters";
 import { shareAsks } from "./asks";

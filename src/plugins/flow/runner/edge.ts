@@ -2,7 +2,9 @@
  * @file flow/runner — taking the edge. The only place that calls `transaction.commit()`: state
  * changes on the edge, never inside a node.
  */
+
 import type { Transaction } from "../../model/types";
+import { asError } from "../../time/error";
 import type { FlowCtx } from "../types";
 import { compact, pushEntry } from "./journal";
 import type { AbortReason, Arrival, Commit, Location, Safe, StepOutcome } from "./loop-types";
@@ -12,20 +14,6 @@ import { framePath } from "./registry";
 import { notifyRest } from "./seam";
 import { recordEdge, stampEdge } from "./timing";
 import type { Frame, JournalEntry, Modules, Result } from "./types";
-
-/**
- * Turns whatever a node, or an effect it started, failed with into an error the log takes.
- *
- * @param value - The thrown value or the rejection reason.
- * @returns The value itself when it is an error, a new error with its text otherwise.
- * @example
- * ```ts
- * asError("no save").message; // "no save"
- * ```
- */
-export function asError(value: unknown): Error {
-  return value instanceof Error ? value : new Error(String(value));
-}
 
 /**
  * Commits the transaction of one node, releases its hints, journals the edge and emits

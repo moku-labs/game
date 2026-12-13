@@ -7,9 +7,11 @@
  * the run pushed out by `strokeWidth`; any other outline is a ring of copies (F-TEXT-OUTLINE). Pixi is never imported
  * here: the classes come from the module the renderer loaded.
  */
+
 import { SDF_PAINT, type SdfPaint } from "../renderer/host/sdf-batcher";
 import type { DisplayAdapter } from "../renderer/sync/types";
 import type { PixiContainer, PixiModule, PixiSprite, PixiTexture } from "../renderer/types";
+import { asError } from "../time/error";
 import type { Entity } from "../world/ecs/types";
 import { ascentOf, fontOfRun, leadingOf, lineHeightOf, lookIn, metricsFontOf } from "./lines";
 import { measureRun, parseAdvances } from "./measure";
@@ -194,20 +196,6 @@ function refresh(ctx: TextCtx): void {
  */
 function reloadPage(): void {
   globalThis.location?.reload();
-}
-
-/**
- * Normalises what a font install threw into an `Error`, so the log always gets one.
- *
- * @param error - What the install threw.
- * @returns The error itself, or one built from the thrown value.
- * @example
- * ```ts
- * asError("The page is gone.").message; // "The page is gone."
- * ```
- */
-function asError(error: unknown): Error {
-  return error instanceof Error ? error : new Error(String(error));
 }
 
 /**

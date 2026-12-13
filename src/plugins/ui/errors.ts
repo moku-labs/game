@@ -2,21 +2,8 @@
  * @file ui plugin — the conversions every module needs before it reaches the log or the ECS, and
  * the error a failed root is logged with. Pure: no ctx, no state.
  */
+import { asError } from "../time/error";
 import type { AnyComponentType, ComponentHandle } from "../world/types";
-
-/**
- * Turns whatever was thrown into the `Error` the log takes as its third argument.
- *
- * @param thrown - What a hook, a view or a reconcile threw.
- * @returns An error carrying the same message.
- * @example
- * ```ts
- * asError("boom").message; // "boom"
- * ```
- */
-export function asError(thrown: unknown): Error {
-  return thrown instanceof Error ? thrown : new Error(String(thrown));
-}
 
 /**
  * The stack frames of an error without the header V8 writes before them (`Error: <message>`); a
