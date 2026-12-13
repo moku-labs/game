@@ -213,9 +213,25 @@ describe("the visuals of an anchor whose size follows its target (F-FOLLOW-QUIET
     expect([hand?.width, hand?.height]).toEqual([80, 80]);
   });
 
+  it("ends a look tween at the size the target grew to while it ran", async () => {
+    // Bug caught: a quiet follow that writes the new size beside a running look tween leaves the
+    // tween aimed at the old rest, so the window and the hand shrink back to 64 u and stay there.
+    const app = await looking();
+
+    press(app, "go-round", "looking");
+    app.world.ecs.set(entityOf(app, PIECE), Sprite, { width: 80, height: 80 });
+    frames(app, 30);
+
+    const shape = app.world.ecs.get(entityOf(app, LOOK_PIECE), Shape);
+    const hand = app.world.ecs.get(entityOf(app, LOOK_HAND), Sprite);
+
+    expect([shape?.w, shape?.h]).toEqual([80, 80]);
+    expect([hand?.width, hand?.height]).toEqual([80, 80]);
+  });
+
   it("still plays both hooks for a render that changes the look", async () => {
-    // Bug caught: a fix that silences the visual hooks of every write of a moved element, or of
-    // every element under an anchor, loses a real restyle's tween.
+    // Bug caught: a fix that silences the visual hooks of every element under an anchor loses a
+    // real restyle's tween.
     const app = await looking();
     const shapes = looks.shape;
     const sprites = looks.sprite;

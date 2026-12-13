@@ -1881,7 +1881,7 @@ export function createReconciler(
    * hook's play, after which the track brings the numbers home; an element held for the swap of a
    * scene build plays none and is written whole. A quiet move (an anchor whose size follows its targets, a root whose
    * slot changed) plays no hook: the visual takes the fields of its rect at once, as its `Box` does
-   * (F-FOLLOW-QUIET-VISUAL).
+   * (F-FOLLOW-QUIET-VISUAL), unless a track of the hook still runs toward the old rest: the hook plays again then.
    *
    * @param element - The live element.
    * @param value - The visual of this render.
@@ -1907,15 +1907,15 @@ export function createReconciler(
     // A hook decides the write: what ui wrote without one is no longer the look before.
     element.written = undefined;
 
-    // A quiet move lands the rect's fields, as the `Box` lands: a hook would take a follow for a change of the look.
-    if (
+    // A quiet move lands the rect's fields, as the `Box` lands: a hook would take a follow for a change of the look. A
+    // track of the hook still running aims at the old rest, so the hook plays again and aims it at the new one.
+    const lands =
       movedQuiet &&
       previous !== true &&
-      !dropsDetail(element.entity, value) &&
-      writeMoved(element, value)
-    ) {
-      return;
-    }
+      element.extraHandles.get(value.type.componentName)?.active() !== true &&
+      !dropsDetail(element.entity, value);
+
+    if (lands && writeMoved(element, value)) return;
 
     // Written whole, as before F85: nothing to compare, a value the entity lacks, or a sprite that drops its `detail`
     // (a patch would keep it).
