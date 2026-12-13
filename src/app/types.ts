@@ -268,8 +268,8 @@ export type GameConfig = {
       /** The app name under the icon. `"<name> DEV"` by default. */
       name?: string;
       /**
-       * Its own 1024 px PNG, relative to the game folder. The platform's icon, then `native.icon`,
-       * by default.
+       * Its own 1024 px PNG, relative to the game folder. A test app takes `dev.<platform>.icon`, then
+       * this, then `native.<platform>.icon`, then `native.icon`.
        */
       icon?: string;
       /** Its own iOS icon, a 1024 px PNG. Beats `dev.icon` on iOS. */
