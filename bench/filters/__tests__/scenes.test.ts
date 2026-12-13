@@ -1,15 +1,10 @@
-import { readFile } from "node:fs/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { run } from "../../../src/control.ts";
-import type { Assets } from "../../../src/index.ts";
-import { fakeClock } from "../../../src/testing.ts";
-import { diskIo, openPage, type Watched, watch } from "../../../tests/integration/drawn-helpers";
 import { benchScene } from "../features/bench/bench.dev";
 import { CASE_SCENES, scaleScene, scaleUpScene } from "../features/bench/scenes/cases";
 import { PV_SCENES } from "../features/bench/scenes/pv";
 import { TRANS_SCENES, TRANSITION_MS, transitionLeave } from "../features/bench/scenes/trans";
 import type { Stage } from "../features/bench/scenes/types";
-import game from "../index";
 import { ARM_SETS, ARMS, PV_ARMS } from "../lib/a26";
 import {
   type BenchHost,
@@ -18,184 +13,19 @@ import {
   createBenchState,
   followAddress
 } from "../plugins/bench/api";
+import { complaints, open, stopRunning } from "./scenes-helpers";
 
-/** The bench folder: the manifest and the files of the game. */
-const FOLDER = new URL("../", import.meta.url);
+// Every scene's mount and loop runs in scenes-every-*.test.ts, every pv arm's in scenes-pv-*.test.ts: split so that
+// Vitest runs them in parallel workers.
 
-/** Every scene the spec and R11 name. */
-const EVERY_SCENE = [
-  "ballast",
-  "slope-0",
-  "slope-1",
-  "slope-2",
-  "slope-4",
-  "slope-8",
-  "slope-0-mask",
-  "slope-1-mask",
-  "slope-2-mask",
-  "slope-4-mask",
-  "slope-8-mask",
-  "full",
-  "fade",
-  "entry",
-  "glow",
-  "sweep",
-  "fog",
-  "fog-local",
-  "flip",
-  "scale",
-  "scale-up",
-  "lens",
-  "promo",
-  "rows",
-  "rows-live",
-  "rest",
-  "rows-enter",
-  "set-flash",
-  "set-grade",
-  "set-vignette",
-  "set-grade-full",
-  "sweep-grade",
-  "set-reveal-line",
-  "set-reveal-round",
-  "set-dissolve",
-  "set-shine",
-  "set-aura",
-  "set-fold",
-  "set-pixelate",
-  "set-gradient-map",
-  "set-wave",
-  "set-mirror",
-  "set-shadow",
-  "set-outline",
-  "set-bloom",
-  "set-bloom-held",
-  "set-bloom-one",
-  "sweep-blur",
-  "sweep-blur-q4",
-  "trans-fade",
-  "trans-slide",
-  "trans-wipe",
-  "trans-iris",
-  "trans-dissolve"
-] as const;
-
-/** The running game of a test. */
-type App = ReturnType<typeof game.screen>["app"];
-
-const running: App[] = [];
-
-afterEach(async () => {
-  for (const app of running.splice(0)) await app.stop();
-
-  vi.unstubAllGlobals();
-});
-
-/**
- * Starts the bench on the fake page, over Pixi's own objects, and waits for its first scene.
- *
- * @param onPage - Runs once the fake page stands, before the app starts.
- * @returns The app and its frame driver.
- */
-async function open(onPage?: () => void): Promise<{ app: App; driver: Watched }> {
-  const page = openPage();
-
-  onPage?.();
-
-  const clock = fakeClock(1_000_000);
-  const manifest = JSON.parse(
-    await readFile(new URL("generated/manifest.json", FOLDER), "utf8")
-  ) as Assets.Manifest;
-  const { app } = game.screen({
-    manifest,
-    io: diskIo(FOLDER, manifest),
-    renderer: page.renderer,
-    clock
-  });
-
-  running.push(app);
-  await app.start();
-  app.flow.run().catch(() => undefined);
-
-  // The fake canvas has no WebGPU context: the picture of a transition cannot be copied, and the engine gives the
-  // transition up (the switch itself goes on). The copy is the engine's own test, `renderer/__tests__`.
-  Object.assign(page.stage.last().canvas, { getContext: () => undefined });
-
-  const driver = watch(app, page, clock);
-
-  for (let frame = 0; frame < 200 && app.bench.current() === undefined; frame += 1) {
-    await driver.frames(1);
-  }
-
-  return { app, driver };
-}
-
-/** The warnings a run may log: the fake GPU has no texture system, and the bench is over budget on purpose. */
-const EXPECTED = new Set([
-  "renderer:upload-failed",
-  "effects:pass-budget",
-  "effects:full-screen-filters"
-]);
-
-/**
- * The warnings and errors the app logged, in words, but for the ones a bench is meant to cause.
- *
- * @param app - The app.
- * @returns Their events.
- */
-function complaints(app: App): string[] {
-  return app.log
-    .trace()
-    .filter(entry => entry.level === "warn" || entry.level === "error")
-    .map(entry => entry.event)
-    .filter(event => !EXPECTED.has(event));
-}
-
-/** The scenes whose loop turns after 4 s (`scale-up`, `rows-enter`) or whose first step comes at 2 s (`scale`). */
-const LONG_LOOPS: ReadonlySet<string> = new Set(["scale", "scale-up", "rows-enter"]);
-
-/**
- * Frames of 16 ms that take a scene once past the turn of its loop: 4.2 s for a long loop, 2.1 s for every other (the
- * longest of them turns at 2 s). The file ran 3–6 minutes when every scene got 4.2 s.
- *
- * @param name - The scene.
- * @returns The frames to step.
- */
-function loopFrames(name: string): number {
-  return LONG_LOOPS.has(name) ? 260 : 130;
-}
+afterEach(stopRunning);
 
 describe("every scene", () => {
-  // Bug: a scene of the spec is missing from the table, a filter is not registered in the feature,
-  // or a tick throws on a stale entity once its loop turns.
-  it.each(EVERY_SCENE)("%s mounts, draws and loops without a complaint", async name => {
-    const { app, driver } = await open();
-
-    app.bench.show(name, { k: 2 });
-    await driver.frames(2);
-    expect(app.bench.current()?.scene).toBe(name);
-    // Two sprites of the ballast, and the views of the scene on top.
-    expect(app.world.ecs.count()).toBeGreaterThan(name === "ballast" ? 1 : 2);
-
-    await driver.frames(loopFrames(name));
-    expect(complaints(app)).toEqual([]);
-  });
-
   // Bug: the pv schedule and the pv scenes drift apart: an arm is missing on the phone or never mounts.
   it("the pv schedule names every pv scene, in its order", () => {
     expect(PV_ARMS).toEqual(PV_SCENES.map(scene => scene.name));
     // F126 stage 5: the six `pv-blur-source-*` arms joined the 76.
     expect(PV_ARMS).toHaveLength(82);
-  });
-
-  // Bug: a pv arm throws on mount or on its tick, or a filter of it is not in the feature.
-  it.each(PV_ARMS)("%s mounts, draws and moves without a complaint", async name => {
-    const { app, driver } = await open();
-
-    app.bench.show(name, { k: 0 });
-    await driver.frames(40);
-    expect(app.bench.current()?.scene).toBe(name);
-    expect(complaints(app)).toEqual([]);
   });
 
   // Bug: a baked arm draws a filter, a resting filter is not kept, or the window's frost is kept: the table compares
