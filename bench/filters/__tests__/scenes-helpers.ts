@@ -77,7 +77,9 @@ export const EVERY_SCENE = [
  * @param list - The list.
  * @param part - The run, from 0.
  * @param parts - How many runs.
- * @returns The run. `partOf([1, 2, 3, 4, 5], 2, 3)` → `[5]`.
+ * @returns The run.
+ * @example
+ * partOf([1, 2, 3, 4, 5], 2, 3); // [5]
  */
 export function partOf<T>(list: readonly T[], part: number, parts: number): T[] {
   const size = Math.ceil(list.length / parts);
@@ -170,7 +172,9 @@ const LONG_LOOPS: ReadonlySet<string> = new Set(["scale", "scale-up", "rows-ente
  * longest of them turns at 2 s). The file ran 3–6 minutes when every scene got 4.2 s.
  *
  * @param name - The scene.
- * @returns The frames to step. `loopFrames("scale")` → `260`.
+ * @returns The frames to step.
+ * @example
+ * loopFrames("scale"); // 260
  */
 function loopFrames(name: string): number {
   return LONG_LOOPS.has(name) ? 260 : 130;
