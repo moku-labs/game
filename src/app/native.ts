@@ -585,18 +585,27 @@ function systemRowsOf(settings: ResolvedGameConfig): Config["system"] {
 
 /**
  * The web build command native runs: `moku-game build`, with the debug profile and the editor
- * address of a debug app.
+ * address of a debug app, and the number of a store build.
  *
  * @param where - The game folder and the command that runs `moku-game`.
  * @param debug - The debug profile, or `undefined` for a store app.
+ * @param buildNumber - The `--build-number` of a store build; the page defines its variable from it.
  * @returns The command.
  * @example
  * ```ts
  * webBuildOf({ cwd: "/g", command: '"bun" "/g/bin/moku-game.mjs"', home: "/home/a" }, { level: "full", editor: "192.168.1.20:47600" }); // '"bun" "/g/bin/moku-game.mjs" build --debug --editor 192.168.1.20:47600'
+ * webBuildOf({ cwd: "/g", command: '"bun" "/g/bin/moku-game.mjs"', home: "/home/a" }, undefined, 12); // '"bun" "/g/bin/moku-game.mjs" build --build-number 12'
  * ```
  */
-function webBuildOf(where: NativeWhere, debug: NativeDebug | undefined): string {
-  if (debug === undefined) return `${where.command} build`;
+function webBuildOf(
+  where: NativeWhere,
+  debug: NativeDebug | undefined,
+  buildNumber?: number
+): string {
+  // A number: nothing a shell reads.
+  const number = buildNumber === undefined ? "" : ` --build-number ${buildNumber}`;
+
+  if (debug === undefined) return `${where.command} build${number}`;
 
   // `--debug` is the full profile; the read-only one is spelled out.
   const level = debug.level === "full" ? "--debug" : "--debug=read";
@@ -607,7 +616,7 @@ function webBuildOf(where: NativeWhere, debug: NativeDebug | undefined): string 
     .map(word => ` ${word}`)
     .join("");
 
-  return `${where.command} build ${level}${editor}${tried}`;
+  return `${where.command} build ${level}${editor}${tried}${number}`;
 }
 
 /**
@@ -865,7 +874,11 @@ export function nativeConfigOf(
     web: {
       cwd: where.cwd,
       // A dev page is `--debug` as it is, with its link: the profile in native's env does the rest.
-      build: webBuildOf(where, isTestApp ? { level: "full", editor: extras.editor } : extras.debug),
+      build: webBuildOf(
+        where,
+        isTestApp ? { level: "full", editor: extras.editor } : extras.debug,
+        extras.buildNumber
+      ),
       devCommand: `${where.command} dev --port ${DEV_PORT}`,
       devUrl: `http://127.0.0.1:${DEV_PORT}`,
       dist: path.join(where.cwd, "dist/web")

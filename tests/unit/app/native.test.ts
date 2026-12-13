@@ -414,8 +414,27 @@ describe("nativeConfigOf", () => {
     });
     expect(config.projectDir).toBe("/g/.moku/tauri-dev");
     expect(config.outDir).toBe("/g/dist-native-dev");
-    expect(config.web.build).toBe('"bun" "/g/bin/moku-game.mjs" "--root" "/g" build --debug');
+    expect(config.web.build).toBe(
+      '"bun" "/g/bin/moku-game.mjs" "--root" "/g" build --debug --build-number 13'
+    );
     expect(config.signing?.android?.keystorePath).toBe("/g/keys/k.jks");
+  });
+
+  // Bug: native never hands the number to the page build, so the store page reads undefined and
+  // analytics send build 0; or a build with no number (a debug app, a plain build) gets the flag anyway.
+  it("a store build's web command ends --build-number <n>, the test app's too; with no number there is no flag", () => {
+    const settings = settingsOf({ native: withTestApp });
+    const store = nativeConfigOf(settings, where, "ios", { buildNumber: 12 });
+    const testApp = nativeConfigOf(settings, where, "ios", { dev: true, buildNumber: 12 });
+    const debug = nativeConfigOf(settings, where, "ios", { debug: { level: "full" } });
+    const plain = nativeConfigOf(settings, where, "ios");
+
+    expect(store.web.build).toBe(
+      '"bun" "/g/bin/moku-game.mjs" "--root" "/g" build --build-number 12'
+    );
+    expect(testApp.web.build).toMatch(/ build --debug --build-number 12$/);
+    expect(debug.web.build).not.toContain("--build-number");
+    expect(plain.web.build).not.toContain("--build-number");
   });
 
   it("a dev build on iOS exports for App Store Connect, as a store build does", () => {
@@ -1004,7 +1023,7 @@ describe("runNative", () => {
     expect(recorder.configs[0]?.ios?.infoPlist).toHaveProperty("NSAppTransportSecurity", {
       NSAllowsLocalNetworking: true
     });
-    expect(recorder.configs[1]?.web.build).toMatch(/ build --debug$/);
+    expect(recorder.configs[1]?.web.build).toMatch(/ build --debug --build-number 12$/);
     expect(recorder.configs[1]).not.toHaveProperty("ios");
   });
 

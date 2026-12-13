@@ -1321,6 +1321,26 @@ describe("the commit variables of a page (definesOf)", () => {
     ]);
     expect(definesOf(target, "e", false)).not.toHaveProperty(["process.env.MOKU_PUBLIC_DIRTY"]);
   });
+
+  // Bug: the store page reads undefined and analytics send build 0 (a release page); the store
+  // --dev test app, a debug page, reads 0 the same way. A page with no number defines nothing.
+  it.each([
+    ["a release page", undefined],
+    ["a debug page", page]
+  ])("%s with a build number defines it as its digits, and without one the key is absent", (_name, target) => {
+    expect(definesOf(target, "e", false, undefined, 12)).toMatchObject({
+      "process.env.MOKU_PUBLIC_BUILD_NUMBER": '"12"'
+    });
+    expect(definesOf(target, "e", false, undefined, 2_100_000_000)).toMatchObject({
+      "process.env.MOKU_PUBLIC_BUILD_NUMBER": '"2100000000"'
+    });
+    expect(definesOf(target, "e", false, undefined, undefined)).not.toHaveProperty([
+      "process.env.MOKU_PUBLIC_BUILD_NUMBER"
+    ]);
+    expect(definesOf(target, "e", false)).not.toHaveProperty([
+      "process.env.MOKU_PUBLIC_BUILD_NUMBER"
+    ]);
+  });
 });
 
 /**
@@ -1390,5 +1410,44 @@ describe.skipIf(typeof Bun === "undefined")("moku-game build, the commit of a pa
     expect(seen.warnings).toEqual([]);
     expect(seen.info).toHaveLength(1);
     expect(bundled).not.toContain(HASH);
+  });
+});
+
+/**
+ * Makes the page of a game keep the build number variable in a global the bundler cannot drop.
+ *
+ * @param root - The game folder.
+ */
+function probeBuildNumber(root: string): void {
+  const entry = path.join(root, "index.ts");
+
+  writeFileSync(
+    entry,
+    `${readFileSync(entry, "utf8")}\n(globalThis as { buildNumber?: unknown }).buildNumber = process.env.MOKU_PUBLIC_BUILD_NUMBER;\n`
+  );
+}
+
+describe.skipIf(typeof Bun === "undefined")("moku-game build, the build number of a page", () => {
+  // Bug: runBuildCommand drops --build-number, or bundlePage never hands the number to definesOf,
+  // so the page reads undefined; or a build with no flag gets a number from nowhere.
+  it("--build-number 12 bakes the digits into the page and without the flag the variable stays undefined", async () => {
+    const root = game();
+
+    probeBuildNumber(root);
+
+    const numbered = await build(["--build-number", "12"], root);
+    const withNumber = outputText(path.join(root, "dist", "web"));
+
+    expect(numbered.seen.errors).toEqual([]);
+    expect(numbered.code).toBe(0);
+    expect(withNumber).toMatch(/buildNumber="12"/);
+
+    const plain = await build([], root);
+    const withoutNumber = outputText(path.join(root, "dist", "web"));
+
+    expect(plain.code).toBe(0);
+    // The page still reads the variable (`{}.MOKU_PUBLIC_BUILD_NUMBER`, undefined); no digits are assigned.
+    expect(withoutNumber).toMatch(/buildNumber=/);
+    expect(withoutNumber).not.toMatch(/buildNumber="\d/);
   });
 });

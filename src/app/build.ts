@@ -80,6 +80,8 @@ export type BuildRun = {
   astcTry?: AstcTryFlags;
   /** The `host:port` of `--editor`; debug only. Left out, the page agent dials `DEFAULT_EDITOR`, a test app's none (`EDITOR_OFF`). */
   editor?: string;
+  /** The number of a store build (`--build-number`); the page defines `process.env.MOKU_PUBLIC_BUILD_NUMBER` from it. Absent: no define. */
+  buildNumber?: number;
 };
 
 /**
@@ -419,6 +421,9 @@ export function editorReadsOff(version: string | undefined): boolean {
  *   `process.env.MOKU_PUBLIC_COMMIT` and `process.env.MOKU_PUBLIC_DIRTY` from it. `undefined` (outside git, or
  *   without git) leaves both out, so they read `undefined`. A value in the environment still wins: `Bun.build`
  *   inlines `MOKU_PUBLIC_*` before it applies a define.
+ * @param buildNumber - The number of a store build; every page, release and debug, defines
+ *   `process.env.MOKU_PUBLIC_BUILD_NUMBER` as the decimal digits of it. `undefined` leaves the define out, so it
+ *   reads `undefined`. A value in the environment wins here too.
  * @returns The defines for `Bun.build`.
  * @example
  * ```ts
@@ -428,14 +433,21 @@ export function editorReadsOff(version: string | undefined): boolean {
  * definesOf(undefined, undefined, false, { hash: "9c41e0".padEnd(40, "0"), dirty: true })[
  *   "process.env.MOKU_PUBLIC_DIRTY"
  * ]; // '"1"'
+ * definesOf(undefined, undefined, false, undefined, 12)["process.env.MOKU_PUBLIC_BUILD_NUMBER"]; // '"12"'
  * ```
  */
 export function definesOf(
   page: DebugPage | undefined,
   engine?: string | undefined,
   pipelines = false,
-  commit?: BuildCommit | undefined
+  commit?: BuildCommit | undefined,
+  buildNumber?: number | undefined
 ): Record<string, string> {
+  const numberDefines =
+    buildNumber === undefined
+      ? {}
+      : { "process.env.MOKU_PUBLIC_BUILD_NUMBER": JSON.stringify(String(buildNumber)) };
+
   const commitDefines =
     commit === undefined
       ? {}
@@ -452,7 +464,8 @@ export function definesOf(
       __MOKU_GAME_AGENT__: "false",
       __MOKU_GAME_CONTROL__: "false",
       ...(engine === undefined ? {} : { __MOKU_GAME_ENGINE__: JSON.stringify(engine) }),
-      ...commitDefines
+      ...commitDefines,
+      ...numberDefines
     };
   }
 
@@ -466,7 +479,8 @@ export function definesOf(
     __MOKU_GAME_ENGINE__: JSON.stringify(page.engine),
     __MOKU_GAME_EDITOR__: JSON.stringify(page.editor),
     ...(page.app === undefined ? {} : { __MOKU_GAME_APP__: JSON.stringify(page.app) }),
-    ...commitDefines
+    ...commitDefines,
+    ...numberDefines
   };
 }
 
@@ -590,7 +604,7 @@ async function bundlePage(
     target: "browser",
     // E21: `MOKU_PUBLIC_*` inlined, nothing else of the environment; `definesOf` ends `process.env`.
     env: PUBLIC_ENV,
-    define: definesOf(page, engine, pipelines, commit),
+    define: definesOf(page, engine, pipelines, commit, run.buildNumber),
     naming: {
       entry: "[name].[ext]",
       chunk: "page/[name]-[hash].[ext]",
