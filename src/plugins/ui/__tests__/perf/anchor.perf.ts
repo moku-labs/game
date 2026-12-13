@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { NineSlice, Shape, Sprite } from "../../../renderer/components";
-import { entityOf } from "../anchor-app";
+import { entityOf, looks } from "../anchor-app";
 import {
   type AnchorPerf,
   type MovedPerf,
@@ -103,5 +103,37 @@ describe("ui moved write: heap per call", () => {
     expect([64, 80]).toContain(width);
     expect(ecs.get(at("pieceFill"), Shape)?.w).toBe(width);
     expect(ecs.get(at("pieceFrame"), NineSlice)?.height).toBe(width);
+  });
+});
+
+describe("ui quiet moved write of hooked visuals: heap per call", () => {
+  let perf: MovedPerf;
+
+  beforeAll(async () => {
+    perf = await startMovedPerf("looking", ["lookPiece", "lookHand"]);
+  });
+
+  afterAll(async () => {
+    await perf.app.stop();
+  });
+
+  it("lands a rectangle and an image with change hooks an anchor resized within budget", async ({
+    annotate
+  }) => {
+    const plays = looks.shape + looks.sprite;
+    const bytes = bytesPerCall(perf.moving);
+    const { ecs } = perf.app.world;
+    const at = (key: string): number => entityOf(perf.app, { projection: "looking", key });
+
+    // Both land at once, with no play of their hooks: 64 u or 80 u after each call.
+    perf.moving();
+
+    const width = ecs.get(at("lookHand"), Sprite)?.width;
+
+    await annotate(`applyAnchored, a hooked rectangle and image moved quietly: ${bytes} B a call`);
+    expect(bytes).toBeLessThanOrEqual(BUDGET.movedQuietHooked + NOISE_BYTES);
+    expect(looks.shape + looks.sprite).toBe(plays);
+    expect([64, 80]).toContain(width);
+    expect(ecs.get(at("lookPiece"), Shape)?.w).toBe(width);
   });
 });
