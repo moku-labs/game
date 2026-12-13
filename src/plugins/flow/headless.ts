@@ -157,10 +157,10 @@ type Fatal = { error: unknown };
  * @returns The value itself when it is an error, a wrapped one otherwise.
  * @example
  * ```ts
- * asError("offline").message; // "[game] The headless run failed.\n  offline."
+ * asRunError("offline").message; // "[game] The headless run failed.\n  offline."
  * ```
  */
-function asError(value: unknown): Error {
+function asRunError(value: unknown): Error {
   if (value instanceof Error) return value;
 
   return new Error(`[game] The headless run failed.\n  ${String(value)}.`);
@@ -197,10 +197,10 @@ function startLoop(app: HeadlessApp): Fatal {
  */
 async function settleAtFirstRest(app: HeadlessApp, fatal: Fatal): Promise<void> {
   await app.flow.walk([]).catch((error: unknown) => {
-    throw asError(fatal.error ?? error);
+    throw asRunError(fatal.error ?? error);
   });
 
-  if (fatal.error !== undefined) throw asError(fatal.error);
+  if (fatal.error !== undefined) throw asRunError(fatal.error);
 }
 
 /**
@@ -235,10 +235,10 @@ export async function createHeadless(app: HeadlessApp): Promise<HeadlessGame> {
   return {
     walk: async (route: readonly RouteStep[]): Promise<FlowState> => {
       const state = await app.flow.walk(route).catch((error: unknown) => {
-        throw asError(fatal.error ?? error);
+        throw asRunError(fatal.error ?? error);
       });
 
-      if (fatal.error !== undefined) throw asError(fatal.error);
+      if (fatal.error !== undefined) throw asRunError(fatal.error);
 
       return state;
     },
@@ -252,7 +252,7 @@ export async function createHeadless(app: HeadlessApp): Promise<HeadlessGame> {
     stop: async (): Promise<void> => {
       await app.stop();
 
-      if (fatal.error !== undefined) throw asError(fatal.error);
+      if (fatal.error !== undefined) throw asRunError(fatal.error);
     }
   };
 }

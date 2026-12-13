@@ -2,6 +2,7 @@
  * @file world/projection — the motion side: the `ViewHandle` a hook is given, the retarget policy
  * of spike P5, the settle of the loose components and the convergence check.
  */
+import { asError } from "../../time/error";
 import type { AnyComponentValue, ComponentType, Entity } from "../ecs/types";
 import { neutralOf } from "../neutral";
 import { deepEquals } from "./diff";
@@ -29,7 +30,7 @@ import type {
   View,
   ViewHandle
 } from "./types";
-import { asComponent, asError, storedValue } from "./views";
+import { asComponent, storedValue } from "./views";
 
 /** What `view.peer(key)` reads: the new items of the projection, then the old ones. */
 export type Peers = { next: ReadonlyMap<string, unknown>; previous: ReadonlyMap<string, unknown> };

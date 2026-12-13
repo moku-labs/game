@@ -4,11 +4,13 @@
  * driver, the `play` handler, the `play` of the `AnimPlayer` resource and the `Frames` hooks
  * opened in `onStart`, and the teardown that closes exactly what was opened.
  */
+
 import { flowPlugin } from "../flow";
 import type { Descriptor, FxHandler } from "../flow/types";
 import type { Json } from "../model/types";
 import { rendererPlugin } from "../renderer";
 import { timePlugin } from "../time";
+import { asError } from "../time/error";
 import type { Time } from "../time/types";
 import { worldPlugin } from "../world";
 import { POSES_SYSTEM, SAMPLES_SYSTEM } from "../world/ecs/systems";
@@ -63,20 +65,6 @@ const NO_ANIMATION_ID =
  */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
-
-/**
- * Normalises a caught value into an `Error`, so the log always gets one.
- *
- * @param error - What was thrown.
- * @returns The error, or one built from the thrown value.
- * @example
- * ```ts
- * asError("boom").message; // "boom"
- * ```
- */
-function asError(error: unknown): Error {
-  return error instanceof Error ? error : new Error(String(error));
 }
 
 /**

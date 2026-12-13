@@ -2,6 +2,7 @@
  * @file world/ecs — one store per component type: registration, reads, writes and the two
  * structural hooks.
  */
+import { asError } from "../../time/error";
 import type { WorldCtx } from "../types";
 import { forgetChanges, markChanged, unmarkChanged } from "./changes";
 import { isAlive } from "./entities";
@@ -25,20 +26,6 @@ import type {
  */
 function emptyStore(): Map<Entity, object | true> {
   return new Map();
-}
-
-/**
- * Normalises a caught value into an `Error`, so the log always gets one.
- *
- * @param error - What was thrown.
- * @returns The error, or one built from the thrown value.
- * @example
- * ```ts
- * asError("boom").message; // "boom"
- * ```
- */
-export function asError(error: unknown): Error {
-  return error instanceof Error ? error : new Error(String(error));
 }
 
 /**

@@ -2,11 +2,12 @@
  * @file input plugin — the Answer of a gesture. The four builders are pure, so the finger and
  * `app.input.*` produce the very same answer; `submit` is the one door to `flow.gate`.
  */
+
 import type { Answer } from "../flow/types";
 import type { Json } from "../model/types";
+import { asError } from "../time/error";
 import type { Entity } from "../world/types";
 import type { CarryValue, IntentValue, TapValue } from "./components";
-import { asError } from "./error";
 import { lostAnswer } from "./lost";
 import type { Direction, InputCtx, Point, State, TapListener } from "./types";
 

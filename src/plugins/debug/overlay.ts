@@ -3,6 +3,7 @@
  * release build.
  */
 import type { Log } from "@moku-labs/common/browser";
+import { asError } from "../time/error";
 import type { OverlayApi, OverlayMode } from "./types";
 
 /** The channel the editor's page agent sets on `globalThis.__MOKU_GAME_OVERLAY__`. */
@@ -98,11 +99,7 @@ function callOverlay(log: Log.LogApi, call: OverlayCall, mode: OverlayMode): boo
 
     return true;
   } catch (error) {
-    log.error(
-      "debug:overlay-failed",
-      { call },
-      error instanceof Error ? error : new Error(String(error))
-    );
+    log.error("debug:overlay-failed", { call }, asError(error));
 
     return false;
   }

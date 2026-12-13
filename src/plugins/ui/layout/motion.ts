@@ -3,9 +3,11 @@
  * is written through `world.projection.setRest`, and the hook plays on the `ViewHandle` the
  * projection hands out for a ui-owned entity. Nothing but a track writes the pose between hooks.
  */
+
 import type { Hint } from "../../flow/types";
 import { Transform, type TransformValue } from "../../renderer/components";
 import type { Point } from "../../renderer/types";
+import { asError } from "../../time/error";
 import type {
   Motion,
   MotionHandle,
@@ -16,7 +18,6 @@ import type {
 } from "../../world/projection/types";
 import type { ComponentType } from "../../world/types";
 import { UI_OWNER } from "../components";
-import { asError } from "../errors";
 import type { Element, PosedEnter, PoseWrite } from "../jsx/types";
 import type { Origin, ResolvedStyle } from "../styles/types";
 import type { UiCtx } from "../types";

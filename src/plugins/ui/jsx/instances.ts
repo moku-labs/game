@@ -2,7 +2,7 @@
  * @file ui/jsx — component instances: the local state that lives by identity across renders,
  * shuffles and tab switches, and the view call that expands a component node.
  */
-import { asError } from "../errors";
+import { asError } from "../../time/error";
 import type { UiCtx } from "../types";
 import type { AnyComponentDefinition, DescriptionNode, Element, Instance, JsxState } from "./types";
 

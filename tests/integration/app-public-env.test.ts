@@ -92,9 +92,10 @@ describe("the environment of a page (E21)", () => {
  * child whose environment holds the given value, or none.
  *
  * @param fromEnv - The value of `MOKU_PUBLIC_COMMIT` in the child's environment; `undefined` leaves it unset.
+ * @param dirtyFromEnv - The value of `MOKU_PUBLIC_DIRTY` in the child's environment; `undefined` leaves it unset.
  * @returns The bundled code.
  */
-function bundleCommit(fromEnv: string | undefined): string {
+function bundleCommit(fromEnv: string | undefined, dirtyFromEnv?: string): string {
   const entry = path.join(folder, "commit-entry.ts");
 
   writeFileSync(
@@ -130,6 +131,7 @@ function bundleCommit(fromEnv: string | undefined): string {
   delete env.MOKU_PUBLIC_DIRTY;
 
   if (fromEnv !== undefined) env.MOKU_PUBLIC_COMMIT = fromEnv;
+  if (dirtyFromEnv !== undefined) env.MOKU_PUBLIC_DIRTY = dirtyFromEnv;
 
   // eslint-disable-next-line sonarjs/no-os-command-from-path -- the Bun on PATH is the one the project scripts run.
   const built = spawnSync("bun", [scriptFile], { encoding: "utf8", env });
@@ -156,6 +158,15 @@ describe("the commit of a page and the environment", () => {
     vm.runInNewContext(bundleCommit(undefined), { read });
 
     expect(read).toEqual(["fromdefine", "1"]);
+  }, 60_000);
+
+  // Bug: only the commit is checked against the environment, so a MOKU_PUBLIC_DIRTY set there could lose to the define.
+  it("a MOKU_PUBLIC_DIRTY in the environment wins over the define of the dirty flag, per variable", () => {
+    const read: unknown[] = [];
+
+    vm.runInNewContext(bundleCommit(undefined, "0"), { read });
+
+    expect(read).toEqual(["fromdefine", "0"]);
   }, 60_000);
 });
 

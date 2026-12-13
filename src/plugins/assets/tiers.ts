@@ -4,9 +4,9 @@
  * files, and the bundle counts as loaded only after them. The loaders of one image, one font and
  * one sound are exported: the dev hot swap of `swap.ts` reads a changed file through them.
  */
+import { asError } from "../time/error";
 import { bundleKeys, enforceBudget, invalidateStandIns, releaseAssets } from "./budget";
 import { loadCompanions, unloadCompanions } from "./companions";
-import { asError } from "./error";
 import { readKtx2 } from "./ktx2";
 import {
   fileUrl,

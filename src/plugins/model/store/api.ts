@@ -1,6 +1,7 @@
 /**
  * @file model/store — API factory: load, snapshot, transactions, rest points, rollback, restore.
  */
+import { asError } from "../../time/error";
 import type { CreateRngView, RngState } from "../rng/types";
 import type { Config, Json, ModelCtx, Root } from "../types";
 import { deepFreeze, dropDrafts, finishDrafts, openDrafts } from "./drafts";
@@ -19,20 +20,6 @@ import type {
 /** Reported when a whole document is swapped: load, rollback and restore touch every root. */
 // Frozen: the same array is handed to every listener of `model:committed`.
 const allRoots: readonly Root[] = Object.freeze(["player", "session", "rng"]);
-
-/**
- * Normalises what a provider threw into an `Error`, so the log always gets one.
- *
- * @param error - What the provider threw.
- * @returns The error itself, or one built from the thrown value.
- * @example
- * ```ts
- * asError("disk full").message; // "disk full"
- * ```
- */
-function asError(error: unknown): Error {
-  return error instanceof Error ? error : new Error(String(error));
-}
 
 /**
  * Draws the seed of a brand-new player.

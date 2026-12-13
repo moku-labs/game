@@ -1,13 +1,15 @@
 /**
  * @file world/ecs — the phases: system registration, the effective mode and one phase run.
  */
+
 import type { Snapshot } from "../../model/types";
+import { asError } from "../../time/error";
 import type { Time } from "../../time/types";
 import type { WorldCtx } from "../types";
 import { flushCommands } from "./commands";
 import { mayMatch, planOf, SystemWalk, systemRows } from "./query";
 import { checkScenes, endLeaving, onScene } from "./scenes";
-import { asError, resourceValue } from "./storage";
+import { resourceValue } from "./storage";
 import type {
   AnySystem,
   ComponentStore,

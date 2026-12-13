@@ -1,7 +1,9 @@
 /**
  * @file flow/fx — API factory. The gateway between node logic and everything that is not logic.
  */
+
 import type { Log } from "@moku-labs/common/browser";
+import { asError } from "../../time/error";
 import type { Answered, GateInternal } from "../gate/types";
 import { childOf } from "../signal";
 import type { FlowCtx } from "../types";
@@ -20,20 +22,6 @@ type HandlerEntry = { run: FxHandler; runInFast: boolean };
 
 /** A completion waiting for the `signals` phase. `ready` turns true when the effect settled. */
 type Pending = { ready: boolean; value: unknown; failure: Error | undefined };
-
-/**
- * Turns whatever an effect handler or a hint listener failed with into an error the log takes.
- *
- * @param error - The thrown value or the rejection reason.
- * @returns The value itself when it is an error, its text otherwise.
- * @example
- * ```ts
- * asError("no audio device").message; // "no audio device"
- * ```
- */
-function asError(error: unknown): Error {
-  return error instanceof Error ? error : new Error(String(error));
-}
 
 /**
  * Logs a handler failure. An effect handler lives above the graph, so its failure is never the
@@ -282,7 +270,7 @@ function enqueue(state: FxState, work: Promise<unknown>): Promise<unknown> {
         pending.ready = true;
       },
       (error: unknown) => {
-        pending.failure = error instanceof Error ? error : new Error(String(error));
+        pending.failure = asError(error);
         pending.ready = true;
       }
     );

@@ -4,10 +4,11 @@
  * new result narrows the gate and shows the guide through the `guide` handler, an equal one changes
  * nothing, `undefined` lifts it. A `guide` that throws fails the node.
  */
+
 import type { Json } from "../../model/types";
+import { asError } from "../../time/error";
 import { guidePayload, jsonEquals } from "../guide";
 import type { FlowCtx } from "../types";
-import { asError } from "./edge";
 import type { Step } from "./loop-types";
 import { noop } from "./loop-types";
 import { guideAnswer } from "./node";

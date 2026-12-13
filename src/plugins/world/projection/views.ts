@@ -23,20 +23,6 @@ import type {
 const NO_COMPONENTS: readonly AnyComponentValue[] = [];
 
 /**
- * Normalises a caught value into an `Error`, so the log always gets one.
- *
- * @param error - What was thrown.
- * @returns The error, or one built from the thrown value.
- * @example
- * ```ts
- * asError("boom").message; // "boom"
- * ```
- */
-export function asError(error: unknown): Error {
-  return error instanceof Error ? error : new Error(String(error));
-}
-
-/**
  * Creates the empty component table of one `view(item)` call. It lives in its own non-exported
  * function because lint rule L5 refuses a collection built inside an exported declaration.
  *

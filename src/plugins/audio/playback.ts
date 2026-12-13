@@ -8,6 +8,7 @@
  */
 import type { Descriptor, Hint } from "../flow/types";
 import type { Json } from "../model/types";
+import { asError } from "../time/error";
 import { bufferOf, warnOnce } from "./decode";
 import { isBus, ramp } from "./graph";
 import { recordSound } from "./journal";
@@ -570,10 +571,6 @@ export function stopMusic(state: State): void {
  */
 export function trackMusic(ctx: AudioCtx, pending: Promise<void>): void {
   pending.catch((error: unknown) => {
-    ctx.log.error(
-      "audio: the music switch failed",
-      undefined,
-      error instanceof Error ? error : new Error(String(error))
-    );
+    ctx.log.error("audio: the music switch failed", undefined, asError(error));
   });
 }

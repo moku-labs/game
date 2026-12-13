@@ -6,8 +6,8 @@
  * of files reloads the page instead: a hook cannot refuse by throwing, the core bus catches what
  * a hook throws.
  */
+import { asError } from "../time/error";
 import { enforceBudget } from "./budget";
-import { asError } from "./error";
 import { kindOf, resolveBaseUrl, sourceOptionsOf, sumMb, textureMb } from "./manifest";
 import { type Batch, batchesOf, indexPaths, type Owner, type PathIndex, refusalOf } from "./paths";
 import { changedPaths, stampsOf } from "./stamp";

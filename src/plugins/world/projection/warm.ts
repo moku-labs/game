@@ -9,7 +9,9 @@
  * the same one), and the sweep forgets the held entities that are gone. A projection `hold` mounted has a record too:
  * it holds `from`'s first item instead of the `warm` one until `show` (`hold.ts`).
  */
+
 import type { Snapshot } from "../../model/types";
+import { asError } from "../../time/error";
 import type { AnyComponentValue, Entity } from "../ecs/types";
 import { deepEquals, diffComponents } from "./diff";
 import { cancelTracks } from "./driver";
@@ -27,7 +29,7 @@ import type {
   WarmRead,
   WarmRecord
 } from "./types";
-import { asError, collectView, createViewRecord, spawnFlagged, writeValue } from "./views";
+import { collectView, createViewRecord, spawnFlagged, writeValue } from "./views";
 
 /** A second in ms: the frame interval is this over the frame rate. */
 const SECOND_MS = 1000;

@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
+import { asError } from "../../../time/error";
 import { createModules } from "../../api";
 import { component, resource, system, tag } from "../../ecs/define";
 import { releaseEntity, reserveEntity } from "../../ecs/entities";
 import { isJson } from "../../ecs/snapshot";
 import { createEcsState } from "../../ecs/state";
-import { asError } from "../../ecs/storage";
 import type { Entity, Owner } from "../../ecs/types";
 import { withDeps } from "../../lifecycle";
 import { createMockWorld } from "./mock-world";

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ViewportSize } from "../../../renderer/viewport/types";
+import { asError } from "../../../time/error";
 import { LocalWrite } from "../../components";
-import { asError } from "../../errors";
 import { forgetInstances } from "../../jsx/instances";
 import { Fragment, jsx } from "../../jsx/runtime";
 import { createJsxState } from "../../jsx/state";

@@ -4,7 +4,8 @@
  * the same module can fail with errors of their own ("Out of bounds memory access"), so the first abort is kept and
  * each later error names it. Built only on the failure path: nothing here runs while Yoga answers.
  */
-import { asError, framesOf } from "../errors";
+import { asError } from "../../time/error";
+import { framesOf } from "../errors";
 import type { Element } from "../jsx/types";
 import type { LayoutState } from "./types";
 

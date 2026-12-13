@@ -22,7 +22,7 @@
  * frame: the Worker's end asks for one, and the probes then find their programs cached.
  */
 
-import { asError } from "../error";
+import { asError } from "../../time/error";
 import { noteWarming, recordStep } from "../pipelines/recording";
 import { warmUpRuns } from "../pipelines/warming";
 import { filterGlobals, quadMesh, quadShader, unitQuad } from "../quad";
