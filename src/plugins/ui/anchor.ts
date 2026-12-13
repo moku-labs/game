@@ -582,7 +582,7 @@ export function createAnchorPass(ctx: UiCtx, jsx: Pick<JsxModule, "applyAnchored
     // The style write skips a value its kept record holds: the record learns this size.
     keepSize(layout.kept.get(node), element.rect);
 
-    calculateNode(layout, node, element, element.rect.w, element.rect.h);
+    calculateNode(layout, yoga, node, element, element.rect.w, element.rect.h);
     placeUnder(element);
   }
 
