@@ -270,7 +270,7 @@ function enqueue(state: FxState, work: Promise<unknown>): Promise<unknown> {
         pending.ready = true;
       },
       (error: unknown) => {
-        pending.failure = error instanceof Error ? error : new Error(String(error));
+        pending.failure = asError(error);
         pending.ready = true;
       }
     );

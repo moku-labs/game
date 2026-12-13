@@ -3,6 +3,7 @@
  * over native APIs: a call that throws is logged through the common log and the frame goes on.
  */
 import type { Log } from "@moku-labs/common/browser";
+import { asError } from "../time/error";
 import type { PlatformProvider, ProviderMethod, State } from "./types";
 
 /**
@@ -21,11 +22,7 @@ export function safely<Result>(
   try {
     return call();
   } catch (error) {
-    log.error(
-      "platform: the provider failed",
-      { method },
-      error instanceof Error ? error : new Error(String(error))
-    );
+    log.error("platform: the provider failed", { method }, asError(error));
 
     return undefined;
   }

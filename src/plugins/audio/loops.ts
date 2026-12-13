@@ -4,6 +4,7 @@
  * again, and the leave of the scene it was asked in ends it. The sound itself plays through
  * `named.ts`, as every sound with an id does.
  */
+import { asError } from "../time/error";
 import { isBus } from "./graph";
 import { playNamed, stopNamed, waitingKey } from "./named";
 import type { AudioCtx, LoopSound, SfxRequest, State } from "./types";
@@ -92,11 +93,7 @@ export function startLoops(ctx: AudioCtx): void {
  */
 function trackLoop(ctx: AudioCtx, pending: Promise<void>): void {
   pending.catch((error: unknown) => {
-    ctx.log.error(
-      "audio: the loop did not start",
-      undefined,
-      error instanceof Error ? error : new Error(String(error))
-    );
+    ctx.log.error("audio: the loop did not start", undefined, asError(error));
   });
 }
 
