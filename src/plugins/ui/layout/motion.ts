@@ -362,8 +362,9 @@ function isVisual(component: ComponentType<object>): boolean {
 /**
  * Notes the track a hook just started on the element's visual (F-FOLLOW-QUIET-ENTER): a finite absolute one holds the
  * fields of the visual's rect toward the rest it was aimed at, so the next quiet move takes them from it while it runs
- * (`element.landing`). A track that repeats forever took them from it: a take would end it, so nothing is noted. An
- * additive track holds no field. A track of another component is not the visual's.
+ * (`element.landing`). A track that repeats forever, started later, took the fields from the one noted before, and a
+ * take would end it: the note is dropped. An additive track holds no field. A track of another component is not the
+ * visual's.
  *
  * @param element - The element the hook plays on.
  * @param component - The component of the track.

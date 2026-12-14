@@ -340,6 +340,10 @@ describe("the visuals of an anchor whose size follows its target (F-FOLLOW-QUIET
 
     const app = running;
     const window = entityOf(app, ENTER_PIECE);
+
+    // The entry is over: no track runs on the window before the timeline.
+    expect(app.world.ecs.has(window, Animation)).toBe(false);
+
     const handle = app.anim.play(widen, { window: ENTER_PIECE });
 
     app.world.ecs.set(entityOf(app, PIECE), Sprite, { width: 70, height: 70 });
@@ -349,7 +353,7 @@ describe("the visuals of an anchor whose size follows its target (F-FOLLOW-QUIET
     expect(app.world.ecs.has(window, Animation)).toBe(true);
   });
 
-  it("still lets a later change.Shape hook tween the size after a follow took it from the entry", async () => {
+  it("still lets a later change.Shape hook tween the size after a follow took it from the entry (F-FOLLOW-QUIET-ENTER)", async () => {
     // Bug caught: a take that outlives the follow (a mark left set and taken from the next track, or fields kept from
     // tracks for good) stops the hook's tween of the size: it stands at 70 u instead of growing to 100 u.
     const app = await enteringMore();
