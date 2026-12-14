@@ -137,7 +137,8 @@ export type NotifyResult<T> =
  * its own timer, and the tap that opened the game. Every call goes to the provider's `notify`, read
  * at the call; without one (the web page, the editor, headless) each answers `unsupported`,
  * `takeTap` answers `null` and `onTap` never calls. No call throws or rejects: a failure of the
- * provider is logged as `platform: the provider failed` and answered as `"error"`.
+ * provider is logged as `platform: the provider failed` and answered `{ ok: false, reason: "error" }`;
+ * `takeTap` answers `null` and `onTap` returns a remover that does nothing.
  *
  * @example
  * ```ts
