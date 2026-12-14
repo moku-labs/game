@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { type } from "../../../../index";
 import { Animation } from "../../../anim/components";
+import { defineAnimation, tween } from "../../../anim/timeline/steps";
+import type { Target } from "../../../anim/types";
 import { NineSlice, Shape, Sprite } from "../../../renderer/components";
 import { Box } from "../../components";
 import {
@@ -183,6 +186,31 @@ const LOOK_HAND = { projection: "looking", key: "lookHand" };
 /** The window on the world piece whose rectangle enters with a fade of its whole `Shape`. */
 const ENTER_PIECE = { projection: "entering", key: "enterPiece" };
 
+/** The window entering with a fade and an endless sway in one hook. */
+const SWAY_PIECE = { projection: "enteringMore", key: "swayPiece" };
+
+/** The window entering with a fade that tweens a change of its look. */
+const LOOK_ENTER = { projection: "enteringMore", key: "lookEnter" };
+
+/** A game's timeline that brings a window's rectangle to 40 u square over a long time. */
+const widen = defineAnimation("test.widen", {
+  slots: { window: type<Target>() },
+  build: ({ window }) => tween(window, Shape, { w: 40, h: 40 }, { ms: 100_000 })
+});
+
+/**
+ * Starts the fixture with the world piece and the two windows of `EnteringMore` mounted, after two frames.
+ *
+ * @returns The app.
+ */
+async function enteringMore(): Promise<AnchorApp> {
+  running = await startAnchorApp();
+  mount(running, ["board.pieces", "enteringMore"]);
+  frames(running, 2);
+
+  return running;
+}
+
 /** The window beside it whose rectangle's size pulses forever. */
 const PULSE_PIECE = { projection: "entering", key: "pulsePiece" };
 
@@ -283,6 +311,68 @@ describe("the visuals of an anchor whose size follows its target (F-FOLLOW-QUIET
     frames(app, 30);
 
     expect(app.world.ecs.has(pulse, Animation)).toBe(true);
+  });
+
+  it("keeps the size of an entry that fades and sways forever in one hook (F-FOLLOW-QUIET-ENTER)", async () => {
+    // Bug caught: a hook whose motion also starts an endless track was taken for an endless motion as a whole, so its
+    // finite fade of the whole Shape was never taken from and wrote the entry size back: 64 u after the follow.
+    const app = await enteringMore();
+    const window = entityOf(app, SWAY_PIECE);
+
+    for (let size = 65; size <= 80; size += 1) {
+      app.world.ecs.set(entityOf(app, PIECE), Sprite, { width: size, height: size });
+      frames(app, 1);
+    }
+
+    frames(app, 20);
+
+    const shape = app.world.ecs.get(window, Shape);
+
+    expect([shape?.w, shape?.h, shape?.alpha]).toEqual([80, 80, 1]);
+  });
+
+  it("takes nothing from a timeline on the window's size once its entry ended (F-FOLLOW-QUIET-ENTER)", async () => {
+    // Bug caught: a mark of the entry that outlives it lets the next quiet follow take the size from whatever track
+    // holds it then: a game's timeline tweening the window loses its fields and ends at the first follow.
+    running = await startAnchorApp();
+    mount(running, ["board.pieces", "entering"]);
+    frames(running, 30);
+
+    const app = running;
+    const window = entityOf(app, ENTER_PIECE);
+    const handle = app.anim.play(widen, { window: ENTER_PIECE });
+
+    app.world.ecs.set(entityOf(app, PIECE), Sprite, { width: 70, height: 70 });
+    frames(app, 3);
+
+    expect(handle.active()).toBe(true);
+    expect(app.world.ecs.has(window, Animation)).toBe(true);
+  });
+
+  it("still lets a later change.Shape hook tween the size after a follow took it from the entry", async () => {
+    // Bug caught: a take that outlives the follow (a mark left set and taken from the next track, or fields kept from
+    // tracks for good) stops the hook's tween of the size: it stands at 70 u instead of growing to 100 u.
+    const app = await enteringMore();
+    const window = entityOf(app, LOOK_ENTER);
+
+    for (let size = 65; size <= 70; size += 1) {
+      app.world.ecs.set(entityOf(app, PIECE), Sprite, { width: size, height: size });
+      frames(app, 1);
+    }
+
+    frames(app, 30);
+    expect(app.world.ecs.get(window, Shape)?.w).toBe(70);
+
+    press(app, "go-wide", "enteringMore");
+    frames(app, 4);
+
+    const midway = app.world.ecs.get(window, Shape)?.w ?? 0;
+
+    frames(app, 30);
+
+    expect(midway).toBeGreaterThan(70);
+    expect(midway).toBeLessThan(100);
+    expect(app.world.ecs.get(window, Shape)?.w).toBe(100);
   });
 
   it("still plays both hooks for a render that changes the look", async () => {

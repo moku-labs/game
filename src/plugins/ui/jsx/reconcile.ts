@@ -8,7 +8,6 @@
  * `text` resolved again (`remeasure.ts`), a scene build in parts (`parts.ts`) and a new subtree wholly behind its
  * clip built in parts inside a live root (`clipped.ts`).
  */
-import { Animation } from "../../anim/components";
 import { printOf } from "../../anim/motion";
 import { PointerOver, Pressed, Scrollable, Tappable, Touchable } from "../../input/components";
 import type { Json } from "../../model/types";
@@ -1569,7 +1568,7 @@ export function createReconciler(
       dropKey: undefined,
       extras: extrasMap(),
       extraHandles: handleMap(),
-      played: false,
+      landing: undefined,
       warnedOwned: nameSet(),
       warned: nameSet(),
       scrolledIn: range.isMoving(),
@@ -1974,21 +1973,24 @@ export function createReconciler(
   }
 
   /**
-   * Takes the fields a moved write just landed from the tracks of the visual (F-FOLLOW-QUIET-ENTER). A track a hook
-   * started (an `enter` that brings the whole visual home) aims at the old rest and would write the old size back next
+   * Takes the fields a moved write just landed from the track a hook started on the visual (F-FOLLOW-QUIET-ENTER). That
+   * track (an `enter` that brings the whole visual home) aims at the old rest and would write the old size back next
    * frame: a 0 ms track of the landed fields takes them from it, and it plays on in its other fields. Only on a quiet
-   * move, after a hook started a finite motion since the last take (`played`, never a loop's or an endless track, which
-   * a take would end), while a track runs on the entity: a field taken stays taken, so a follow under the same track
-   * starts nothing more.
+   * move, while the noted track (`element.landing`) still runs: once taken, or once it ended, it is forgotten, so a
+   * follow under it starts nothing more and a later track nobody noted (a loop, a timeline) is never taken from.
    *
    * @param element - The moved live element.
    * @param type - The type of its visual.
    * @param patch - The fields just landed.
    */
   function takeLanded(element: Element, type: AnyComponentType, patch: object): void {
-    if (!movedQuiet || element.played !== true || !ecs.has(element.entity, Animation)) return;
+    const landing = element.landing;
 
-    element.played = false;
+    if (!movedQuiet || landing === undefined) return;
+
+    element.landing = undefined;
+    if (!landing.active()) return;
+
     ctx.deps.world.projection
       .viewOf(element.entity, UI_OWNER)
       ?.tween(type as ComponentType<object>, patch, LAND_NOW);

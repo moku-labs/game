@@ -389,10 +389,10 @@ export type Element = {
   extras: ReadonlyMap<string, AnyComponentValue>;
   extraHandles: Map<string, MotionHandle>;
   /**
-   * True once a hook started a finite motion (an enter, a change, a settle; never a loop) since a quiet move last took
-   * the fields of its rect from the tracks of the visual (F-FOLLOW-QUIET-ENTER): a track it started may hold them.
+   * The finite absolute track a hook last started on the element's visual (F-FOLLOW-QUIET-ENTER): aimed at the rest of
+   * its start, it holds the fields of the visual's rect. The next quiet move takes them from it while it runs.
    */
-  played?: boolean;
+  landing?: MotionHandle | undefined;
   warnedOwned: Set<string>;
   warned: Set<string>;
   scrolledIn: boolean;

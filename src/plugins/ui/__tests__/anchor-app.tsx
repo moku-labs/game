@@ -312,6 +312,72 @@ const pulse: ElementMotion = {
   loop: view => view.tween(Shape, { w: 40, h: 40 }, { ms: 300, repeat: "forever" })
 };
 
+/** An entry in one hook: the fade of the whole `Shape` and a sway of 6 u added over its position, forever. */
+const fadeAndSway: ElementMotion = {
+  enter: view => {
+    view.set(Shape, { alpha: 0 });
+
+    return view.all([
+      view.toRest(Shape, { ms: 300 }),
+      view.tween(
+        Transform,
+        { x: 0 },
+        {
+          ms: 300,
+          additive: true,
+          repeat: "forever",
+          segments: [
+            { at: 0.5, to: { x: 6 } },
+            { at: 1, to: { x: 0 } }
+          ]
+        }
+      )
+    ]);
+  }
+};
+
+/** An entry by fade, and a `change.Shape` hook that tweens the rectangle to 100 u square over 300 ms. */
+const fadeAndLook: ElementMotion = {
+  enter: view => {
+    view.set(Shape, { alpha: 0 });
+
+    return view.toRest(Shape, { ms: 300 });
+  },
+  change: { Shape: view => view.tween(Shape, { w: 100, h: 100 }, { ms: 300 }) }
+};
+
+/**
+ * Two windows on the world piece: one entering with a fade and an endless sway in one hook, one entering with a fade
+ * and tweening its size when `go-wide` rounds its corners (F-FOLLOW-QUIET-ENTER).
+ */
+export const EnteringMore = defineComponent("EnteringMore", {
+  local: { round: false },
+  view: (_props: object, local) => (
+    <stack key="moreRoot" style={{ width: 1080, height: 1920 }}>
+      <anchor key="swayPiece" to={PIECE} motion={fadeAndSway} style={{ fill: 0xff_ff_ff }} />
+      <anchor
+        key="lookEnter"
+        to={PIECE}
+        motion={fadeAndLook}
+        style={{ fill: 0xff_ff_ff, radius: local.round ? 12 : 0 }}
+      />
+      <button
+        key="go-wide"
+        local={{ round: true }}
+        style={{ left: 0, top: 1820, width: 100, height: 100 }}
+      />
+    </stack>
+  )
+});
+
+/** The screen of the two windows of `EnteringMore`. */
+const enteringMore = projection({
+  name: "enteringMore",
+  layer: "ui",
+  from: () => ({ id: "enteringMore" }),
+  view: () => <EnteringMore key="enteringMoreView" />
+});
+
 /**
  * A window on the world piece whose filled rectangle enters with a fade of its whole `Shape`, with a swaying hand
  * inside it, and a second window whose size pulses (F-FOLLOW-QUIET-ENTER).
@@ -500,10 +566,11 @@ const anchorFeature = defineFeature("anchors", {
     rootAnchor,
     looking,
     entering,
+    enteringMore,
     counter,
     pieceHand
   ],
-  ui: [Tutorial, Looking, Counter]
+  ui: [Tutorial, Looking, Counter, EnteringMore]
 });
 
 /** Yields the microtask queue to the loop, the way a test waits without a timer. */

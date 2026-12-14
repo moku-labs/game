@@ -5,8 +5,15 @@
  */
 
 import type { Hint } from "../../flow/types";
-import { Transform, type TransformValue } from "../../renderer/components";
+import {
+  NineSlice,
+  Shape,
+  Sprite,
+  Transform,
+  type TransformValue
+} from "../../renderer/components";
 import type { Point } from "../../renderer/types";
+import { Text } from "../../text/components";
 import { asError } from "../../time/error";
 import type {
   Motion,
@@ -336,18 +343,60 @@ function noteTrack(span: MotionSpan, options: TweenOptions | RestOptions | undef
 type Watch = { forever: boolean };
 
 /**
+ * Tells whether a component is the visual of an element: the one whose rect fields a quiet move lands. Pure.
+ *
+ * @param component - The component a hook's track writes.
+ * @returns True for a `Sprite`, a `NineSlice`, a `Shape` or a `Text`.
+ * @example
+ * ```ts
+ * isVisual(Shape); // true
+ * isVisual(Transform); // false
+ * ```
+ */
+function isVisual(component: ComponentType<object>): boolean {
+  const type: unknown = component;
+
+  return type === Shape || type === Sprite || type === NineSlice || type === Text;
+}
+
+/**
+ * Notes the track a hook just started on the element's visual (F-FOLLOW-QUIET-ENTER): a finite absolute one holds the
+ * fields of the visual's rect toward the rest it was aimed at, so the next quiet move takes them from it while it runs
+ * (`element.landing`). A track that repeats forever took them from it: a take would end it, so nothing is noted. An
+ * additive track holds no field. A track of another component is not the visual's.
+ *
+ * @param element - The element the hook plays on.
+ * @param component - The component of the track.
+ * @param motion - The handle of the track.
+ * @param endless - True when the track repeats forever.
+ */
+function noteLanding(
+  element: Element,
+  component: ComponentType<object>,
+  motion: MotionHandle,
+  endless: boolean
+): void {
+  if (!isVisual(component)) return;
+
+  element.landing = endless ? undefined : motion;
+}
+
+/**
  * The view handle of a watched hook: every call goes to the real handle; `tween` notes whether its track repeats
- * forever, and with a span `tween` and `toRest` note their track for the level of an overlay.
+ * forever, and with a span `tween` and `toRest` note their track for the level of an overlay. A track of the
+ * element's visual is noted for the next quiet move (`noteLanding`).
  *
  * @param handle - The real handle.
  * @param span - The span being measured, or nothing.
  * @param watch - Where a track that repeats forever is noted.
+ * @param element - The element the hook plays on.
  * @returns The watching handle.
  */
 function watched(
   handle: ViewHandle<unknown>,
   span: MotionSpan | undefined,
-  watch: Watch
+  watch: Watch,
+  element: Element
 ): ViewHandle<unknown> {
   return {
     entity: handle.entity,
@@ -361,15 +410,25 @@ function watched(
       to: Partial<NumericFields<Value>>,
       options: TweenOptions
     ) => {
-      if (options.repeat === "forever") watch.forever = true;
+      const forever = options.repeat === "forever";
+
+      if (forever) watch.forever = true;
       if (span !== undefined) noteTrack(span, options);
 
-      return handle.tween(component, to, options);
+      const motion = handle.tween(component, to, options);
+
+      if (options.additive !== true) noteLanding(element, component, motion, forever);
+
+      return motion;
     },
     toRest: <Value extends object>(component: ComponentType<Value>, options?: RestOptions) => {
       if (span !== undefined) noteTrack(span, options);
 
-      return handle.toRest(component, options);
+      const motion = handle.toRest(component, options);
+
+      noteLanding(element, component, motion, false);
+
+      return motion;
     },
     all: (handles: readonly Motion[]) => handle.all(handles),
     peer: (key: string) => handle.peer(key)
@@ -655,15 +714,13 @@ export function play(
 
   try {
     const watch: Watch = { forever: false };
-    const motion = hook(watched(handle, span, watch));
+    const motion = hook(watched(handle, span, watch, element));
 
     if (motion === undefined) return undefined;
 
     element.handles.push(motion);
     // A motion over a track that repeats forever never ends: no exit waits for it (F42).
     if (watch.forever) noteEndless(element, motion);
-    // A finite track may hold the fields of the visual's rect: the next quiet move takes them (F-FOLLOW-QUIET-ENTER).
-    else element.played = true;
 
     return motion;
   } catch (error) {

@@ -238,16 +238,15 @@ export const BUDGET = {
   movedQuietHooked: 2370,
   /**
    * F-FOLLOW-QUIET-ENTER (change 2026-12-14-follow-quiet-enter): one whole frame of 16 ms in which the world piece takes
-   * the other of 64 u and 80 u square, and two windows on it follow quietly: the entering one, while a track of its
-   * whole `Shape` (as its enter `toRest`) runs for longer than the measure, with a hand inside it swaying under an
-   * additive loop, and one whose size pulses under an absolute loop. The first quiet move after the enter played lands
-   * `w` and `h` and starts a 0 ms track of them, which takes them from the running track; later frames land them with no
-   * track (no loop and no settle marks the element). Measured on the Mac: 4 599 B a frame run alone, 4 647 B after the
-   * other windows of the file; 4 703 B alone with no take (the track wrote the old size back and the follow landed it
-   * again every frame); 5 320 B alone with the mark set at every view handle (a take every frame). Most of it is the
-   * frame's own reconcile, Yoga and `visualOf`. The line keeps 13 B over the measure in the file.
+   * the other of 64 u and 80 u square, and two windows on it follow quietly: the entering one, under a track of its
+   * whole `Shape` that runs longer than the measure, with a hand inside it swaying under an additive loop, and one whose
+   * size pulses under an absolute loop. A quiet move takes the landed `w` and `h` (a 0 ms track) only from the finite
+   * track a hook of the element started on its visual, while it runs, once; every frame of the measure lands them with
+   * no track. Measured on the Mac after the review of #364: 4 703 B a frame run alone, the same as with no take at all
+   * (4 703 B), and 4 767 B after the other windows of the file. Most of it is the frame's own reconcile, Yoga and
+   * `visualOf`. The line keeps 13 B over the measure in the file.
    */
-  movedQuietEntering: 4660,
+  movedQuietEntering: 4780,
   /**
    * F98 (change 2026-10-27-f99-f98-layout-guide): the system `ui.guide` over the guide of a rest
    * node standing on a world sprite: the target's root pose walked into the guide's kept pose, the
