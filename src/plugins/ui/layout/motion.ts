@@ -662,6 +662,8 @@ export function play(
     element.handles.push(motion);
     // A motion over a track that repeats forever never ends: no exit waits for it (F42).
     if (watch.forever) noteEndless(element, motion);
+    // A finite track may hold the fields of the visual's rect: the next quiet move takes them (F-FOLLOW-QUIET-ENTER).
+    else element.played = true;
 
     return motion;
   } catch (error) {

@@ -289,12 +289,50 @@ const fadeIn: ElementMotion = {
   }
 };
 
-/** A window on the world piece whose filled rectangle enters with a fade of its whole `Shape` (F-FOLLOW-QUIET-ENTER). */
+/** The hand inside the entering window: it sways 6 u to the right and back, added over its position, forever. */
+const sway: ElementMotion = {
+  loop: view =>
+    view.tween(
+      Transform,
+      { x: 0 },
+      {
+        ms: 300,
+        additive: true,
+        repeat: "forever",
+        segments: [
+          { at: 0.5, to: { x: 6 } },
+          { at: 1, to: { x: 0 } }
+        ]
+      }
+    )
+};
+
+/** A second window on the world piece whose rectangle's size pulses to 40 u and back, absolutely, forever. */
+const pulse: ElementMotion = {
+  loop: view => view.tween(Shape, { w: 40, h: 40 }, { ms: 300, repeat: "forever" })
+};
+
+/**
+ * A window on the world piece whose filled rectangle enters with a fade of its whole `Shape`, with a swaying hand
+ * inside it, and a second window whose size pulses (F-FOLLOW-QUIET-ENTER).
+ */
 const entering = projection({
   name: "entering",
   layer: "ui",
   from: () => ({ id: "entering" }),
-  view: () => <anchor key="enterPiece" to={PIECE} motion={fadeIn} style={{ fill: 0xff_ff_ff }} />
+  view: () => (
+    <stack key="enterRoot" style={{ width: 1080, height: 1920 }}>
+      <anchor key="enterPiece" to={PIECE} motion={fadeIn} style={{ fill: 0xff_ff_ff }}>
+        <image
+          key="enterHand"
+          texture="ui.coin"
+          motion={sway}
+          style={{ width: "100%", height: "100%" }}
+        />
+      </anchor>
+      <anchor key="pulsePiece" to={PIECE} motion={pulse} style={{ fill: 0xff_ff_ff }} />
+    </stack>
+  )
 });
 
 /** The print of the counter screen: its count as text, empty at -1. */

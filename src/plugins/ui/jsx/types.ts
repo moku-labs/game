@@ -388,6 +388,11 @@ export type Element = {
   dropKey: (() => void) | undefined;
   extras: ReadonlyMap<string, AnyComponentValue>;
   extraHandles: Map<string, MotionHandle>;
+  /**
+   * True once a hook started a finite motion (an enter, a change, a settle; never a loop) since a quiet move last took
+   * the fields of its rect from the tracks of the visual (F-FOLLOW-QUIET-ENTER): a track it started may hold them.
+   */
+  played?: boolean;
   warnedOwned: Set<string>;
   warned: Set<string>;
   scrolledIn: boolean;

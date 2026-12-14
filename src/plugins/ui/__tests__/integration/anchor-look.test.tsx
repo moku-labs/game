@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { Animation } from "../../../anim/components";
 import { NineSlice, Shape, Sprite } from "../../../renderer/components";
 import { Box } from "../../components";
 import {
@@ -182,6 +183,9 @@ const LOOK_HAND = { projection: "looking", key: "lookHand" };
 /** The window on the world piece whose rectangle enters with a fade of its whole `Shape`. */
 const ENTER_PIECE = { projection: "entering", key: "enterPiece" };
 
+/** The window beside it whose rectangle's size pulses forever. */
+const PULSE_PIECE = { projection: "entering", key: "pulsePiece" };
+
 /**
  * Starts the fixture with the world piece and the looking windows mounted, after two frames.
  *
@@ -259,6 +263,26 @@ describe("the visuals of an anchor whose size follows its target (F-FOLLOW-QUIET
     const shape = app.world.ecs.get(window, Shape);
 
     expect([shape?.w, shape?.h, shape?.alpha]).toEqual([80, 80, 1]);
+  });
+
+  it("keeps a loop on the size of a following window running (F-FOLLOW-QUIET-ENTER)", async () => {
+    // Bug caught: a take of the landed fields from every track the element's hooks started also takes them from an
+    // absolute loop of its size, which loses its last field and ends for good: the pulse stops at the first follow.
+    running = await startAnchorApp();
+    mount(running, ["board.pieces", "entering"]);
+    frames(running, 2);
+
+    const app = running;
+    const pulse = entityOf(app, PULSE_PIECE);
+
+    for (let size = 65; size <= 70; size += 1) {
+      app.world.ecs.set(entityOf(app, PIECE), Sprite, { width: size, height: size });
+      frames(app, 1);
+    }
+
+    frames(app, 30);
+
+    expect(app.world.ecs.has(pulse, Animation)).toBe(true);
   });
 
   it("still plays both hooks for a render that changes the look", async () => {

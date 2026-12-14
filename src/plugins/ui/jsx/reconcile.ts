@@ -1569,6 +1569,7 @@ export function createReconciler(
       dropKey: undefined,
       extras: extrasMap(),
       extraHandles: handleMap(),
+      played: false,
       warnedOwned: nameSet(),
       warned: nameSet(),
       scrolledIn: range.isMoving(),
@@ -1967,15 +1968,30 @@ export function createReconciler(
     if (patch === undefined) return true;
 
     ecs.set(element.entity, asHandle(type), patch);
-    // A track still running (an `enter` that brings the whole visual home) aims at the old rest: a 0 ms track of the
-    // landed fields takes them from it, so it writes the old size back no more and plays on in its other fields.
-    if (ecs.has(element.entity, Animation)) {
-      const view = ctx.deps.world.projection.viewOf(element.entity, UI_OWNER);
-
-      view?.tween(type as ComponentType<object>, patch, LAND_NOW);
-    }
+    takeLanded(element, type, patch);
 
     return true;
+  }
+
+  /**
+   * Takes the fields a moved write just landed from the tracks of the visual (F-FOLLOW-QUIET-ENTER). A track a hook
+   * started (an `enter` that brings the whole visual home) aims at the old rest and would write the old size back next
+   * frame: a 0 ms track of the landed fields takes them from it, and it plays on in its other fields. Only on a quiet
+   * move, after a hook started a finite motion since the last take (`played`, never a loop's or an endless track, which
+   * a take would end), while a track runs on the entity: a field taken stays taken, so a follow under the same track
+   * starts nothing more.
+   *
+   * @param element - The moved live element.
+   * @param type - The type of its visual.
+   * @param patch - The fields just landed.
+   */
+  function takeLanded(element: Element, type: AnyComponentType, patch: object): void {
+    if (!movedQuiet || element.played !== true || !ecs.has(element.entity, Animation)) return;
+
+    element.played = false;
+    ctx.deps.world.projection
+      .viewOf(element.entity, UI_OWNER)
+      ?.tween(type as ComponentType<object>, patch, LAND_NOW);
   }
 
   /**
