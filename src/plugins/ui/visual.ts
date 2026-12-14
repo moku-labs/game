@@ -545,13 +545,12 @@ export function takenFieldsOf(
 }
 
 /**
- * The fields of one axis of the size an image or a nine-slice writes when moved, its alpha kept while it hides. Pure.
+ * The fields of one axis of the size an image or a nine-slice writes when moved, its alpha kept while it hides. Pure:
+ * `moved` is one of the module's frozen lists, compared by identity.
  *
  * @param moved - The fields its move writes (`movedFieldsOf`).
  * @param widens - True for the width, false for the height.
  * @returns The fields of that axis, or nothing for a visual not sized by width and height.
- * @example
- * axisFieldsOf(["width", "height"], true); // ["width"]
  */
 function axisFieldsOf(
   moved: readonly string[] | undefined,

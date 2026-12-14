@@ -584,8 +584,28 @@ describe("visuals that grow in while their element moves (F-FOLLOW-QUIET-ENTER)"
     expect(rested).toEqual([100, 100]);
   });
 
+  it("keeps growing the height of a card in when only its width changes during its entry", async () => {
+    // Bug caught: a move that changed the width alone took the height from the entry too, so a card growing in from no
+    // height jumped to all of it when its column widened.
+    const app = await startCards();
+    const card = entityOf(app, { projection: "cards", key: "cardRise" });
+
+    press(app, "go-widen", "cards");
+    frames(app, 1);
+
+    const shape = app.world.ecs.get(card, Shape);
+
+    expect(shape?.w).toBe(200);
+    expect(shape?.h).toBeGreaterThan(0);
+    expect(shape?.h).toBeLessThan(50);
+
+    frames(app, 30);
+    expect(app.world.ecs.get(card, Shape)?.h).toBe(50);
+  });
+
   it("lets a text's tween of its box play on when only its height changes", async () => {
-    // Guards: the box of a text depends on its width alone, so a move of its height takes nothing from its tween.
+    // Guards the case of the review: the box of a text depends on its width alone, so a move of its height must take
+    // nothing from its tween. It passed before the per-axis take too: here a text's height move reaches no take.
     const app = await startCards();
     const text = entityOf(app, { projection: "cards", key: "tallText" });
 

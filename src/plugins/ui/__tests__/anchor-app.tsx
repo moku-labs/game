@@ -437,6 +437,15 @@ const growShape: ElementMotion = {
   }
 };
 
+/** An entry that grows the rectangle from no height to its rest over 300 ms. */
+const riseShape: ElementMotion = {
+  enter: view => {
+    view.set(Shape, { h: 0 });
+
+    return view.toRest(Shape, { ms: 300 });
+  }
+};
+
 /** An entry that grows the image from no width to 100 u over 300 ms, by an explicit tween of its width. */
 const growSprite: ElementMotion = {
   enter: view => {
@@ -485,7 +494,7 @@ const fadeSprite: ElementMotion = {
 
 /**
  * A column of cards 100 u wide whose visuals grow in from no width: a rectangle, an image, a nine-slice and a text
- * wrapped at its box, and an image sized to nothing that fades in. `go-shift` grows a spacer above them, which moves
+ * wrapped at its box, a rectangle growing in from no height, and an image sized to nothing that fades in. `go-shift` grows a spacer above them, which moves
  * each 30 u down, its size unchanged; `go-widen` widens it to 200 u, makes the nine-slice 80 u high and gives the
  * fading image its size. Beside it, rows 100 u wide that `go-tall` makes 80 u high instead of 50 u, their widths
  * unchanged: a rectangle, an image and a text growing in by their width, and a rectangle whose width pulses forever
@@ -526,6 +535,11 @@ export const Cards = defineComponent("Cards", {
           style="cards.wrap"
           motion={growText}
           content="a name long enough to wrap"
+        />
+        <stack
+          key="cardRise"
+          motion={riseShape}
+          style={{ width: "100%", height: 50, fill: 0xff_ff_ff }}
         />
         <image
           key="cardFade"
