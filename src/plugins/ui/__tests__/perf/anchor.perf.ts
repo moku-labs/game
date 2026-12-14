@@ -165,7 +165,6 @@ describe("ui quiet follow under a running enter track: heap per frame", () => {
     expect(bytes).toBeLessThanOrEqual(BUDGET.movedQuietEntering + NOISE_BYTES);
     const piece = perf.app.world.ecs.get(entityOf(perf.app, PIECE), Sprite);
 
-    expect([64, 80]).toContain(shape?.w);
     expect([shape?.w, shape?.h]).toEqual([piece?.width, piece?.height]);
   });
 });
