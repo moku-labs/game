@@ -360,16 +360,15 @@ function isVisual(component: ComponentType<object>): boolean {
 }
 
 /**
- * Tells whether the target of a track holds a field of the visual's rect, the fields a moved write lands: a size, a
- * wrapped text's box, an image's alpha. Pure.
+ * Tells whether the target of a track holds a size field of the visual, one a moved write lands: a width, a height, a
+ * wrapped text's box. An image's alpha is not one: an explicit fade of it plays on through a move. Pure.
  *
- * @param component - The visual the track writes.
  * @param to - The target of a tween.
- * @returns True when one of its fields is a rect field.
+ * @returns True when one of its fields is a size field.
  * @example
- * holdsRect(Shape, { radius: 8 }); // false
+ * holdsRect({ radius: 8 }); // false
  */
-function holdsRect(component: ComponentType<object>, to: object): boolean {
+function holdsRect(to: object): boolean {
   for (const field in to) {
     switch (field) {
       case "w":
@@ -378,9 +377,6 @@ function holdsRect(component: ComponentType<object>, to: object): boolean {
       case "height":
       case "box": {
         return true;
-      }
-      case "alpha": {
-        if (component === Sprite) return true;
       }
     }
   }
@@ -408,7 +404,7 @@ function noteLanding(
   endless: boolean
 ): void {
   if (!isVisual(component)) return;
-  if (to !== undefined && !holdsRect(component, to)) return;
+  if (to !== undefined && !holdsRect(to)) return;
 
   if (endless) element.holding = motion;
   else element.landing = motion;

@@ -1978,17 +1978,19 @@ export function createReconciler(
    * track (an `enter` that brings the whole visual home) aims at the old rest and would write the old size back next
    * frame: a 0 ms track of the landed fields takes them from it, and it plays on in its other fields. A follow or any
    * other move, while the noted track (`element.landing`) still runs: once taken, or once it ended, it is forgotten, so
-   * a move under it starts nothing more and a later track nobody noted (a timeline) is never taken from. Never while a
-   * track of the rect that repeats forever runs (`element.holding`): it holds the fields, and a take would end it.
+   * a move under it starts nothing more and a later track nobody noted (a timeline) is never taken from. Only when the
+   * size changed: a move of the position alone leaves the track growing. Never while a track of the rect that repeats
+   * forever runs (`element.holding`): it holds the fields, and a take would end it.
    *
    * @param element - The moved live element.
    * @param type - The type of its visual.
    * @param patch - The fields just landed.
    */
   function takeLanded(element: Element, type: AnyComponentType, patch: object): void {
-    const landing = element.landing;
+    const { landing, rect, previous } = element;
 
-    if (landing === undefined) return;
+    // A move of the position alone lands the size the track already aims at: it grows on, and stays noted.
+    if (landing === undefined || (rect.w === previous.w && rect.h === previous.h)) return;
 
     element.landing = undefined;
     if (!landing.active() || element.holding?.active() === true) return;

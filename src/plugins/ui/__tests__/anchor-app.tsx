@@ -11,14 +11,25 @@
  * headless.
  */
 import type { Log } from "@moku-labs/common/browser";
-import { createApp, defineGame, projection, Shape, Sprite, Transform, type } from "../../../index";
+import {
+  createApp,
+  defineGame,
+  defineTextStyles,
+  projection,
+  Shape,
+  Sprite,
+  Transform,
+  type
+} from "../../../index";
 import { animPlugin } from "../../anim";
 import { assetsPlugin } from "../../assets";
 import { i18nPlugin } from "../../i18n";
 import { inputPlugin } from "../../input";
 import { rendererPlugin } from "../../renderer";
+import { NineSlice } from "../../renderer/components";
 import { scenesPlugin } from "../../scenes";
 import { textPlugin } from "../../text";
+import { Text } from "../../text/components";
 import { worldPlugin } from "../../world";
 import type { AnchorTarget } from "../../world/projection/types";
 import { uiPlugin } from "../index";
@@ -417,6 +428,143 @@ export const EnteringMore = defineComponent("EnteringMore", {
   )
 });
 
+/** An entry that grows the rectangle from no width to its rest over 300 ms. */
+const growShape: ElementMotion = {
+  enter: view => {
+    view.set(Shape, { w: 0 });
+
+    return view.toRest(Shape, { ms: 300 });
+  }
+};
+
+/** An entry that grows the image from no width to 100 u over 300 ms, by an explicit tween of its width. */
+const growSprite: ElementMotion = {
+  enter: view => {
+    view.set(Sprite, { width: 0 });
+
+    return view.tween(Sprite, { width: 100 }, { ms: 300 });
+  }
+};
+
+/** An entry that grows the nine-slice from no height to 50 u over 300 ms, by an explicit tween of its height. */
+const growSlice: ElementMotion = {
+  enter: view => {
+    view.set(NineSlice, { height: 0 });
+
+    return view.tween(NineSlice, { height: 50 }, { ms: 300 });
+  }
+};
+
+/** An entry that grows the box a text wraps at from 1 u to 100 u over 300 ms, by an explicit tween of its box. */
+const growText: ElementMotion = {
+  enter: view => {
+    view.set(Text, { box: 1 });
+
+    return view.tween(Text, { box: 100 }, { ms: 300 });
+  }
+};
+
+/** A loop that pulses the rectangle's width to 40 u and back, forever. */
+const pulseWidth: ElementMotion = {
+  loop: view => view.tween(Shape, { w: 40 }, { ms: 300, repeat: "forever" })
+};
+
+/** A loop that tweens the rectangle's width to 60 u once, over 300 ms. */
+const settleWidth: ElementMotion = {
+  loop: view => view.tween(Shape, { w: 60 }, { ms: 300 })
+};
+
+/** An entry that fades the image in, from alpha 0 to 1 over 400 ms, by an explicit tween of its alpha. */
+const fadeSprite: ElementMotion = {
+  enter: view => {
+    view.set(Sprite, { alpha: 0 });
+
+    return view.tween(Sprite, { alpha: 1 }, { ms: 400 });
+  }
+};
+
+/**
+ * A column of cards 100 u wide whose visuals grow in from no width: a rectangle, an image, a nine-slice and a text
+ * wrapped at its box, and an image sized to nothing that fades in. `go-shift` grows a spacer above them, which moves
+ * each 30 u down, its size unchanged; `go-widen` widens it to 200 u, makes the nine-slice 80 u high and gives the
+ * fading image its size. A last rectangle pulses its width forever until `go-calm` trades its loop for one that
+ * tweens it to 60 u once (F-FOLLOW-QUIET-ENTER).
+ */
+export const Cards = defineComponent("Cards", {
+  local: { shift: false, wide: false, calm: false },
+  view: (_props: object, local) => (
+    <stack key="cardsRoot" style={{ width: 1080, height: 1920 }}>
+      <column
+        key="cardBox"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 1000,
+          width: local.wide ? 200 : 100
+        }}
+      >
+        <stack key="cardSpacer" style={{ width: "100%", height: local.shift ? 30 : 0 }} />
+        <stack
+          key="cardFill"
+          motion={growShape}
+          style={{ width: "100%", height: 50, fill: 0xff_ff_ff }}
+        />
+        <image
+          key="cardImage"
+          texture="ui.coin"
+          motion={growSprite}
+          style={{ width: "100%", height: 50 }}
+        />
+        <stack
+          key="cardFrame"
+          motion={growSlice}
+          style={{ width: "100%", height: local.wide ? 80 : 50, nineSlice: "ui.rim" }}
+        />
+        <text
+          key="cardText"
+          style="cards.wrap"
+          motion={growText}
+          content="a name long enough to wrap"
+        />
+        <image
+          key="cardFade"
+          texture="ui.coin"
+          motion={fadeSprite}
+          style={{ width: local.wide ? "100%" : 0, height: 50 }}
+        />
+        <stack
+          key="cardLoop"
+          motion={local.calm ? settleWidth : pulseWidth}
+          style={{ width: "100%", height: 50, fill: 0xff_ff_ff }}
+        />
+      </column>
+      <button
+        key="go-shift"
+        local={{ shift: true }}
+        style={{ position: "absolute", left: 0, top: 1820, width: 100, height: 100 }}
+      />
+      <button
+        key="go-widen"
+        local={{ wide: true }}
+        style={{ position: "absolute", left: 400, top: 1820, width: 100, height: 100 }}
+      />
+      <button
+        key="go-calm"
+        local={{ calm: true }}
+        style={{ position: "absolute", left: 800, top: 1820, width: 100, height: 100 }}
+      />
+    </stack>
+  )
+});
+
+/** The screen of the growing cards. */
+const cards = projection({
+  name: "cards",
+  layer: "ui",
+  from: () => ({ id: "cards" }),
+  view: () => <Cards key="cardsView" />
+});
+
 /** The screen of the two windows of `EnteringMore`. */
 const enteringMore = projection({
   name: "enteringMore",
@@ -615,9 +763,13 @@ const anchorFeature = defineFeature("anchors", {
     entering,
     enteringMore,
     counter,
-    pieceHand
+    pieceHand,
+    cards
   ],
-  ui: [Tutorial, Looking, Counter, EnteringMore]
+  ui: [Tutorial, Looking, Counter, EnteringMore, Cards],
+  textStyles: defineTextStyles({
+    "cards.wrap": { font: "ui.font-body", size: 19, fill: 0, wrap: "box" }
+  })
 });
 
 /** Yields the microtask queue to the loop, the way a test waits without a timer. */

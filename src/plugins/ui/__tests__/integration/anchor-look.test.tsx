@@ -4,6 +4,7 @@ import { Animation } from "../../../anim/components";
 import { defineAnimation, tween } from "../../../anim/timeline/steps";
 import type { Target } from "../../../anim/types";
 import { NineSlice, Shape, Sprite } from "../../../renderer/components";
+import { Text } from "../../../text/components";
 import { Box } from "../../components";
 import {
   type AnchorApp,
@@ -463,5 +464,109 @@ describe("the visuals of an anchor whose size follows its target (F-FOLLOW-QUIET
 
     expect(looks.shape).toBe(shapes + 1);
     expect(looks.sprite).toBe(sprites + 1);
+  });
+});
+
+/**
+ * Starts the fixture with the growing cards mounted, after two frames: each card is about a tenth into its entry.
+ *
+ * @returns The app.
+ */
+async function cards(): Promise<AnchorApp> {
+  running = await startAnchorApp();
+  mount(running, ["cards"]);
+  frames(running, 2);
+
+  return running;
+}
+
+/**
+ * The growing size of each card: the rectangle's width, the image's width, the nine-slice's height, the text's box.
+ *
+ * @param app - The running app.
+ * @returns The four sizes, in that order.
+ */
+function cardSizes(app: AnchorApp): number[] {
+  const { ecs } = app.world;
+  const at = (key: string) => entityOf(app, { projection: "cards", key });
+
+  return [
+    ecs.get(at("cardFill"), Shape)?.w ?? Number.NaN,
+    ecs.get(at("cardImage"), Sprite)?.width ?? Number.NaN,
+    ecs.get(at("cardFrame"), NineSlice)?.height ?? Number.NaN,
+    ecs.get(at("cardText"), Text)?.box ?? Number.NaN
+  ];
+}
+
+describe("visuals that grow in while their element moves (F-FOLLOW-QUIET-ENTER)", () => {
+  it("keeps growing each card in when a sibling pushes it down during its entry", async () => {
+    // Bug caught: a move of the position alone landed the size the rect already had and took it from the entry, so
+    // every card jumped from a tenth of its size to all of it.
+    const app = await cards();
+
+    press(app, "go-shift", "cards");
+    frames(app, 1);
+
+    const [fill, image, frame, box] = cardSizes(app);
+
+    for (const [size, rest] of [
+      [fill, 100],
+      [image, 100],
+      [frame, 50],
+      [box, 100]
+    ] as const) {
+      expect(size).toBeGreaterThan(0);
+      expect(size).toBeLessThan(rest);
+    }
+
+    frames(app, 30);
+    expect(cardSizes(app)).toEqual([100, 100, 50, 100]);
+  });
+
+  it("gives each card its new size at once when its column widens under its entry", async () => {
+    // Bug caught: a size field missing from the tracks noted (a tween of an image's width, a nine-slice's height or a
+    // text's box) was never taken from: the entry tweened the old size back, 100 u where the column is 200 u.
+    const app = await cards();
+
+    press(app, "go-widen", "cards");
+    frames(app, 1);
+    expect(cardSizes(app)).toEqual([200, 200, 80, 200]);
+
+    frames(app, 30);
+    expect(cardSizes(app)).toEqual([200, 200, 80, 200]);
+  });
+
+  it("lets an image's explicit fade of its alpha play on when it gets its size", async () => {
+    // Bug caught: the alpha of an image counted as a size field, so a tween of it alone was noted and the move that
+    // sized the image took its alpha from it: the 400 ms fade ended at once.
+    const app = await cards();
+    const image = entityOf(app, { projection: "cards", key: "cardFade" });
+
+    press(app, "go-widen", "cards");
+    frames(app, 2);
+
+    const alpha = app.world.ecs.get(image, Sprite)?.alpha ?? Number.NaN;
+
+    expect(alpha).toBeGreaterThan(0);
+    expect(alpha).toBeLessThan(1);
+
+    frames(app, 30);
+    expect(app.world.ecs.get(image, Sprite)?.alpha).toBe(1);
+  });
+
+  it("takes again once a loop that held the size forever is gone", async () => {
+    // Bug caught: a loop on the size that once repeated forever kept every later move from taking, so the finite loop
+    // that took its place tweened the width back to 60 u in a column 200 u wide.
+    const app = await cards();
+    const card = entityOf(app, { projection: "cards", key: "cardLoop" });
+
+    press(app, "go-calm", "cards");
+    frames(app, 1);
+    press(app, "go-widen", "cards");
+    frames(app, 1);
+    expect(app.world.ecs.get(card, Shape)?.w).toBe(200);
+
+    frames(app, 30);
+    expect(app.world.ecs.get(card, Shape)?.w).toBe(200);
   });
 });
