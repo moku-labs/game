@@ -510,6 +510,59 @@ export function movedFieldsOf(
   return hides ? MOVED_SPRITE_HIDING : MOVED_SIZE;
 }
 
+/** The fields of one axis of a visual a move takes from a running entry (F-FOLLOW-QUIET-ENTER), by visual and axis. */
+const TAKEN_SHAPE_W: readonly string[] = Object.freeze(["w"]);
+const TAKEN_SHAPE_H: readonly string[] = Object.freeze(["h"]);
+const TAKEN_SIZE_W: readonly string[] = Object.freeze(["width"]);
+const TAKEN_SIZE_H: readonly string[] = Object.freeze(["height"]);
+const TAKEN_HIDING_W: readonly string[] = Object.freeze(["width", "alpha"]);
+const TAKEN_HIDING_H: readonly string[] = Object.freeze(["height", "alpha"]);
+
+/**
+ * The fields of the visual of a moved element whose axis changed (F-FOLLOW-QUIET-ENTER): a new width takes the width
+ * and a text's box, a new height the height, both take all `movedFieldsOf` gives; an image sized to nothing keeps its
+ * alpha in each. A move of the position alone, or of the height of a text, takes none. Each answer is one frozen list
+ * of the module.
+ *
+ * @param element - The moved element, its rect and the one before it known.
+ * @param type - The component type of its visual.
+ * @returns The fields to take, or nothing when no axis of the visual changed.
+ */
+export function takenFieldsOf(
+  element: Element,
+  type: AnyComponentType
+): readonly string[] | undefined {
+  const { rect, previous } = element;
+  const widens = rect.w !== previous.w;
+  const heightens = rect.h !== previous.h;
+
+  if (widens && heightens) return movedFieldsOf(element, type);
+  if (!widens && !heightens) return undefined;
+  if (type === Text) return widens ? MOVED_TEXT : undefined;
+  if (type === Shape) return widens ? TAKEN_SHAPE_W : TAKEN_SHAPE_H;
+
+  return axisFieldsOf(movedFieldsOf(element, type), widens);
+}
+
+/**
+ * The fields of one axis of the size an image or a nine-slice writes when moved, its alpha kept while it hides. Pure.
+ *
+ * @param moved - The fields its move writes (`movedFieldsOf`).
+ * @param widens - True for the width, false for the height.
+ * @returns The fields of that axis, or nothing for a visual not sized by width and height.
+ * @example
+ * axisFieldsOf(["width", "height"], true); // ["width"]
+ */
+function axisFieldsOf(
+  moved: readonly string[] | undefined,
+  widens: boolean
+): readonly string[] | undefined {
+  if (moved === MOVED_SIZE) return widens ? TAKEN_SIZE_W : TAKEN_SIZE_H;
+  if (moved === MOVED_SPRITE_HIDING) return widens ? TAKEN_HIDING_W : TAKEN_HIDING_H;
+
+  return undefined;
+}
+
 /**
  * The patch of the fields of a value a moved element writes, read at once by the write it is passed to, which copies
  * it (`ecs.set`): the fields of `fields` the value has and `owned` leaves to others, written into a record kept per

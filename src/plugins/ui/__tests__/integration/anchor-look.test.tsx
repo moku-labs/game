@@ -554,26 +554,67 @@ describe("visuals that grow in while their element moves (F-FOLLOW-QUIET-ENTER)"
     expect(app.world.ecs.get(image, Sprite)?.alpha).toBe(1);
   });
 
-  it("takes again once a loop that held the size forever is gone", async () => {
-    // Bug caught: a loop on the size that once repeated forever kept every later move from taking, so the finite loop
-    // that took its place tweened the height on to 30 u where the card is 50 u high. A tween of the height alone not
-    // noted fails the same way.
+  it("keeps growing the width of a card in when only its height changes during its entry", async () => {
+    // Bug caught: a move that changed the height alone took every size field from the entry, the width too, so a card
+    // growing in from no width jumped to all of it when its row grew taller.
     const app = await startCards();
-    const card = entityOf(app, { projection: "cards", key: "cardLoop" });
+    const at = (key: string) => entityOf(app, { projection: "cards", key });
 
-    press(app, "go-calm", "cards");
-    frames(app, 1);
-    press(app, "go-widen", "cards");
+    press(app, "go-tall", "cards");
     frames(app, 1);
 
-    const shape = app.world.ecs.get(card, Shape);
+    const fill = app.world.ecs.get(at("tallFill"), Shape);
+    const image = app.world.ecs.get(at("tallImage"), Sprite);
 
-    expect([shape?.w, shape?.h]).toEqual([200, 50]);
+    expect(fill?.h).toBe(80);
+    expect(image?.height).toBe(80);
+
+    for (const width of [fill?.w ?? Number.NaN, image?.width ?? Number.NaN]) {
+      expect(width).toBeGreaterThan(0);
+      expect(width).toBeLessThan(100);
+    }
 
     frames(app, 30);
 
-    const rested = app.world.ecs.get(card, Shape);
+    const rested = [
+      app.world.ecs.get(at("tallFill"), Shape)?.w,
+      app.world.ecs.get(at("tallImage"), Sprite)?.width
+    ];
 
-    expect([rested?.w, rested?.h]).toEqual([200, 50]);
+    expect(rested).toEqual([100, 100]);
+  });
+
+  it("lets a text's tween of its box play on when only its height changes", async () => {
+    // Guards: the box of a text depends on its width alone, so a move of its height takes nothing from its tween.
+    const app = await startCards();
+    const text = entityOf(app, { projection: "cards", key: "tallText" });
+
+    press(app, "go-tall", "cards");
+    frames(app, 1);
+
+    const box = app.world.ecs.get(text, Text)?.box ?? Number.NaN;
+
+    expect(box).toBeGreaterThan(1);
+    expect(box).toBeLessThan(100);
+
+    frames(app, 30);
+    expect(app.world.ecs.get(text, Text)?.box).toBe(100);
+  });
+
+  it("takes again once a loop that held the size forever is gone", async () => {
+    // Bug caught: a loop on the size that once repeated forever kept every later move from taking, so the finite loop
+    // that took its place tweened the height on to 30 u where the row made the card 80 u high. A tween of the height
+    // alone not noted fails the same way.
+    const app = await startCards();
+    const card = entityOf(app, { projection: "cards", key: "tallLoop" });
+
+    press(app, "go-calm", "cards");
+    frames(app, 1);
+    press(app, "go-tall", "cards");
+    frames(app, 1);
+    expect(app.world.ecs.get(card, Shape)?.h).toBe(80);
+
+    frames(app, 30);
+    expect(app.world.ecs.get(card, Shape)?.h).toBe(80);
   });
 });

@@ -60,6 +60,7 @@ import {
   movedFieldsOf,
   namedKeyOf,
   namesFormat,
+  takenFieldsOf,
   visualOf
 } from "../visual";
 import { createClipped } from "./clipped";
@@ -1227,6 +1228,8 @@ export function createReconciler(
   let movedQuiet = false;
   // The patches of moved writes, kept by component name apart from the whole writes', so neither builds the other's.
   const movedPatches = new Map<string, KeptFields>();
+  // The kept patches of the fields a move takes from a running entry, by the frozen list of those fields.
+  const takenPatches = new Map<readonly string[], Map<string, KeptFields>>();
   // The patches of a visual written again with the fields its render changed (F-STYLE-OVER-MOTION), kept apart too.
   const changedPatches = new Map<string, Map<number, KeptFields>>();
   // The roots the reconcile of this frame diffed: a render may bring a scroll a new `offset` prop.
@@ -1968,7 +1971,7 @@ export function createReconciler(
     if (patch === undefined) return true;
 
     ecs.set(element.entity, asHandle(type), patch);
-    takeLanded(element, type, patch);
+    takeLanded(element, type, value.value, fields, patch, owned);
 
     return true;
   }
@@ -1978,27 +1981,63 @@ export function createReconciler(
    * track (an `enter` that brings the whole visual home) aims at the old rest and would write the old size back next
    * frame: a 0 ms track of the landed fields takes them from it, and it plays on in its other fields. A follow or any
    * other move, while the noted track (`element.landing`) still runs: once taken, or once it ended, it is forgotten, so
-   * a move under it starts nothing more and a later track nobody noted (a timeline) is never taken from. Only when the
-   * size changed: a move of the position alone leaves the track growing. Never while a track of the rect that repeats
-   * forever runs (`element.holding`): it holds the fields, and a take would end it.
+   * a move under it starts nothing more and a later track nobody noted (a timeline) is never taken from. Only the
+   * fields of an axis that changed (`takenFieldsOf`): a move of the position alone leaves the track growing, and a new
+   * height leaves it the width. Never while a track of the rect that repeats forever runs (`element.holding`): it holds
+   * the fields, and a take would end it.
    *
    * @param element - The moved live element.
    * @param type - The type of its visual.
+   * @param look - The value of its visual this render.
+   * @param moved - The fields the moved write wrote (`movedFieldsOf`).
    * @param patch - The fields just landed.
+   * @param owned - The fields left alone.
    */
-  function takeLanded(element: Element, type: AnyComponentType, patch: object): void {
-    const { landing, rect, previous } = element;
-    const sizeUnchanged = rect.w === previous.w && rect.h === previous.h;
+  function takeLanded(
+    element: Element,
+    type: AnyComponentType,
+    look: object,
+    moved: readonly string[],
+    patch: object,
+    owned: readonly string[]
+  ): void {
+    const { landing } = element;
+    const fields = landing === undefined ? undefined : takenFieldsOf(element, type);
 
-    // A move of the position alone lands the size the track already aims at: it grows on, and stays noted.
-    if (landing === undefined || sizeUnchanged) return;
+    // A move of the position alone, or of an axis the visual is not sized by, leaves the track growing, still noted.
+    if (landing === undefined || fields === undefined) return;
 
     element.landing = undefined;
     if (!landing.active() || element.holding?.active() === true) return;
 
+    // Both axes take the patch just written; one axis takes its own fields alone, from a record kept per field list.
+    const taken =
+      fields === moved
+        ? patch
+        : keptMovedPatch(takenOf(fields), type.componentName, look, fields, owned);
+
+    if (taken === undefined) return;
+
     ctx.deps.world.projection
       .viewOf(element.entity, UI_OWNER)
-      ?.tween(type as ComponentType<object>, patch, LAND_NOW);
+      ?.tween(type as ComponentType<object>, taken, LAND_NOW);
+  }
+
+  /**
+   * The kept patches of one list of taken fields (`takenFieldsOf`), made the first time that list is taken.
+   *
+   * @param fields - The frozen list of the fields taken.
+   * @returns Its patches, by component name.
+   */
+  function takenOf(fields: readonly string[]): Map<string, KeptFields> {
+    let patches = takenPatches.get(fields);
+
+    if (patches === undefined) {
+      patches = new Map();
+      takenPatches.set(fields, patches);
+    }
+
+    return patches;
   }
 
   /**

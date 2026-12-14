@@ -487,11 +487,12 @@ const fadeSprite: ElementMotion = {
  * A column of cards 100 u wide whose visuals grow in from no width: a rectangle, an image, a nine-slice and a text
  * wrapped at its box, and an image sized to nothing that fades in. `go-shift` grows a spacer above them, which moves
  * each 30 u down, its size unchanged; `go-widen` widens it to 200 u, makes the nine-slice 80 u high and gives the
- * fading image its size. A last rectangle pulses its width forever until `go-calm` trades its loop for one that
- * tweens its height to 30 u once (F-FOLLOW-QUIET-ENTER).
+ * fading image its size. Beside it, rows 100 u wide that `go-tall` makes 80 u high instead of 50 u, their widths
+ * unchanged: a rectangle, an image and a text growing in by their width, and a rectangle whose width pulses forever
+ * until `go-calm` trades its loop for one that tweens its height to 30 u once (F-FOLLOW-QUIET-ENTER).
  */
 export const Cards = defineComponent("Cards", {
-  local: { shift: false, wide: false, calm: false },
+  local: { shift: false, wide: false, calm: false, tall: false },
   view: (_props: object, local) => (
     <stack key="cardsRoot" style={{ width: 1080, height: 1920 }}>
       <column
@@ -532,11 +533,6 @@ export const Cards = defineComponent("Cards", {
           motion={fadeSprite}
           style={{ width: local.wide ? "100%" : 0, height: 50 }}
         />
-        <stack
-          key="cardLoop"
-          motion={local.calm ? settleHeight : pulseWidth}
-          style={{ width: "100%", height: 50, fill: 0xff_ff_ff }}
-        />
       </column>
       <button
         key="go-shift"
@@ -552,6 +548,34 @@ export const Cards = defineComponent("Cards", {
         key="go-calm"
         local={{ calm: true }}
         style={{ position: "absolute", left: 800, top: 1820, width: 100, height: 100 }}
+      />
+      <column key="tallBox" style={{ position: "absolute", left: 600, top: 1000, width: 100 }}>
+        <row key="tallFillRow" style={{ width: 100, height: local.tall ? 80 : 50 }}>
+          <stack key="tallFill" motion={growShape} style={{ width: "100%", fill: 0xff_ff_ff }} />
+        </row>
+        <row key="tallImageRow" style={{ width: 100, height: local.tall ? 80 : 50 }}>
+          <image key="tallImage" texture="ui.coin" motion={growSprite} style={{ width: "100%" }} />
+        </row>
+        <row key="tallTextRow" style={{ width: 100, height: local.tall ? 80 : 50 }}>
+          <text
+            key="tallText"
+            style={{ text: "cards.wrap", width: "100%" }}
+            motion={growText}
+            content="a name long enough to wrap"
+          />
+        </row>
+        <row key="tallLoopRow" style={{ width: 100, height: local.tall ? 80 : 50 }}>
+          <stack
+            key="tallLoop"
+            motion={local.calm ? settleHeight : pulseWidth}
+            style={{ width: "100%", fill: 0xff_ff_ff }}
+          />
+        </row>
+      </column>
+      <button
+        key="go-tall"
+        local={{ tall: true }}
+        style={{ position: "absolute", left: 600, top: 1820, width: 100, height: 100 }}
       />
     </stack>
   )
