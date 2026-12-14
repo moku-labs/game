@@ -520,7 +520,9 @@ describe("createSystemApp — the system app of the named plugins", () => {
     const { system } = fakeModules();
 
     await expect(createSystemApp(["notify"], "g", { system })).rejects.toThrow(
-      new Error('[game] config.system names "notify", but main.ts has no loader for it.')
+      new Error(
+        '[game] config.system names "notify", but main.ts has no loader for it.\n  Add it to the system modules of startPage, or let moku-game build write main.ts.'
+      )
     );
   });
 
@@ -583,9 +585,7 @@ describe("createSystemApp — the two errors", () => {
 
     await expect(
       createSystemApp(["lifecycle", "haptics"], "moku-game", { system, lifecycle })
-    ).rejects.toThrow(
-      new Error('[game] config.system names "haptics", but main.ts has no loader for it.')
-    );
+    ).rejects.toThrow('[game] config.system names "haptics", but main.ts has no loader for it.');
     expect(system).not.toHaveBeenCalled();
     expect(lifecycle).not.toHaveBeenCalled();
   });

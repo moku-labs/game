@@ -15,6 +15,8 @@ const UNSUPPORTED: NotifyResult<never> = Object.freeze({ ok: false, reason: "uns
 
 /**
  * Removes nothing: the remover of `onTap` when nothing was subscribed.
+ *
+ * @returns Nothing.
  */
 const removeNothing = Object.freeze((): void => undefined);
 
@@ -107,14 +109,20 @@ function takeTap(ctx: KernelSlice): Promise<ReminderTap | null> {
  *
  * @param ctx - Kernel context of the platform plugin.
  * @param fn - Called with each tapped reminder.
- * @returns The provider's remover, or one that removes nothing.
+ * @returns A remover that calls the provider's, guarded, or one that removes nothing.
  */
 function onTap(ctx: KernelSlice, fn: (tap: ReminderTap) => void): () => void {
   const notify = ctx.config.provider?.notify;
 
   if (notify === undefined) return removeNothing;
 
-  return safely(ctx.log, "notify", () => notify.onTap(fn)) ?? removeNothing;
+  const off = safely(ctx.log, "notify", () => notify.onTap(fn));
+
+  if (off === undefined) return removeNothing;
+
+  return () => {
+    safely(ctx.log, "notify", off);
+  };
 }
 
 /**
