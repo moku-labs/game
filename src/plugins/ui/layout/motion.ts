@@ -371,15 +371,18 @@ function isVisual(component: ComponentType<object>): boolean {
  */
 function holdsRect(component: ComponentType<object>, to: object): boolean {
   for (const field in to) {
-    if (
-      field === "w" ||
-      field === "h" ||
-      field === "width" ||
-      field === "height" ||
-      field === "box"
-    )
-      return true;
-    if (field === "alpha" && component === Sprite) return true;
+    switch (field) {
+      case "w":
+      case "h":
+      case "width":
+      case "height":
+      case "box": {
+        return true;
+      }
+      case "alpha": {
+        if (component === Sprite) return true;
+      }
+    }
   }
 
   return false;

@@ -400,8 +400,17 @@ describe("the visuals of an anchor whose size follows its target (F-FOLLOW-QUIET
     }
 
     frames(app, 30);
-
     expect(app.world.ecs.has(window, Animation)).toBe(true);
+
+    // The pulse still writes the size: it moves under the followed 70 u.
+    let least = Number.POSITIVE_INFINITY;
+
+    for (let frame = 0; frame < 20; frame += 1) {
+      frames(app, 1);
+      least = Math.min(least, app.world.ecs.get(window, Shape)?.w ?? least);
+    }
+
+    expect(least).toBeLessThan(70);
   });
 
   it("keeps the size of an entry that fades and rounds its corners forever in one hook (F-FOLLOW-QUIET-ENTER)", async () => {
