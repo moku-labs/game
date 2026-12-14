@@ -157,9 +157,14 @@ describe("resolveConfig", () => {
 
     expect(() => resolveConfig(config)).toThrow(
       new Error(
-        '[game] config.system names "tray", which the game shell does not wire.\n  Use lifecycle, back, haptics, keepAwake, store, clipboard, opener or purchases.'
+        '[game] config.system names "tray", which the game shell does not wire.\n  Use lifecycle, back, haptics, keepAwake, store, clipboard, opener, notify or purchases.'
       )
     );
+  });
+
+  // Bug: "notify" in config.system typechecks but the config refuses it, so no reminder ever runs.
+  it("accepts notify in config.system", () => {
+    expect(resolveConfig({ page: { title: "T" }, system: ["notify"] }).system).toEqual(["notify"]);
   });
 
   it("accepts clipboard and opener in config.system (bug: open and copy unreachable in the shell)", () => {
@@ -557,6 +562,22 @@ describe("resolveConfig", () => {
     for (const [part, message] of refusals) {
       expect(() => resolveConfig(nativeWith(part))).toThrow(new Error(message));
     }
+  });
+
+  // Bug: an empty notification icon passes the config and native gets a folder for a PNG.
+  it("refuses an empty or blank native.android.notificationIcon and takes a named one", () => {
+    const message =
+      "[game] config.native.android.notificationIcon is empty.\n  Name a white-on-transparent PNG, or leave the key out.";
+
+    for (const notificationIcon of ["", "  "]) {
+      expect(() => resolveConfig(nativeWith({ android: { notificationIcon } }))).toThrow(
+        new Error(message)
+      );
+    }
+
+    const named = { android: { notificationIcon: "assets/notify-android.png" } };
+
+    expect(resolveConfig(nativeWith(named)).native).toMatchObject(named);
   });
 
   it("takes a platform icon beside the other platform's block, and the test app's", () => {

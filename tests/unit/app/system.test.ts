@@ -7,7 +7,7 @@
  * throw the two `[game]` messages.
  */
 import { readFileSync } from "node:fs";
-import type { SystemResult } from "@moku-labs/system";
+import type { Notify, SystemResult } from "@moku-labs/system";
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import { resolveConfig } from "../../../src/app/config";
 import type { SystemSlice } from "../../../src/app/system";
@@ -34,6 +34,7 @@ const systemModule = (() => {
     keepAwake: () => ({ set: vi.fn(async () => done) }),
     clipboard: () => ({ writeText: vi.fn(async () => done) }),
     opener: () => ({ open: vi.fn(async () => done) }),
+    notify: () => ({ permission: vi.fn(async () => done) }),
     store: () => ({ get: vi.fn(async () => absent), set: vi.fn(async () => done) })
   };
   const createApp = vi.fn(
@@ -70,13 +71,14 @@ function fakeModules(): FakeModules {
     keepAwake: vi.fn(async () => ({ keepAwakePlugin: { name: "keepAwake" } })),
     clipboard: vi.fn(async () => ({ clipboardPlugin: { name: "clipboard" } })),
     opener: vi.fn(async () => ({ openerPlugin: { name: "opener" } })),
+    notify: vi.fn(async () => ({ notifyPlugin: { name: "notify" } })),
     store: vi.fn(async () => ({ storePlugin: { name: "store" } }))
   };
 }
 
 /** The install message of a loader that rejects. */
 const INSTALL =
-  "[game] config.system needs @moku-labs/system.\n  Install it: bun add @moku-labs/system@^0.3.9.";
+  "[game] config.system needs @moku-labs/system.\n  Install it: bun add @moku-labs/system@^0.3.11.";
 
 /** What the last `createApp` call of the fake system was given. */
 type SystemOptions = { plugins: readonly { name: string }[]; pluginConfigs?: object };
@@ -119,6 +121,43 @@ type FakeSystem = {
   press: () => boolean | undefined;
 };
 
+/** The remover the fake notify's `onTap` hands out. */
+const offTap = vi.fn();
+
+/**
+ * Creates the fake notify of the system on a phone that granted the permission: every answer
+ * carries the `provider` field the engine drops.
+ *
+ * @returns The notify capability, each member a spy.
+ */
+function fakeNotify(): Notify.NotifyApi {
+  return {
+    isPermissionGranted: vi.fn(async () => ({ ok: true, value: true, provider: "tauri" }) as const),
+    requestPermission: vi.fn(async () => ({ ok: true, value: true, provider: "tauri" }) as const),
+    show: vi.fn(async () => ({ ok: true, value: undefined, provider: "tauri" }) as const),
+    permission: vi.fn(async () => ({ ok: true, value: "granted", provider: "tauri" }) as const),
+    schedule: vi.fn(async () => ({ ok: true, value: undefined, provider: "tauri" }) as const),
+    cancel: vi.fn(async () => ({ ok: true, value: undefined, provider: "tauri" }) as const),
+    pending: vi.fn(
+      async () =>
+        ({
+          ok: true,
+          value: [{ id: "energy.full", at: 1_797_315_600_000 }],
+          provider: "tauri"
+        }) as const
+    ),
+    takeTap: vi.fn(
+      async () =>
+        ({
+          ok: true,
+          value: { id: "energy.full", data: { kind: "energy" } },
+          provider: "tauri"
+        }) as const
+    ),
+    onTap: vi.fn(() => offTap)
+  };
+}
+
 /**
  * Creates the fake system: the four capabilities the bridge reads, each a spy that answers
  * `done`, and the handlers it was handed, so a test plays the shell.
@@ -159,7 +198,8 @@ function fakeSystem(): FakeSystem {
       readText: vi.fn(async () => ({ ok: true, value: "", provider: "web" }) as const),
       writeText: vi.fn(async () => done)
     },
-    opener: { open: vi.fn(async () => done) }
+    opener: { open: vi.fn(async () => done) },
+    notify: fakeNotify()
   };
 
   return {
@@ -314,6 +354,106 @@ describe("fromSystem — open and copy", () => {
   });
 });
 
+describe("fromSystem — notify", () => {
+  // Bug: the system's `provider` field leaks into the engine's answers, which the game's types lack.
+  it("forwards the five result calls and drops the provider field of every answer", async () => {
+    const system = fakeNotify();
+    const notify = fromSystem({ notify: system }).notify;
+    const reminder = { id: "energy.full", title: "Mira", at: 1_797_315_600_000 };
+
+    expect(notify).toBeDefined();
+    await expect(notify?.permission()).resolves.toStrictEqual({ ok: true, value: "granted" });
+    await expect(notify?.requestPermission()).resolves.toStrictEqual({ ok: true, value: true });
+    await expect(notify?.schedule(reminder)).resolves.toStrictEqual({ ok: true, value: undefined });
+    await expect(notify?.cancel(["energy.full"])).resolves.toStrictEqual({
+      ok: true,
+      value: undefined
+    });
+    await expect(notify?.pending()).resolves.toStrictEqual({
+      ok: true,
+      value: [{ id: "energy.full", at: 1_797_315_600_000 }]
+    });
+    expect(system.schedule).toHaveBeenCalledExactlyOnceWith(reminder);
+    expect(system.cancel).toHaveBeenCalledExactlyOnceWith(["energy.full"]);
+  });
+
+  // Bug: a refusal loses its reason or its message, or carries `message: undefined` it never had.
+  it("keeps the reason and the message of a refusal, and adds no message it lacks", async () => {
+    const system = fakeNotify();
+    const notify = fromSystem({ notify: system }).notify;
+
+    vi.mocked(system.schedule).mockResolvedValueOnce({
+      ok: false,
+      provider: "tauri",
+      reason: "denied",
+      message: "notifications are off"
+    });
+    vi.mocked(system.permission).mockResolvedValueOnce({
+      ok: false,
+      provider: "web",
+      reason: "unsupported"
+    });
+
+    await expect(
+      notify?.schedule({ id: "energy.full", title: "Mira", at: 1_797_315_600_000 })
+    ).resolves.toStrictEqual({ ok: false, reason: "denied", message: "notifications are off" });
+    await expect(notify?.permission()).resolves.toStrictEqual({
+      ok: false,
+      reason: "unsupported"
+    });
+  });
+
+  // Bug: cancel() of every reminder reaches the system as cancel(undefined).
+  it("forwards cancel() with no argument as no argument", async () => {
+    const system = fakeNotify();
+
+    await fromSystem({ notify: system }).notify?.cancel();
+
+    expect(vi.mocked(system.cancel).mock.calls).toEqual([[]]);
+  });
+
+  // Bug: takeTap answers the result object, or rejects on the web, instead of the tap or null.
+  it("answers takeTap with the tap, null for no tap, and null for any refusal", async () => {
+    const system = fakeNotify();
+    const notify = fromSystem({ notify: system }).notify;
+
+    await expect(notify?.takeTap()).resolves.toStrictEqual({
+      id: "energy.full",
+      data: { kind: "energy" }
+    });
+
+    // eslint-disable-next-line unicorn/no-null -- the system answers ok(null) when nothing was tapped.
+    vi.mocked(system.takeTap).mockResolvedValueOnce({ ok: true, value: null, provider: "tauri" });
+
+    await expect(notify?.takeTap()).resolves.toBeNull();
+
+    vi.mocked(system.takeTap).mockResolvedValueOnce({
+      ok: false,
+      provider: "web",
+      reason: "unsupported"
+    });
+
+    await expect(notify?.takeTap()).resolves.toBeNull();
+  });
+
+  // Bug: onTap subscribes nothing in the shell, so the tap that opened the game is never recorded.
+  it("hands onTap to the system and returns its remover", () => {
+    const system = fakeNotify();
+    const tapped = vi.fn();
+
+    expect(fromSystem({ notify: system }).notify?.onTap(tapped)).toBe(offTap);
+    expect(system.onTap).toHaveBeenCalledExactlyOnceWith(tapped);
+  });
+
+  // Bug: a provider notify without the system plugin answers a dead "ok" instead of unsupported.
+  it("leaves out notify when the game does not name it", () => {
+    const fake = fakeSystem();
+
+    expect("notify" in fromSystem({ haptics: fake.system.haptics })).toBe(false);
+    expect(fromSystem({}).notify).toBeUndefined();
+  });
+});
+
 describe("fromSystem — a capability the game did not list", () => {
   it("fromSystem is inert for a capability the slice lacks", () => {
     const provider = fromSystem({});
@@ -359,6 +499,29 @@ describe("createSystemApp — the system app of the named plugins", () => {
       "opener",
       "store"
     ]);
+  });
+
+  // Bug: notify is composed after the store, or loaded from another module than its notifyPlugin.
+  it("composes notify from its loader after opener and before the store", async () => {
+    const modules = fakeModules();
+
+    await createSystemApp(["store", "notify", "lifecycle"], "g", modules);
+
+    expect(composed()).toEqual(["lifecycle", "notify", "store"]);
+    expect(modules.notify).toHaveBeenCalledOnce();
+
+    await createSystemApp(["notify", "opener", "store"], "g", modules);
+
+    expect(composed()).toEqual(["opener", "notify", "store"]);
+  });
+
+  // Bug: a page of its own that names notify and has no loader fails later with a dead import.
+  it("refuses notify without its loader", async () => {
+    const { system } = fakeModules();
+
+    await expect(createSystemApp(["notify"], "g", { system })).rejects.toThrow(
+      new Error('[game] config.system names "notify", but main.ts has no loader for it.')
+    );
   });
 
   it("createSystemApp calls the loaders of the named plugins and no other", async () => {

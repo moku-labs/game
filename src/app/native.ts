@@ -37,9 +37,13 @@ const DEV_OUT = "dist-native-dev";
 
 /**
  * The system names whose native row is named otherwise: native names the clipboard row after the
- * Tauri plugin, `clipboard-manager`. Every other name is its own row.
+ * Tauri plugin, `clipboard-manager`, and the reminders row after its crate, `notification`. Every
+ * other name is its own row.
  */
-const rowNames: Readonly<Partial<Record<string, string>>> = { clipboard: "clipboard-manager" };
+const rowNames: Readonly<Partial<Record<string, string>>> = {
+  clipboard: "clipboard-manager",
+  notify: "notification"
+};
 
 /** A native verb of `moku-game native`. */
 export type NativeVerb = "build" | "dev" | "doctor" | "clean";
@@ -154,6 +158,10 @@ type AppleKeyVariables = {
 const LOCAL_NETWORK_USAGE =
   "The debug link to the moku editor on your computer, over the local network.";
 
+/** The line of an Android store build whose reminders have no status-bar icon. */
+const NO_NOTIFICATION_ICON =
+  "config.system names notify, but native.android.notificationIcon is not set. Add a white-on-transparent PNG.";
+
 /** The line of an `--upload` that finds no App Store Connect key, in `config.ts` or the env. */
 const NO_UPLOAD_KEY =
   "--upload needs an App Store Connect key. Add apiKeyId, apiIssuer and apiKeyPath to native.signing.apple, or set APPLE_API_KEY, APPLE_API_ISSUER and APPLE_API_KEY_PATH.";
@@ -179,11 +187,13 @@ type BuildOptions = {
 };
 
 /**
- * The part of the `@moku-labs/native` config a game's `config.ts` decides. `signing` is required in
- * native's `Config`, so it comes as optional here: a plain config writes no `signing: {}`.
+ * The part of the `@moku-labs/native` config a game's `config.ts` decides. `signing` and
+ * `capabilities` are required in native's `Config`, so they come as optional here: a plain config
+ * writes no `signing: {}`, and only an Android build with the reminders' icon writes
+ * `capabilities`.
  */
 export type NativeConfig = Pick<Config, "app" | "web" | "system" | "projectDir" | "outDir"> &
-  Partial<Pick<Config, "signing" | "ios">> & {
+  Partial<Pick<Config, "signing" | "ios" | "capabilities">> & {
     /** The targets the native app ships. Left out, native builds for the host. */
     targets?: readonly Target[];
   };
@@ -469,6 +479,42 @@ function appleProblems(native: NativeSection, input: StoreInput): readonly strin
 }
 
 /**
+ * The status-bar icon of the reminders, absolute from the game folder: native resolves a relative
+ * path from the folder of its process.
+ *
+ * @param settings - The resolved `config.ts` of the game.
+ * @param cwd - The game folder, absolute.
+ * @returns The icon, or `undefined` when `native.android.notificationIcon` is not set.
+ * @example
+ * ```ts
+ * const settings = resolveConfig({ page: { title: "T" }, native: { name: "T", identifier: "com.acme.t", android: { notificationIcon: "assets/notify.png" } } });
+ * notificationIconOf(settings, "/g"); // "/g/assets/notify.png"
+ * ```
+ */
+export function notificationIconOf(settings: ResolvedGameConfig, cwd: string): string | undefined {
+  const icon = settings.native?.android?.notificationIcon;
+
+  return icon === undefined ? undefined : path.resolve(cwd, icon);
+}
+
+/**
+ * The problems of the reminders of an Android store build: a game that names `notify` with no
+ * status-bar icon, or an icon that is not a file. A game without `notify` has none.
+ *
+ * @param input - The store build.
+ * @returns One line, or none.
+ */
+function notificationProblems(input: StoreInput): readonly string[] {
+  if (!input.settings.system.includes("notify")) return [];
+
+  const icon = notificationIconOf(input.settings, input.cwd);
+
+  if (icon === undefined) return [NO_NOTIFICATION_ICON];
+
+  return input.store.exists(icon) ? [] : [`The notification icon ${icon} is not a file.`];
+}
+
+/**
  * The problem of a `package.json` version a store build cannot ship.
  *
  * @param version - The version, unchecked.
@@ -553,7 +599,9 @@ export function storeProblems(input: StoreInput): readonly string[] {
   const native = nativeSectionOf(input.settings);
 
   return [
-    ...(input.target === "android" ? androidProblems(native, input) : appleProblems(native, input)),
+    ...(input.target === "android"
+      ? [...androidProblems(native, input), ...notificationProblems(input)]
+      : appleProblems(native, input)),
     ...versionProblems(input.version),
     ...(input.store.dev === true
       ? devIdentifierProblems(native.dev)
@@ -871,7 +919,8 @@ export function testProjectsOf(cwd: string): readonly string[] {
 /**
  * Maps a game's resolved `config.ts` to the config of `@moku-labs/native`: the app from `native`
  * and `page`, the web build through `moku-game`, the system rows, the targets, the signing, the
- * iOS bundle, and the Tauri project and output folders under the game. An Android or iOS app composes
+ * iOS bundle, the Android status-bar icon of the reminders (absolute, when `system` names `notify`),
+ * and the Tauri project and output folders under the game. An Android or iOS app composes
  * native's `shell` system first, the one that sets `globalThis.__MOKU_NATIVE__` (on iOS only its
  * `device`, which `app.platform.device()` reads). An older native filters the row out on iOS. A debug app
  * builds its web page with the same profile and `--editor`; on Android its name and identifier stay
@@ -926,6 +975,7 @@ export function nativeConfigOf(
   const targets = native.targets ?? (target === undefined ? undefined : [target]);
   const signing = signingOf(native, where, target, extras);
   const ios = iosBundleOf(native, where.cwd, target, extras);
+  const notificationIcon = notificationIconOf(settings, where.cwd);
 
   if (targets !== undefined) {
     config.targets = targets;
@@ -937,6 +987,15 @@ export function nativeConfigOf(
 
   if (Object.keys(ios).length > 0) {
     config.ios = ios;
+  }
+
+  // Native reads the icon only on Android; the debug and test apps take the store app's.
+  if (
+    target === "android" &&
+    settings.system.includes("notify") &&
+    notificationIcon !== undefined
+  ) {
+    config.capabilities = { notification: { icon: notificationIcon } };
   }
 
   return config;
@@ -1220,7 +1279,7 @@ export async function runNative(
 
   const native = await import("@moku-labs/native").catch((error: unknown) => {
     throw new Error(
-      "[game] moku-game native needs @moku-labs/native.\n  Install it: bun add -d @moku-labs/native@^0.3.29.",
+      "[game] moku-game native needs @moku-labs/native.\n  Install it: bun add -d @moku-labs/native@^0.3.31.",
       { cause: error }
     );
   });

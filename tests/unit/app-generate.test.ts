@@ -422,6 +422,23 @@ describe("devMain", () => {
     );
   });
 
+  // Bug: config.system names notify and main.ts loads nothing, so the shell refuses it at start.
+  it("devMain writes the notify loader after opener and before the store", () => {
+    const text = devMain(settingsWith({ system: ["notify", "opener"], save: "store" }), {
+      scenarios: [],
+      devModules: []
+    });
+
+    expect(text).toContain(
+      [
+        '    system: () => import("@moku-labs/system"),',
+        '    opener: () => import("@moku-labs/system/opener"),',
+        '    notify: () => import("@moku-labs/system/notify"),',
+        '    store: () => import("@moku-labs/system/store")'
+      ].join("\n")
+    );
+  });
+
   it("devMain writes the store loader once when config.system names it for a store save", () => {
     const text = devMain(settingsWith({ system: ["store"], save: "store" }), {
       scenarios: [],

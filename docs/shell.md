@@ -209,8 +209,8 @@ export default {
 | `page.icons` | none | `{ favicon?, appleTouch? }`: files relative to the game, written as `<link>` tags |
 | `page.head` | none | Raw tags for `<head>`, verbatim, in order |
 | `page.boot` | none | `{ image, width?, fadeMs?, frame?, rect?, aspect?, orientation? }`: the boot picture, shown from the first paint until the first scene drew. `image` is a file relative to the game; `width` its CSS width, `"40vmin"`; `fadeMs` the fade, `300` (`0` removes it in that frame). The page writes `<img id="moku-boot">` before `#game`, centred, above the canvas; the build copies it beside the page like the icons. With `frame: { width, height }` and `rect: { x, y, width, height }` the picture stands where the game draws it instead: `frame` is the canvas the place is given in, laid over the game frame like CSS `cover`, `rect` the picture on it; the game frame is fitted with `aspect` (`{ min: 4 / 3, max: 21 / 9 }`, the renderer's default: a game with its own `renderer.aspect` repeats it here) and `orientation` (`page.orientation` when it is `"portrait"` or `"landscape"`, else `"portrait"`: a landscape game with `"any"` sets it). `width` is not read then, and `image` must be a `.png` or `.webp`. The CSS reads the window as `100vw` × `100vh`, the box the renderer measures in a native WebView and a desktop window; in a mobile browser tab with a collapsing toolbar `100vh` can be taller, and the picture stands a little off. A native build with a placement gets `app.launch`: the shell shows the same picture at the same place before the page exists (Android 11 and later, with no system splash icon; not yet iOS) and drops it when the page calls `globalThis.__mokuLaunch.ready()` in the first scene frame |
-| `native` | none | `{ name, identifier, icon?, targets?, signing?, ios?, android?, dev? }`. `ios.icon` and `android.icon` give a platform its own icon, `native.icon` by default. Left out, the game has no native build. See [Store builds](#store-builds) and [The test app](#the-test-app) |
-| `system` | `[]` | The system plugins the shell wires: `lifecycle`, `back`, `haptics`, `keepAwake`, `store`, `clipboard`, `opener`; and `purchases`, which turns on store purchases (Google Play Billing) in the native Android build, iOS later, and loads no page module: the game builds its provider with `storePurchases(table)` |
+| `native` | none | `{ name, identifier, icon?, targets?, signing?, ios?, android?, dev? }`. `ios.icon` and `android.icon` give a platform its own icon, `native.icon` by default. `android.notificationIcon` is the status-bar icon of the local reminders, a white-on-transparent PNG, read only when `system` names `notify`. Left out, the game has no native build. See [Store builds](#store-builds) and [The test app](#the-test-app) |
+| `system` | `[]` | The system plugins the shell wires: `lifecycle`, `back`, `haptics`, `keepAwake`, `store`, `clipboard`, `opener`, `notify`; and `purchases`, which turns on store purchases (Google Play Billing) in the native Android build, iOS later, and loads no page module: the game builds its provider with `storePurchases(table)` |
 | `save` | `"memory"` | `"memory"`, `"local"` or `"store"` |
 | `assets.layers` | `{}` | Asset layers by folder: `{ shared: "ui" }` becomes `--layer shared=ui` |
 | `debug.overlay` | `"closed"` | How the editor's overlay shows when a debug page starts: `"closed"`, the `"pill"` or `"open"` (the card). The page calls `app.debug.overlay.open({ mode })` right after the agents started; only a page with the agent reads it |
@@ -221,6 +221,7 @@ A value TypeScript would refuse, in a file that skips `satisfies`, stops `moku-g
 - `[game] config.system names "tray", which the game shell does not wire.`
 - `[game] config.page.title is empty.`
 - `[game] config.native.ios.icon is empty.` with `Name a 1024 px PNG, or leave the field out.`, and the same for `native.android.icon`, `native.dev.icon`, `native.dev.ios.icon` and `native.dev.android.icon`.
+- `[game] config.native.android.notificationIcon is empty.` with `Name a white-on-transparent PNG, or leave the key out.`: also for a blank one.
 - `[game] config.ts: debug.overlay must be "closed", "pill" or "open", got "card".`
 - `[game] moku-game: page.background "url(x)" is not a CSS color.`, and the same for `page.lang`.
 - `[game] moku-game: page.icons.favicon "assets/icon.png" is not a file in the game.`, and the same for `page.boot.image`.
@@ -302,12 +303,12 @@ A store save that cannot be read rejects the load: `[game] The save could not be
 
 | Package | When | Install |
 |---|---|---|
-| `@moku-labs/system` | `config.ts` names a `system` plugin, or `save` is `"store"` | `bun add @moku-labs/system@^0.3.9` |
+| `@moku-labs/system` | `config.ts` names a `system` plugin, or `save` is `"store"` | `bun add @moku-labs/system@^0.3.11` |
 
-`clipboard` needs `@tauri-apps/plugin-clipboard-manager` and `opener` needs `@tauri-apps/plugin-opener` in the game's `package.json` (`bun add @tauri-apps/plugin-clipboard-manager @tauri-apps/plugin-opener` for the ones named). Their loaders reach those packages through a dynamic import, and `Bun.build` fails on an unresolved import even for a web build.
-| `@moku-labs/native` | `moku-game native …` | `bun add -d @moku-labs/native@^0.3.29` |
+`clipboard` needs `@tauri-apps/plugin-clipboard-manager`, `opener` needs `@tauri-apps/plugin-opener` and `notify` needs `@tauri-apps/plugin-notification` in the game's `package.json` (`bun add @tauri-apps/plugin-clipboard-manager @tauri-apps/plugin-opener @tauri-apps/plugin-notification` for the ones named). Their loaders reach those packages through a dynamic import, and `Bun.build` fails on an unresolved import even for a web build.
+| `@moku-labs/native` | `moku-game native …` | `bun add -d @moku-labs/native@^0.3.31` |
 
-The page imports the shell only when the game needs it. The generated `main.ts` then imports `systemShellOf` from `@moku-labs/game/app/system` and passes `systemShellOf({ ... })` to `startPage`. It writes one `import()` for the package and one per named plugin, in the order `lifecycle`, `back`, `haptics`, `keepAwake`, `clipboard`, `opener`, `store`; the store when `system` names it or `save` is `"store"`. The engine holds no `import()` of the package, so the page bundles only the named plugins. A game with `system: ["haptics"]` and a memory save builds without `@tauri-apps/plugin-store`. The page fallback of `open` and `copy` (`window.open`, `navigator.clipboard`) is for the web page and the editor only; in the native shell name `opener` and `clipboard` in `config.system`.
+The page imports the shell only when the game needs it. The generated `main.ts` then imports `systemShellOf` from `@moku-labs/game/app/system` and passes `systemShellOf({ ... })` to `startPage`. It writes one `import()` for the package and one per named plugin, in the order `lifecycle`, `back`, `haptics`, `keepAwake`, `clipboard`, `opener`, `notify`, `store`; the store when `system` names it or `save` is `"store"`. The engine holds no `import()` of the package, so the page bundles only the named plugins. A game with `system: ["haptics"]` and a memory save builds without `@tauri-apps/plugin-store`. The page fallback of `open` and `copy` (`window.open`, `navigator.clipboard`) is for the web page and the editor only; in the native shell name `opener` and `clipboard` in `config.system`.
 
 ```ts
 // .moku/build/main.ts of a game whose config.ts names haptics, with a memory save
@@ -330,6 +331,7 @@ Without the package, a loader rejects: `[game] config.system needs @moku-labs/sy
 | `store` | The store save |
 | `clipboard` | `app.platform.copy(text)` through the system clipboard. Without it `copy` writes through `navigator.clipboard` |
 | `opener` | `app.platform.open(url)` in the system browser or mail app. Without it `open` uses `window.open` |
+| `notify` | `app.platform.notify`, the local reminders: `permission`, `requestPermission`, `schedule`, `cancel`, `pending`, `takeTap`, `onTap`. The answers carry no `provider` field, and `takeTap()` answers `null` for any refusal. Without it every reminder call answers `unsupported` |
 
 A game that builds its own shell takes the parts from `@moku-labs/game/app/system`:
 
@@ -360,7 +362,8 @@ const { app } = game.screen({ platform: fromSystem(system) }); // Back, pause, h
 | `web.build` | `moku-game build`, with the runner flags; a debug app's adds `--debug` (or `--debug=read` for the read-only profile), and `--editor host:port` when one was given; a test app's adds `--debug`; the command of a store build, the test app's too, ends `--build-number <n>`, so the page reads it |
 | `web.devCommand`, `web.devUrl` | `moku-game dev --port 5173`, `http://127.0.0.1:5173` |
 | `web.dist` | `<game>/dist/web` |
-| `system` | One row per name that needs a Tauri capability: `back`, `haptics`, `store`, `opener`, and `clipboard` as native's `clipboard-manager` row. A `"store"` save adds `store` |
+| `system` | One row per name that needs a Tauri capability: `back`, `haptics`, `store`, `opener`, `clipboard` as native's `clipboard-manager` row, and `notify` as its `notification` row. A `"store"` save adds `store` |
+| `capabilities.notification.icon` | An Android build whose `system` names `notify`: `native.android.notificationIcon`, absolute. The debug and test apps take the same icon. Left out otherwise, and native draws the app icon. A plain or debug Android build without it, or with a path that is not a file, warns and goes on; a `--store` build refuses it |
 | `targets` | `native.targets`, else the target of the command |
 | `projectDir`, `outDir` | `<game>/.moku/tauri`, `<game>/dist-native`. An iOS debug app: `<game>/.moku/tauri-debug`, and native delivers to `dist-native/ios-debug`. A test app: `<game>/.moku/tauri-dev`, `<game>/dist-native-dev`. Each extra project is a full Rust build of its own |
 | `signing.android` | `native.signing.android` with an absolute keystore path. A debug app leaves it out and keeps the SDK key. A plain `native build android` with a password variable unset leaves it out too and warns: an unsigned `.apk`, no failure after the compile |
@@ -521,6 +524,7 @@ moku-game native build ios --store --build-number 12 --upload  # the same, then 
 | `ios.infoPlist` | Keys merged into `Info.plist`: strings, booleans, arrays and dictionaries (`PlistValue`), nested as deep as a key needs. `page.orientation` wins a key it shares. A number or `null` is refused when the config is read |
 | `ios.privacyManifest` | The privacy manifest, relative to the game folder. The bundle holds it as `PrivacyInfo.xcprivacy` |
 | `ios.icon`, `android.icon` | A 1024 px PNG for that platform, relative to the game folder. `native.icon` by default. A store build takes only these two and `native.icon`, never a test app icon. An empty string is refused when the config is read |
+| `android.notificationIcon` | The status-bar icon of the local reminders: a white-on-transparent PNG (a white silhouette of about 96 × 96 px is a good size; the size is not checked), relative to the game folder. Read only on Android, when `system` names `notify`; the debug and test apps take it too. Without it Android draws the app icon as a solid shape. An empty or blank string is refused when the config is read |
 
 Every field is optional, and a half-filled `signing` block is refused when the config is read, an App Store Connect key named in part too: `[game] config.native.signing.apple has apiKeyId but no apiIssuer, apiKeyPath.` A game without them builds as before, except the iOS minimum.
 
@@ -539,6 +543,8 @@ Then, before anything compiles, every problem comes at once in one `[game] nativ
 | Android, no `native.signing.android` | The field |
 | Android, the keystore is not a file | The resolved path |
 | Android, a password variable is unset or empty | The variable's name, never a value |
+| Android, `system` names `notify` and `android.notificationIcon` is not set | The field |
+| Android, `system` names `notify` and the notification icon is not a file | The resolved path |
 | iOS, no `native.signing.apple` | The field |
 | iOS, the `.p8` of `signing.apple.apiKeyPath` is not a file | The resolved path |
 | `--upload`, no key in `config.ts` and not all three of `APPLE_API_KEY`, `APPLE_API_ISSUER`, `APPLE_API_KEY_PATH` set | The fields and the variables, by name |
@@ -548,7 +554,7 @@ Then, before anything compiles, every problem comes at once in one `[game] nativ
 
 `--store` on iOS warns, and goes on, when `ios.privacyManifest` is left out and when `infoPlist` has no `ITSAppUsesNonExemptEncryption`.
 
-A build without `--store` runs none of this. `moku-game native build ios` is a device build, with no store check and no store warning, and it asks for no App Store export.
+A build without `--store` runs none of this. A plain or debug `native build android` of a game that names `notify` only warns, and goes on, when `android.notificationIcon` is not set or not a file. `moku-game native build ios` is a device build, with no store check and no store warning, and it asks for no App Store export.
 
 ### Upload to TestFlight
 

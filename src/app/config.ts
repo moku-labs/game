@@ -72,6 +72,7 @@ function systemNames(): ReadonlySet<string> {
     "store",
     "clipboard",
     "opener",
+    "notify",
     "purchases"
   ]);
 }
@@ -228,10 +229,16 @@ function checkIos(ios: NonNullable<GameConfig["native"]>["ios"]): void {
  * Throws for a `native.android` that would fail deep in a build.
  *
  * @param android - `native.android` of the config.
- * @throws {Error} When `icon` is an empty string.
+ * @throws {Error} When `icon` is an empty string, or `notificationIcon` is empty or blank.
  */
 function checkAndroid(android: NonNullable<GameConfig["native"]>["android"]): void {
   checkIconFilled("android.icon", android?.icon);
+
+  if (android?.notificationIcon?.trim() !== "") return;
+
+  throw new Error(
+    "[game] config.native.android.notificationIcon is empty.\n  Name a white-on-transparent PNG, or leave the key out."
+  );
 }
 
 /**
@@ -459,7 +466,8 @@ function checkBootPlace(boot: NonNullable<GameConfig["page"]["boot"]>): void {
  * `debug.overlay` is not a start mode, `assets.density` is not a finite number above 0, `page.boot` has no image, `page.boot.fadeMs` is not a finite number of 0
  * or more, the placement of `page.boot` (`frame`, `rect`, `aspect`, `orientation`, a placed `image`) cannot
  * place the picture, `native.signing` is half filled, `native.ios.minimumVersion` is no iOS version, a value of
- * `native.ios.infoPlist` is no plist value, `native.ios.icon` or `native.android.icon` is an empty string, or
+ * `native.ios.infoPlist` is no plist value, `native.ios.icon` or `native.android.icon` is an empty string,
+ * `native.android.notificationIcon` is empty or blank, or
  * `native.dev` cannot name a test app.
  */
 function checkConfig(config: GameConfig): void {
@@ -472,7 +480,7 @@ function checkConfig(config: GameConfig): void {
 
   if (unwired !== undefined) {
     throw new Error(
-      `[game] config.system names "${unwired}", which the game shell does not wire.\n  Use lifecycle, back, haptics, keepAwake, store, clipboard, opener or purchases.`
+      `[game] config.system names "${unwired}", which the game shell does not wire.\n  Use lifecycle, back, haptics, keepAwake, store, clipboard, opener, notify or purchases.`
     );
   }
 
@@ -576,7 +584,8 @@ function resolveBoot(
  * `debug.overlay` is not a start mode, `assets.density` is not a finite number above 0, `page.boot` has no image, `page.boot.fadeMs` is not a finite number of 0
  * or more, the placement of `page.boot` (`frame`, `rect`, `aspect`, `orientation`, a placed `image`) cannot
  * place the picture, `native.signing` is half filled, `native.ios.minimumVersion` is no iOS version, a value of
- * `native.ios.infoPlist` is no plist value, `native.ios.icon` or `native.android.icon` is an empty string, or
+ * `native.ios.infoPlist` is no plist value, `native.ios.icon` or `native.android.icon` is an empty string,
+ * `native.android.notificationIcon` is empty or blank, or
  * `native.dev` cannot name a test app.
  * @example
  * ```ts

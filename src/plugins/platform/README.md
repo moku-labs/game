@@ -1,6 +1,6 @@
 # platform
 
-> Standard plugin — the phone is a provider. A game passes a `PlatformProvider`; the plugin turns its pause and resume into the `"background"` reason of `lifecycle`, its Back press into the Back chain, the `haptic` effect into a tick, and `keepAwake: true` into a screen that stays on while the game runs. `open(url)` and `copy(text)` reach outside the game, through the provider or the page. `languages()` lists the phone's languages and `device()` answers its model and RAM, both with or without a provider. Opt-in and last in the array: `[...screen, effectsPlugin, audioPlugin, platformPlugin]`.
+> Standard plugin — the phone is a provider. A game passes a `PlatformProvider`; the plugin turns its pause and resume into the `"background"` reason of `lifecycle`, its Back press into the Back chain, the `haptic` effect into a tick, and `keepAwake: true` into a screen that stays on while the game runs. `open(url)` and `copy(text)` reach outside the game, through the provider or the page. `languages()` lists the phone's languages and `device()` answers its model and RAM, both with or without a provider. `notify` schedules local reminders through the provider and answers `unsupported` without one. Opt-in and last in the array: `[...screen, effectsPlugin, audioPlugin, platformPlugin]`.
 
 ```ts
 // config.ts of a game: name the capabilities; the engine page builds the provider from them
@@ -20,7 +20,7 @@ defineAnimation("board.merge", { slots: {}, build: () => sequence(tween(...), ha
 
 ## The provider
 
-Six members, and two optional ones. The engine owns the type; a game fills it, usually from `@moku-labs/system`. Every `on*` returns its remover, and the plugin calls each remover on stop.
+Six members, and three optional ones. The engine owns the type; a game fills it, usually from `@moku-labs/system`. Every `on*` returns its remover, and the plugin calls each remover on stop.
 
 | Member | What the plugin does with it |
 |---|---|
@@ -32,6 +32,7 @@ Six members, and two optional ones. The engine owns the type; a game fills it, u
 | `exit()` | The last step of the Back chain |
 | `open?(url)` | Optional. `open()` hands it an `https:` or `mailto:` URL it already checked. Absent: the page opens it |
 | `copy?(text)` | Optional. `copy()` awaits it; only `true` counts as copied. Absent: the page's clipboard copies |
+| `notify?` | Optional. `app.platform.notify` forwards to it. Absent: every reminder call answers `unsupported` |
 
 `fromSystem` fills `open` only when `config.ts` names `opener`, and `copy` only when it names `clipboard`; otherwise it leaves them out, so the page path below runs. The page fallback (`window.open`, `navigator.clipboard`) is for the web page and the editor only; in the native shell name `opener` and `clipboard` in `config.system`, or the first call warns `platform:native-fallback` with `{ plugin: "opener" }` (or `"clipboard"`) once.
 
@@ -87,6 +88,28 @@ app.platform.open("https://kitto.studio/en/privacy/"); // the system browser ope
 app.platform.open("mailto:help@kitto.studio?subject=Support"); // the mail app opens a letter
 await app.platform.copy("7f3kQ2xLm9PbR4tVw8Yz1A"); // true: the player id is on the clipboard
 app.platform.open("tel:+100"); // nothing opens; warns "platform: open refuses the url" { scheme: "tel:" }
+```
+
+## Notify
+
+`app.platform.notify` holds the local reminders: the phone shows them by its own timer, with no server and no remote push. Seven calls: `permission()`, `requestPermission()`, `schedule(reminder)`, `cancel(ids?)`, `pending()`, `takeTap()` and `onTap(fn)`. The types (`Reminder`, `ReminderTap`, `NotifyResult`, `NotifyApi`) are the engine's own, so the `.d.mts` of the root never names `@moku-labs/system`.
+
+| Where | The five result calls | `takeTap()` | `onTap(fn)` |
+|---|---|---|---|
+| Provider with `notify` (the native shell, `config.system` names `"notify"`) | forwarded, answered as the provider answers: `{ ok: true, value }` or `{ ok: false, reason, message? }` | the tapped reminder, once, else `null` | the provider's remover |
+| A throw or a rejection of the provider | logs `platform: the provider failed` `{ method: "notify" }`, answers `{ ok: false, reason: "error", message }` | logs, answers `null` | logs, returns a remover that does nothing |
+| No provider, or one without `notify` (the web page, the editor, headless) | `{ ok: false, reason: "unsupported" }`, one frozen answer | `null` | never calls `fn`; the remover does nothing |
+
+No call throws or rejects. The provider is read at the call, as for `open` and `copy`. `fromSystem` fills `notify` only when `config.ts` names `"notify"`; it drops the system's `provider` field from every answer and answers `takeTap()` `null` for any refusal (`unsupported` on the web and the desktop). On Android set `native.android.notificationIcon` to a white-on-transparent PNG: without it the status bar draws the app icon as a solid shape, a plain build warns and a `--store` build refuses.
+
+```ts
+// A game's reminders plugin: on the way to the background, and on the way back.
+const notify = ctx.require(platformPlugin).notify;
+await notify.permission(); // { ok: true, value: "granted" }
+await notify.schedule({ id: "energy.full", title: "Mira", at: 1797315600000, data: { kind: "energy" } }); // { ok: true, value: undefined }
+await notify.cancel(["energy.full"]); // { ok: true, value: undefined }
+// On the web page every one of them: { ok: false, reason: "unsupported" }
+const off = notify.onTap(tap => record(tap.id)); // record("energy.full") after a tap on that reminder
 ```
 
 ## Languages
@@ -169,7 +192,7 @@ pluginConfigs: { platform: { haptics: haptics(player => player.settings.vibratio
 
 ## Inert without a provider
 
-No subscription, no haptic handler, no keep-awake: a `haptic` effect has no handler, so `flow` resolves it at once and the same node code runs on the web. `back()` answers `"none"`. `open` and `copy` still work through the page, and `languages()` works as with a provider, the wait for a native shell included, and so does `device()`.
+No subscription, no haptic handler, no keep-awake: a `haptic` effect has no handler, so `flow` resolves it at once and the same node code runs on the web. `back()` answers `"none"`. `open` and `copy` still work through the page, and `languages()` works as with a provider, the wait for a native shell included, and so does `device()`. `notify` answers `unsupported`, `takeTap()` `null`.
 
 ## Lifecycle
 

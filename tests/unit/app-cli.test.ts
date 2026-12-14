@@ -2125,6 +2125,48 @@ describe("native --store", () => {
     expect(debug.seen.natives[0]?.options).not.toHaveProperty("unsigned");
   });
 
+  // Bug: a plain Android build with reminders ships a solid shape in the status bar, and nobody says so.
+  it("a plain or debug android build with notify and no notification icon warns and still builds", async () => {
+    const notifyWithout =
+      'export default { page: { title: "t" }, system: ["notify"], native: { name: "T", identifier: "com.t" } };\n';
+    const noIcon =
+      "native: config.system names notify, but native.android.notificationIcon is not set, so Android draws the app icon as a solid shape in the status bar. A --store build refuses this.";
+    const root = makeGame({ "config.ts": notifyWithout });
+    const plain = await run(["native", "build", "android"], root);
+    const debug = await run(["native", "build", "android", "--debug"], root);
+    const store = await run(
+      ["native", "build", "android", "--store", "--build-number", "12"],
+      root
+    );
+    const dev = await run(["native", "dev", "android"], root);
+    const ios = await run(["native", "build", "ios"], root);
+
+    expect(plain.seen.warnings).toEqual([noIcon]);
+    expect(debug.seen.warnings).toContain(noIcon);
+    expect([plain, debug].map(ran => [ran.code, ran.seen.natives.length])).toEqual([
+      [0, 1],
+      [0, 1]
+    ]);
+    expect([store, dev, ios].map(ran => ran.seen.warnings)).toEqual([[], [], []]);
+  });
+
+  // Bug: a notification icon path with a typo goes to native, which fails or falls back silently.
+  it("a plain android build warns when the notification icon is not a file, and not when it is", async () => {
+    const root = makeGame({
+      "config.ts":
+        'export default { page: { title: "t" }, system: ["notify"], native: { name: "T", identifier: "com.t", android: { notificationIcon: "assets/notify.png" } } };\n'
+    });
+    const argv = ["native", "build", "android"];
+    const missing = await run(argv, root);
+    const there = await run(argv, root, { exists: everyFileThere });
+
+    expect(missing.seen.warnings).toEqual([
+      `native: the notification icon ${path.join(root, "assets/notify.png")} is not a file.`
+    ]);
+    expect(missing.seen.natives).toHaveLength(1);
+    expect(there.seen.warnings).toEqual([]);
+  });
+
   // Bug: the store checks land on the plain device build, which Р6 keeps free of them.
   it("native build ios with signing and ios set prints no store warning and carries no store block", async () => {
     const root = makeGame({

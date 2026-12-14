@@ -25,6 +25,7 @@ import {
   type NativeVerb,
   type NativeVerbOptions,
   type NativeWhere,
+  notificationIconOf,
   testProjectsOf,
   uploadArgvOf,
   uploadFolderOf,
@@ -696,13 +697,13 @@ async function runNativeVerb(parsed: Parsed, deps: CliDeps): Promise<number> {
     );
   }
 
-  const isPlainAndroidBuild = verb === "build" && target === "android" && debug.debug === undefined;
+  const isAndroidBuild = verb === "build" && target === "android";
 
   if (store.store === true) {
     options.store = storeBlockOf(store, settings, deps);
     warnIosStore(settings, target, deps.ui);
-  } else if (isPlainAndroidBuild) {
-    leaveKeyOut(settings, options, deps);
+  } else if (isAndroidBuild) {
+    prepareAndroidBuild(settings, options, parsed.root, deps);
   }
 
   if (!(await deps.native(verb, settings, where, options))) return 1;
@@ -877,6 +878,51 @@ function leaveKeyOut(
 
   options.unsigned = true;
   deps.ui.warn(`native: ${missing.join(", ")} not set, so this build is an unsigned .apk.`);
+}
+
+/**
+ * Readies an Android build that is not for the store, plain or debug: it warns about the icon of
+ * the reminders, and a plain one leaves the upload key out when its passwords are not set. The
+ * store checks refuse what these only warn about.
+ *
+ * @param settings - The resolved `config.ts` of the game.
+ * @param options - The verb options, with the debug level of a debug build.
+ * @param root - The game folder.
+ * @param deps - The seams of the process.
+ */
+function prepareAndroidBuild(
+  settings: ResolvedGameConfig,
+  options: NativeVerbOptions,
+  root: string,
+  deps: CliDeps
+): void {
+  warnNotificationIcon(settings, root, deps);
+
+  if (options.debug === undefined) leaveKeyOut(settings, options, deps);
+}
+
+/**
+ * Warns about the status-bar icon of the reminders on an Android build that is not for the store:
+ * a game that names `notify` with no icon, or an icon that is not a file. The build goes on.
+ *
+ * @param settings - The resolved `config.ts` of the game.
+ * @param root - The game folder.
+ * @param deps - The seams of the process.
+ */
+function warnNotificationIcon(settings: ResolvedGameConfig, root: string, deps: CliDeps): void {
+  if (!settings.system.includes("notify")) return;
+
+  const icon = notificationIconOf(settings, root);
+
+  if (icon === undefined) {
+    deps.ui.warn(
+      "native: config.system names notify, but native.android.notificationIcon is not set, so Android draws the app icon as a solid shape in the status bar. A --store build refuses this."
+    );
+
+    return;
+  }
+
+  if (!deps.exists(icon)) deps.ui.warn(`native: the notification icon ${icon} is not a file.`);
 }
 
 /**
