@@ -320,7 +320,7 @@ await startPage(game, config, {
 });
 ```
 
-Without the package, a loader rejects: `[game] config.system needs @moku-labs/system.` A page of its own that names a plugin without its loader: `[game] config.system names "<name>", but main.ts has no loader for it.`
+Without the package, a loader rejects: `[game] config.system needs @moku-labs/system.` A page of its own that names a plugin without its loader: `[game] config.system names "<name>", but main.ts has no loader for it.`, with a second line that says where to add it.
 
 | `system` name | The engine gets |
 |---|---|

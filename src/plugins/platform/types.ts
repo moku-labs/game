@@ -344,8 +344,8 @@ export type Device = {
 /**
  * platform plugin API, `app.platform`: the Back chain, the exit, the two calls outside the game,
  * `open` and `copy`, the phone's language list, its model and RAM, and local reminders
- * (`notify`). The rest of the plugin runs on its own: the
- * provider's pause, resume and Back press, the `haptic` effect and keep-awake need no call.
+ * (`notify`). The rest of the plugin runs on its own: the provider's pause, resume and Back press,
+ * the `haptic` effect and keep-awake need no call.
  *
  * @example
  * ```ts

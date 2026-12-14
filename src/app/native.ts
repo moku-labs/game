@@ -990,11 +990,10 @@ export function nativeConfigOf(
   }
 
   // Native reads the icon only on Android; the debug and test apps take the store app's.
-  if (
-    target === "android" &&
-    settings.system.includes("notify") &&
-    notificationIcon !== undefined
-  ) {
+  const hasReminderIcon =
+    target === "android" && settings.system.includes("notify") && notificationIcon !== undefined;
+
+  if (hasReminderIcon) {
     config.capabilities = { notification: { icon: notificationIcon } };
   }
 

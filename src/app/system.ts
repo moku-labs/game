@@ -318,7 +318,9 @@ function checkLoaders(names: readonly ShellName[], modules: SystemModules): void
   const missing = names.find(name => modules[name] === undefined);
 
   if (missing !== undefined) {
-    throw new Error(`[game] config.system names "${missing}", but main.ts has no loader for it.`);
+    throw new Error(
+      `[game] config.system names "${missing}", but main.ts has no loader for it.\n  Add it to the system modules of startPage, or let moku-game build write main.ts.`
+    );
   }
 }
 

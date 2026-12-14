@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import type { NotifyApi, PlatformProvider, Reminder, ReminderTap } from "../../types";
 import { createFakeProvider } from "../fake-provider";
 import { createMockPlatform, type MockPlatform } from "./mock-platform";
@@ -40,6 +40,11 @@ function fakeNotify(): { notify: NotifyApi; off: () => void } {
   };
 
   return { notify, off };
+}
+
+/** A remover of the bridge that fails when called. */
+function removerThatThrows(): void {
+  throw new Error("listener gone");
 }
 
 /**
@@ -134,7 +139,10 @@ describe("notify — through the provider", () => {
       { ok: true, value: [{ id: "energy.full", at: 1_797_315_600_000 }] }
     ]);
     await expect(mock.api.notify.takeTap()).resolves.toEqual(TAPPED);
-    expect(mock.api.notify.onTap(tapped)).toBe(off);
+    const remove = mock.api.notify.onTap(tapped);
+
+    remove();
+    expect(off).toHaveBeenCalledOnce();
     expect(notify.schedule).toHaveBeenCalledExactlyOnceWith(ENERGY);
     expect(notify.cancel).toHaveBeenCalledExactlyOnceWith(["energy.full"]);
     expect(notify.onTap).toHaveBeenCalledExactlyOnceWith(tapped);
@@ -218,6 +226,47 @@ describe("notify — a provider that fails", () => {
 
     expect(off()).toBeUndefined();
     expect(mock.log.error).toHaveBeenCalledOnce();
+  });
+
+  // Bug: a remover of the bridge that throws escapes the game's onStop, which promises no throw.
+  it("calls the provider's remover without a throw and logs it once when it throws", () => {
+    const { notify } = fakeNotify();
+
+    vi.mocked(notify.onTap).mockImplementationOnce(() => removerThatThrows);
+
+    const mock = withNotify(notify);
+    const off = mock.api.notify.onTap(vi.fn());
+
+    expect(() => off()).not.toThrow();
+    expect(mock.log.error).toHaveBeenCalledExactlyOnceWith(
+      "platform: the provider failed",
+      { method: "notify" },
+      expect.objectContaining({ message: "listener gone" })
+    );
+  });
+});
+
+describe("notify — the shape a game can get wrong", () => {
+  // Bug: `at` turns optional or `takeTap` widens, and a game schedules a reminder with no time or
+  // forgets the no-tap case.
+  it("refuses a reminder without at, types takeTap as ReminderTap | null, narrows a refusal to a reason", async () => {
+    const api = createMockPlatform({ provider: false }).api.notify;
+
+    // @ts-expect-error -- a reminder needs the time to show at.
+    const noTime: Reminder = { id: "energy.full", title: "Mira" };
+
+    expect(noTime.id).toBe("energy.full");
+    expectTypeOf(api.takeTap).returns.resolves.toEqualTypeOf<ReminderTap | null>();
+
+    const answer = await api.schedule(ENERGY);
+
+    if (!answer.ok)
+      expectTypeOf(answer.reason).toEqualTypeOf<
+        "unsupported" | "denied" | "unavailable" | "error"
+      >();
+
+    // @ts-expect-error -- a successful answer has no reason to read.
+    expect(answer.ok ? answer.reason : undefined).toBeUndefined();
   });
 });
 

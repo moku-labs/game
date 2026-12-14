@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   createApp,
   defineAnimation,
@@ -11,7 +11,7 @@ import {
   type
 } from "../../../../index";
 import { platformPlugin } from "../../index";
-import type { Haptics } from "../../types";
+import type { Haptics, NotifyApi } from "../../types";
 import { createFakeProvider, type FakeProvider } from "../fake-provider";
 
 // ---------------------------------------------------------------------------
@@ -329,6 +329,64 @@ describe("pause, keep-awake and stop", () => {
     await app.start();
 
     expect(app.platform.back()).toBe("none");
+
+    await app.stop();
+  });
+});
+
+/** A remover that removes nothing. */
+const removeNothing = (): void => undefined;
+
+describe("notify", () => {
+  const ENERGY = {
+    id: "energy.full",
+    title: "Mira",
+    body: "Energy is full.",
+    at: 1_797_315_600_000
+  };
+
+  // Bug: app.platform.notify is not wired through createApp, so a game's schedule never reaches the shell.
+  it("forwards schedule to the provider's notify and answers what it answered", async () => {
+    const schedule = vi.fn(async () => ({ ok: true, value: undefined }) as const);
+    const notify: NotifyApi = {
+      permission: async () => ({ ok: true, value: "granted" }),
+      requestPermission: async () => ({ ok: true, value: true }),
+      schedule,
+      cancel: async () => ({ ok: true, value: undefined }),
+      pending: async () => ({ ok: true, value: [] }),
+      // eslint-disable-next-line unicorn/no-null -- `null` is the answer of takeTap with no tap.
+      takeTap: async () => null,
+      onTap: () => removeNothing
+    };
+    const app = createApp({
+      plugins: [...screen, platformPlugin],
+      pluginConfigs: { platform: { provider: { ...createFakeProvider().provider, notify } } }
+    });
+
+    await app.start();
+
+    await expect(app.platform.notify.schedule(ENERGY)).resolves.toEqual({
+      ok: true,
+      value: undefined
+    });
+    expect(schedule).toHaveBeenCalledExactlyOnceWith(ENERGY);
+
+    await app.stop();
+  });
+
+  // Bug: a web page or the editor, with no notify, rejects instead of answering unsupported.
+  it("answers unsupported without a notify provider", async () => {
+    const app = createApp({
+      plugins: [...screen, platformPlugin],
+      pluginConfigs: { platform: { provider: createFakeProvider().provider } }
+    });
+
+    await app.start();
+
+    await expect(app.platform.notify.schedule(ENERGY)).resolves.toEqual({
+      ok: false,
+      reason: "unsupported"
+    });
 
     await app.stop();
   });
