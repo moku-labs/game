@@ -1988,9 +1988,10 @@ export function createReconciler(
    */
   function takeLanded(element: Element, type: AnyComponentType, patch: object): void {
     const { landing, rect, previous } = element;
+    const sizeUnchanged = rect.w === previous.w && rect.h === previous.h;
 
     // A move of the position alone lands the size the track already aims at: it grows on, and stays noted.
-    if (landing === undefined || (rect.w === previous.w && rect.h === previous.h)) return;
+    if (landing === undefined || sizeUnchanged) return;
 
     element.landing = undefined;
     if (!landing.active() || element.holding?.active() === true) return;

@@ -472,7 +472,7 @@ describe("the visuals of an anchor whose size follows its target (F-FOLLOW-QUIET
  *
  * @returns The app.
  */
-async function cards(): Promise<AnchorApp> {
+async function startCards(): Promise<AnchorApp> {
   running = await startAnchorApp();
   mount(running, ["cards"]);
   frames(running, 2);
@@ -502,7 +502,7 @@ describe("visuals that grow in while their element moves (F-FOLLOW-QUIET-ENTER)"
   it("keeps growing each card in when a sibling pushes it down during its entry", async () => {
     // Bug caught: a move of the position alone landed the size the rect already had and took it from the entry, so
     // every card jumped from a tenth of its size to all of it.
-    const app = await cards();
+    const app = await startCards();
 
     press(app, "go-shift", "cards");
     frames(app, 1);
@@ -526,7 +526,7 @@ describe("visuals that grow in while their element moves (F-FOLLOW-QUIET-ENTER)"
   it("gives each card its new size at once when its column widens under its entry", async () => {
     // Bug caught: a size field missing from the tracks noted (a tween of an image's width, a nine-slice's height or a
     // text's box) was never taken from: the entry tweened the old size back, 100 u where the column is 200 u.
-    const app = await cards();
+    const app = await startCards();
 
     press(app, "go-widen", "cards");
     frames(app, 1);
@@ -539,7 +539,7 @@ describe("visuals that grow in while their element moves (F-FOLLOW-QUIET-ENTER)"
   it("lets an image's explicit fade of its alpha play on when it gets its size", async () => {
     // Bug caught: the alpha of an image counted as a size field, so a tween of it alone was noted and the move that
     // sized the image took its alpha from it: the 400 ms fade ended at once.
-    const app = await cards();
+    const app = await startCards();
     const image = entityOf(app, { projection: "cards", key: "cardFade" });
 
     press(app, "go-widen", "cards");
@@ -556,17 +556,24 @@ describe("visuals that grow in while their element moves (F-FOLLOW-QUIET-ENTER)"
 
   it("takes again once a loop that held the size forever is gone", async () => {
     // Bug caught: a loop on the size that once repeated forever kept every later move from taking, so the finite loop
-    // that took its place tweened the width back to 60 u in a column 200 u wide.
-    const app = await cards();
+    // that took its place tweened the height on to 30 u where the card is 50 u high. A tween of the height alone not
+    // noted fails the same way.
+    const app = await startCards();
     const card = entityOf(app, { projection: "cards", key: "cardLoop" });
 
     press(app, "go-calm", "cards");
     frames(app, 1);
     press(app, "go-widen", "cards");
     frames(app, 1);
-    expect(app.world.ecs.get(card, Shape)?.w).toBe(200);
+
+    const shape = app.world.ecs.get(card, Shape);
+
+    expect([shape?.w, shape?.h]).toEqual([200, 50]);
 
     frames(app, 30);
-    expect(app.world.ecs.get(card, Shape)?.w).toBe(200);
+
+    const rested = app.world.ecs.get(card, Shape);
+
+    expect([rested?.w, rested?.h]).toEqual([200, 50]);
   });
 });

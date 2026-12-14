@@ -357,14 +357,14 @@ const fadeAndLook: ElementMotion = {
   change: { Shape: view => view.tween(Shape, { w: 100, h: 100 }, { ms: 300 }) }
 };
 
-/** An entry by fade of the whole `Shape`, and a loop that pulses the rectangle's size to 40 u and back, forever. */
+/** An entry by fade of the whole `Shape`, and a loop that pulses the rectangle's width to 40 u and back, forever. */
 const fadeAndPulse: ElementMotion = {
   enter: view => {
     view.set(Shape, { alpha: 0 });
 
     return view.toRest(Shape, { ms: 300 });
   },
-  loop: view => view.tween(Shape, { w: 40, h: 40 }, { ms: 300, repeat: "forever" })
+  loop: view => view.tween(Shape, { w: 40 }, { ms: 300, repeat: "forever" })
 };
 
 /** An entry in one hook: the fade of the whole `Shape` and its corners rounding to 8 u and back, forever. */
@@ -469,9 +469,9 @@ const pulseWidth: ElementMotion = {
   loop: view => view.tween(Shape, { w: 40 }, { ms: 300, repeat: "forever" })
 };
 
-/** A loop that tweens the rectangle's width to 60 u once, over 300 ms. */
-const settleWidth: ElementMotion = {
-  loop: view => view.tween(Shape, { w: 60 }, { ms: 300 })
+/** A loop that tweens the rectangle's height to 30 u once, over 300 ms. */
+const settleHeight: ElementMotion = {
+  loop: view => view.tween(Shape, { h: 30 }, { ms: 300 })
 };
 
 /** An entry that fades the image in, from alpha 0 to 1 over 400 ms, by an explicit tween of its alpha. */
@@ -488,7 +488,7 @@ const fadeSprite: ElementMotion = {
  * wrapped at its box, and an image sized to nothing that fades in. `go-shift` grows a spacer above them, which moves
  * each 30 u down, its size unchanged; `go-widen` widens it to 200 u, makes the nine-slice 80 u high and gives the
  * fading image its size. A last rectangle pulses its width forever until `go-calm` trades its loop for one that
- * tweens it to 60 u once (F-FOLLOW-QUIET-ENTER).
+ * tweens its height to 30 u once (F-FOLLOW-QUIET-ENTER).
  */
 export const Cards = defineComponent("Cards", {
   local: { shift: false, wide: false, calm: false },
@@ -534,7 +534,7 @@ export const Cards = defineComponent("Cards", {
         />
         <stack
           key="cardLoop"
-          motion={local.calm ? settleWidth : pulseWidth}
+          motion={local.calm ? settleHeight : pulseWidth}
           style={{ width: "100%", height: 50, fill: 0xff_ff_ff }}
         />
       </column>
