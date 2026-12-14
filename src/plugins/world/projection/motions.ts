@@ -322,6 +322,24 @@ export function createViewHandle(
       to: Partial<NumericFields<Value>>,
       options: TweenOptions
     ): MotionHandle => {
+      // A plain track (a length, an ease, a delay) runs on a kept record like a rest move: once warm it builds nothing,
+      // so `ui` may land a quiet follow's fields under a running track every frame (F-FOLLOW-QUIET-ENTER).
+      if (isPlainTween(options)) {
+        const timing = REST_TIMING;
+
+        timing.ms = options.ms;
+        timing.ease = options.ease ?? "out";
+        timing.delayMs = options.delayMs ?? 0;
+
+        return startRestTrack(
+          pctx,
+          view.entity,
+          asComponent(component),
+          to as Readonly<Record<string, unknown>>,
+          timing
+        );
+      }
+
       // Checked here too: the instant driver of a world without `anim` would take a wrong `every` in silence.
       if (options.every !== undefined) {
         checkEvery(undefined, options.every, options.repeat, options.ms, options.delayMs);
@@ -395,6 +413,29 @@ export function createViewHandle(
   };
 
   return handle;
+}
+
+/**
+ * Tells whether a tween asks for nothing a rest move lacks: no additive flag, keys, repeat, wave, reduced rule or
+ * label. Such a track starts on a kept record (`startRestTrack`). Pure.
+ *
+ * @param options - The options of the tween.
+ * @returns True for a length with an ease and a delay at most.
+ * @example
+ * ```ts
+ * isPlainTween({ ms: 0 }); // true
+ * isPlainTween({ ms: 300, repeat: "forever" }); // false
+ * ```
+ */
+function isPlainTween(options: TweenOptions): boolean {
+  return (
+    options.additive !== true &&
+    options.segments === undefined &&
+    options.repeat === undefined &&
+    options.every === undefined &&
+    options.reduced === undefined &&
+    options.label === undefined
+  );
 }
 
 /**

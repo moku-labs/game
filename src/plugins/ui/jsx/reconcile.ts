@@ -8,6 +8,7 @@
  * `text` resolved again (`remeasure.ts`), a scene build in parts (`parts.ts`) and a new subtree wholly behind its
  * clip built in parts inside a live root (`clipped.ts`).
  */
+import { Animation } from "../../anim/components";
 import { printOf } from "../../anim/motion";
 import { PointerOver, Pressed, Scrollable, Tappable, Touchable } from "../../input/components";
 import type { Json } from "../../model/types";
@@ -27,10 +28,12 @@ import { Exiting, Layer, Order, Tree as WORLD_TREE } from "../../world/ecs/defin
 import type {
   AnyComponentType,
   AnyComponentValue,
+  ComponentType,
   Entity,
   LayerSpec,
   MotionCause,
-  MotionHandle
+  MotionHandle,
+  TweenOptions
 } from "../../world/types";
 import {
   Box,
@@ -129,6 +132,9 @@ const NO_LOOK: object = Object.freeze({});
 
 /** The owned fields of a type that gives none to a plugin: one list, never a new one. */
 const NO_OWNED: readonly string[] = [];
+
+/** The track a moved write starts under a running track: its landed fields at once, taken from any older track. */
+const LAND_NOW: TweenOptions = Object.freeze({ ms: 0 });
 
 /**
  * The fields of `Text` a write with no new content in the markup leaves alone: those the type gives
@@ -1958,7 +1964,16 @@ export function createReconciler(
     const owned = leftAlone(element, type, ecs.typeOf(name)?.owned ?? NO_OWNED);
     const patch = keptMovedPatch(movedPatches, name, value.value, fields, owned);
 
-    if (patch !== undefined) ecs.set(element.entity, asHandle(type), patch);
+    if (patch === undefined) return true;
+
+    ecs.set(element.entity, asHandle(type), patch);
+    // A track still running (an `enter` that brings the whole visual home) aims at the old rest: a 0 ms track of the
+    // landed fields takes them from it, so it writes the old size back no more and plays on in its other fields.
+    if (ecs.has(element.entity, Animation)) {
+      const view = ctx.deps.world.projection.viewOf(element.entity, UI_OWNER);
+
+      view?.tween(type as ComponentType<object>, patch, LAND_NOW);
+    }
 
     return true;
   }

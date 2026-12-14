@@ -179,6 +179,9 @@ const LOOK_PIECE = { projection: "looking", key: "lookPiece" };
 /** The hand inside it, filling it: a `change.Sprite` hook. */
 const LOOK_HAND = { projection: "looking", key: "lookHand" };
 
+/** The window on the world piece whose rectangle enters with a fade of its whole `Shape`. */
+const ENTER_PIECE = { projection: "entering", key: "enterPiece" };
+
 /**
  * Starts the fixture with the world piece and the looking windows mounted, after two frames.
  *
@@ -227,6 +230,35 @@ describe("the visuals of an anchor whose size follows its target (F-FOLLOW-QUIET
 
     expect([shape?.w, shape?.h]).toEqual([80, 80]);
     expect([hand?.width, hand?.height]).toEqual([80, 80]);
+  });
+
+  it("keeps a growing size while an enter toRest of the whole Shape still runs (F-FOLLOW-QUIET-ENTER)", async () => {
+    // Bug caught (F-FOLLOW-QUIET-ENTER): the quiet follow landed `h` beside a running enter track
+    // aimed at the entry size, and the next frame the track wrote the old size back: the window
+    // fell one unit behind its target every other frame, 7 u off by frame 15.
+    running = await startAnchorApp();
+    mount(running, ["board.pieces", "entering"]);
+    frames(running, 2);
+
+    const app = running;
+    const window = entityOf(app, ENTER_PIECE);
+
+    for (let size = 65; size <= 80; size += 1) {
+      app.world.ecs.set(entityOf(app, PIECE), Sprite, { width: size, height: size });
+      frames(app, 1);
+
+      const shape = app.world.ecs.get(window, Shape);
+
+      expect([shape?.w, shape?.h]).toEqual([size, size]);
+    }
+
+    // The fade still plays its own field: halfway in, then home at the style's alpha.
+    expect(app.world.ecs.get(window, Shape)?.alpha).toBeLessThan(1);
+    frames(app, 20);
+
+    const shape = app.world.ecs.get(window, Shape);
+
+    expect([shape?.w, shape?.h, shape?.alpha]).toEqual([80, 80, 1]);
   });
 
   it("still plays both hooks for a render that changes the look", async () => {

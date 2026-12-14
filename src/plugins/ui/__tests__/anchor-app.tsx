@@ -280,6 +280,23 @@ const looking = projection({
   view: () => <Looking key="lookingView" />
 });
 
+/** The entry of the entering window: its rectangle fades in from alpha 0 with a `toRest` of the whole `Shape` over 300 ms. */
+const fadeIn: ElementMotion = {
+  enter: view => {
+    view.set(Shape, { alpha: 0 });
+
+    return view.toRest(Shape, { ms: 300 });
+  }
+};
+
+/** A window on the world piece whose filled rectangle enters with a fade of its whole `Shape` (F-FOLLOW-QUIET-ENTER). */
+const entering = projection({
+  name: "entering",
+  layer: "ui",
+  from: () => ({ id: "entering" }),
+  view: () => <anchor key="enterPiece" to={PIECE} motion={fadeIn} style={{ fill: 0xff_ff_ff }} />
+});
+
 /** The print of the counter screen: its count as text, empty at -1. */
 export const PRINT: AnchorTarget = { projection: "counter", key: "print" };
 
@@ -437,7 +454,17 @@ const main = defineFlow("main", {
 /** The feature of the anchor fixture. */
 const anchorFeature = defineFeature("anchors", {
   flows: [main],
-  projections: [boardStrip, boardPieces, tutorial, styled, rootAnchor, looking, counter, pieceHand],
+  projections: [
+    boardStrip,
+    boardPieces,
+    tutorial,
+    styled,
+    rootAnchor,
+    looking,
+    entering,
+    counter,
+    pieceHand
+  ],
   ui: [Tutorial, Looking, Counter]
 });
 
