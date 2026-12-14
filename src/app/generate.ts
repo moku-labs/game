@@ -48,6 +48,7 @@ const SYSTEM_ENTRIES: readonly (readonly [SystemName, string])[] = [
   ["keepAwake", "keep-awake"],
   ["clipboard", "clipboard"],
   ["opener", "opener"],
+  ["notify", "notify"],
   ["store", "store"]
 ];
 

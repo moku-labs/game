@@ -3,7 +3,8 @@
  *
  * The phone as a provider: pause and resume, the Back chain, haptic ticks and keep-awake. And the
  * phone's language list, from the config, the native shell or the page, and its model and RAM
- * (`device()`), from the native shell or the page.
+ * (`device()`), from the native shell or the page. And local reminders (`notify`), through the
+ * provider's `notify`, `unsupported` without one.
  * Emits no events.
  *
  * @see README.md

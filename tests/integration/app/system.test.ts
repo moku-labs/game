@@ -23,6 +23,7 @@ const modules: SystemModules = {
   keepAwake: () => import("@moku-labs/system/keep-awake"),
   clipboard: () => import("@moku-labs/system/clipboard"),
   opener: () => import("@moku-labs/system/opener"),
+  notify: () => import("@moku-labs/system/notify"),
   store: () => import("@moku-labs/system/store")
 };
 
@@ -31,7 +32,7 @@ const done: SystemResult<void> = { ok: true, value: undefined, provider: "web" }
 
 /** The fake system and the controls of the shell. */
 type FakeSystem = {
-  system: Required<SystemSlice>;
+  system: Required<Omit<SystemSlice, "notify">>;
   /** The removers the fake handed out, by capability. */
   removers: { pause: () => void; resume: () => void; back: () => void };
   /** Plays the shell going to the background. */
@@ -51,7 +52,7 @@ type FakeSystem = {
 function fakeSystem(): FakeSystem {
   const handlers: { pause?: () => void; resume?: () => void; back?: () => boolean } = {};
   const removers = { pause: vi.fn(), resume: vi.fn(), back: vi.fn() };
-  const system: Required<SystemSlice> = {
+  const system: Required<Omit<SystemSlice, "notify">> = {
     lifecycle: {
       onPause: vi.fn((fn: () => void) => {
         handlers.pause = fn;
@@ -220,6 +221,25 @@ describe("systemShellOf — over the real @moku-labs/system, outside Tauri", () 
     // Bun and Node have no navigator.clipboard: the web provider answers no, and copy says false.
     await expect(shell.platform.copy?.("7f3kQ2")).resolves.toBe(false);
     expect(shell.platform.open?.("https://kitto.studio/")).toBeUndefined();
+
+    await shell.stop();
+  });
+
+  // Bug: the real system's web answer reaches the game with its provider field, or takeTap rejects.
+  it("a page naming notify outside Tauri answers unsupported without provider, and takeTap null", async () => {
+    const config = resolveConfig({ page: { title: "T" }, system: ["notify"] });
+    const shell = await systemShellOf(modules)(config, vi.fn());
+    const tapped = vi.fn();
+
+    await shell.start();
+
+    const permission = await shell.platform.notify?.permission();
+
+    expect(permission).toMatchObject({ ok: false, reason: "unsupported" });
+    expect(permission).not.toHaveProperty("provider");
+    await expect(shell.platform.notify?.takeTap()).resolves.toBeNull();
+    expect(shell.platform.notify?.onTap(tapped)).toBeTypeOf("function");
+    expect(tapped).not.toHaveBeenCalled();
 
     await shell.stop();
   });

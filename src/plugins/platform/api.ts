@@ -3,12 +3,13 @@
  * the first that takes it wins: the Escape button of the top popup, the intent `back` of the
  * resting node, the provider leaving the app. A guide that narrows the open gate takes it first.
  * `exit()` is that last step alone. `open()` and `copy()` live in `outside.ts`, `languages()` in
- * `languages.ts`, and `device()` reads `readDevice()` of `time/device.ts`.
+ * `languages.ts`, `notify` in `notify.ts`, and `device()` reads `readDevice()` of `time/device.ts`.
  */
 import { flowPlugin } from "../flow";
 import { inputPlugin } from "../input";
 import { readDevice } from "../time/device";
 import { readLanguages } from "./languages";
+import { createNotifyApi } from "./notify";
 import { copyText, openUrl } from "./outside";
 import { safely } from "./provider";
 import type { BackResult, Device, KernelSlice, PlatformApi } from "./types";
@@ -67,7 +68,7 @@ export function runBack(ctx: KernelSlice): BackResult {
 
 /**
  * Creates the platform API: the Back chain and the exit on demand, the URL and clipboard calls, the
- * phone's language list, and its model and RAM.
+ * phone's language list, its model and RAM, and the local reminders.
  *
  * @param ctx - Kernel context of the platform plugin.
  * @returns The plugin API.
@@ -83,6 +84,7 @@ export function createPlatformApi(ctx: KernelSlice): PlatformApi {
       const { model, ramGb } = readDevice();
 
       return Object.freeze({ model, ramGb });
-    }
+    },
+    notify: createNotifyApi(ctx)
   };
 }

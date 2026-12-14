@@ -25,15 +25,16 @@ import type { memory } from "../plugins/model/store/providers/memory";
 // ─── config.ts: the page, the native app, the shell ───────────
 
 /**
- * The name of a system capability the game shell wires. Seven are `@moku-labs/system` plugins, as
+ * The name of a system capability the game shell wires. Eight are `@moku-labs/system` plugins, as
  * the system package names them; `clipboard` and `opener` carry `app.platform.copy` and
- * `app.platform.open` in the native shell. `"purchases"` is not one: it turns on store purchases
- * (Google Play Billing) in the native Android build, iOS later, and the page loads no module for it.
- * The game builds the provider itself with `storePurchases(table)` from the root `@moku-labs/game`.
+ * `app.platform.open` in the native shell, and `notify` carries `app.platform.notify`, the local
+ * reminders. `"purchases"` is not one: it turns on store purchases (Google Play Billing) in the
+ * native Android build, iOS later, and the page loads no module for it. The game builds the
+ * provider itself with `storePurchases(table)` from the root `@moku-labs/game`.
  *
  * @example
  * ```ts
- * const wanted: SystemName[] = ["lifecycle", "back", "haptics", "keepAwake", "clipboard", "opener", "purchases"];
+ * const wanted: SystemName[] = ["lifecycle", "back", "haptics", "keepAwake", "clipboard", "opener", "notify", "purchases"];
  * ```
  */
 export type SystemName =
@@ -44,6 +45,7 @@ export type SystemName =
   | "store"
   | "clipboard"
   | "opener"
+  | "notify"
   | "purchases";
 
 /**
@@ -257,6 +259,12 @@ export type GameConfig = {
     android?: {
       /** A 1024 px PNG for Android, relative to the game folder. `native.icon` by default. */
       icon?: string;
+      /**
+       * The status-bar icon of a local reminder: a white-on-transparent PNG, relative to the game
+       * folder. Read only on an Android build whose `system` names `"notify"`. Without it Android
+       * draws the app icon as a solid shape: a plain build warns, a `--store` build refuses.
+       */
+      notificationIcon?: string;
     };
     /**
      * The test app of `--store --dev`: signed as the store app, with the overlay and no link to the
@@ -984,6 +992,8 @@ export type SystemModules = {
   clipboard?: () => Promise<{ clipboardPlugin: unknown }>;
   /** `@moku-labs/system/opener`, when the game names `opener`. */
   opener?: () => Promise<{ openerPlugin: unknown }>;
+  /** `@moku-labs/system/notify`, when the game names `notify`. */
+  notify?: () => Promise<{ notifyPlugin: unknown }>;
   /** `@moku-labs/system/store`, when the game names `store` or its save is `"store"`. */
   store?: () => Promise<{ storePlugin: unknown }>;
 };

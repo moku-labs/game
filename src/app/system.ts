@@ -14,6 +14,7 @@ import type {
   Haptics,
   KeepAwake,
   Lifecycle,
+  Notify,
   Opener,
   Store,
   SystemErr,
@@ -22,15 +23,21 @@ import type {
 import type { storePlugin } from "@moku-labs/system/store";
 import { applyTo } from "../plugins/model/store/drafts";
 import type { JsonDocument, Patch, PlayerStateProvider } from "../plugins/model/store/types";
-import type { HapticKind, PlatformProvider } from "../plugins/platform/types";
+import type {
+  HapticKind,
+  NotifyApi,
+  NotifyResult,
+  PlatformProvider,
+  ReminderTap
+} from "../plugins/platform/types";
 import type { SystemModules, SystemName, SystemShellFactory } from "./types";
 
 export type { SystemModules } from "./types";
 
 /**
- * What the bridge reads of the system app: the six capabilities, each one there only when the
+ * What the bridge reads of the system app: the seven capabilities, each one there only when the
  * game names its plugin. A system app of `lifecyclePlugin`, `backPlugin`, `hapticsPlugin`,
- * `keepAwakePlugin`, `clipboardPlugin` and `openerPlugin` has all of them.
+ * `keepAwakePlugin`, `clipboardPlugin`, `openerPlugin` and `notifyPlugin` has all of them.
  *
  * @example
  * ```ts
@@ -51,6 +58,8 @@ export type SystemSlice = {
   readonly clipboard?: Clipboard.ClipboardApi;
   /** The system browser and mail app, from `@moku-labs/system/opener`: `app.platform.open` in the shell. */
   readonly opener?: Opener.OpenerApi;
+  /** Local reminders, from `@moku-labs/system/notify`: `app.platform.notify` in the shell. */
+  readonly notify?: Notify.NotifyApi;
 };
 
 /**
@@ -128,6 +137,7 @@ const systemOrder: readonly ShellName[] = [
   "keepAwake",
   "clipboard",
   "opener",
+  "notify",
   "store"
 ];
 
@@ -202,11 +212,67 @@ function subscribe<Capability>(
 }
 
 /**
+ * Drops the `provider` field of a system answer: the engine's answers do not name the shell. A
+ * refusal keeps its reason, and its message only when it has one.
+ *
+ * @param result - The answer of the system.
+ * @returns The same answer without `provider`.
+ * @example
+ * ```ts
+ * resultOf({ ok: false, provider: "web", reason: "unsupported" }); // { ok: false, reason: "unsupported" }
+ * ```
+ */
+function resultOf<T>(result: SystemResult<T>): NotifyResult<T> {
+  if (result.ok) return { ok: true, value: result.value };
+
+  return result.message === undefined
+    ? { ok: false, reason: result.reason }
+    : { ok: false, reason: result.reason, message: result.message };
+}
+
+/**
+ * The tap of a `takeTap` answer: the tapped reminder, or `null` for no tap and for any refusal,
+ * `unsupported` on the web and the desktop among them.
+ *
+ * @param result - The answer of the system.
+ * @returns The tap, or `null`.
+ * @example
+ * ```ts
+ * tapOf({ ok: false, provider: "web", reason: "unsupported" }); // null
+ * ```
+ */
+function tapOf(result: SystemResult<ReminderTap | null>): ReminderTap | null {
+  // eslint-disable-next-line unicorn/no-null -- `null` is the answer of takeTap with no tap.
+  return result.ok ? result.value : null;
+}
+
+/**
+ * Builds the engine's `notify` over the system's: each call forwarded, each answer without its
+ * `provider` field, and `takeTap` answering the tap or `null`. A reminder goes to the system as
+ * its `LocalNotice` and a tap comes back as the engine's `ReminderTap`: the shapes are the same.
+ *
+ * @param notify - The notify capability of the system app.
+ * @returns The provider's `notify`.
+ */
+function notifyOf(notify: Notify.NotifyApi): NotifyApi {
+  return {
+    permission: () => notify.permission().then(resultOf),
+    requestPermission: () => notify.requestPermission().then(resultOf),
+    schedule: reminder => notify.schedule(reminder).then(resultOf),
+    cancel: ids => (ids === undefined ? notify.cancel() : notify.cancel(ids)).then(resultOf),
+    pending: () => notify.pending().then(resultOf),
+    takeTap: () => notify.takeTap().then(tapOf),
+    onTap: fn => notify.onTap(fn)
+  };
+}
+
+/**
  * Builds the engine's provider over the system app. On iOS `exit` answers `unsupported`, so Leave
  * lands back on Home there, as on the web page. A capability the slice lacks is inert, as the
  * platform plugin is without a provider: its subscriptions remove nothing and its calls do nothing.
- * `open` and `copy` are different: without `opener` or `clipboard` the provider has no such
- * method, so the platform plugin opens and copies through the page instead.
+ * `open`, `copy` and `notify` are different: without `opener`, `clipboard` or `notify` the provider
+ * has no such member, so the platform plugin opens and copies through the page instead, and
+ * answers every reminder call `unsupported`.
  *
  * @param system - The system app, with the capabilities the game names.
  * @returns The provider to pass as the `platform` seam of `game.screen()`.
@@ -217,10 +283,11 @@ function subscribe<Capability>(
  * fromSystem(system).haptic("success"); // the shell plays system.haptics.notify("success")
  * fromSystem({}).exit(); // does nothing: the game named no back capability
  * fromSystem({}).copy; // undefined: app.platform.copy writes through navigator.clipboard
+ * fromSystem({}).notify; // undefined: app.platform.notify answers { ok: false, reason: "unsupported" }
  * ```
  */
 export function fromSystem(system: SystemSlice): PlatformProvider {
-  const { clipboard, opener } = system;
+  const { clipboard, opener, notify } = system;
 
   return {
     onPause: fn => subscribe(system.lifecycle, lifecycle => lifecycle.onPause(fn)),
@@ -234,7 +301,8 @@ export function fromSystem(system: SystemSlice): PlatformProvider {
       : { open: (url: string) => send(opener, shell => shell.open(url)) }),
     ...(clipboard === undefined
       ? {}
-      : { copy: (text: string) => clipboard.writeText(text).then(result => result.ok) })
+      : { copy: (text: string) => clipboard.writeText(text).then(result => result.ok) }),
+    ...(notify === undefined ? {} : { notify: notifyOf(notify) })
   };
 }
 
@@ -266,7 +334,8 @@ const capabilityPlugins: Readonly<
   haptics: modules => modules.haptics?.().then(module => module.hapticsPlugin),
   keepAwake: modules => modules.keepAwake?.().then(module => module.keepAwakePlugin),
   clipboard: modules => modules.clipboard?.().then(module => module.clipboardPlugin),
-  opener: modules => modules.opener?.().then(module => module.openerPlugin)
+  opener: modules => modules.opener?.().then(module => module.openerPlugin),
+  notify: modules => modules.notify?.().then(module => module.notifyPlugin)
 };
 
 /**
@@ -298,7 +367,7 @@ async function loadSystem(names: readonly ShellName[], modules: SystemModules): 
     };
   } catch (error) {
     throw new Error(
-      "[game] config.system needs @moku-labs/system.\n  Install it: bun add @moku-labs/system@^0.3.9.",
+      "[game] config.system needs @moku-labs/system.\n  Install it: bun add @moku-labs/system@^0.3.11.",
       { cause: error }
     );
   }
@@ -306,7 +375,7 @@ async function loadSystem(names: readonly ShellName[], modules: SystemModules): 
 
 /**
  * Creates the `@moku-labs/system` app of the named plugins, in the fixed order `lifecycle`,
- * `back`, `haptics`, `keepAwake`, `clipboard`, `opener`, `store`, each name once. The store is
+ * `back`, `haptics`, `keepAwake`, `clipboard`, `opener`, `notify`, `store`, each name once. The store is
  * named after `namespace`. Each plugin is loaded by its loader in `modules`, and only the named
  * ones are called, so a page loads only the plugins its game names. The app is not started.
  *

@@ -204,6 +204,14 @@ const withPlatformIcons: NonNullable<GameConfig["native"]> = {
   }
 };
 
+/** A native section with the status-bar icon of its reminders, and a test app. */
+const notifying: NonNullable<GameConfig["native"]> = {
+  name: "T",
+  identifier: "com.acme.t",
+  android: { notificationIcon: "assets/notify-android.png" },
+  dev: { identifier: "com.acme.t.dev" }
+};
+
 /**
  * The icon native gets for one run.
  *
@@ -808,9 +816,78 @@ describe("nativeConfigOf", () => {
       NSAppTransportSecurity: ["kept"]
     });
   });
+
+  // Bug: native refuses an unknown "notify" row, or the reminder shows the app icon as a solid shape.
+  it("notify reaches native as the notification row, with the Android icon absolute under the game", () => {
+    const settings = settingsOf({ system: ["notify"], native: notifying });
+    const icon = { notification: { icon: "/g/assets/notify-android.png" } };
+
+    expect(nativeConfigOf(settings, where, "android").system).toEqual([
+      { name: "shell" },
+      { name: "notification" }
+    ]);
+    expect(nativeConfigOf(settings, where, "android").capabilities).toEqual(icon);
+    expect(
+      nativeConfigOf(settings, where, "android", { debug: { level: "full" } }).capabilities
+    ).toEqual(icon);
+    expect(
+      nativeConfigOf(settings, where, "android", { dev: true, buildNumber: 12 }).capabilities
+    ).toEqual(icon);
+  });
+
+  // Bug: an icon native does not need is handed over, or a key with no icon overrides the default.
+  it("hands native no notification icon off Android, without notify, or with no icon set", () => {
+    const withoutIcon = settingsOf({
+      system: ["notify"],
+      native: { name: "T", identifier: "c.t" }
+    });
+
+    expect(nativeConfigOf(withoutIcon, where, "android")).not.toHaveProperty("capabilities");
+    expect(
+      nativeConfigOf(settingsOf({ system: ["notify"], native: notifying }), where, "ios")
+    ).not.toHaveProperty("capabilities");
+    expect(
+      nativeConfigOf(settingsOf({ system: ["back"], native: notifying }), where, "android")
+    ).not.toHaveProperty("capabilities");
+  });
 });
 
+/** The line of an Android store build of a game with reminders and no notification icon. */
+const NO_NOTIFICATION_ICON =
+  "config.system names notify, but native.android.notificationIcon is not set. Add a white-on-transparent PNG.";
+
+/**
+ * The store problems of a game that names notify.
+ *
+ * @param target - The store's target.
+ * @param native - Fields over the shippable native section.
+ * @param exists - The file check of the build.
+ * @returns The lines.
+ */
+function notifyProblems(
+  target: "ios" | "android",
+  native: Partial<NonNullable<GameConfig["native"]>>,
+  exists: (file: string) => boolean = () => true
+): readonly string[] {
+  const settings = settingsOf({ system: ["notify"], native: { ...shippable, ...native } });
+
+  return storeProblems(storeInput({ settings, target, store: storeOf({ exists }) }));
+}
+
 describe("storeProblems", () => {
+  // Bug: the store build ships reminders that show a solid shape in the Android status bar.
+  it("an Android store build with notify refuses a missing or absent notification icon", () => {
+    const icon = { android: { notificationIcon: "assets/notify-android.png" } };
+
+    expect(notifyProblems("android", {})).toEqual([NO_NOTIFICATION_ICON]);
+    expect(
+      notifyProblems("android", icon, file => file !== "/g/assets/notify-android.png")
+    ).toEqual(["The notification icon /g/assets/notify-android.png is not a file."]);
+    expect(notifyProblems("android", icon)).toEqual([]);
+    expect(notifyProblems("ios", {})).toEqual([]);
+    expect(storeProblems(storeInput({}, icon))).toEqual([]);
+  });
+
   it("a game with everything has no problem", () => {
     expect(storeProblems(storeInput())).toEqual([]);
     expect(storeProblems(storeInput({ target: "ios" }))).toEqual([]);
@@ -1358,7 +1435,7 @@ describe("runNative", () => {
         fresh.runNative("build", settingsOf(), where, { target: "ios" })
       ).rejects.toThrow(
         new Error(
-          "[game] moku-game native needs @moku-labs/native.\n  Install it: bun add -d @moku-labs/native@^0.3.29."
+          "[game] moku-game native needs @moku-labs/native.\n  Install it: bun add -d @moku-labs/native@^0.3.31."
         )
       );
     } finally {

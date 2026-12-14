@@ -1,6 +1,7 @@
 /**
  * @file platform plugin — shared types: the provider seam a game fills, what one Back press ends
- * in, the config, the state and the public API.
+ * in, the local reminders, the config, the state and the public API. The reminder types are the
+ * engine's own, so the `.d.mts` of the root never names the system package.
  */
 import type { Log } from "@moku-labs/common/browser";
 import type { PluginCtx } from "@moku-labs/core";
@@ -57,6 +58,189 @@ export type PlatformProvider = {
    * writes through `navigator.clipboard`.
    */
   copy?(text: string): Promise<boolean>;
+  /**
+   * Local reminders of the native shell; `fromSystem` builds it over `@moku-labs/system/notify`.
+   * Optional: without it every call of `app.platform.notify` answers `unsupported`.
+   */
+  notify?: NotifyApi;
+};
+
+/**
+ * A local reminder: the phone shows it at `at` by its own timer, with no server. Scheduling the
+ * same `id` again replaces the earlier one.
+ *
+ * @example
+ * ```ts
+ * // The energy of a game is full at 09:20 on 15 December 2026, Moscow time.
+ * const reminder: Platform.Reminder = { id: "energy.full", title: "Mira", body: "Energy is full again.", at: 1797315600000, data: { kind: "energy" } };
+ * ```
+ */
+export type Reminder = {
+  /** The game's key, such as `"energy.full"`. Not empty. */
+  id: string;
+  /** The title line, already in the player's language. Not empty. */
+  title: string;
+  /** The body text, already in the player's language. */
+  body?: string;
+  /** When to show it, epoch ms, later than `Date.now()`. The OS may show it minutes late. */
+  at: number;
+  /** Plain JSON handed back by `takeTap` and `onTap` when the player taps the reminder. */
+  data?: Json;
+};
+
+/**
+ * A reminder the player tapped: its `id` and the `data` it was scheduled with.
+ *
+ * @example
+ * ```ts
+ * // The player tapped the reminder scheduled as { id: "energy.full", data: { kind: "energy" } }.
+ * const tap: Platform.ReminderTap = { id: "energy.full", data: { kind: "energy" } };
+ * ```
+ */
+export type ReminderTap = {
+  /** The game's key, as given to `schedule`. */
+  id: string;
+  /** The `data` given to `schedule`; `undefined` when the reminder had none. */
+  data: Json | undefined;
+};
+
+/**
+ * The answer of a reminder call: the value, or why there is none. `"unsupported"` on the web page,
+ * in the editor, headless and on a desktop; `"denied"` without the permission; `"error"` when the
+ * shell failed, with its message.
+ *
+ * @example
+ * ```ts
+ * // The same call on a phone that granted the permission, then on the web page.
+ * const granted: Platform.NotifyResult<boolean> = { ok: true, value: true };
+ * const web: Platform.NotifyResult<boolean> = { ok: false, reason: "unsupported" };
+ * ```
+ */
+export type NotifyResult<T> =
+  | {
+      /** The call went through. */
+      ok: true;
+      /** What it answered. */
+      value: T;
+    }
+  | {
+      /** The call did not go through. */
+      ok: false;
+      /** Why: not here, refused by the player, not available now, or a failure of the shell. */
+      reason: "unsupported" | "denied" | "unavailable" | "error";
+      /** The shell's own words, when it gave some. */
+      message?: string;
+    };
+
+/**
+ * Local reminders, `app.platform.notify`: the permission, the reminders the phone shows later by
+ * its own timer, and the tap that opened the game. Every call goes to the provider's `notify`, read
+ * at the call; without one (the web page, the editor, headless) each answers `unsupported`,
+ * `takeTap` answers `null` and `onTap` never calls. No call throws or rejects: a failure of the
+ * provider is logged as `platform: the provider failed` and answered as `"error"`.
+ *
+ * @example
+ * ```ts
+ * // A game's reminders plugin when the game goes to the background, in the native shell.
+ * await ctx.require(platformPlugin).notify.schedule({ id: "energy.full", title: "Mira", at: 1797315600000 }); // { ok: true, value: undefined }
+ * ```
+ */
+export type NotifyApi = {
+  /**
+   * Reads the permission without asking the player: `"ask"` before the first prompt, `"granted"`
+   * or `"denied"` after it.
+   *
+   * @returns The permission, or why there is none.
+   * @example
+   * ```ts
+   * // A game's reminders plugin on a phone that was never asked, then on the web page.
+   * await ctx.require(platformPlugin).notify.permission(); // { ok: true, value: "ask" }
+   * await ctx.require(platformPlugin).notify.permission(); // { ok: false, reason: "unsupported" }
+   * ```
+   */
+  permission(): Promise<NotifyResult<"granted" | "denied" | "ask">>;
+  /**
+   * Shows the system prompt for the permission; the only call that does. Call it from a tap, after
+   * the game's own explainer. A refusal is `{ ok: true, value: false }`, not an error.
+   *
+   * @returns Whether the player granted it, or why there is no answer.
+   * @example
+   * ```ts
+   * // The player taps "Remind me" in a game's window; the effect handler of its plugin asks.
+   * await ctx.require(platformPlugin).notify.requestPermission(); // { ok: true, value: true }
+   * ```
+   */
+  requestPermission(): Promise<NotifyResult<boolean>>;
+  /**
+   * Hands a reminder to the phone, which shows it at `reminder.at`, app open or closed. The same
+   * `id` again replaces the earlier one. Never prompts: without the permission it answers
+   * `"denied"`. `ok` means the phone has it, not that it was shown.
+   *
+   * @param reminder - The reminder.
+   * @returns `ok` once the phone has it, or why not.
+   * @example
+   * ```ts
+   * // A game's reminders plugin when the game goes to the background.
+   * await ctx.require(platformPlugin).notify.schedule({
+   *   id: "energy.full",
+   *   title: "Mira",
+   *   body: "Energy is full again. Shall we go on?",
+   *   at: 1797315600000,
+   *   data: { kind: "energy" }
+   * }); // { ok: true, value: undefined }
+   * ```
+   */
+  schedule(reminder: Reminder): Promise<NotifyResult<void>>;
+  /**
+   * Takes back reminders that wait: the given ids, or every one of the app when `ids` is left out.
+   *
+   * @param ids - The game's keys; left out, every reminder of the app.
+   * @returns `ok` once the phone dropped them, or why not.
+   * @example
+   * ```ts
+   * // A game's reminders plugin when the game comes back: an open game needs no reminder.
+   * await ctx.require(platformPlugin).notify.cancel(["energy.full", "scents.charged"]); // { ok: true, value: undefined }
+   * ```
+   */
+  cancel(ids?: readonly string[]): Promise<NotifyResult<void>>;
+  /**
+   * Lists the reminders of the app that wait. One the phone already showed is gone from the list.
+   *
+   * @returns The ids and times of the waiting reminders, or why there is no list.
+   * @example
+   * ```ts
+   * // After schedule({ id: "energy.full", title: "Mira", at: 1797315600000 }).
+   * await ctx.require(platformPlugin).notify.pending(); // { ok: true, value: [{ id: "energy.full", at: 1797315600000 }] }
+   * ```
+   */
+  pending(): Promise<NotifyResult<readonly { id: string; at: number | undefined }[]>>;
+  /**
+   * Takes the tap the player made on a reminder, once: a second call answers `null` unless the
+   * player tapped again. `null` also when nothing was tapped, on the web page and headless.
+   *
+   * @returns The tapped reminder, or `null`.
+   * @example
+   * ```ts
+   * // A game's plugin at its start, after the player opened the game from the energy reminder.
+   * await ctx.require(platformPlugin).notify.takeTap(); // { id: "energy.full", data: { kind: "energy" } }
+   * await ctx.require(platformPlugin).notify.takeTap(); // null
+   * ```
+   */
+  takeTap(): Promise<ReminderTap | null>;
+  /**
+   * Calls `fn` with every tap on a reminder, each tap once: the tap that opened the game, a tap
+   * while it runs, and one taken when it comes back from the background. On the web page and
+   * headless `fn` is never called.
+   *
+   * @param fn - Called with each tapped reminder.
+   * @returns The remover; calling it again does nothing.
+   * @example
+   * ```ts
+   * // onStart of a game's analytics plugin; onStop calls off().
+   * const off = ctx.require(platformPlugin).notify.onTap(tap => record(tap.id)); // record("energy.full") after a tap on the energy reminder
+   * ```
+   */
+  onTap(fn: (tap: ReminderTap) => void): () => void;
 };
 
 /**
@@ -158,7 +342,8 @@ export type Device = {
 
 /**
  * platform plugin API, `app.platform`: the Back chain, the exit, the two calls outside the game,
- * `open` and `copy`, the phone's language list, and its model and RAM. The rest of the plugin runs on its own: the
+ * `open` and `copy`, the phone's language list, its model and RAM, and local reminders
+ * (`notify`). The rest of the plugin runs on its own: the
  * provider's pause, resume and Back press, the `haptic` effect and keep-awake need no call.
  *
  * @example
@@ -281,6 +466,22 @@ export type PlatformApi = {
    * ```
    */
   device(): Device;
+  /**
+   * Local reminders: the permission, `schedule`, `cancel` and `pending`, and the tap that opened
+   * the game (`takeTap`, `onTap`). It goes to the provider's `notify`, which the native shell fills
+   * when `config.system` names `"notify"`. Without it, on the web page, in the editor and headless,
+   * each call answers `{ ok: false, reason: "unsupported" }`, `takeTap` answers `null` and `onTap`
+   * never calls. No call throws or rejects.
+   *
+   * @example
+   * ```ts
+   * // A game's reminders plugin when the game goes to the background, in the native shell.
+   * const notify = ctx.require(platformPlugin).notify;
+   * await notify.schedule({ id: "energy.full", title: "Mira", at: 1797315600000 }); // { ok: true, value: undefined }
+   * // on the web page: { ok: false, reason: "unsupported" }
+   * ```
+   */
+  readonly notify: NotifyApi;
 };
 
 /**
