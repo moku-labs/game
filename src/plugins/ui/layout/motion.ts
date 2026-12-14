@@ -360,32 +360,61 @@ function isVisual(component: ComponentType<object>): boolean {
 }
 
 /**
- * Notes the track a hook just started on the element's visual (F-FOLLOW-QUIET-ENTER): a finite absolute one holds the
- * fields of the visual's rect toward the rest it was aimed at, so the next quiet move takes them from it while it runs
- * (`element.landing`). A track that repeats forever, started later, took the fields from the one noted before, and a
- * take would end it: the note is dropped. An additive track holds no field. A track of another component is not the
- * visual's.
+ * Tells whether the target of a track holds a field of the visual's rect, the fields a moved write lands: a size, a
+ * wrapped text's box, an image's alpha. Pure.
+ *
+ * @param component - The visual the track writes.
+ * @param to - The target of a tween.
+ * @returns True when one of its fields is a rect field.
+ * @example
+ * holdsRect(Shape, { radius: 8 }); // false
+ */
+function holdsRect(component: ComponentType<object>, to: object): boolean {
+  for (const field in to) {
+    if (
+      field === "w" ||
+      field === "h" ||
+      field === "width" ||
+      field === "height" ||
+      field === "box"
+    )
+      return true;
+    if (field === "alpha" && component === Sprite) return true;
+  }
+
+  return false;
+}
+
+/**
+ * Notes a track a hook just started on the rect fields of the element's visual (F-FOLLOW-QUIET-ENTER). A finite
+ * absolute one aims them at the rest of its start: the next move takes them from it while it runs
+ * (`element.landing`). One that repeats forever holds them for good (`element.holding`): no move takes from it while
+ * it runs. A track of no rect field, an additive one or one of another component is not noted.
  *
  * @param element - The element the hook plays on.
  * @param component - The component of the track.
+ * @param to - The target of a tween, or nothing for a `toRest`, whose rest holds every field.
  * @param motion - The handle of the track.
  * @param endless - True when the track repeats forever.
  */
 function noteLanding(
   element: Element,
   component: ComponentType<object>,
+  to: object | undefined,
   motion: MotionHandle,
   endless: boolean
 ): void {
   if (!isVisual(component)) return;
+  if (to !== undefined && !holdsRect(component, to)) return;
 
-  element.landing = endless ? undefined : motion;
+  if (endless) element.holding = motion;
+  else element.landing = motion;
 }
 
 /**
  * The view handle of a watched hook: every call goes to the real handle; `tween` notes whether its track repeats
  * forever, and with a span `tween` and `toRest` note their track for the level of an overlay. A track of the
- * element's visual is noted for the next quiet move (`noteLanding`).
+ * element's visual's rect is noted for the next move (`noteLanding`).
  *
  * @param handle - The real handle.
  * @param span - The span being measured, or nothing.
@@ -418,7 +447,7 @@ function watched(
 
       const motion = handle.tween(component, to, options);
 
-      if (options.additive !== true) noteLanding(element, component, motion, forever);
+      if (options.additive !== true) noteLanding(element, component, to, motion, forever);
 
       return motion;
     },
@@ -427,7 +456,7 @@ function watched(
 
       const motion = handle.toRest(component, options);
 
-      noteLanding(element, component, motion, false);
+      noteLanding(element, component, undefined, motion, false);
 
       return motion;
     },
@@ -846,7 +875,8 @@ export function startLoop(ctx: UiCtx, element: Element): void {
   if (handle === undefined) return;
 
   try {
-    const motion = hook(handle);
+    // Watched, so a loop on the visual's rect is noted: no move takes from it (F-FOLLOW-QUIET-ENTER).
+    const motion = hook(watched(handle, undefined, { forever: false }, element));
 
     if (motion !== undefined) element.loop = motion;
   } catch (error) {

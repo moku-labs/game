@@ -1569,6 +1569,7 @@ export function createReconciler(
       extras: extrasMap(),
       extraHandles: handleMap(),
       landing: undefined,
+      holding: undefined,
       warnedOwned: nameSet(),
       warned: nameSet(),
       scrolledIn: range.isMoving(),
@@ -1975,9 +1976,10 @@ export function createReconciler(
   /**
    * Takes the fields a moved write just landed from the track a hook started on the visual (F-FOLLOW-QUIET-ENTER). That
    * track (an `enter` that brings the whole visual home) aims at the old rest and would write the old size back next
-   * frame: a 0 ms track of the landed fields takes them from it, and it plays on in its other fields. Only on a quiet
-   * move, while the noted track (`element.landing`) still runs: once taken, or once it ended, it is forgotten, so a
-   * follow under it starts nothing more and a later track nobody noted (a loop, a timeline) is never taken from.
+   * frame: a 0 ms track of the landed fields takes them from it, and it plays on in its other fields. A follow or any
+   * other move, while the noted track (`element.landing`) still runs: once taken, or once it ended, it is forgotten, so
+   * a move under it starts nothing more and a later track nobody noted (a timeline) is never taken from. Never while a
+   * track of the rect that repeats forever runs (`element.holding`): it holds the fields, and a take would end it.
    *
    * @param element - The moved live element.
    * @param type - The type of its visual.
@@ -1986,10 +1988,10 @@ export function createReconciler(
   function takeLanded(element: Element, type: AnyComponentType, patch: object): void {
     const landing = element.landing;
 
-    if (!movedQuiet || landing === undefined) return;
+    if (landing === undefined) return;
 
     element.landing = undefined;
-    if (!landing.active()) return;
+    if (!landing.active() || element.holding?.active() === true) return;
 
     ctx.deps.world.projection
       .viewOf(element.entity, UI_OWNER)

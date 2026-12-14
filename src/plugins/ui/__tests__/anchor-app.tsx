@@ -346,14 +346,61 @@ const fadeAndLook: ElementMotion = {
   change: { Shape: view => view.tween(Shape, { w: 100, h: 100 }, { ms: 300 }) }
 };
 
+/** An entry by fade of the whole `Shape`, and a loop that pulses the rectangle's size to 40 u and back, forever. */
+const fadeAndPulse: ElementMotion = {
+  enter: view => {
+    view.set(Shape, { alpha: 0 });
+
+    return view.toRest(Shape, { ms: 300 });
+  },
+  loop: view => view.tween(Shape, { w: 40, h: 40 }, { ms: 300, repeat: "forever" })
+};
+
+/** An entry in one hook: the fade of the whole `Shape` and its corners rounding to 8 u and back, forever. */
+const fadeAndRound: ElementMotion = {
+  enter: view => {
+    view.set(Shape, { alpha: 0 });
+
+    return view.all([
+      view.toRest(Shape, { ms: 300 }),
+      view.tween(Shape, { radius: 8 }, { ms: 300, repeat: "forever" })
+    ]);
+  }
+};
+
 /**
- * Two windows on the world piece: one entering with a fade and an endless sway in one hook, one entering with a fade
- * and tweening its size when `go-wide` rounds its corners (F-FOLLOW-QUIET-ENTER).
+ * Windows on the world piece: one entering with a fade and an endless sway in one hook, one entering with a fade and
+ * tweening its size when `go-wide` rounds its corners, one entering with a fade under a loop of its size, one entering
+ * with a fade and endless corners in one hook. Below them a box whose fill enters with a fade, and which `go-grow`
+ * widens from 100 u to 200 u (F-FOLLOW-QUIET-ENTER).
  */
 export const EnteringMore = defineComponent("EnteringMore", {
-  local: { round: false },
+  local: { round: false, wide: false },
   view: (_props: object, local) => (
     <stack key="moreRoot" style={{ width: 1080, height: 1920 }}>
+      <anchor key="loopEnter" to={PIECE} motion={fadeAndPulse} style={{ fill: 0xff_ff_ff }} />
+      <anchor key="roundEnter" to={PIECE} motion={fadeAndRound} style={{ fill: 0xff_ff_ff }} />
+      <stack
+        key="growBox"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 1600,
+          width: local.wide ? 200 : 100,
+          height: 100
+        }}
+      >
+        <stack
+          key="growFill"
+          motion={fadeIn}
+          style={{ width: "100%", height: "100%", fill: 0xff_ff_ff }}
+        />
+      </stack>
+      <button
+        key="go-grow"
+        local={{ wide: true }}
+        style={{ position: "absolute", left: 200, top: 1820, width: 100, height: 100 }}
+      />
       <anchor key="swayPiece" to={PIECE} motion={fadeAndSway} style={{ fill: 0xff_ff_ff }} />
       <anchor
         key="lookEnter"

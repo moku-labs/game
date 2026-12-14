@@ -390,9 +390,11 @@ export type Element = {
   extraHandles: Map<string, MotionHandle>;
   /**
    * The finite absolute track a hook last started on the element's visual (F-FOLLOW-QUIET-ENTER): aimed at the rest of
-   * its start, it holds the fields of the visual's rect. The next quiet move takes them from it while it runs.
+   * its start, it holds the fields of the visual's rect. The next move takes them from it while it runs.
    */
   landing?: MotionHandle | undefined;
+  /** The last track a hook started on the rect fields of the element's visual that repeats forever (F-FOLLOW-QUIET-ENTER): no move takes from a landing while it runs. */
+  holding?: MotionHandle | undefined;
   warnedOwned: Set<string>;
   warned: Set<string>;
   scrolledIn: boolean;

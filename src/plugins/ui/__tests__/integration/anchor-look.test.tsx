@@ -192,6 +192,15 @@ const SWAY_PIECE = { projection: "enteringMore", key: "swayPiece" };
 /** The window entering with a fade that tweens a change of its look. */
 const LOOK_ENTER = { projection: "enteringMore", key: "lookEnter" };
 
+/** The window entering with a fade under a loop that pulses its size forever. */
+const LOOP_ENTER = { projection: "enteringMore", key: "loopEnter" };
+
+/** The window entering with a fade and corners that round forever, in one hook. */
+const ROUND_ENTER = { projection: "enteringMore", key: "roundEnter" };
+
+/** The fill entering with a fade inside the box that `go-grow` widens. */
+const GROW_FILL = { projection: "enteringMore", key: "growFill" };
+
 /** A game's timeline that brings a window's rectangle to 40 u square over a long time. */
 const widen = defineAnimation("test.widen", {
   slots: { window: type<Target>() },
@@ -377,6 +386,61 @@ describe("the visuals of an anchor whose size follows its target (F-FOLLOW-QUIET
     expect(midway).toBeGreaterThan(70);
     expect(midway).toBeLessThan(100);
     expect(app.world.ecs.get(window, Shape)?.w).toBe(100);
+  });
+
+  it("keeps the element's own loop on its size running through a follow under its entry (F-FOLLOW-QUIET-ENTER)", async () => {
+    // Bug caught: the loop took the size from the entry, which still ran on its alpha and stayed noted; the first follow
+    // took the size from the loop, its current owner, and the pulse ended for good.
+    const app = await enteringMore();
+    const window = entityOf(app, LOOP_ENTER);
+
+    for (let size = 65; size <= 70; size += 1) {
+      app.world.ecs.set(entityOf(app, PIECE), Sprite, { width: size, height: size });
+      frames(app, 1);
+    }
+
+    frames(app, 30);
+
+    expect(app.world.ecs.has(window, Animation)).toBe(true);
+  });
+
+  it("keeps the size of an entry that fades and rounds its corners forever in one hook (F-FOLLOW-QUIET-ENTER)", async () => {
+    // Bug caught: the endless track of the corners, started last on the visual, dropped the note of the fade, so its
+    // finite fade of the whole Shape was never taken from and wrote the entry size back.
+    const app = await enteringMore();
+    const window = entityOf(app, ROUND_ENTER);
+
+    for (let size = 65; size <= 80; size += 1) {
+      app.world.ecs.set(entityOf(app, PIECE), Sprite, { width: size, height: size });
+      frames(app, 1);
+    }
+
+    frames(app, 20);
+
+    const shape = app.world.ecs.get(window, Shape);
+
+    expect([shape?.w, shape?.h, shape?.alpha]).toEqual([80, 80, 1]);
+  });
+
+  it("keeps the new size of a fill whose box widens under its entry (F-FOLLOW-QUIET-ENTER)", async () => {
+    // Bug caught: a move that is not a follow (a box widened by a render) landed the width, and the entry still aimed
+    // at the old rest wrote 100 u back the next frame.
+    const app = await enteringMore();
+    const fill = entityOf(app, GROW_FILL);
+
+    expect(app.world.ecs.get(fill, Shape)?.w).toBe(100);
+
+    press(app, "go-grow", "enteringMore");
+    frames(app, 2);
+
+    expect(app.world.ecs.get(fill, Shape)?.alpha).toBeLessThan(1);
+    expect(app.world.ecs.get(fill, Shape)?.w).toBe(200);
+
+    frames(app, 30);
+
+    const shape = app.world.ecs.get(fill, Shape);
+
+    expect([shape?.w, shape?.alpha]).toEqual([200, 1]);
   });
 
   it("still plays both hooks for a render that changes the look", async () => {
