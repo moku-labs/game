@@ -5,8 +5,15 @@
  */
 
 import type { Hint } from "../../flow/types";
-import { Transform, type TransformValue } from "../../renderer/components";
+import {
+  NineSlice,
+  Shape,
+  Sprite,
+  Transform,
+  type TransformValue
+} from "../../renderer/components";
 import type { Point } from "../../renderer/types";
+import { Text } from "../../text/components";
 import { asError } from "../../time/error";
 import type {
   Motion,
@@ -336,18 +343,89 @@ function noteTrack(span: MotionSpan, options: TweenOptions | RestOptions | undef
 type Watch = { forever: boolean };
 
 /**
+ * Tells whether a component is the visual of an element: the one whose rect fields a quiet move lands. Pure.
+ *
+ * @param component - The component a hook's track writes.
+ * @returns True for a `Sprite`, a `NineSlice`, a `Shape` or a `Text`.
+ * @example
+ * ```ts
+ * isVisual(Shape); // true
+ * isVisual(Transform); // false
+ * ```
+ */
+function isVisual(component: ComponentType<object>): boolean {
+  const type: unknown = component;
+
+  return type === Shape || type === Sprite || type === NineSlice || type === Text;
+}
+
+/**
+ * Tells whether the target of a track holds a size field of the visual, one a moved write lands: a width, a height, a
+ * wrapped text's box. An image's alpha is not one: an explicit fade of it plays on through a move. Pure.
+ *
+ * @param to - The target of a tween.
+ * @returns True when one of its fields is a size field.
+ * @example
+ * holdsRect({ radius: 8 }); // false
+ */
+function holdsRect(to: object): boolean {
+  for (const field in to) {
+    switch (field) {
+      case "w":
+      case "h":
+      case "width":
+      case "height":
+      case "box": {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Notes a track a hook just started on the rect fields of the element's visual (F-FOLLOW-QUIET-ENTER). A finite
+ * absolute one aims them at the rest of its start: the next move takes them from it while it runs
+ * (`element.landing`). One that repeats forever holds them for good (`element.holding`): no move takes from it while
+ * it runs. A track of no rect field, an additive one or one of another component is not noted.
+ *
+ * @param element - The element the hook plays on.
+ * @param component - The component of the track.
+ * @param to - The target of a tween, or nothing for a `toRest`, whose rest holds every field.
+ * @param motion - The handle of the track.
+ * @param endless - True when the track repeats forever.
+ */
+function noteLanding(
+  element: Element,
+  component: ComponentType<object>,
+  to: object | undefined,
+  motion: MotionHandle,
+  endless: boolean
+): void {
+  if (!isVisual(component)) return;
+  if (to !== undefined && !holdsRect(to)) return;
+
+  if (endless) element.holding = motion;
+  else element.landing = motion;
+}
+
+/**
  * The view handle of a watched hook: every call goes to the real handle; `tween` notes whether its track repeats
- * forever, and with a span `tween` and `toRest` note their track for the level of an overlay.
+ * forever, and with a span `tween` and `toRest` note their track for the level of an overlay. A track of the
+ * element's visual's rect is noted for the next move (`noteLanding`).
  *
  * @param handle - The real handle.
  * @param span - The span being measured, or nothing.
  * @param watch - Where a track that repeats forever is noted.
+ * @param element - The element the hook plays on.
  * @returns The watching handle.
  */
 function watched(
   handle: ViewHandle<unknown>,
   span: MotionSpan | undefined,
-  watch: Watch
+  watch: Watch,
+  element: Element
 ): ViewHandle<unknown> {
   return {
     entity: handle.entity,
@@ -361,15 +439,25 @@ function watched(
       to: Partial<NumericFields<Value>>,
       options: TweenOptions
     ) => {
-      if (options.repeat === "forever") watch.forever = true;
+      const forever = options.repeat === "forever";
+
+      if (forever) watch.forever = true;
       if (span !== undefined) noteTrack(span, options);
 
-      return handle.tween(component, to, options);
+      const motion = handle.tween(component, to, options);
+
+      if (options.additive !== true) noteLanding(element, component, to, motion, forever);
+
+      return motion;
     },
     toRest: <Value extends object>(component: ComponentType<Value>, options?: RestOptions) => {
       if (span !== undefined) noteTrack(span, options);
 
-      return handle.toRest(component, options);
+      const motion = handle.toRest(component, options);
+
+      noteLanding(element, component, undefined, motion, false);
+
+      return motion;
     },
     all: (handles: readonly Motion[]) => handle.all(handles),
     peer: (key: string) => handle.peer(key)
@@ -655,7 +743,7 @@ export function play(
 
   try {
     const watch: Watch = { forever: false };
-    const motion = hook(watched(handle, span, watch));
+    const motion = hook(watched(handle, span, watch, element));
 
     if (motion === undefined) return undefined;
 
@@ -786,7 +874,8 @@ export function startLoop(ctx: UiCtx, element: Element): void {
   if (handle === undefined) return;
 
   try {
-    const motion = hook(handle);
+    // Watched, so a loop on the visual's rect is noted: no move takes from it (F-FOLLOW-QUIET-ENTER).
+    const motion = hook(watched(handle, undefined, { forever: false }, element));
 
     if (motion !== undefined) element.loop = motion;
   } catch (error) {

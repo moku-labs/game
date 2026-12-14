@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { NineSlice, Shape, Sprite } from "../../../renderer/components";
 import { Box } from "../../components";
-import { entityOf, looks } from "../anchor-app";
+import { entityOf, looks, PIECE } from "../anchor-app";
 import {
   type AnchorPerf,
   type MovedPerf,
   startAnchorPerf,
+  startEnteringPerf,
   startLoopPerf,
   startMovedPerf
 } from "./anchor.fixture";
@@ -137,5 +138,33 @@ describe("ui quiet moved write of hooked visuals: heap per call", () => {
     expect([64, 80]).toContain(width);
     expect(width).toBe(ecs.get(at("lookHand"), Box)?.w);
     expect(ecs.get(at("lookPiece"), Shape)?.w).toBe(ecs.get(at("lookPiece"), Box)?.w);
+  });
+});
+
+describe("ui quiet follow under a running enter track: heap per frame", () => {
+  let perf: MovedPerf;
+
+  beforeAll(async () => {
+    perf = await startEnteringPerf();
+  });
+
+  afterAll(async () => {
+    await perf.app.stop();
+  });
+
+  it("lands the window's size under its running entry within budget", async ({ annotate }) => {
+    const bytes = bytesPerCall(perf.moving, 20_000);
+    const window = entityOf(perf.app, { projection: "entering", key: "enterPiece" });
+
+    // The window really follows under the running track: 64 u or 80 u after each frame, never the entry's old size.
+    perf.moving();
+
+    const shape = perf.app.world.ecs.get(window, Shape);
+
+    await annotate(`a frame, the entering window following the piece under its entry: ${bytes} B`);
+    expect(bytes).toBeLessThanOrEqual(BUDGET.movedQuietEntering + NOISE_BYTES);
+    const piece = perf.app.world.ecs.get(entityOf(perf.app, PIECE), Sprite);
+
+    expect([shape?.w, shape?.h]).toEqual([piece?.width, piece?.height]);
   });
 });

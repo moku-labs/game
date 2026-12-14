@@ -6,9 +6,10 @@
  * calls exactly the pass.
  */
 import { vi } from "vitest";
-import { Transform, type TransformValue } from "../../../renderer/components";
+import { Shape, Sprite, Transform, type TransformValue } from "../../../renderer/components";
 import type { AnySystem, SystemContext } from "../../../world/types";
 import * as anchorModule from "../../anchor";
+import { UI_OWNER } from "../../components";
 import type { JsxModule } from "../../jsx/types";
 import type { UiCtx } from "../../types";
 import {
@@ -182,6 +183,46 @@ export async function startMovedPerf(
         element.moved = true;
         jsx.applyAnchored(element, true);
       }
+    }
+  };
+}
+
+/** The two sizes the piece takes in turn under the entering window, one a frame, as stored patches. */
+const PIECE_SIZES = [
+  Object.freeze({ width: 64, height: 64 }),
+  Object.freeze({ width: 80, height: 80 })
+] as const;
+
+/** The entry track the entering window keeps running through the measure: the whole `Shape`, never done. */
+const ENDLESS_ENTRY = Object.freeze({ ms: 1e12 });
+
+/**
+ * Starts the fixture with the piece and the entering window on it (F-FOLLOW-QUIET-ENTER), and keeps a track of the
+ * window's whole `Shape` running as its enter `toRest` does, for longer than any measure. Its `moving` step is one
+ * frame of 16 ms in which the piece took the other of two square sizes: the window follows it quietly, under the
+ * running track.
+ *
+ * @returns The app and its step.
+ */
+export async function startEnteringPerf(): Promise<MovedPerf> {
+  const { app } = await startPass();
+
+  mount(app, ["board.pieces", "entering"]);
+  frames(app, 2);
+
+  const window = entityOf(app, { projection: "entering", key: "enterPiece" });
+  const piece = entityOf(app, PIECE);
+
+  app.world.projection.viewOf(window, UI_OWNER)?.toRest(Shape, ENDLESS_ENTRY);
+
+  const at = { turn: 0 };
+
+  return {
+    app,
+    moving: (): void => {
+      at.turn = 1 - at.turn;
+      app.world.ecs.set(piece, Sprite, PIECE_SIZES[at.turn] ?? PIECE_SIZES[0]);
+      app.time.step(16);
     }
   };
 }

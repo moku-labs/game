@@ -237,6 +237,17 @@ export const BUDGET = {
    */
   movedQuietHooked: 2370,
   /**
+   * F-FOLLOW-QUIET-ENTER (change 2026-12-14-follow-quiet-enter): one whole frame of 16 ms in which the world piece takes
+   * the other of 64 u and 80 u square, and two windows on it follow quietly: the entering one, under a track of its
+   * whole `Shape` that runs longer than the measure, with a hand inside it swaying under an additive loop, and one whose
+   * size pulses under an absolute loop. A quiet move takes the landed `w` and `h` (a 0 ms track) only from the finite
+   * track a hook of the element started on its visual, while it runs, once; every frame of the measure lands them with
+   * no track. Measured on the Mac after the review of #364: 4 703 B a frame run alone, the same as with no take at all
+   * (4 703 B), and 4 767 B after the other windows of the file. Most of it is the frame's own reconcile, Yoga and
+   * `visualOf`. The line keeps 13 B over the measure in the file.
+   */
+  movedQuietEntering: 4780,
+  /**
    * F98 (change 2026-10-27-f99-f98-layout-guide): the system `ui.guide` over the guide of a rest
    * node standing on a world sprite: the target's root pose walked into the guide's kept pose, the
    * window padded and the four rects of the veil written in place, the viewport read, nothing

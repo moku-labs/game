@@ -11,14 +11,25 @@
  * headless.
  */
 import type { Log } from "@moku-labs/common/browser";
-import { createApp, defineGame, projection, Shape, Sprite, Transform, type } from "../../../index";
+import {
+  createApp,
+  defineGame,
+  defineTextStyles,
+  projection,
+  Shape,
+  Sprite,
+  Transform,
+  type
+} from "../../../index";
 import { animPlugin } from "../../anim";
 import { assetsPlugin } from "../../assets";
 import { i18nPlugin } from "../../i18n";
 import { inputPlugin } from "../../input";
 import { rendererPlugin } from "../../renderer";
+import { NineSlice } from "../../renderer/components";
 import { scenesPlugin } from "../../scenes";
 import { textPlugin } from "../../text";
+import { Text } from "../../text/components";
 import { worldPlugin } from "../../world";
 import type { AnchorTarget } from "../../world/projection/types";
 import { uiPlugin } from "../index";
@@ -280,6 +291,349 @@ const looking = projection({
   view: () => <Looking key="lookingView" />
 });
 
+/** The entry of the entering window: its rectangle fades in from alpha 0 with a `toRest` of the whole `Shape` over 300 ms. */
+const fadeIn: ElementMotion = {
+  enter: view => {
+    view.set(Shape, { alpha: 0 });
+
+    return view.toRest(Shape, { ms: 300 });
+  }
+};
+
+/** The hand inside the entering window: it sways 6 u to the right and back, added over its position, forever. */
+const sway: ElementMotion = {
+  loop: view =>
+    view.tween(
+      Transform,
+      { x: 0 },
+      {
+        ms: 300,
+        additive: true,
+        repeat: "forever",
+        segments: [
+          { at: 0.5, to: { x: 6 } },
+          { at: 1, to: { x: 0 } }
+        ]
+      }
+    )
+};
+
+/** A second window on the world piece whose rectangle's size pulses to 40 u and back, absolutely, forever. */
+const pulse: ElementMotion = {
+  loop: view => view.tween(Shape, { w: 40, h: 40 }, { ms: 300, repeat: "forever" })
+};
+
+/** An entry in one hook: the fade of the whole `Shape` and a sway of 6 u added over its position, forever. */
+const fadeAndSway: ElementMotion = {
+  enter: view => {
+    view.set(Shape, { alpha: 0 });
+
+    return view.all([
+      view.toRest(Shape, { ms: 300 }),
+      view.tween(
+        Transform,
+        { x: 0 },
+        {
+          ms: 300,
+          additive: true,
+          repeat: "forever",
+          segments: [
+            { at: 0.5, to: { x: 6 } },
+            { at: 1, to: { x: 0 } }
+          ]
+        }
+      )
+    ]);
+  }
+};
+
+/** An entry by fade, and a `change.Shape` hook that tweens the rectangle to 100 u square over 300 ms. */
+const fadeAndLook: ElementMotion = {
+  enter: view => {
+    view.set(Shape, { alpha: 0 });
+
+    return view.toRest(Shape, { ms: 300 });
+  },
+  change: { Shape: view => view.tween(Shape, { w: 100, h: 100 }, { ms: 300 }) }
+};
+
+/** An entry by fade of the whole `Shape`, and a loop that pulses the rectangle's width to 40 u and back, forever. */
+const fadeAndPulse: ElementMotion = {
+  enter: view => {
+    view.set(Shape, { alpha: 0 });
+
+    return view.toRest(Shape, { ms: 300 });
+  },
+  loop: view => view.tween(Shape, { w: 40 }, { ms: 300, repeat: "forever" })
+};
+
+/** An entry in one hook: the fade of the whole `Shape` and its corners rounding to 8 u and back, forever. */
+const fadeAndRound: ElementMotion = {
+  enter: view => {
+    view.set(Shape, { alpha: 0 });
+
+    return view.all([
+      view.toRest(Shape, { ms: 300 }),
+      view.tween(Shape, { radius: 8 }, { ms: 300, repeat: "forever" })
+    ]);
+  }
+};
+
+/**
+ * Windows on the world piece: one entering with a fade and an endless sway in one hook, one entering with a fade and
+ * tweening its size when `go-wide` rounds its corners, one entering with a fade under a loop of its size, one entering
+ * with a fade and endless corners in one hook. Below them a box whose fill enters with a fade, and which `go-grow`
+ * widens from 100 u to 200 u (F-FOLLOW-QUIET-ENTER).
+ */
+export const EnteringMore = defineComponent("EnteringMore", {
+  local: { round: false, wide: false },
+  view: (_props: object, local) => (
+    <stack key="moreRoot" style={{ width: 1080, height: 1920 }}>
+      <anchor key="loopEnter" to={PIECE} motion={fadeAndPulse} style={{ fill: 0xff_ff_ff }} />
+      <anchor key="roundEnter" to={PIECE} motion={fadeAndRound} style={{ fill: 0xff_ff_ff }} />
+      <stack
+        key="growBox"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 1600,
+          width: local.wide ? 200 : 100,
+          height: 100
+        }}
+      >
+        <stack
+          key="growFill"
+          motion={fadeIn}
+          style={{ width: "100%", height: "100%", fill: 0xff_ff_ff }}
+        />
+      </stack>
+      <button
+        key="go-grow"
+        local={{ wide: true }}
+        style={{ position: "absolute", left: 200, top: 1820, width: 100, height: 100 }}
+      />
+      <anchor key="swayPiece" to={PIECE} motion={fadeAndSway} style={{ fill: 0xff_ff_ff }} />
+      <anchor
+        key="lookEnter"
+        to={PIECE}
+        motion={fadeAndLook}
+        style={{ fill: 0xff_ff_ff, radius: local.round ? 12 : 0 }}
+      />
+      <button
+        key="go-wide"
+        local={{ round: true }}
+        style={{ left: 0, top: 1820, width: 100, height: 100 }}
+      />
+    </stack>
+  )
+});
+
+/** An entry that grows the rectangle from no width to its rest over 300 ms. */
+const growShape: ElementMotion = {
+  enter: view => {
+    view.set(Shape, { w: 0 });
+
+    return view.toRest(Shape, { ms: 300 });
+  }
+};
+
+/** An entry that grows the rectangle from no height to its rest over 300 ms. */
+const riseShape: ElementMotion = {
+  enter: view => {
+    view.set(Shape, { h: 0 });
+
+    return view.toRest(Shape, { ms: 300 });
+  }
+};
+
+/** An entry that grows the image from no width to 100 u over 300 ms, by an explicit tween of its width. */
+const growSprite: ElementMotion = {
+  enter: view => {
+    view.set(Sprite, { width: 0 });
+
+    return view.tween(Sprite, { width: 100 }, { ms: 300 });
+  }
+};
+
+/** An entry that grows the nine-slice from no height to 50 u over 300 ms, by an explicit tween of its height. */
+const growSlice: ElementMotion = {
+  enter: view => {
+    view.set(NineSlice, { height: 0 });
+
+    return view.tween(NineSlice, { height: 50 }, { ms: 300 });
+  }
+};
+
+/** An entry that grows the box a text wraps at from 1 u to 100 u over 300 ms, by an explicit tween of its box. */
+const growText: ElementMotion = {
+  enter: view => {
+    view.set(Text, { box: 1 });
+
+    return view.tween(Text, { box: 100 }, { ms: 300 });
+  }
+};
+
+/** A loop that pulses the rectangle's width to 40 u and back, forever. */
+const pulseWidth: ElementMotion = {
+  loop: view => view.tween(Shape, { w: 40 }, { ms: 300, repeat: "forever" })
+};
+
+/** A loop that tweens the rectangle's height to 30 u once, over 300 ms. */
+const settleHeight: ElementMotion = {
+  loop: view => view.tween(Shape, { h: 30 }, { ms: 300 })
+};
+
+/** An entry that fades the image in, from alpha 0 to 1 over 400 ms, by an explicit tween of its alpha. */
+const fadeSprite: ElementMotion = {
+  enter: view => {
+    view.set(Sprite, { alpha: 0 });
+
+    return view.tween(Sprite, { alpha: 1 }, { ms: 400 });
+  }
+};
+
+/**
+ * A column of cards 100 u wide whose visuals grow in from no width: a rectangle, an image, a nine-slice and a text
+ * wrapped at its box, a rectangle growing in from no height, and an image sized to nothing that fades in. `go-shift` grows a spacer above them, which moves
+ * each 30 u down, its size unchanged; `go-widen` widens it to 200 u, makes the nine-slice 80 u high and gives the
+ * fading image its size. Beside it, rows 100 u wide that `go-tall` makes 80 u high instead of 50 u, their widths
+ * unchanged: a rectangle, an image and a text growing in by their width, and a rectangle whose width pulses forever
+ * until `go-calm` trades its loop for one that tweens its height to 30 u once (F-FOLLOW-QUIET-ENTER).
+ */
+export const Cards = defineComponent("Cards", {
+  local: { shift: false, wide: false, calm: false, tall: false },
+  view: (_props: object, local) => (
+    <stack key="cardsRoot" style={{ width: 1080, height: 1920 }}>
+      <column
+        key="cardBox"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 1000,
+          width: local.wide ? 200 : 100
+        }}
+      >
+        <stack key="cardSpacer" style={{ width: "100%", height: local.shift ? 30 : 0 }} />
+        <stack
+          key="cardFill"
+          motion={growShape}
+          style={{ width: "100%", height: 50, fill: 0xff_ff_ff }}
+        />
+        <image
+          key="cardImage"
+          texture="ui.coin"
+          motion={growSprite}
+          style={{ width: "100%", height: 50 }}
+        />
+        <stack
+          key="cardFrame"
+          motion={growSlice}
+          style={{ width: "100%", height: local.wide ? 80 : 50, nineSlice: "ui.rim" }}
+        />
+        <text
+          key="cardText"
+          style="cards.wrap"
+          motion={growText}
+          content="a name long enough to wrap"
+        />
+        <stack
+          key="cardRise"
+          motion={riseShape}
+          style={{ width: "100%", height: 50, fill: 0xff_ff_ff }}
+        />
+        <image
+          key="cardFade"
+          texture="ui.coin"
+          motion={fadeSprite}
+          style={{ width: local.wide ? "100%" : 0, height: 50 }}
+        />
+      </column>
+      <button
+        key="go-shift"
+        local={{ shift: true }}
+        style={{ position: "absolute", left: 0, top: 1820, width: 100, height: 100 }}
+      />
+      <button
+        key="go-widen"
+        local={{ wide: true }}
+        style={{ position: "absolute", left: 400, top: 1820, width: 100, height: 100 }}
+      />
+      <button
+        key="go-calm"
+        local={{ calm: true }}
+        style={{ position: "absolute", left: 800, top: 1820, width: 100, height: 100 }}
+      />
+      <column key="tallBox" style={{ position: "absolute", left: 600, top: 1000, width: 100 }}>
+        <row key="tallFillRow" style={{ width: 100, height: local.tall ? 80 : 50 }}>
+          <stack key="tallFill" motion={growShape} style={{ width: "100%", fill: 0xff_ff_ff }} />
+        </row>
+        <row key="tallImageRow" style={{ width: 100, height: local.tall ? 80 : 50 }}>
+          <image key="tallImage" texture="ui.coin" motion={growSprite} style={{ width: "100%" }} />
+        </row>
+        <row key="tallTextRow" style={{ width: 100, height: local.tall ? 80 : 50 }}>
+          <text
+            key="tallText"
+            style={{ text: "cards.wrap", width: "100%" }}
+            motion={growText}
+            content="a name long enough to wrap"
+          />
+        </row>
+        <row key="tallLoopRow" style={{ width: 100, height: local.tall ? 80 : 50 }}>
+          <stack
+            key="tallLoop"
+            motion={local.calm ? settleHeight : pulseWidth}
+            style={{ width: "100%", fill: 0xff_ff_ff }}
+          />
+        </row>
+      </column>
+      <button
+        key="go-tall"
+        local={{ tall: true }}
+        style={{ position: "absolute", left: 600, top: 1820, width: 100, height: 100 }}
+      />
+    </stack>
+  )
+});
+
+/** The screen of the growing cards. */
+const cards = projection({
+  name: "cards",
+  layer: "ui",
+  from: () => ({ id: "cards" }),
+  view: () => <Cards key="cardsView" />
+});
+
+/** The screen of the two windows of `EnteringMore`. */
+const enteringMore = projection({
+  name: "enteringMore",
+  layer: "ui",
+  from: () => ({ id: "enteringMore" }),
+  view: () => <EnteringMore key="enteringMoreView" />
+});
+
+/**
+ * A window on the world piece whose filled rectangle enters with a fade of its whole `Shape`, with a swaying hand
+ * inside it, and a second window whose size pulses (F-FOLLOW-QUIET-ENTER).
+ */
+const entering = projection({
+  name: "entering",
+  layer: "ui",
+  from: () => ({ id: "entering" }),
+  view: () => (
+    <stack key="enterRoot" style={{ width: 1080, height: 1920 }}>
+      <anchor key="enterPiece" to={PIECE} motion={fadeIn} style={{ fill: 0xff_ff_ff }}>
+        <image
+          key="enterHand"
+          texture="ui.coin"
+          motion={sway}
+          style={{ width: "100%", height: "100%" }}
+        />
+      </anchor>
+      <anchor key="pulsePiece" to={PIECE} motion={pulse} style={{ fill: 0xff_ff_ff }} />
+    </stack>
+  )
+});
+
 /** The print of the counter screen: its count as text, empty at -1. */
 export const PRINT: AnchorTarget = { projection: "counter", key: "print" };
 
@@ -437,8 +791,23 @@ const main = defineFlow("main", {
 /** The feature of the anchor fixture. */
 const anchorFeature = defineFeature("anchors", {
   flows: [main],
-  projections: [boardStrip, boardPieces, tutorial, styled, rootAnchor, looking, counter, pieceHand],
-  ui: [Tutorial, Looking, Counter]
+  projections: [
+    boardStrip,
+    boardPieces,
+    tutorial,
+    styled,
+    rootAnchor,
+    looking,
+    entering,
+    enteringMore,
+    counter,
+    pieceHand,
+    cards
+  ],
+  ui: [Tutorial, Looking, Counter, EnteringMore, Cards],
+  textStyles: defineTextStyles({
+    "cards.wrap": { font: "ui.font-body", size: 19, fill: 0, wrap: "box" }
+  })
 });
 
 /** Yields the microtask queue to the loop, the way a test waits without a timer. */
