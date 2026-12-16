@@ -74,7 +74,8 @@ function topOf(ecs: EcsApi, host: Entity): Entity {
  * The `Layer` and the `Order` of the top of the host's `Parent` chain, copied: the renderer draws
  * a parented view inside the layer of its top ancestor, so a burst on a slot-hosted view draws
  * above the screen that hosts it, and a layer sorted by `"y"` or `"order"` ties the particles with
- * that ancestor and Pixi's stable sort draws them just above it.
+ * that ancestor and Pixi's stable sort draws them just above it. The spawn's copy; `placeInstance`
+ * keeps it in step every frame after.
  *
  * @param ecs - The world.
  * @param host - The entity whose `Emitter` started the instance.
@@ -90,6 +91,84 @@ function placementOf(ecs: EcsApi, host: Entity): AnyComponentValue[] {
   if (order !== undefined) placement.push(Order({ value: order.value }));
 
   return placement;
+}
+
+/** The `Layer` patch `placeInstance` hands to `ecs.set`, which copies it: one object for the module. */
+const LAYER: { name: string } = { name: "" };
+
+/** The `Order` patch `placeInstance` hands to `ecs.set`, which copies it: one object for the module. */
+const ORDER: { value: number } = { value: 0 };
+
+/**
+ * Gives the particle entity the `Layer` of the top: dropped when the top has none, added when the
+ * entity has none, renamed when the names differ, untouched otherwise.
+ *
+ * @param ecs - The world.
+ * @param entity - The particle entity.
+ * @param top - The top of the host's chain.
+ */
+function syncLayer(ecs: EcsApi, entity: Entity, top: Entity): void {
+  const layer = ecs.get(top, Layer);
+  const own = ecs.get(entity, Layer);
+
+  if (layer === undefined) {
+    if (own !== undefined) ecs.remove(entity, Layer);
+    return;
+  }
+
+  if (own === undefined) {
+    ecs.add(entity, Layer({ name: layer.name }));
+    return;
+  }
+
+  if (own.name === layer.name) return;
+
+  LAYER.name = layer.name;
+  ecs.set(entity, Layer, LAYER);
+}
+
+/**
+ * Gives the particle entity the `Order` of the top, the way `syncLayer` gives the layer.
+ *
+ * @param ecs - The world.
+ * @param entity - The particle entity.
+ * @param top - The top of the host's chain.
+ */
+function syncOrder(ecs: EcsApi, entity: Entity, top: Entity): void {
+  const order = ecs.get(top, Order);
+  const own = ecs.get(entity, Order);
+
+  if (order === undefined) {
+    if (own !== undefined) ecs.remove(entity, Order);
+    return;
+  }
+
+  if (own === undefined) {
+    ecs.add(entity, Order({ value: order.value }));
+    return;
+  }
+
+  if (own.value === order.value) return;
+
+  ORDER.value = order.value;
+  ecs.set(entity, Order, ORDER);
+}
+
+/**
+ * Keeps a running instance where its host draws: the particle entity takes the `Layer` and the
+ * `Order` of the top of the host's `Parent` chain again whenever they differ from what it holds.
+ * A host built aside starts before it is hung, and a top may move to another layer or order later
+ * (F-EMITTER-PLACE-ONCE). Writes only what differs and allocates nothing while nothing does.
+ *
+ * @param ecs - The world.
+ * @param instance - The running instance.
+ */
+export function placeInstance(ecs: EcsApi, instance: EmitterInstance): void {
+  // Where the host draws now: the top of its chain, whose layer and order the container copies.
+  const top = topOf(ecs, instance.host);
+
+  syncLayer(ecs, instance.entity, top);
+  syncOrder(ecs, instance.entity, top);
 }
 
 /**

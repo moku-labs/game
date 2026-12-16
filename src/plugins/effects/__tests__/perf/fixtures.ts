@@ -16,6 +16,7 @@ import { CALM_AFTER } from "../../../renderer/kept/record";
 import type { PixiFilter, PixiTexture, ViewportSize } from "../../../renderer/types";
 import type { Time } from "../../../time/types";
 import { createModules } from "../../../world/api";
+import { Layer, Order } from "../../../world/ecs/define";
 import { withDeps } from "../../../world/lifecycle";
 import type { AnyComponentValue, ComponentHandle, Entity, WorldPhase } from "../../../world/types";
 import { Alpha, Blur, Glow } from "../../filters/builtins";
@@ -533,6 +534,44 @@ export function particlesFixture(emitting: boolean, effect = "perf.torch"): Part
 
   // Start every instance and let the streams fill: the pools hold what a steady stream recycles.
   for (let frame = 0; frame < 200; frame += 1) mock.frame(FRAME_MS);
+
+  return { mock, run: phaseRunner(mock, "animate"), hosts };
+}
+
+/**
+ * Starts a mock with three held streams whose hosts were started without a parent, each with its own `Layer` and
+ * `Order`, then hung under a board root of another layer and order, the way a view built aside is hung after its first
+ * frame (F-EMITTER-PLACE-ONCE). The frames after the hanging place every container; the step handed back is the
+ * steady one, where every container already holds its top's placement and only the check runs.
+ *
+ * @returns The fixture.
+ */
+export function placedParticlesFixture(): ParticlesFixture {
+  const mock = createMockEffects();
+
+  mock.features.push({ name: "perf", description: { emitters: [torch] } });
+  mock.textures.set("perf.puff", atlasTexture({ width: 256, height: 256, destroyed: false }));
+  plainRenderer(mock);
+  mock.start();
+
+  const board = mock.spawn([
+    Transform({ x: 0, y: 0 }),
+    Layer({ name: "board" }),
+    Order({ value: -60 })
+  ]);
+  const hosts = [0, 1, 2].map(index =>
+    mock.spawn([
+      Emitter({ effect: "perf.torch", active: false }),
+      Transform({ x: 100 * index, y: 200 }),
+      Layer({ name: "ui" }),
+      Order({ value: 5.3 })
+    ])
+  );
+
+  // The instances start on hosts without a parent, then the hosts are hung and the containers take the board's place.
+  mock.frame(FRAME_MS);
+  for (const host of hosts) mock.world.ecs.add(host, Parent({ entity: board }));
+  for (let frame = 0; frame < 10; frame += 1) mock.frame(FRAME_MS);
 
   return { mock, run: phaseRunner(mock, "animate"), hosts };
 }

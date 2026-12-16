@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { Layer, Order } from "../../../world/ecs/define";
 import { withDeps } from "../../lifecycle";
 import { particlesUse } from "../../particles/system";
 import { BUDGET, NOISE } from "./budgets";
-import { bytesPerCall, orphansFixture, particlesFixture } from "./fixtures";
+import { bytesPerCall, orphansFixture, particlesFixture, placedParticlesFixture } from "./fixtures";
 
 // ---------------------------------------------------------------------------
 // Perf: the particle system of `effects` (change 2026-10-18-cheap-idle-tick, E2) — three local-space emitters
@@ -28,6 +29,17 @@ describe("effects:particles, heap bytes per frame step", () => {
     const { run } = particlesFixture(true, "perf.streak");
 
     expect(bytesPerCall(run)).toBeLessThanOrEqual(BUDGET.particlesFlight + NOISE);
+  });
+
+  // F-EMITTER-PLACE-ONCE: every running container checks its top's Layer and Order each frame; a check that built a
+  // patch or a placement list would allocate per emitter per frame for the whole life of a board.
+  it("3 held streams hung under a board root after their start, already placed", () => {
+    const { mock, run, hosts } = placedParticlesFixture();
+    const entity = mock.state.instances.get(hosts[0] ?? 0)?.entity ?? 0;
+
+    expect(mock.world.ecs.get(entity, Order)).toEqual({ value: -60 });
+    expect(mock.world.ecs.get(entity, Layer)).toEqual({ name: "board" });
+    expect(bytesPerCall(run)).toBeLessThanOrEqual(BUDGET.particlesPlaced + NOISE);
   });
 
   // F303: a world-space burst outlives the short timeline that spawned it, so orphans fly in ordinary play.
