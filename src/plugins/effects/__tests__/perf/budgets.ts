@@ -87,6 +87,9 @@ export const BUDGET = {
   particlesOrphans: 0,
   // F310: `holds` of the companion: a walk of the instances and orphans by module-level callbacks. New.
   particlesHold: 0,
+  // F-EMITTER-PLACE-ONCE: three held streams hung under a board root after their start, each container checking its
+  // top's `Layer` and `Order` every frame: a chain walk and four reads, writes only on a difference. New.
+  particlesPlaced: 0,
   // Change 2026-11-22-f126-s4-transitions: the renderer writes the uniforms of a transition body by name every frame
   // (`progress`, `radius`, ...), a changing double, into the real `UniformGroup` `effects` hands over. Before the fix: 16 B
   // a frame and member (the group built by `createWarmFilter` holds tagged number fields, after `tagNumbers`, and every write
