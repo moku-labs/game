@@ -156,6 +156,73 @@ describe("the particle system — instances", () => {
     expect(mock.world.ecs.has(entity, Parent)).toBe(false);
   });
 
+  // Bug (F-EMITTER-PLACE-ONCE): a view built aside names its effect before it is hung; the container kept the view's
+  // own order (5.3 in `ui`) and drew over every window opened above the board.
+  it("takes the top's layer and order once a host started without a parent is hung", () => {
+    const mock = started();
+    const board = mock.spawn([
+      Transform({ x: 0, y: 0 }),
+      Layer({ name: "ui" }),
+      Order({ value: -60 })
+    ]);
+    const host = mock.spawn([
+      Emitter({ effect: "fx.trail" }),
+      Transform({ x: 10, y: 0 }),
+      Layer({ name: "ui" }),
+      Order({ value: 5.3 })
+    ]);
+
+    mock.frame();
+
+    const entity = mock.state.instances.get(host)?.entity ?? 0;
+
+    expect(mock.world.ecs.get(entity, Order)).toEqual({ value: 5.3 });
+
+    mock.world.ecs.add(host, Parent({ entity: board }));
+    mock.frame();
+
+    expect(mock.state.instances.get(host)?.entity).toBe(entity);
+    expect(mock.world.ecs.get(entity, Layer)).toEqual({ name: "ui" });
+    expect(mock.world.ecs.get(entity, Order)).toEqual({ value: -60 });
+  });
+
+  it("follows the top when its layer or order changes, and drops what the top drops", () => {
+    const mock = started();
+    const screen = mock.spawn([
+      Transform({ x: 0, y: 0 }),
+      Layer({ name: "ui" }),
+      Order({ value: 5 })
+    ]);
+    const host = mock.spawn([
+      Emitter({ effect: "fx.trail" }),
+      Transform({ x: 10, y: 0 }),
+      Parent({ entity: screen })
+    ]);
+
+    mock.frame();
+
+    const entity = mock.state.instances.get(host)?.entity ?? 0;
+
+    mock.world.ecs.set(screen, Order, { value: 12 });
+    mock.world.ecs.set(screen, Layer, { name: "popup" });
+    mock.frame();
+
+    expect(mock.world.ecs.get(entity, Order)).toEqual({ value: 12 });
+    expect(mock.world.ecs.get(entity, Layer)).toEqual({ name: "popup" });
+
+    mock.world.ecs.remove(screen, Order);
+    mock.world.ecs.remove(screen, Layer);
+    mock.frame();
+
+    expect(mock.world.ecs.has(entity, Order)).toBe(false);
+    expect(mock.world.ecs.has(entity, Layer)).toBe(false);
+
+    mock.world.ecs.add(screen, Order({ value: 3 }));
+    mock.frame();
+
+    expect(mock.world.ecs.get(entity, Order)).toEqual({ value: 3 });
+  });
+
   it("copies no layer and no order the top of the chain does not have", () => {
     const mock = started();
     const slot = mock.spawn([Transform({ x: 40, y: 60 })]);

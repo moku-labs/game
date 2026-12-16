@@ -6,7 +6,8 @@
  *
  * Per frame it allocates nothing: the host's root pose is written into one scratch pose, the
  * emission offset into one scratch point, and a local-space container's `Transform` is written
- * only when the host's pose moved.
+ * only when the host's pose moved; its `Layer` and `Order` only when the top of the host's chain
+ * holds others.
  */
 import { isDev } from "../../flow/doors/dev";
 import { Transform, type TransformValue } from "../../renderer/components";
@@ -18,7 +19,7 @@ import type { AnySystem, EcsApi, Entity } from "../../world/types";
 import type { EffectsCtx } from "../types";
 import { bakeEmitter } from "./bake";
 import { Emitter } from "./component";
-import { createInstance, destroyInstance } from "./instance";
+import { createInstance, destroyInstance, placeInstance } from "./instance";
 import { standsStill, stepBy } from "./step";
 import type { BakedEmitter, EmitterInstance, EmitterValue, StepTime } from "./types";
 
@@ -321,6 +322,9 @@ function runEmitter(
   const instance = state.instances.get(host) ?? startInstance(ectx, pixi, host, emitter);
 
   if (instance === undefined) return;
+
+  // The host may have been hung, or its top moved, since the last frame: the container draws where the host draws.
+  placeInstance(ectx.deps.world.ecs, instance);
 
   const offset = followHost(ectx, instance);
 

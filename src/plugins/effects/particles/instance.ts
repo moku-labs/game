@@ -74,7 +74,8 @@ function topOf(ecs: EcsApi, host: Entity): Entity {
  * The `Layer` and the `Order` of the top of the host's `Parent` chain, copied: the renderer draws
  * a parented view inside the layer of its top ancestor, so a burst on a slot-hosted view draws
  * above the screen that hosts it, and a layer sorted by `"y"` or `"order"` ties the particles with
- * that ancestor and Pixi's stable sort draws them just above it.
+ * that ancestor and Pixi's stable sort draws them just above it. The spawn's copy; `placeInstance`
+ * keeps it in step every frame after.
  *
  * @param ecs - The world.
  * @param host - The entity whose `Emitter` started the instance.
@@ -90,6 +91,54 @@ function placementOf(ecs: EcsApi, host: Entity): AnyComponentValue[] {
   if (order !== undefined) placement.push(Order({ value: order.value }));
 
   return placement;
+}
+
+/** The `Layer` patch `placeInstance` hands to `ecs.set`, which copies it: one object for the module. */
+const LAYER: { name: string } = { name: "" };
+
+/** The `Order` patch `placeInstance` hands to `ecs.set`, which copies it: one object for the module. */
+const ORDER: { value: number } = { value: 0 };
+
+/**
+ * Keeps a running instance where its host draws: the particle entity takes the `Layer` and the
+ * `Order` of the top of the host's `Parent` chain again whenever they differ from what it holds.
+ * A host built aside starts before it is hung, and a top may move to another layer or order later
+ * (F-EMITTER-PLACE-ONCE). Writes only what differs and allocates nothing while nothing does; a
+ * container whose spawn waits for the end of the phase is left to its spawn's own copy.
+ *
+ * @param ecs - The world.
+ * @param instance - The running instance.
+ */
+export function placeInstance(ecs: EcsApi, instance: EmitterInstance): void {
+  const entity = instance.entity;
+
+  if (!ecs.has(entity, Display)) return;
+
+  const top = topOf(ecs, instance.host);
+  const layer = ecs.get(top, Layer);
+  const order = ecs.get(top, Order);
+  const ownLayer = ecs.get(entity, Layer);
+  const ownOrder = ecs.get(entity, Order);
+
+  // The layer: dropped, added or renamed as the top's.
+  if (layer === undefined) {
+    if (ownLayer !== undefined) ecs.remove(entity, Layer);
+  } else if (ownLayer === undefined) {
+    ecs.add(entity, Layer({ name: layer.name }));
+  } else if (ownLayer.name !== layer.name) {
+    LAYER.name = layer.name;
+    ecs.set(entity, Layer, LAYER);
+  }
+
+  // The order, the same way.
+  if (order === undefined) {
+    if (ownOrder !== undefined) ecs.remove(entity, Order);
+  } else if (ownOrder === undefined) {
+    ecs.add(entity, Order({ value: order.value }));
+  } else if (ownOrder.value !== order.value) {
+    ORDER.value = order.value;
+    ecs.set(entity, Order, ORDER);
+  }
 }
 
 /**
