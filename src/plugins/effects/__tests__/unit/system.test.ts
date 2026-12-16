@@ -162,7 +162,7 @@ describe("the particle system — instances", () => {
     const mock = started();
     const board = mock.spawn([
       Transform({ x: 0, y: 0 }),
-      Layer({ name: "ui" }),
+      Layer({ name: "board" }),
       Order({ value: -60 })
     ]);
     const host = mock.spawn([
@@ -182,11 +182,11 @@ describe("the particle system — instances", () => {
     mock.frame();
 
     expect(mock.state.instances.get(host)?.entity).toBe(entity);
-    expect(mock.world.ecs.get(entity, Layer)).toEqual({ name: "ui" });
+    expect(mock.world.ecs.get(entity, Layer)).toEqual({ name: "board" });
     expect(mock.world.ecs.get(entity, Order)).toEqual({ value: -60 });
   });
 
-  it("follows the top when its layer or order changes, and drops what the top drops", () => {
+  it("follows the top when its layer or order changes", () => {
     const mock = started();
     const screen = mock.spawn([
       Transform({ x: 0, y: 0 }),
@@ -209,6 +209,24 @@ describe("the particle system — instances", () => {
 
     expect(mock.world.ecs.get(entity, Order)).toEqual({ value: 12 });
     expect(mock.world.ecs.get(entity, Layer)).toEqual({ name: "popup" });
+  });
+
+  it("drops the layer and order the top drops, and takes them again when it gets them back", () => {
+    const mock = started();
+    const screen = mock.spawn([
+      Transform({ x: 0, y: 0 }),
+      Layer({ name: "ui" }),
+      Order({ value: 5 })
+    ]);
+    const host = mock.spawn([
+      Emitter({ effect: "fx.trail" }),
+      Transform({ x: 10, y: 0 }),
+      Parent({ entity: screen })
+    ]);
+
+    mock.frame();
+
+    const entity = mock.state.instances.get(host)?.entity ?? 0;
 
     mock.world.ecs.remove(screen, Order);
     mock.world.ecs.remove(screen, Layer);
@@ -218,9 +236,11 @@ describe("the particle system — instances", () => {
     expect(mock.world.ecs.has(entity, Layer)).toBe(false);
 
     mock.world.ecs.add(screen, Order({ value: 3 }));
+    mock.world.ecs.add(screen, Layer({ name: "popup" }));
     mock.frame();
 
     expect(mock.world.ecs.get(entity, Order)).toEqual({ value: 3 });
+    expect(mock.world.ecs.get(entity, Layer)).toEqual({ name: "popup" });
   });
 
   it("copies no layer and no order the top of the chain does not have", () => {

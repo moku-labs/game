@@ -100,45 +100,75 @@ const LAYER: { name: string } = { name: "" };
 const ORDER: { value: number } = { value: 0 };
 
 /**
+ * Gives the particle entity the `Layer` of the top: dropped when the top has none, added when the
+ * entity has none, renamed when the names differ, untouched otherwise.
+ *
+ * @param ecs - The world.
+ * @param entity - The particle entity.
+ * @param top - The top of the host's chain.
+ */
+function syncLayer(ecs: EcsApi, entity: Entity, top: Entity): void {
+  const layer = ecs.get(top, Layer);
+  const own = ecs.get(entity, Layer);
+
+  if (layer === undefined) {
+    if (own !== undefined) ecs.remove(entity, Layer);
+    return;
+  }
+
+  if (own === undefined) {
+    ecs.add(entity, Layer({ name: layer.name }));
+    return;
+  }
+
+  if (own.name === layer.name) return;
+
+  LAYER.name = layer.name;
+  ecs.set(entity, Layer, LAYER);
+}
+
+/**
+ * Gives the particle entity the `Order` of the top, the way `syncLayer` gives the layer.
+ *
+ * @param ecs - The world.
+ * @param entity - The particle entity.
+ * @param top - The top of the host's chain.
+ */
+function syncOrder(ecs: EcsApi, entity: Entity, top: Entity): void {
+  const order = ecs.get(top, Order);
+  const own = ecs.get(entity, Order);
+
+  if (order === undefined) {
+    if (own !== undefined) ecs.remove(entity, Order);
+    return;
+  }
+
+  if (own === undefined) {
+    ecs.add(entity, Order({ value: order.value }));
+    return;
+  }
+
+  if (own.value === order.value) return;
+
+  ORDER.value = order.value;
+  ecs.set(entity, Order, ORDER);
+}
+
+/**
  * Keeps a running instance where its host draws: the particle entity takes the `Layer` and the
  * `Order` of the top of the host's `Parent` chain again whenever they differ from what it holds.
  * A host built aside starts before it is hung, and a top may move to another layer or order later
- * (F-EMITTER-PLACE-ONCE). Writes only what differs and allocates nothing while nothing does; a
- * container whose spawn waits for the end of the phase is left to its spawn's own copy.
+ * (F-EMITTER-PLACE-ONCE). Writes only what differs and allocates nothing while nothing does.
  *
  * @param ecs - The world.
  * @param instance - The running instance.
  */
 export function placeInstance(ecs: EcsApi, instance: EmitterInstance): void {
-  const entity = instance.entity;
-
-  if (!ecs.has(entity, Display)) return;
-
+  // Where the host draws now: the top of its chain, whose layer and order the container copies.
   const top = topOf(ecs, instance.host);
-  const layer = ecs.get(top, Layer);
-  const order = ecs.get(top, Order);
-  const ownLayer = ecs.get(entity, Layer);
-  const ownOrder = ecs.get(entity, Order);
 
-  // The layer: dropped, added or renamed as the top's.
-  if (layer === undefined) {
-    if (ownLayer !== undefined) ecs.remove(entity, Layer);
-  } else if (ownLayer === undefined) {
-    ecs.add(entity, Layer({ name: layer.name }));
-  } else if (ownLayer.name !== layer.name) {
-    LAYER.name = layer.name;
-    ecs.set(entity, Layer, LAYER);
-  }
-
-  // The order, the same way.
-  if (order === undefined) {
-    if (ownOrder !== undefined) ecs.remove(entity, Order);
-  } else if (ownOrder === undefined) {
-    ecs.add(entity, Order({ value: order.value }));
-  } else if (ownOrder.value !== order.value) {
-    ORDER.value = order.value;
-    ecs.set(entity, Order, ORDER);
-  }
+  syncLayer(ecs, instance.entity, top);
+  syncOrder(ecs, instance.entity, top);
 }
 
 /**
