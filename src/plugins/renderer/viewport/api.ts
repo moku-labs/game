@@ -127,23 +127,34 @@ export function createViewportApi(ctx: RendererCtx, deps: ViewportDeps): Viewpor
   };
 
   /**
-   * The frame a game lays out in before anything was measured: the narrowest allowed shape. The config and
+   * The frame a game lays out in before anything was measured: the shortest allowed shape (`aspect.min`), fitted by
+   * the rule of `layout`, so a headless test and a page of that shape with no insets get one frame. The config and
    * `ctx.global` are frozen for the app's life, so one object made on first use is enough.
    *
-   * @returns The `aspect.min` frame at scale 1 with no safe area, frozen.
+   * The scale is 1, not the one the fit divides by: with no canvas a reference unit is a CSS pixel, as
+   * `toReference` and `toScreen` answer.
+   *
+   * @returns The `aspect.min` frame in reference units at scale 1 with no safe area, frozen.
    */
   const inertSize = (): Readonly<ViewportSize> => {
-    const short = ctx.global.referenceSide;
-    const long = short * ctx.config.aspect.min;
-    const portrait = ctx.global.orientation === "portrait";
+    if (state.inert !== undefined) return state.inert;
 
-    state.inert ??= frozenSize({
-      width: portrait ? short : long,
-      height: portrait ? long : short,
-      scale: 1,
-      orientation: ctx.global.orientation,
-      safeArea: { top: 0, right: 0, bottom: 0, left: 0 }
-    });
+    // The aspect.min shape at one CSS pixel per unit of the short side.
+    const { orientation, referenceSide, referenceLong } = ctx.global;
+    const long = referenceSide * ctx.config.aspect.min;
+    const portrait = orientation === "portrait";
+    const safeArea = { top: 0, right: 0, bottom: 0, left: 0 };
+    const shape = {
+      x: 0,
+      y: 0,
+      width: portrait ? referenceSide : long,
+      height: portrait ? long : referenceSide
+    };
+
+    // The page's rule: a shape too short for `referenceLong` grows on both sides.
+    const fit = scaleOf(shape, orientation, referenceSide, referenceLong, safeArea);
+
+    state.inert = frozenSize({ ...referenceOf(shape, fit), scale: 1, orientation, safeArea });
 
     return state.inert;
   };
