@@ -185,9 +185,10 @@ describe("viewport size: one frozen object", () => {
     const mock = createMockRenderer({ dom: false });
     const inert = mock.api.viewport.size();
 
+    // The default 4:3 shape grown to hold the default `referenceLong` of 1920.
     expect(inert).toEqual({
-      width: 1080,
-      height: 1440,
+      width: 1440,
+      height: 1920,
       scale: 1,
       orientation: "portrait",
       safeArea: { top: 0, right: 0, bottom: 0, left: 0 }
@@ -204,6 +205,76 @@ describe("viewport size: one frozen object", () => {
     expect(mock.ctx.state.viewport.size).toBeUndefined();
     expect(mock.ctx.state.viewport.inert).toBeUndefined();
     expect(mock.api.viewport.size()).not.toBe(size);
+  });
+});
+
+/**
+ * The size a game reads where nothing measures its frame.
+ *
+ * @param options - The global config of the mock.
+ * @param aspect - The one shape the renderer allows, long side over short side.
+ * @returns What `viewport.size()` answers with no page.
+ */
+function inertOf(
+  options: Parameters<typeof createMockRenderer>[0],
+  aspect: number
+): ReturnType<MockRenderer["api"]["viewport"]["size"]> {
+  const config = { aspect: { min: aspect, max: aspect } };
+
+  return createMockRenderer({ ...options, dom: false, config }).api.viewport.size();
+}
+
+describe("viewport size before a measurement (F-FRAME)", () => {
+  it("grows the short side of a frame shorter than referenceLong, at scale 1", () => {
+    const size = inertOf({ referenceSide: 390, referenceLong: 763 }, 693 / 390);
+
+    expect(size.width).toBeCloseTo((390 * 763) / 693, 6);
+    expect(size.height).toBeCloseTo(763, 6);
+    expect(size.scale).toBe(1);
+  });
+
+  it("does the same on the other axis for a landscape game", () => {
+    const size = inertOf(
+      { referenceSide: 390, referenceLong: 763, orientation: "landscape" },
+      693 / 390
+    );
+
+    expect(size.width).toBeCloseTo(763, 6);
+    expect(size.height).toBeCloseTo((390 * 763) / 693, 6);
+    expect(size.orientation).toBe("landscape");
+  });
+
+  it("leaves a frame that already holds referenceLong as it is", () => {
+    const size = inertOf({ referenceSide: 390, referenceLong: 763 }, 844 / 390);
+
+    expect(size.width).toBe(390);
+    expect(size.height).toBeCloseTo(844, 6);
+  });
+
+  it("fits the short side alone when referenceLong is 0", () => {
+    const size = inertOf({ referenceSide: 390, referenceLong: 0 }, 693 / 390);
+
+    expect(size.width).toBe(390);
+    expect(size.height).toBeCloseTo(693, 6);
+  });
+
+  it.each([
+    { orientation: "portrait" as const, width: 390, height: 693 },
+    { orientation: "portrait" as const, width: 390, height: 844 },
+    { orientation: "landscape" as const, width: 693, height: 390 }
+  ])("is the frame a $width x $height mount gives a $orientation game", async ({
+    orientation,
+    width,
+    height
+  }) => {
+    const aspect = Math.max(width, height) / Math.min(width, height);
+    const game = { referenceSide: 390, referenceLong: 763, orientation };
+    const inert = inertOf(game, aspect);
+    const mock = await started({ ...game, width, height });
+    const page = mock.api.viewport.size();
+
+    expect(inert.width).toBeCloseTo(page.width, 6);
+    expect(inert.height).toBeCloseTo(page.height, 6);
   });
 });
 

@@ -525,7 +525,8 @@ describe("screen", () => {
       flow: mainFlow,
       player,
       session,
-      referenceSide: 390
+      referenceSide: 390,
+      referenceLong: 500
     }).screen();
 
     await portrait.app.start();
@@ -541,7 +542,8 @@ describe("screen", () => {
       player,
       session,
       orientation: "landscape",
-      referenceSide: 390
+      referenceSide: 390,
+      referenceLong: 500
     }).screen();
 
     await landscape.app.start();
