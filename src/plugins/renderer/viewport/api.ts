@@ -127,9 +127,9 @@ export function createViewportApi(ctx: RendererCtx, deps: ViewportDeps): Viewpor
   };
 
   /**
-   * The frame a game lays out in before anything was measured: the narrowest allowed shape, fitted by the rule of
-   * `layout`, so a headless test and a page of that shape get one frame. The config and `ctx.global` are frozen for
-   * the app's life, so one object made on first use is enough.
+   * The frame a game lays out in before anything was measured: the shortest allowed shape (`aspect.min`), fitted by
+   * the rule of `layout`, so a headless test and a page of that shape with no insets get one frame. The config and
+   * `ctx.global` are frozen for the app's life, so one object made on first use is enough.
    *
    * The scale is 1, not the one the fit divides by: with no canvas a reference unit is a CSS pixel, as
    * `toReference` and `toScreen` answer.
@@ -139,6 +139,7 @@ export function createViewportApi(ctx: RendererCtx, deps: ViewportDeps): Viewpor
   const inertSize = (): Readonly<ViewportSize> => {
     if (state.inert !== undefined) return state.inert;
 
+    // The aspect.min shape at one CSS pixel per unit of the short side.
     const { orientation, referenceSide, referenceLong } = ctx.global;
     const long = referenceSide * ctx.config.aspect.min;
     const portrait = orientation === "portrait";

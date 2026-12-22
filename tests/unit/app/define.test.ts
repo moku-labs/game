@@ -521,6 +521,7 @@ describe("screen", () => {
   });
 
   it("a screen app lays out in the definition's frame", async () => {
+    // 390 x 520 holds a long side of 500, so the short side decides.
     const portrait = defineGameApp({
       flow: mainFlow,
       player,
@@ -537,19 +538,20 @@ describe("screen", () => {
     });
     await portrait.app.stop();
 
+    // 520 x 390 is too short for 600, so the long side decides.
     const landscape = defineGameApp({
       flow: mainFlow,
       player,
       session,
       orientation: "landscape",
       referenceSide: 390,
-      referenceLong: 500
+      referenceLong: 600
     }).screen();
 
     await landscape.app.start();
     expect(landscape.app.renderer.viewport.size()).toMatchObject({
-      width: 520,
-      height: 390,
+      width: 600,
+      height: 450,
       orientation: "landscape"
     });
     await landscape.app.stop();
