@@ -8,7 +8,9 @@ name: Night
 #
 # main has no pkg.pr.new preview (the preview job of package-ci runs on PRs only), so the demos take
 # the npm release cut from main's head: publish.yml tags every merge on a bump commit whose parent is
-# the merge. No release for the head (red or missing) makes the night red and says so.
+# the merge. A merge that moved only devDependencies cuts no release (dependabot-automerge.yml): the
+# package is the same, so the night takes the release of the commit before it. Any other head without
+# a release (red or missing) makes the night red and says so.
 #
 # A scheduled night is skipped when the last green run of this workflow tested the same main sha.
 # Changes in moku-labs/demos alone do not wake it: the demos repo runs its own checks.
@@ -75,14 +77,29 @@ jobs:
           # The newest stable tags; the one whose bump commit sits on main's head is its release.
           git ls-remote --tags --refs --sort=-v:refname "https://github.com/$REPO.git" 'v*' \
             | awk '$2 !~ /-/ && n < 10 { print $1, $2; n++ }' > tags.txt
-          version=""
           while read -r commit ref; do
-            parent="$(gh api "repos/$REPO/commits/$commit" --jq '.parents[0].sha')"
-            if [ "$parent" = "$SHA" ]; then
-              version="${ref#refs/tags/v}"
-              break
-            fi
-          done < tags.txt
+            echo "$(gh api "repos/$REPO/commits/$commit" --jq '.parents[0].sha') ${ref#refs/tags/v}"
+          done < tags.txt > releases.txt
+
+          # The fields of package.json a consumer sees, as dependabot-automerge.yml compares them.
+          published() {
+            gh api "repos/$REPO/contents/package.json?ref=$1" --jq .content | base64 -d \
+              | jq -S 'del(.devDependencies)'
+          }
+          # Walk back over merges that moved only devDependencies: they cut no release.
+          version=""
+          head="$SHA"
+          for _ in $(seq 1 10); do
+            version="$(awk -v head="$head" '$1 == head { print $2; exit }' releases.txt)"
+            if [ -n "$version" ]; then break; fi
+            others="$(gh api "repos/$REPO/commits/$head" \
+              --jq '[.files[].filename | select(. != "package.json" and . != "bun.lock")] | length')"
+            if [ "$others" != 0 ]; then break; fi
+            before="$(gh api "repos/$REPO/commits/$head" --jq '.parents[0].sha')"
+            if [ "$(published "$before")" != "$(published "$head")" ]; then break; fi
+            echo "$head moved only devDependencies: looking at $before."
+            head="$before"
+          done
           if [ -z "$version" ]; then
             echo "::error::No release tag for main's head $SHA among the 10 newest. Did publish.yml fail on it?"
             echo "No npm release for main's head \`$SHA\`: the demos did not run." >> "$GITHUB_STEP_SUMMARY"
