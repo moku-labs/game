@@ -148,6 +148,9 @@ export type ViewportApi = {
    * a rotation, new insets, a new scale), so a plugin that follows the frame every frame compares with `===` and
    * allocates nothing. Read it, never write it: a write throws.
    *
+   * Before the first measurement, and always in a headless app: the `renderer.aspect.min` frame fitted by the same
+   * rule with no safe area, at `scale` 1. With the defaults it is 1440 x 1920.
+   *
    * @returns Width, height, scale, designed orientation and the safe area.
    * @example
    * ```ts

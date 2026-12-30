@@ -237,6 +237,7 @@ function createWorld(
  * @param options.dpr - What `devicePixelRatio` answers; 1 when left out.
  * @param options.mountElement - True to pass the element itself instead of a selector.
  * @param options.orientation - The orientation the game is designed for.
+ * @param options.referenceSide - The short side of the reference resolution; 1080 when left out.
  * @param options.referenceLong - The long side the layout needs inside the safe area.
  * @param options.scene - What every WebGPU frame of the fake Pixi draws.
  * @returns The context, the modules, the fakes and the drivers.
@@ -252,6 +253,7 @@ export function createMockRenderer(
     dpr?: number;
     mountElement?: boolean;
     orientation?: "portrait" | "landscape";
+    referenceSide?: number;
     referenceLong?: number;
     scene?: Partial<FakeScene>;
   } = {}
@@ -429,7 +431,7 @@ export function createMockRenderer(
     },
     global: {
       orientation: options.orientation ?? "portrait",
-      referenceSide: 1080,
+      referenceSide: options.referenceSide ?? 1080,
       referenceLong: options.referenceLong ?? 1920
     },
     log,

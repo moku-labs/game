@@ -55,6 +55,12 @@ import { type AlbumPerf, startAlbumPerf } from "./album.fixture";
 //                       `Object.assign`), the table V8 grows and shrinks for the store of `Animation` (its 8 entities
 //                       go and come back every turn), the copy of each `Animation` value added, the 6 new pivots of
 //                       the dots whose size moved, and the arguments boxed for the wrapped Yoga setters.
+// Change 2026-12-22-f-frame-inert-size (F-FRAME): nothing in a turn changed, the frame the test lays out in did. With no
+// page it was 1080 x 1440, one side held by V8 as a whole number; it is now the frame a page has, both sides doubles.
+//   now                 9 851 B, 992 B more for the second side: the rest values and sizes laid out from it are read by
+//                       name and boxed at each read (`writeRest` of the world's rests, `keptMovedPatch`, `shapeChanged`).
+//                       A mounted page paid this before the change too: 9 866 B a turn at 390 x 520, 9 976 B at
+//                       390 x 693 (fake DOM and Pixi). The old line stood on a frame no phone has.
 // ---------------------------------------------------------------------------
 
 /** Calls of a window: a turn walks the whole root, ~1.1 ms; `alloc` warms it 5 000 times first. */
@@ -68,10 +74,11 @@ const CALLS = 200;
 const REST_WARM = 400_000;
 
 /**
- * The engine's own bytes a turn may keep, the handles and Yoga's bytes left out: the measured ~5 620 B and a margin,
- * far under the 139 360 B before the change. Not 0: what is left is named in the comment above.
+ * The engine's own bytes a turn may keep, the handles and Yoga's bytes left out: the measured ~6 670 B and a margin of
+ * 50 B, 9 900 B a turn in all, far under the 139 360 B before the change. Raised from 6 400 B on Anya's word
+ * (2026-12-30), for the frame of a page (F-FRAME, above). Not 0: what is left is named in the comment above.
  */
-const TURN_BYTES = 6400;
+const TURN_BYTES = 6716;
 
 /**
  * The bytes of the handles a turn's rest tracks hand their caller: one small object per started track, 8 tracks, 48 B
