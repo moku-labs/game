@@ -14,7 +14,9 @@
  * `RenderGroupSystem` over stand-in pipes, as a real render does. It empties Pixi's change lists and begins every
  * instruction rebuild Pixi decides on the batcher pipe the extension registry holds, so the counting class of a dev
  * build counts Pixi's real rebuilds. The only model in it is the graphics pipe's: a batchable `Graphics` whose context
- * changed asks for a rebuild, as Pixi's `GraphicsPipe.validateRenderable` answers.
+ * changed asks for a rebuild, as Pixi's `GraphicsPipe.validateRenderable` answers. With `batches: true` on top the
+ * sprites go through Pixi's own `SpritePipe`, `BatcherPipe` and `BlendModePipe` (F-UNLOAD-DRAWN): a sprite whose
+ * texture was destroyed throws where a real frame throws, and what the throw leaves behind is Pixi's own.
  */
 import * as pixi from "pixi.js";
 import type { PixiModule } from "../types";
@@ -251,9 +253,13 @@ class StandInRenderGroups extends pixi.RenderGroupSystem {
  * rebuilds the instruction list of a render group whose structure changed, beginning it on the registered batcher.
  *
  * @param registry - Where the batcher pipe class is noted.
+ * @param batches - True for Pixi's own sprite, batcher and blend mode pipes.
  * @returns The build of one render call.
  */
-function createBuilds(registry: BatchRegistry): (options: RenderArguments) => void {
+function createBuilds(
+  registry: BatchRegistry,
+  batches: boolean
+): (options: RenderArguments) => void {
   const quiet = standInPipe(false);
   const graphics = standInPipe(true);
   const renderer: Record<string, unknown> = {
@@ -262,12 +268,23 @@ function createBuilds(registry: BatchRegistry): (options: RenderArguments) => vo
   };
   let made: { from: BatchRegistry["batch"]; pipe: StandInPipe } | undefined;
   const batch = (): StandInPipe => {
-    if (registry.batch === undefined) return quiet;
-    if (made?.from !== registry.batch)
-      made = { from: registry.batch, pipe: new registry.batch(renderer, {}) };
+    const from =
+      registry.batch ??
+      (batches ? (pixi.BatcherPipe as unknown as BatchRegistry["batch"]) : undefined);
+
+    if (from === undefined) return quiet;
+    if (made?.from !== from) made = { from, pipe: new from(renderer, quiet) };
 
     return made.pipe;
   };
+  const own: Record<string, unknown> = {};
+
+  if (batches) {
+    renderer.uid = 1;
+    renderer.runners = { prerender: { add: () => undefined } };
+    own.sprite = new pixi.SpritePipe(renderer as unknown as pixi.Renderer);
+    own.blendMode = new pixi.BlendModePipe(renderer as unknown as pixi.Renderer);
+  }
 
   renderer.renderPipes = new Proxy<Record<string, unknown>>(
     {},
@@ -276,7 +293,7 @@ function createBuilds(registry: BatchRegistry): (options: RenderArguments) => vo
         if (name === "uniformBatch") return undefined;
         if (name === "batch") return batch();
 
-        return name === "graphics" ? graphics : quiet;
+        return own[String(name)] ?? (name === "graphics" ? graphics : quiet);
       }
     }
   );
@@ -417,10 +434,11 @@ function primePrecision(): void {
  *   Pixi's render group system, so a dev build counts Pixi's instruction rebuilds.
  * @param options.kind - `"webgpu"` or `"webgl"`.
  * @param options.builds - True to run Pixi's render group system on every render.
+ * @param options.batches - With `builds`: true for Pixi's own sprite, batcher and blend mode pipes.
  * @returns The module and the applications it made.
  */
 export function stagePixi(
-  options: { kind?: "webgpu" | "webgl"; builds?: boolean } = {}
+  options: { kind?: "webgpu" | "webgl"; builds?: boolean; batches?: boolean } = {}
 ): StagePixi {
   const kind = options.kind ?? "webgpu";
   const applications: StageApplication[] = [];
@@ -438,7 +456,7 @@ export function stagePixi(
     public screen = new pixi.Rectangle(0, 0, 1080, 1920);
     public canvas: FakeElement = createFakeElement("canvas");
     public renderer: StageRenderer = createRenderer(this.screen, kind, 1, this.stage);
-    private readonly build = builds ? createBuilds(registry) : undefined;
+    private readonly build = builds ? createBuilds(registry, options.batches === true) : undefined;
 
     public constructor() {
       applications.push(this);
