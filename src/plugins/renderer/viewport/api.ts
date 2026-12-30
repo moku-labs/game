@@ -154,7 +154,15 @@ export function createViewportApi(ctx: RendererCtx, deps: ViewportDeps): Viewpor
     // The page's rule: a shape too short for `referenceLong` grows on both sides.
     const fit = scaleOf(shape, orientation, referenceSide, referenceLong, safeArea);
 
-    state.inert = frozenSize({ ...referenceOf(shape, fit), scale: 1, orientation, safeArea });
+    // `referenceOf` written into the size itself: its `{ width, height }` object of two doubles, made with no page, makes
+    // V8 box numbers in every anchored layout after it (+272 B a frame, `ui` anchor.perf). A page does not pay that.
+    state.inert = frozenSize({
+      width: shape.width / fit,
+      height: shape.height / fit,
+      scale: 1,
+      orientation,
+      safeArea
+    });
 
     return state.inert;
   };
