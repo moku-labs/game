@@ -770,13 +770,16 @@ export function createSyncApi(ctx: RendererCtx, deps: SyncDeps): SyncModule {
    * frame with no build (nothing changed, nothing waits) does no work and makes nothing.
    */
   const pass = (): void => {
-    // From here to the end of the render a texture destroyed by its owner waits: this frame may draw it.
-    state.going.open = true;
-
     // per frame: a still frame skips the live half, with no set, no closure and no iterator made.
     if (!still()) livePass();
 
     stepAside(sctx, report);
+  };
+
+  /** The pass of a frame: from it to the end of the render a texture destroyed by its owner waits, as it may be drawn. */
+  const framePass = (): void => {
+    state.going.open = true;
+    pass();
   };
 
   /**
@@ -1145,7 +1148,7 @@ export function createSyncApi(ctx: RendererCtx, deps: SyncDeps): SyncModule {
         ...watchOverlays(sctx),
         // F126 stage 5: the views a frosted window reads.
         ...deps.kept.watchSources(),
-        ecs.system(createSyncSystem(pass)),
+        ecs.system(createSyncSystem(framePass)),
         // The renderer's part of a scene build: every building view made (spec 31).
         ctx.deps.world.projection.onBuild(() => buildReady(sctx))
       );

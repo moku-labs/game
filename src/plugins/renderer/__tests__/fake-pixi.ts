@@ -1091,6 +1091,8 @@ export class FakeBitmapFont {
 
   public data: FakeFontData;
   public textures: FakeTexture[];
+  /** One entry per page texture, as Pixi keeps them. */
+  public pages: Array<{ texture: FakeTexture }>;
   public destroyed = false;
   /** Where Pixi starts the first line: `lineHeight - base` of the file. */
   public baseLineOffset: number;
@@ -1101,6 +1103,7 @@ export class FakeBitmapFont {
   public constructor(options: { data: FakeFontData; textures: FakeTexture[] }) {
     this.data = options.data;
     this.textures = options.textures;
+    this.pages = options.textures.map(texture => ({ texture }));
     this.baseLineOffset = options.data.baseLineOffset ?? 0;
     this.lineHeight = options.data.lineHeight ?? 0;
     this.fontMetrics = { ascent: 0, descent: 0, fontSize: options.data.fontSize ?? 0 };

@@ -76,22 +76,28 @@ function putBack(container: PixiContainer, place: RenderPlace): void {
 }
 
 /**
- * Closes the stencil masks of the bound target, so the next render of it starts without one.
+ * Closes the stencil masks of the bound target and of the root one, so the next render starts without one: a render
+ * that threw inside a filter left the canvas under it with its masks open.
  *
  * @param renderer - Pixi's renderer.
  * @param pixi - The loaded module.
  */
 function closeMasks(renderer: Renderer, pixi: PixiModule): void {
-  const target = renderer.renderTarget.renderTarget;
-
-  if (!target) return;
-
+  const targets = renderer.renderTarget;
   const { DISABLED } = pixi.STENCIL_MODES;
-  const gpuTarget = renderer.renderTarget.getGpuRenderTarget(target);
 
-  gpuTarget.maskStackIndex = 0;
-  gpuTarget.stencilMode = DISABLED;
-  gpuTarget.stencilReference = 0;
+  for (const target of [targets.renderTarget, targets.rootRenderTarget]) {
+    // Before the first bind Pixi holds none, whatever its types say.
+    if (!target) continue;
+
+    const gpuTarget = targets.getGpuRenderTarget(target);
+
+    gpuTarget.maskStackIndex = 0;
+    gpuTarget.stencilMode = DISABLED;
+    gpuTarget.stencilReference = 0;
+  }
+
+  // The mode the backend holds now, of the bound target.
   renderer.stencil.setStencilMode(DISABLED, 0);
 }
 

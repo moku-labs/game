@@ -1,5 +1,7 @@
 import * as pixi from "pixi.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Time } from "../../../time/types";
+import type { EcsInternal } from "../../../world/ecs/types";
 import { Sprite, Transform } from "../../components";
 import { type Drawn, startDrawn } from "../demand-harness";
 
@@ -9,6 +11,9 @@ import { type Drawn, startDrawn } from "../demand-harness";
 // batcher. The texture went while its sprite was about to be drawn: Pixi threw
 // at `alphaMode`, and every frame after it at `renderPipeId`.
 // ---------------------------------------------------------------------------
+
+/** The frame's `Time`: the sync system reads nothing of it. */
+const TIME: Readonly<Time> = { delta: 0.016, elapsed: 0.016, scale: 1, frame: 1, idle: false };
 
 let drawn: Drawn | undefined;
 
@@ -51,9 +56,12 @@ async function start(options: { onDemand?: boolean } = {}) {
     run.mock.api.sync.textures.invalidate(keys);
   };
 
+  /** The sync phase as `world` runs it: the renderer's own system, not a bare pass. */
+  const sync = (): void => (run.mock.world.ecs as EcsInternal).runPhase("sync", TIME);
+
   /** One frame with work between its sync pass and its render, where `signals` runs. */
   const frame = (signals: () => void = () => undefined): void => {
-    run.mock.modules.sync.pass();
+    sync();
     run.mock.world.clearChanges();
     signals();
     run.mock.runPhase("render");
@@ -64,7 +72,15 @@ async function start(options: { onDemand?: boolean } = {}) {
 
   frame();
 
-  return { run, table, unload, frame, textureOf, a, b, c };
+  return { run, table, unload, sync, frame, textureOf, a, b, c };
+}
+
+/** Puts a destroyed texture under a view behind the engine's back: only Pixi can tell, in its build. */
+function breakView(view: pixi.Sprite): void {
+  const broken = file();
+
+  view.texture = broken;
+  broken.destroy(true);
 }
 
 describe("a bundle unloaded while it is drawn", () => {
@@ -84,17 +100,122 @@ describe("a bundle unloaded while it is drawn", () => {
     expect(textureOf(a)).not.toBe(gone);
     expect(textureOf(a).destroyed).toBe(false);
   });
+
+  it("frees it in a frame that is not drawn too", async () => {
+    const { run, table, unload, frame } = await start();
+    const gone = table.get("win.a") as pixi.Texture;
+
+    // The sprite is off the screen, so nothing marks the frame.
+    frame();
+    frame();
+    const before = run.stage.renders();
+
+    frame(() => unload("win.a"));
+
+    expect(run.stage.renders()).toBe(before);
+    expect(gone.destroyed).toBe(true);
+  });
+
+  it("shows the new texture when the bundle is loaded again in the same frame", async () => {
+    const { table, unload, frame, textureOf, a } = await start();
+    const gone = table.get("win.a") as pixi.Texture;
+    const back = file();
+
+    frame(() => {
+      unload("win.a");
+      table.set("win.a", back);
+    });
+
+    expect(gone.destroyed).toBe(true);
+    expect(back.destroyed).toBe(false);
+
+    frame();
+
+    expect(textureOf(a)).toBe(back);
+  });
+
+  it("takes a texture destroyed twice once, and a slice before its page", async () => {
+    const { run, table, frame } = await start();
+    const { textures } = run.mock.api.sync;
+    const page = file();
+    const left = textures.slice(page, { x: 0, y: 0, width: 16, height: 16 });
+    const right = textures.slice(page, { x: 16, y: 0, width: 16, height: 16 });
+
+    // Two bundles on one page: "win.a" goes with its slice, "home.c" keeps drawing the page.
+    table.set("win.a", left);
+    table.set("home.c", right);
+    textures.invalidate(["win.a", "home.c"]);
+    frame();
+
+    expect(() =>
+      frame(() => {
+        textures.destroy(left);
+        textures.destroy(left);
+      })
+    ).not.toThrow();
+
+    expect(left.destroyed).toBe(true);
+    expect(right.destroyed).toBe(false);
+    expect(page.source.destroyed).toBe(false);
+
+    // The page goes with its last slice.
+    frame(() => {
+      textures.destroy(right);
+      textures.destroy(page);
+    });
+
+    expect(right.destroyed).toBe(true);
+    expect(page.destroyed).toBe(true);
+  });
+
+  it("draws the cover crop of a texture destroyed in the frame", async () => {
+    const { run, unload, frame, textureOf } = await start();
+    const cover = run.spawn(
+      Sprite({ texture: "win.a", width: 40, height: 20, fit: "cover" }),
+      Transform({ x: 300, y: 300 })
+    );
+
+    frame();
+
+    const crop = textureOf(cover);
+
+    run.spawn(Sprite({ texture: "home.c" }), Transform({ x: 350, y: 50 }));
+    expect(() => frame(() => unload("win.a"))).not.toThrow();
+    expect(crop.destroyed).toBe(true);
+    expect(() => frame()).not.toThrow();
+  });
+
+  it("goes at once outside a frame, as on a page in the background", async () => {
+    const { table, unload, frame } = await start();
+    const gone = table.get("win.a") as pixi.Texture;
+
+    unload("win.a");
+
+    expect(gone.destroyed).toBe(true);
+    expect(() => frame()).not.toThrow();
+  });
+
+  it("goes with a renderer stopped before the end of the frame", async () => {
+    const { run, table, unload, sync } = await start();
+    const gone = table.get("win.a") as pixi.Texture;
+
+    sync();
+    unload("win.a");
+    expect(gone.destroyed).toBe(false);
+
+    run.mock.stop();
+    drawn = undefined;
+
+    expect(gone.destroyed).toBe(true);
+  });
 });
 
 describe("a render that threw", () => {
   it("is followed by a frame that draws", async () => {
     const { run, table, frame, a } = await start({ onDemand: false });
     const sprite = run.objectOf(a) as pixi.Sprite;
-    const broken = file();
 
-    // A texture the engine does not own goes under the view: only Pixi can tell, in the middle of its build.
-    sprite.texture = broken;
-    broken.destroy(true);
+    breakView(sprite);
     run.spawn(Sprite({ texture: "home.c" }), Transform({ x: 350, y: 50 }));
     expect(() => frame()).toThrow(/alphaMode/);
 
@@ -104,5 +225,63 @@ describe("a render that threw", () => {
 
     expect(() => frame()).not.toThrow();
     expect(run.stage.renders()).toBe(before + 1);
+  });
+
+  it("frees the textures destroyed in that frame", async () => {
+    const { run, table, unload, frame, b } = await start();
+    const gone = table.get("win.a") as pixi.Texture;
+
+    breakView(run.objectOf(b) as pixi.Sprite);
+    run.spawn(Sprite({ texture: "home.c" }), Transform({ x: 350, y: 50 }));
+    expect(() => frame(() => unload("win.a"))).toThrow(/alphaMode/);
+
+    expect(gone.destroyed).toBe(true);
+  });
+
+  it("asks for one whole frame after it on a still screen, and no more while the failure stands", async () => {
+    const { run, frame, a } = await start();
+    const sprite = run.objectOf(a) as pixi.Sprite;
+    let failed = 0;
+
+    breakView(sprite);
+    run.spawn(Sprite({ texture: "home.c" }), Transform({ x: 350, y: 50 }));
+
+    for (let index = 0; index < 10; index += 1) {
+      try {
+        frame();
+      } catch {
+        failed += 1;
+      }
+    }
+
+    // The frame that broke and the one it asked for; without the ask the half-drawn screen would stand.
+    expect(failed).toBe(2);
+  });
+
+  it("puts a container rendered into a texture back where it hung, with its own transform", async () => {
+    const { run } = await start();
+    const { host } = run.mock.modules;
+    const parent = new pixi.Container();
+    const top = new pixi.Container();
+    const view = new pixi.Sprite(file());
+    const target = pixi.RenderTexture.create({ width: 8, height: 8 });
+
+    top.position.set(7.25, 9);
+    parent.addChild(top);
+    top.addChild(view);
+    run.stage.last().stage.addChild(parent);
+    breakView(view);
+
+    expect(() => host.renderTo(top, target, new pixi.Matrix(2, 0, 0, 2, 100, 100), true)).toThrow();
+
+    expect(top.parent).toBe(parent);
+    expect(top.position.x).toBe(7.25);
+    top.updateLocalTransform();
+    expect([top.localTransform.a, top.localTransform.tx, top.localTransform.ty]).toEqual([
+      1, 7.25, 9
+    ]);
+
+    view.texture = file();
+    expect(() => host.renderTo(top, target, new pixi.Matrix(), true)).not.toThrow();
   });
 });

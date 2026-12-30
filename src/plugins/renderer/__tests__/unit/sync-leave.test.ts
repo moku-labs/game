@@ -331,6 +331,23 @@ describe("the loader", () => {
     });
   });
 
+  // Bug (F-UNLOAD-DRAWN): the look keeps the texture of a bundle its own switch unloads, and every frame draws it dead.
+  it("turns the ring from the frame its texture is destroyed", async () => {
+    const mock = await drawing();
+    const texture = new FakeTexture({ source: { width: 96, height: 96, destroyed: false } });
+
+    mock.api.sync.textures.provide(() => texture as never);
+    showAt(mock, 0, { loader: { afterMs: 0, texture: "ui.loader.ring" } });
+    frameAt(mock, 250);
+    texture.destroyed = true;
+    frameAt(mock, 266);
+
+    expect([objectOf(mock, "spinner").visible, objectOf(mock, "ring").visible]).toEqual([
+      false,
+      true
+    ]);
+  });
+
   // Bug: a loader projection is made at the tap (its views built for a switch that never shows them), its layer
   // leaves the scene before `afterMs`, is drawn under the veil, or stays out of the root after the fade-out.
   it("asks for its layer once at afterMs, draws it above the veil, and puts it back in its place after the fade-out", async () => {

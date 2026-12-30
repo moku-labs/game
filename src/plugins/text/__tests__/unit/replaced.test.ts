@@ -474,6 +474,44 @@ describe("the assets:replaced hook — an inline icon", () => {
   });
 });
 
+describe("a bundle unloaded under an inline icon (F-UNLOAD-DRAWN)", () => {
+  // Bug: the sprite of the icon kept the destroyed texture, so every frame after the unload threw.
+  it("empties the icon at the next frame and gives it back when the bundle is loaded again", () => {
+    const mock = drawing();
+    const { object, shown } = mounted(mock, 1, { content: "<icon=hud.coin>12" });
+    const bundle = { bundle: "hud", tier: "scene", mb: 1 } as const;
+
+    mock.assets.textures.delete("hud.coin");
+    mock.hooks["assets:bundle-unloaded"]({ ...bundle, reason: "request", keys: ["hud.coin"] });
+    frame(mock, 1, object, shown);
+
+    expect(object.children[0]?.kind).toBe("Sprite");
+    expect(object.children[0]?.texture).not.toBe(oldCoin);
+
+    mock.assets.textures.set("hud.coin", newCoin);
+    mock.hooks["assets:bundle-loaded"]({ ...bundle, reason: "request" });
+    frame(mock, 1, object, shown);
+
+    expect(object.children[0]?.texture).toBe(newCoin);
+  });
+
+  it("leaves a label that draws nothing of the bundle alone", () => {
+    const mock = drawing();
+
+    place(mock, 1, { content: "+5" });
+    mock.hooks["assets:bundle-unloaded"]({
+      bundle: "hud",
+      tier: "scene",
+      mb: 1,
+      reason: "request",
+      keys: ["hud.coin"]
+    });
+
+    expect(mock.state.dirty.size).toBe(0);
+    expect(mock.state.generation).toBe(0);
+  });
+});
+
 describe("the assets:replaced hook — a key no label is drawn with", () => {
   it("marks nothing and moves nothing", () => {
     const mock = drawing();
