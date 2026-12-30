@@ -1,7 +1,7 @@
 import * as pixi from "pixi.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Time } from "../../../time/types";
-import type { EcsInternal } from "../../../world/ecs/types";
+import type { EcsApi, EcsInternal } from "../../../world/ecs/types";
 import { Sprite, Transform } from "../../components";
 import { type Drawn, startDrawn } from "../demand-harness";
 
@@ -57,7 +57,7 @@ async function start(options: { onDemand?: boolean } = {}) {
   };
 
   /** The sync phase as `world` runs it: the renderer's own system, not a bare pass. */
-  const sync = (): void => (run.mock.world.ecs as EcsInternal).runPhase("sync", TIME);
+  const sync = (): void => (run.mock.world.ecs as EcsApi & EcsInternal).runPhase("sync", TIME);
 
   /** One frame with work between its sync pass and its render, where `signals` runs. */
   const frame = (signals: () => void = () => undefined): void => {

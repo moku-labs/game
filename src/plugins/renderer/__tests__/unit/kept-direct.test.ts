@@ -129,6 +129,37 @@ describe("a kept view of alphas draws its picture direct (F54)", () => {
     expect(record?.bytes).toBe(6400);
   });
 
+  // Bug (F-UNLOAD-DRAWN): a picture is taken at alpha 1, and a render that threw left the faded card opaque for good.
+  it("gives the card its own alpha back when the render of its picture throws", async () => {
+    const drawn = await open();
+    const card = drawn.spawn(Transform({ x: 100, y: 100 }), Shape({ w: 40, h: 40, alpha: 0.4 }));
+
+    drawn.frame();
+    drawn.mock.api.sync.filters.set(card, [slotOf(new pixi.AlphaFilter({ alpha: 0.5 }))]);
+
+    const seen: PixiContainer[] = [];
+    const alphas: number[] = [];
+
+    // The first render into a texture is the card's picture, taken of its top.
+    const { renderer } = drawn.stage.last();
+    const render = renderer.render.bind(renderer);
+
+    vi.spyOn(renderer, "render").mockImplementation((...call: Parameters<typeof render>) => {
+      const [options] = call;
+
+      if (seen.length > 0 || !("target" in options)) return render(...call);
+
+      seen.push(options.container);
+      alphas.push(options.container.alpha);
+
+      throw new Error("the render broke");
+    });
+
+    expect(() => drawn.frames(4)).toThrow("the render broke");
+    expect(alphas).toEqual([1]);
+    expect(seen[0]?.alpha).toBe(0.4);
+  });
+
   // Bug F54: every frame of a fade redid stage 3, a filter pass and a copy per faded view (5 HUD pills = 20 passes).
   it("fades over ten frames with no render into a texture: only the quad's alpha changes", async () => {
     const drawn = await open();

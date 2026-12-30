@@ -565,7 +565,8 @@ export type TexturesApi = {
   /**
    * Destroys a texture and its source. A slice loses only its wrapper: the source belongs to its
    * page, which frees it. The crops of `"cover"` sprites cut from the texture go with it.
-   * Destroying the same texture twice is a no-op.
+   * Destroying the same texture twice is a no-op. Between the sync pass of a frame and the end of its render the
+   * texture waits for the end of that frame, which may still draw it; at any other moment it goes at once.
    *
    * @param texture - The texture to free.
    * @example
