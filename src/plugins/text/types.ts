@@ -731,6 +731,11 @@ export type State = {
   tables: Map<string, AdvanceTable>;
   /** The font keys handed to `renderer.sync.fonts.install`. */
   installed: Set<string>;
+  /**
+   * The keys of each bundle that was unloaded, until it loads again: a label drawn with one of them is built again then,
+   * its inline icons too (F-UNLOAD-DRAWN).
+   */
+  unloaded: Map<string, readonly string[]>;
   /** What was resolved for an entity last. */
   seen: Map<Entity, SeenText>;
   /** `bind.component` to its world type; `undefined` after the one warning. */

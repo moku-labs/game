@@ -391,12 +391,16 @@ function copyPadded(
   copy.texture = record.s1 ?? pixi.Texture.EMPTY;
   matrices.m3.set(1, 0, 0, 1, Ps, Ps);
 
-  const rendered = kctx.host.renderTo(copy, output, matrices.m3, true);
+  let rendered: boolean;
 
-  // F288: the sprite lets the picture go, so the next copy hands its texture over again. A picture pooled loses the
-  // sprite's `update` listener (F274); taken from the pool at another size, the same texture handed over while still
-  // held changes nothing in Pixi, and the copy draws it at its old size, stretched.
-  copy.texture = pixi.Texture.EMPTY;
+  try {
+    rendered = kctx.host.renderTo(copy, output, matrices.m3, true);
+  } finally {
+    // F288: the sprite lets the picture go, so the next copy hands its texture over again. A picture pooled loses the
+    // sprite's `update` listener (F274); taken from the pool at another size, the same texture handed over while still
+    // held changes nothing in Pixi, and the copy draws it at its old size, stretched.
+    copy.texture = pixi.Texture.EMPTY;
+  }
 
   if (!rendered) return false;
 

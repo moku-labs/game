@@ -11,6 +11,7 @@
  */
 import { isDev } from "../../flow/doors/dev";
 import { Transform, type TransformValue } from "../../renderer/components";
+import { isGone } from "../../renderer/sync/asks";
 import { rootPoseInto } from "../../renderer/sync/pose";
 import type { AxisPose } from "../../renderer/sync/types";
 import type { PixiModule, PixiTexture, Point } from "../../renderer/types";
@@ -518,13 +519,16 @@ export function retireParticleKeys(ectx: EffectsCtx, keys: readonly string[]): v
 }
 
 /**
- * Tells whether a baked effect draws with a texture `assets` destroyed.
+ * Tells whether a baked effect draws with a texture `assets` destroyed, freed already or at the end of this frame.
  *
+ * @param ectx - Domain context of the effects plugin.
  * @param baked - The baked effect.
  * @returns True when one of its textures is destroyed.
  */
-function drawsDestroyed(baked: BakedEmitter): boolean {
-  return baked.textures.some(texture => texture.destroyed);
+function drawsDestroyed(ectx: EffectsCtx, baked: BakedEmitter): boolean {
+  const known = ectx.deps.renderer.sync.textures;
+
+  return baked.textures.some(texture => isGone(known, texture));
 }
 
 /**
@@ -539,14 +543,14 @@ export function retireDestroyedParticles(ectx: EffectsCtx): void {
   const ecs = ectx.deps.world.ecs;
 
   for (const [host, instance] of state.instances) {
-    if (!drawsDestroyed(instance.baked)) continue;
+    if (!drawsDestroyed(ectx, instance.baked)) continue;
 
     state.instances.delete(host);
     destroyInstance(ecs, instance);
   }
 
   for (const orphan of state.orphans) {
-    if (!drawsDestroyed(orphan.baked)) continue;
+    if (!drawsDestroyed(ectx, orphan.baked)) continue;
 
     // A Set walk survives the delete of the entry it stands on.
     state.orphans.delete(orphan);
@@ -554,7 +558,7 @@ export function retireDestroyedParticles(ectx: EffectsCtx): void {
   }
 
   for (const [id, baked] of state.baked) {
-    if (drawsDestroyed(baked)) state.baked.delete(id);
+    if (drawsDestroyed(ectx, baked)) state.baked.delete(id);
   }
 }
 

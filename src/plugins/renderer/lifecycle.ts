@@ -196,6 +196,35 @@ function renderFrame(ctx: RendererCtx, modules: Modules, time: Readonly<Time>): 
 }
 
 /**
+ * Runs the frame of the `render` phase and closes it, whatever it did. A frame that threw leaves a half-drawn picture
+ * and marks already taken, so the first one of a run asks for a whole frame after it; the error goes on to `time`,
+ * which logs it. Last of all the textures destroyed since the sync pass go: nothing draws them any more
+ * (F-UNLOAD-DRAWN).
+ *
+ * @param ctx - Domain context of the renderer plugin.
+ * @param modules - The seven modules.
+ * @param time - The frame's `Time`.
+ */
+function runFrame(ctx: RendererCtx, modules: Modules, time: Readonly<Time>): void {
+  const { host } = ctx.state;
+
+  try {
+    renderFrame(ctx, modules, time);
+    // A frame nothing was drawn in proves nothing: only a drawn one ends the run of failures.
+    if (modules.demand.frame().drawn) host.frameFailed = false;
+  } catch (error) {
+    if (!host.frameFailed) {
+      host.frameFailed = true;
+      modules.demand.whole("restore");
+    }
+
+    throw error;
+  } finally {
+    modules.sync.freeGoing();
+  }
+}
+
+/**
  * Registers what the start wires: the resolution listener, the frame callbacks, `viewport`, `sync`, `shots` and the
  * monitor in the `onReady` callback (after the check of the pipeline Worker, F258), the loss and the restore.
  *
@@ -215,7 +244,7 @@ function wireStart(rendererCtx: RendererCtx, modules: Modules, pipelines: Pipeli
     modules.shots.start();
     rendererCtx.state.host.cleanups.push(
       rendererCtx.deps.time.onFrame("input", () => modules.monitor.begin()),
-      rendererCtx.deps.time.onFrame("render", time => renderFrame(rendererCtx, modules, time)),
+      rendererCtx.deps.time.onFrame("render", time => runFrame(rendererCtx, modules, time)),
       rendererCtx.deps.flow.onEnter("scene", (node, { mode }) => {
         // F281: the graph rests with no scene of its own, so a `ready` it rests on would wait for a screen that waits
         // for it: nothing more is held back.

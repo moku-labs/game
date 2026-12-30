@@ -129,6 +129,24 @@ export function createOffTargetFilterSystem(pixi: PixiModule): FilterSystemClass
       this.renderer.renderTarget.bind(found);
     }
 
+    /**
+     * Pops every filter a render that threw left pushed, so the next render starts with none and Pixi's pool gets
+     * their textures back. A filter that throws again is popped all the same: Pixi takes it off its stack first.
+     *
+     * @param before - Runs before each pop, with the target of that filter bound.
+     */
+    public unwind(before: () => void): void {
+      while (this.depth > 0) {
+        before();
+
+        try {
+          this.pop();
+        } catch {
+          // The filter of the broken frame: it is off the stack, and its picture is not shown.
+        }
+      }
+    }
+
     /** Destroys the scratch target with the system. */
     public override destroy(): void {
       this.scratch?.target.destroy(true);

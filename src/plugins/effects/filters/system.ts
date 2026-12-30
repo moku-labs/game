@@ -16,6 +16,7 @@
  * happened syncs no view and allocates nothing.
  */
 import { NineSlice, Shape, Sprite, Transform } from "../../renderer/components";
+import { isGone } from "../../renderer/sync/asks";
 import type {
   FilterCache,
   FilterSlot,
@@ -1312,9 +1313,11 @@ export function retireFilterMaps(ectx: EffectsCtx, keys: readonly string[]): voi
  * @param ectx - Domain context of the effects plugin.
  */
 export function retireDestroyedMaps(ectx: EffectsCtx): void {
+  const known = ectx.deps.renderer.sync.textures;
+
   for (const view of ectx.state.views.values()) {
     for (const [id, instance] of view.instances) {
-      if (instance.kind !== "displacement" || !instance.sprite.texture.destroyed) continue;
+      if (instance.kind !== "displacement" || !isGone(known, instance.sprite.texture)) continue;
 
       view.instances.delete(id);
       view.retired.push(instance);

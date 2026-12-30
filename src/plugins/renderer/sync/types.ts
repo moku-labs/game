@@ -2036,6 +2036,12 @@ export type SyncInternal = {
   releaseStep(): void;
 
   /**
+   * Frees the textures their owner destroyed since the sync pass of this frame (F-UNLOAD-DRAWN), at the very end of
+   * every frame, drawn or not, also of one that threw. One compare and no allocation while nothing waits.
+   */
+  freeGoing(): void;
+
+  /**
    * The dev check of the drawn size, after the stage pass of a drawn frame: at most once a second, every view on the
    * stage whose texture came with a `drawn` size is compared with it, and a key drawn more than 5 % larger warns once
    * (`drawn.ts`). Called only in a dev build. One compare and no allocation between two walks; a walk allocates
@@ -2739,6 +2745,8 @@ export type SyncState = {
   adapters: DisplayEntry[];
   /** The bitmap fonts installed in this application, by asset key. */
   fonts: Map<string, PixiBitmapFont>;
+  /** The textures destroyed between the sync pass and the end of the render of one frame (F-UNLOAD-DRAWN). */
+  going: GoingTextures;
   /** The global Pixi cache the fonts were registered in, so `onStop` can take them out again. */
   fontCache: PixiModule["Cache"] | undefined;
   /** Texture key to the entities that use it, for `invalidate`. */
@@ -2873,6 +2881,18 @@ export type SyncState = {
   /** `Time.idle` of this frame: the loop is about to drop to its idle rate unless something wakes it. */
   frameIdle: boolean;
   cleanups: Array<() => void>;
+};
+
+/**
+ * The textures whose owner destroyed them while a frame was about to draw them (F-UNLOAD-DRAWN). A view lets go of a
+ * texture in the sync pass, so from that pass to the end of the frame's render a destroyed texture may still be drawn:
+ * it waits here and is freed at the end of the same frame.
+ */
+export type GoingTextures = {
+  /** True from the start of a sync pass to the end of the frame's render: a texture destroyed now waits. */
+  open: boolean;
+  /** The waiting textures, in the order they were destroyed; a texture destroyed twice waits once. */
+  waiting: Set<PixiTexture>;
 };
 
 /**

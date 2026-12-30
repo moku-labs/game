@@ -348,9 +348,14 @@ export function renderStage1(
 
   if (alpha !== 1) top.alpha = 1;
 
-  const rendered = kctx.host.renderTo(top, s1, matrices.m1, true);
+  let rendered: boolean;
 
-  if (alpha !== 1) top.alpha = alpha;
+  try {
+    rendered = kctx.host.renderTo(top, s1, matrices.m1, true);
+  } finally {
+    if (alpha !== 1) top.alpha = alpha;
+  }
+
   if (!rendered) return false;
   if (!group && !record.wasGroup) kctx.state.madeGroups.add(top);
 

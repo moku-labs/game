@@ -200,6 +200,7 @@ export function createSyncState(debug: Readonly<Partial<DebugSwitches>>): SyncSt
     providers: [],
     adapters: [],
     fonts: emptyMap(),
+    going: { open: false, waiting: emptySet() },
     fontCache: undefined,
     byKey: emptyMap(),
     frames: emptyMap(),

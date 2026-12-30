@@ -94,7 +94,11 @@ describe("T9: a miss of a large copy (R5)", () => {
     vi.stubGlobal("__MOKU_GAME_DEV__", true);
 
     const mock = await startDev();
-    const channel = { warned: new Set<string>(), askQuiet: true };
+    const channel = {
+      warned: new Set<string>(),
+      askQuiet: true,
+      going: { open: false, waiting: new Set<never>() }
+    };
 
     shareAsks(mock.renderer.api.sync.textures, channel);
 

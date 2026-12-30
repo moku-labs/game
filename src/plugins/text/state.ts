@@ -48,6 +48,7 @@ export function createTextState(): State {
     fontKeys: emptySet(),
     tables: emptyMap(),
     installed: emptySet(),
+    unloaded: emptyMap(),
     seen: emptyMap(),
     bindTypes: emptyMap(),
     measured: emptyMap(),

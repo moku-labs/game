@@ -57,6 +57,7 @@ import {
   createCompressed,
   createTexture,
   destroyTexture,
+  freeGoing,
   sliceTexture
 } from "./textures";
 import { afterLeave, captureLeave, handBody } from "./transition";
@@ -769,6 +770,9 @@ export function createSyncApi(ctx: RendererCtx, deps: SyncDeps): SyncModule {
    * frame with no build (nothing changed, nothing waits) does no work and makes nothing.
    */
   const pass = (): void => {
+    // From here to the end of the render a texture destroyed by its owner waits: this frame may draw it.
+    state.going.open = true;
+
     // per frame: a still frame skips the live half, with no set, no closure and no iterator made.
     if (!still()) livePass();
 
@@ -1069,6 +1073,8 @@ export function createSyncApi(ctx: RendererCtx, deps: SyncDeps): SyncModule {
     uploadStep: (): boolean => uploadStep(sctx),
 
     releaseStep: (): void => releaseStep(sctx),
+
+    freeGoing: (): void => freeGoing(state),
 
     checkDrawnSize: (now: number): void => {
       // Inline and positive: a production `define` folds the guard, and `drawn.ts` leaves the bundle.

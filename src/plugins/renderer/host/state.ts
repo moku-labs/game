@@ -54,6 +54,7 @@ export function createHostState(): HostState {
     mount: undefined,
     kind: "none",
     ready: false,
+    frameFailed: false,
     restoring: false,
     onReady: [],
     onRestore: [],

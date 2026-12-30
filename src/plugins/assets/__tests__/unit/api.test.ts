@@ -493,7 +493,11 @@ describe("texture", () => {
   // wrote "texture is not loaded yet" and "no texture for asset key": 32 nameless analytics records per pass open.
   it("warns nothing, here or in the renderer, for a key whose bundle somebody is loading", async () => {
     const mock = await createMockAssetsStarted();
-    const channel = { warned: new Set<string>(), askQuiet: false };
+    const channel = {
+      warned: new Set<string>(),
+      askQuiet: false,
+      going: { open: false, waiting: new Set<never>() }
+    };
 
     shareAsks(mock.renderer.api.sync.textures, channel);
     mock.io.control.gated = true;
@@ -514,7 +518,11 @@ describe("texture", () => {
   // the real defect (a hub that does not name its window's bundles) was no longer found.
   it("still warns, and lets the renderer warn, for a key whose bundle nobody loads", async () => {
     const mock = await createMockAssetsStarted();
-    const channel = { warned: new Set<string>(), askQuiet: false };
+    const channel = {
+      warned: new Set<string>(),
+      askQuiet: false,
+      going: { open: false, waiting: new Set<never>() }
+    };
 
     shareAsks(mock.renderer.api.sync.textures, channel);
 

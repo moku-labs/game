@@ -65,6 +65,7 @@ import { anchoredBoxInto, boxInto, createSpriteLayout, layoutSpriteInto } from "
 import {
   clearFrames,
   coverTexture,
+  freeGoing,
   PLACEHOLDER_SIZE,
   PLACEHOLDER_TINT,
   placeholderTexture,
@@ -2143,6 +2144,8 @@ export function stopSync(state: SyncState): void {
   // The modules of sync that hold their own: overlays, adapters, fonts, crops.
   stopOverlays(state);
   clearAdapters(state);
+  // A stop inside a frame: the textures that waited for its end go while the application exists.
+  freeGoing(state);
   clearFonts(state);
   clearFrames(state);
 

@@ -166,7 +166,7 @@ function rebuildLabelsOf(ctx: TextCtx, keys: readonly string[]): void {
  * @param ctx - Domain context of the text plugin.
  * @param keys - The asset keys that left with the bundle.
  */
-export function releaseFonts(ctx: TextCtx, keys: readonly string[]): void {
+function releaseFonts(ctx: TextCtx, keys: readonly string[]): void {
   let left = false;
 
   for (const key of keys) {
@@ -177,6 +177,38 @@ export function releaseFonts(ctx: TextCtx, keys: readonly string[]): void {
   }
 
   if (left) refresh(ctx);
+}
+
+/**
+ * Lets go of a bundle that left: its fonts, and every label drawn with one of its fonts or inline icons, whose objects
+ * hold textures that are destroyed (F-UNLOAD-DRAWN). The next frame builds those labels again, an icon empty and glyphs
+ * in the fallback face until the bundle is back.
+ *
+ * @param ctx - Domain context of the text plugin.
+ * @param bundle - Name of the bundle.
+ * @param keys - The asset keys that left with it.
+ */
+export function releaseBundle(ctx: TextCtx, bundle: string, keys: readonly string[]): void {
+  ctx.state.unloaded.set(bundle, keys);
+  releaseFonts(ctx, keys);
+  rebuildLabelsOf(ctx, keys);
+}
+
+/**
+ * Takes a bundle that landed: its fonts, and, when it was unloaded before, the labels that lost an inline icon to that
+ * unload.
+ *
+ * @param ctx - Domain context of the text plugin.
+ * @param bundle - Name of the bundle.
+ * @throws {Error} When a `.fnt` is in neither BMFont format.
+ */
+export function takeBundle(ctx: TextCtx, bundle: string): void {
+  const keys = ctx.state.unloaded.get(bundle);
+
+  ctx.state.unloaded.delete(bundle);
+  installFonts(ctx);
+
+  if (keys !== undefined) rebuildLabelsOf(ctx, keys);
 }
 
 /**

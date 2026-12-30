@@ -6,6 +6,7 @@
 import type { Entity } from "../../world/types";
 import { destroyWhole } from "../sources";
 import type { PixiModule, PixiRectangle, PixiTexture } from "../types";
+import { fontCacheKey } from "./fonts";
 import { dropImage, holdImage, holdLevels } from "./release";
 import type {
   CompressedFile,
@@ -692,15 +693,33 @@ export function clearFrames(state: SyncState): void {
 }
 
 /**
+ * Forgets the bitmap font drawn from a page that goes, so a label built after it never takes glyphs of a freed page
+ * from Pixi's cache. `text` installs the font again when its bundle is back. The font object itself frees nothing:
+ * its glyphs share the source of the page.
+ *
+ * @param state - The sync branch of the plugin state.
+ * @param page - The texture that goes.
+ */
+function forgetFontOf(state: SyncState, page: PixiTexture): void {
+  for (const [key, font] of state.fonts) {
+    if (font.pages[0]?.texture !== page) continue;
+
+    state.fontCache?.remove(fontCacheKey(key));
+    state.fonts.delete(key);
+  }
+}
+
+/**
  * Frees a texture, its source and the crops cut from it. A slice keeps the source: it belongs to
  * the page, which frees it. A source that goes lets go of its `change` listeners first, the ones
  * of its style too, so no bind group Pixi still keeps is told. A texture destroyed twice is a
- * no-op. A bitmap not yet uploaded is closed at once, and a freed source leaves the freed list.
+ * no-op. A bitmap not yet uploaded is closed at once, and a freed source leaves the freed list. A font drawn from the
+ * texture is forgotten.
  *
  * @param state - The sync branch of the plugin state.
  * @param texture - The texture to free.
  */
-export function destroyTexture(state: SyncState, texture: PixiTexture): void {
+function freeTexture(state: SyncState, texture: PixiTexture): void {
   releaseFrames(state, texture);
 
   if (texture.destroyed) return;
@@ -711,7 +730,43 @@ export function destroyTexture(state: SyncState, texture: PixiTexture): void {
     return;
   }
 
+  forgetFontOf(state, texture);
   // A bitmap not freed yet goes now, not at the next collection.
   dropImage(state, texture.source);
   destroyWhole(texture);
+}
+
+/**
+ * Destroys a texture its owner is done with (`freeTexture`). Between a sync pass and the end of the frame's render the
+ * views still hold it and Pixi is about to draw it, so it waits for the end of that frame (F-UNLOAD-DRAWN); the next
+ * sync pass writes the views again before anything draws. At any other moment, a page in the background included, it
+ * goes at once.
+ *
+ * @param state - The sync branch of the plugin state.
+ * @param texture - The texture to destroy.
+ */
+export function destroyTexture(state: SyncState, texture: PixiTexture): void {
+  if (state.going.open) state.going.waiting.add(texture);
+  else freeTexture(state, texture);
+}
+
+/**
+ * Frees the textures destroyed since the sync pass of this frame, and lets the next ones go at once until the next
+ * pass. Runs at the end of every frame, a frame that was not drawn or that threw too, and when the renderer stops.
+ *
+ * @param state - The sync branch of the plugin state.
+ */
+export function freeGoing(state: SyncState): void {
+  const { going } = state;
+
+  going.open = false;
+
+  // per frame: nothing waits, nothing is made.
+  if (going.waiting.size === 0) return;
+
+  for (const texture of going.waiting) {
+    // Out first: a texture that fails to go never holds the next frame's.
+    going.waiting.delete(texture);
+    freeTexture(state, texture);
+  }
 }

@@ -706,14 +706,14 @@ function takeSource(kctx: KeptCtx, pixi: PixiModule, source: SourceRecord): void
 
   if (kept) top.renderable = true;
 
-  const rendered = kctx.host.renderTo(
-    top,
-    texture,
-    top.getGlobalTransform(source.matrix, false),
-    true
-  );
+  let rendered: boolean;
 
-  if (kept) top.renderable = false;
+  try {
+    rendered = kctx.host.renderTo(top, texture, top.getGlobalTransform(source.matrix, false), true);
+  } finally {
+    if (kept) top.renderable = false;
+  }
+
   if (!rendered) return;
   if (!group && !source.wasGroup) kctx.state.madeGroups.add(top);
 
@@ -1202,13 +1202,16 @@ function drawHeld(
   const sprite = keeperOf(pixi, source);
 
   source.drawing = held;
-  kctx.host.renderTo(sprite, texture, source.identity, false);
 
-  if (!sized && scalesMoved(held, inputs) && sizeHeld(kctx, pixi, source, held, inputs)) {
+  try {
     kctx.host.renderTo(sprite, texture, source.identity, false);
-  }
 
-  source.drawing = undefined;
+    if (!sized && scalesMoved(held, inputs) && sizeHeld(kctx, pixi, source, held, inputs)) {
+      kctx.host.renderTo(sprite, texture, source.identity, false);
+    }
+  } finally {
+    source.drawing = undefined;
+  }
 
   const perInput = inputs.stages.length / Math.max(inputs.count, 1);
   let pixels = pixelWidth * pixelHeight;
