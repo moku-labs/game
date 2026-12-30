@@ -260,3 +260,29 @@ export async function startDrawn(
 
   return drawn;
 }
+
+/**
+ * Makes one render into a texture throw, the first whose container fits: a render Pixi broke in (F-UNLOAD-DRAWN).
+ *
+ * @param drawn - The running renderer.
+ * @param fits - Tells whether the render of this container throws.
+ */
+export function breakRender(drawn: Drawn, fits: (container: pixi.Container) => boolean): void {
+  const { renderer } = drawn.stage.last();
+  const render = renderer.render.bind(renderer);
+  let broken = false;
+
+  renderer.render = (...call: Parameters<typeof render>): void => {
+    const [options] = call;
+
+    if (!broken && "target" in options && fits(options.container)) {
+      broken = true;
+      // Pixi makes the group before it builds.
+      options.container.enableRenderGroup();
+
+      throw new Error("the render broke");
+    }
+
+    render(...call);
+  };
+}

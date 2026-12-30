@@ -341,12 +341,12 @@ function renderRange(
     } finally {
       for (const quad of quads) quad.visible = true;
       quads.length = 0;
+      // Also of a render that threw: Pixi made the group before it.
+      if (!group && root.isRenderGroup) state.madeGroups.add(root);
     }
   });
 
   if (!rendered) return;
-
-  if (!group) state.madeGroups.add(root);
 
   range.due = false;
   state.takesOpen += 1;

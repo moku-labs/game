@@ -737,10 +737,9 @@ function freeTexture(state: SyncState, texture: PixiTexture): void {
 }
 
 /**
- * Destroys a texture its owner is done with (`freeTexture`). Between a sync pass and the end of the frame's render the
- * views still hold it and Pixi is about to draw it, so it waits for the end of that frame (F-UNLOAD-DRAWN); the next
- * sync pass writes the views again before anything draws. At any other moment, a page in the background included, it
- * goes at once.
+ * Destroys a texture its owner is done with (`freeTexture`). Inside a frame the views and the labels may still hold it
+ * and Pixi is about to draw it, so it waits for the end of that frame (F-UNLOAD-DRAWN); before the next one draws, the
+ * views are written again. Between frames, on a page in the background included, it goes at once.
  *
  * @param state - The sync branch of the plugin state.
  * @param texture - The texture to destroy.
@@ -751,8 +750,8 @@ export function destroyTexture(state: SyncState, texture: PixiTexture): void {
 }
 
 /**
- * Frees the textures destroyed since the sync pass of this frame, and lets the next ones go at once until the next
- * pass. Runs at the end of every frame, a frame that was not drawn or that threw too, and when the renderer stops.
+ * Frees the textures destroyed in this frame, and lets the next ones go at once until the next frame. Runs at the end of
+ * every frame, a frame that was not drawn or that threw too, and when the renderer stops.
  *
  * @param state - The sync branch of the plugin state.
  */

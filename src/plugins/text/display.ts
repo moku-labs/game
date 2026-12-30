@@ -8,6 +8,7 @@
  * here: the classes come from the module the renderer loaded.
  */
 
+import { LARGE_KEY } from "../assets/manifest";
 import { SDF_PAINT, type SdfPaint } from "../renderer/host/sdf-batcher";
 import type { DisplayAdapter } from "../renderer/sync/types";
 import type { PixiContainer, PixiModule, PixiSprite, PixiTexture } from "../renderer/types";
@@ -189,9 +190,12 @@ function releaseFonts(ctx: TextCtx, keys: readonly string[]): void {
  * @param keys - The asset keys that left with it.
  */
 export function releaseBundle(ctx: TextCtx, bundle: string, keys: readonly string[]): void {
-  ctx.state.unloaded.set(bundle, keys);
+  // A large copy stands in for its picture while that is not loaded (F262): a label names it by the picture's key.
+  const drawn = keys.map(key => (key.endsWith(LARGE_KEY) ? key.slice(0, -LARGE_KEY.length) : key));
+
+  ctx.state.unloaded.set(bundle, drawn);
   releaseFonts(ctx, keys);
-  rebuildLabelsOf(ctx, keys);
+  rebuildLabelsOf(ctx, drawn);
 }
 
 /**

@@ -776,12 +776,6 @@ export function createSyncApi(ctx: RendererCtx, deps: SyncDeps): SyncModule {
     stepAside(sctx, report);
   };
 
-  /** The pass of a frame: from it to the end of the render a texture destroyed by its owner waits, as it may be drawn. */
-  const framePass = (): void => {
-    state.going.open = true;
-    pass();
-  };
-
   /**
    * Forgets every view, layer and pooled object without touching Pixi. Used before a rebuild,
    * where the old application and everything in it are already gone.
@@ -1077,6 +1071,10 @@ export function createSyncApi(ctx: RendererCtx, deps: SyncDeps): SyncModule {
 
     releaseStep: (): void => releaseStep(sctx),
 
+    holdGoing: (): void => {
+      state.going.open = true;
+    },
+
     freeGoing: (): void => freeGoing(state),
 
     checkDrawnSize: (now: number): void => {
@@ -1148,7 +1146,7 @@ export function createSyncApi(ctx: RendererCtx, deps: SyncDeps): SyncModule {
         ...watchOverlays(sctx),
         // F126 stage 5: the views a frosted window reads.
         ...deps.kept.watchSources(),
-        ecs.system(createSyncSystem(framePass)),
+        ecs.system(createSyncSystem(pass)),
         // The renderer's part of a scene build: every building view made (spec 31).
         ctx.deps.world.projection.onBuild(() => buildReady(sctx))
       );

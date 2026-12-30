@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Entity } from "../../../world/types";
 import { Source, Sprite, Transform } from "../../components";
-import type { Drawn } from "../demand-harness";
+import type { PixiContainer } from "../../types";
+import { breakRender, type Drawn } from "../demand-harness";
 import { backSeam } from "../quad-harness";
 import {
   openSources,
@@ -20,6 +21,41 @@ afterEach(stopRunning);
 // F126 stage 5 (A10, A11): what a Source holds and frees, the results its windows share, and the paths that keep the
 // backdrop: the kept switch off and WebGL.
 // ---------------------------------------------------------------------------
+
+describe("a render of a Source that throws (F-UNLOAD-DRAWN)", () => {
+  // Bug: the group the broken take made is nobody's, so the room keeps it when its Source goes.
+  it("leaves the group it made to the cache", async () => {
+    const drawn = await openSources();
+    const { room } = spawnRoom(drawn);
+
+    breakRender(drawn, container => container === sourceOf(drawn, room).top);
+    expect(() => {
+      spawnWindow(drawn);
+      drawn.frames(4);
+    }).toThrow("the render broke");
+
+    const { top } = sourceOf(drawn, room);
+
+    expect(top?.isRenderGroup).toBe(true);
+    expect(drawn.mock.ctx.state.kept.madeGroups.has(top as PixiContainer)).toBe(true);
+    expect(() => drawn.frames(3)).not.toThrow();
+  });
+
+  // Bug: the Source stays "in its draw", and a filter Pixi runs later draws the held inputs of the broken frame.
+  it("ends its draw of the windows' inputs", async () => {
+    const drawn = await openSources();
+    const { room } = spawnRoom(drawn);
+
+    breakRender(drawn, () => sourceOf(drawn, room).drawing !== undefined);
+    expect(() => {
+      spawnWindow(drawn);
+      drawn.frames(4);
+    }).toThrow("the render broke");
+
+    expect(sourceOf(drawn, room).drawing).toBeUndefined();
+    expect(() => drawn.frames(3)).not.toThrow();
+  });
+});
 
 describe("a Source's texture", () => {
   // Bug: a Source at ½ is drawn at ¼ (a blurrier glass than asked), or its size is cut, not rounded up.

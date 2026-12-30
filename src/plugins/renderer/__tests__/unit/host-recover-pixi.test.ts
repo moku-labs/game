@@ -34,10 +34,7 @@ function recover(broken: PassStage, extra: object = {}): void {
     renderPipes: {},
     ...extra
   });
-  recoverRender(renderer as unknown as Renderer, pixi, container, {
-    parent: container.parent,
-    groupParent: undefined
-  });
+  recoverRender(renderer as unknown as Renderer, pixi, container, container.parent);
 }
 
 /** A frame with a filter, a mask and plain draws, as the passes it began. */
@@ -95,10 +92,21 @@ describe("recoverRender", () => {
     root.renderGroup.structureDidChange = false;
     inner.renderGroup.structureDidChange = false;
 
-    recoverRender({} as Renderer, pixi, root, { parent: root.parent, groupParent: undefined });
+    recoverRender({} as Renderer, pixi, root, root.parent);
 
     expect(root.renderGroup.structureDidChange).toBe(true);
     expect(inner.renderGroup.structureDidChange).toBe(true);
+  });
+
+  // Bug: Pixi marks a cached texture drawn before it draws it, and the broken frame's commands are never submitted.
+  it("draws a group cached as a texture again", () => {
+    const root = new pixi.Container({ isRenderGroup: true });
+
+    root.renderGroup.isCachedAsTexture = true;
+    root.renderGroup.textureNeedsUpdate = false;
+    recoverRender({} as Renderer, pixi, root, root.parent);
+
+    expect(root.renderGroup.textureNeedsUpdate).toBe(true);
   });
 
   it("takes the blend modes of a broken build off Pixi's stack, so an advanced one starts again", () => {
@@ -122,10 +130,7 @@ describe("recoverRender", () => {
     for (let index = 0; index < 12; index += 1)
       pipe.pushBlendMode(root.renderGroup, "multiply", set);
 
-    recoverRender(renderer as unknown as Renderer, pixi, root, {
-      parent: root.parent,
-      groupParent: undefined
-    });
+    recoverRender(renderer as unknown as Renderer, pixi, root, root.parent);
     pushed.length = 0;
     pipe.pushBlendMode(root.renderGroup, "normal", set);
     pipe.popBlendMode(set);
@@ -135,6 +140,36 @@ describe("recoverRender", () => {
 });
 
 describe("the filters a broken render left pushed", () => {
+  // Bug: the throw left another target bound, and the input went back to Pixi's pool with a mask open: whatever filter
+  // took it next drew nothing.
+  it("give their inputs back with no mask open, also when another target is bound", () => {
+    const on = stageOf(createOffTargetFilterSystem(pixi));
+    const other = pixi.RenderTexture.create({ width: 8, height: 8 });
+    const container = new pixi.Container({ isRenderGroup: true });
+
+    on.filters.push(pushOf(on, PARTLY));
+
+    const { renderTarget } = on.targets;
+    const input = on.targets.getGpuRenderTarget(renderTarget);
+
+    input.maskStackIndex = 1;
+    on.targets.bind({ target: other, clear: false });
+
+    recoverRender(
+      {
+        renderTarget: on.targets,
+        filter: on.filters,
+        stencil: { setStencilMode: vi.fn() },
+        renderPipes: {}
+      } as unknown as Renderer,
+      pixi,
+      container,
+      container.parent
+    );
+
+    expect(input.maskStackIndex).toBe(0);
+  });
+
   it("are popped, one that throws too, and the next push starts from the canvas", () => {
     const System = createOffTargetFilterSystem(pixi);
     const on = stageOf(System);

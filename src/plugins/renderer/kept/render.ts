@@ -354,10 +354,11 @@ export function renderStage1(
     rendered = kctx.host.renderTo(top, s1, matrices.m1, true);
   } finally {
     if (alpha !== 1) top.alpha = alpha;
+    // Also of a render that threw: Pixi made the group before it.
+    if (!group && !record.wasGroup && top.isRenderGroup) kctx.state.madeGroups.add(top);
   }
 
   if (!rendered) return false;
-  if (!group && !record.wasGroup) kctx.state.madeGroups.add(top);
 
   record.s1Version += 1;
   kctx.state.takesOpen += 1;

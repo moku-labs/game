@@ -11,7 +11,7 @@
  * system, put into Pixi's extension registry before `app.init()` under the same name; no Pixi prototype and no Pixi
  * instance is patched.
  */
-import type { PixiModule } from "../types";
+import type { PixiApplication, PixiModule } from "../types";
 
 /** Pixi's filter system class, the base of the renderer's. */
 type FilterSystemClass = PixiModule["FilterSystem"];
@@ -56,6 +56,12 @@ function wouldRun(filters: readonly Filter[], renderer: SystemRenderer): boolean
   return enabled;
 }
 
+/** What Pixi binds as a target. */
+export type RenderSurface = PixiApplication["renderer"]["renderTarget"]["renderSurface"];
+
+/** A filter system that knows how many filters are pushed, and pops what a render that threw left (`recover.ts`). */
+export type UnwindingFilters = { unwind(before: (surface?: RenderSurface) => void): void };
+
 /**
  * Builds the renderer's filter system: Pixi's, which binds a scratch target for the content of a filter whose area
  * lies wholly off its target and binds the target it found again at the pop. It is made at call time, because Pixi's
@@ -68,7 +74,7 @@ function wouldRun(filters: readonly Filter[], renderer: SystemRenderer): boolean
  */
 export function createOffTargetFilterSystem(pixi: PixiModule): FilterSystemClass {
   /** Pixi's filter system, which draws nothing for a filter whose area is off its target. */
-  class OffTargetFilterSystem extends pixi.FilterSystem {
+  class OffTargetFilterSystem extends pixi.FilterSystem implements UnwindingFilters {
     public static override readonly extension = pixi.FilterSystem.extension;
 
     /** Per depth of the filter stack: whether its content went to the scratch target. */
@@ -76,6 +82,9 @@ export function createOffTargetFilterSystem(pixi: PixiModule): FilterSystemClass
 
     /** Per depth: the binding found at the push, bound again at the pop. */
     private readonly found: Array<BindState | undefined> = [];
+
+    /** Per depth: the target bound after the push, the filter's input when it runs. */
+    private readonly surfaces: Array<RenderSurface | undefined> = [];
 
     /** The depth of the filter stack: pushes not popped yet. */
     private depth = 0;
@@ -98,7 +107,8 @@ export function createOffTargetFilterSystem(pixi: PixiModule): FilterSystemClass
       super.push(instruction);
 
       // A filter that runs binds its input; one Pixi skipped leaves the target bound.
-      const skipped = targets.renderSurface === before;
+      const input = targets.renderSurface;
+      const skipped = input === before;
       const effect = instruction.filterEffect;
       const divert =
         skipped &&
@@ -107,6 +117,7 @@ export function createOffTargetFilterSystem(pixi: PixiModule): FilterSystemClass
         wouldRun(effect.filters, this.renderer);
 
       this.diverted[depth] = divert;
+      this.surfaces[depth] = input;
 
       if (!divert) return;
 
@@ -119,6 +130,7 @@ export function createOffTargetFilterSystem(pixi: PixiModule): FilterSystemClass
       const depth = this.depth - 1;
 
       this.depth = depth;
+      this.surfaces[depth] = undefined;
       super.pop();
 
       const found = this.found[depth];
@@ -133,11 +145,11 @@ export function createOffTargetFilterSystem(pixi: PixiModule): FilterSystemClass
      * Pops every filter a render that threw left pushed, so the next render starts with none and Pixi's pool gets
      * their textures back. A filter that throws again is popped all the same: Pixi takes it off its stack first.
      *
-     * @param before - Runs before each pop, with the target of that filter bound.
+     * @param before - Runs before each pop, with the target the filter's push left bound.
      */
-    public unwind(before: () => void): void {
+    public unwind(before: (surface?: RenderSurface) => void): void {
       while (this.depth > 0) {
-        before();
+        before(this.surfaces[this.depth - 1]);
 
         try {
           this.pop();

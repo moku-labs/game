@@ -565,8 +565,8 @@ export type TexturesApi = {
   /**
    * Destroys a texture and its source. A slice loses only its wrapper: the source belongs to its
    * page, which frees it. The crops of `"cover"` sprites cut from the texture go with it.
-   * Destroying the same texture twice is a no-op. Between the sync pass of a frame and the end of its render the
-   * texture waits for the end of that frame, which may still draw it; at any other moment it goes at once.
+   * Destroying the same texture twice is a no-op. Inside a frame the texture waits for the frame's end, as the
+   * frame may still draw it; between frames it goes at once.
    *
    * @param texture - The texture to free.
    * @example
@@ -2037,7 +2037,14 @@ export type SyncInternal = {
   releaseStep(): void;
 
   /**
-   * Frees the textures their owner destroyed since the sync pass of this frame (F-UNLOAD-DRAWN), at the very end of
+   * Opens the frame for `freeGoing`: from here a destroyed texture waits for the frame's end. At the start of the frame,
+   * not at the sync pass: a bundle a scene left goes in phase `sync` before the pass, when the labels of the frame are
+   * laid out already.
+   */
+  holdGoing(): void;
+
+  /**
+   * Frees the textures their owner destroyed in this frame (F-UNLOAD-DRAWN), at the very end of
    * every frame, drawn or not, also of one that threw. One compare and no allocation while nothing waits.
    */
   freeGoing(): void;
@@ -2746,7 +2753,7 @@ export type SyncState = {
   adapters: DisplayEntry[];
   /** The bitmap fonts installed in this application, by asset key. */
   fonts: Map<string, PixiBitmapFont>;
-  /** The textures destroyed between the sync pass and the end of the render of one frame (F-UNLOAD-DRAWN). */
+  /** The textures destroyed inside one frame, until its end (F-UNLOAD-DRAWN). */
   going: GoingTextures;
   /** The global Pixi cache the fonts were registered in, so `onStop` can take them out again. */
   fontCache: PixiModule["Cache"] | undefined;
@@ -2885,12 +2892,11 @@ export type SyncState = {
 };
 
 /**
- * The textures whose owner destroyed them while a frame was about to draw them (F-UNLOAD-DRAWN). A view lets go of a
- * texture in the sync pass, so from that pass to the end of the frame's render a destroyed texture may still be drawn:
- * it waits here and is freed at the end of the same frame.
+ * The textures whose owner destroyed them inside a frame (F-UNLOAD-DRAWN). A label lets go of a texture in the layout and
+ * a view in the sync pass, so the frame may still draw it: it waits here and is freed at the end of the same frame.
  */
 export type GoingTextures = {
-  /** True from the start of a sync pass to the end of the frame's render: a texture destroyed now waits. */
+  /** True from the start of a frame to the end of its render: a texture destroyed now waits. */
   open: boolean;
   /** The waiting textures, in the order they were destroyed; a texture destroyed twice waits once. */
   waiting: Set<PixiTexture>;

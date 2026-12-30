@@ -712,10 +712,11 @@ function takeSource(kctx: KeptCtx, pixi: PixiModule, source: SourceRecord): void
     rendered = kctx.host.renderTo(top, texture, top.getGlobalTransform(source.matrix, false), true);
   } finally {
     if (kept) top.renderable = false;
+    // Also of a render that threw: Pixi made the group before it.
+    if (!group && !source.wasGroup && top.isRenderGroup) kctx.state.madeGroups.add(top);
   }
 
   if (!rendered) return;
-  if (!group && !source.wasGroup) kctx.state.madeGroups.add(top);
 
   const { pixelWidth, pixelHeight } = texture.source;
 

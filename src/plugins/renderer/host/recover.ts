@@ -7,21 +7,13 @@
  * everything again. Nothing here runs in a frame that did not throw.
  */
 import type { PixiApplication, PixiContainer, PixiModule } from "../types";
+import type { RenderSurface, UnwindingFilters } from "./filter-skip";
 
 /** Pixi's renderer, WebGPU or WebGL: the engine never makes a canvas one. */
 type Renderer = Extract<PixiApplication["renderer"], { stencil: unknown }>;
 
 /** The render group of a container. */
 type Group = NonNullable<PixiContainer["renderGroup"]>;
-
-/** Where a container hung before a render: Pixi takes it off its parents for the render and puts it back after. */
-export type RenderPlace = {
-  parent: PixiContainer["parent"];
-  groupParent: Group["renderGroupParent"] | undefined;
-};
-
-/** A filter system that knows how many filters are pushed: the renderer's own (`filter-skip.ts`). */
-type UnwindingFilters = { unwind(before: () => void): void };
 
 /** How many blend modes are taken off Pixi's stack: more than any tree nests. */
 const BLEND_DEPTH = 256;
@@ -45,27 +37,36 @@ function attempt(step: () => void): void {
 
 /**
  * Marks a render group and every group under it for a full build: Pixi then drops its change list and its instructions.
+ * A group cached as a texture draws its texture again too: the broken render marked it drawn, and on WebGPU never
+ * submitted what it drew.
  *
  * @param group - The render group.
  */
 function rebuildGroup(group: Group): void {
   group.structureDidChange = true;
+  if (group.isCachedAsTexture) group.textureNeedsUpdate = true;
 
   for (const child of group.renderGroupChildren) rebuildGroup(child);
 }
 
 /**
  * Hangs a rendered container where it hung, and makes Pixi compute its own transform again: a render into a texture
- * lends it another.
+ * lends it another. Its group hangs under the nearest group above it, read from the tree: the render itself may have
+ * made the group, so there was none to note before it.
  *
  * @param container - The container that was rendered.
- * @param place - Where it hung.
+ * @param parent - Its parent before the render.
  */
-function putBack(container: PixiContainer, place: RenderPlace): void {
-  container.parent = place.parent;
+function putBack(container: PixiContainer, parent: PixiContainer["parent"]): void {
+  container.parent = parent;
 
-  if (container.renderGroup && place.groupParent !== undefined) {
-    container.renderGroup.renderGroupParent = place.groupParent;
+  let above = parent;
+
+  while (above && !above.renderGroup) above = above.parent;
+
+  if (container.renderGroup) {
+    // eslint-disable-next-line unicorn/no-null -- `null` is Pixi's word for no parent, whatever its type says.
+    container.renderGroup.renderGroupParent = (above?.renderGroup ?? null) as Group;
   }
 
   const { x } = container.position;
@@ -76,17 +77,19 @@ function putBack(container: PixiContainer, place: RenderPlace): void {
 }
 
 /**
- * Closes the stencil masks of the bound target and of the root one, so the next render starts without one: a render
- * that threw inside a filter left the canvas under it with its masks open.
+ * Closes the stencil masks of the bound target, of the root one, and of a filter's input: a render that threw left the
+ * targets under it with their masks open, and an input goes back to Pixi's pool as it stands.
  *
  * @param renderer - Pixi's renderer.
  * @param pixi - The loaded module.
+ * @param surface - The input of the filter popped next, when one is.
  */
-function closeMasks(renderer: Renderer, pixi: PixiModule): void {
+function closeMasks(renderer: Renderer, pixi: PixiModule, surface?: RenderSurface): void {
   const targets = renderer.renderTarget;
   const { DISABLED } = pixi.STENCIL_MODES;
+  const input = surface && targets.getRenderTarget(surface);
 
-  for (const target of [targets.renderTarget, targets.rootRenderTarget]) {
+  for (const target of [input, targets.renderTarget, targets.rootRenderTarget]) {
     // Before the first bind Pixi holds none, whatever its types say.
     if (!target) continue;
 
@@ -124,18 +127,18 @@ function drainBlendModes(renderer: Renderer, group: Group): void {
  * @param renderer - Pixi's renderer.
  * @param pixi - The loaded module.
  * @param container - The container whose render threw.
- * @param place - Where it hung before the render.
+ * @param parent - Its parent before the render: Pixi takes a container off it for the render.
  */
 export function recoverRender(
   renderer: PixiApplication["renderer"],
   pixi: PixiModule,
   container: PixiContainer,
-  place: RenderPlace
+  parent: PixiContainer["parent"]
 ): void {
   const gpu = renderer as Renderer;
-  const masks = (): void => attempt(() => closeMasks(gpu, pixi));
+  const masks = (surface?: RenderSurface): void => attempt(() => closeMasks(gpu, pixi, surface));
 
-  attempt(() => putBack(container, place));
+  attempt(() => putBack(container, parent));
 
   // The filters first: a pop draws into the target under it, which must have no mask of the broken frame.
   attempt(() => gpu.colorMask.setMask(ALL_CHANNELS));

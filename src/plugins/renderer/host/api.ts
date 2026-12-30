@@ -16,7 +16,7 @@ import { liveDevice, liveGl, watchDevice } from "./device";
 import { createApplication, destroyApplication, resolveMount, stopHost } from "./init";
 import { afterFrame, sceneChanged, trimPool, windowClosed } from "./pool";
 import { extractStage, idleTargetBytes, readPixels, textureUsage } from "./readback";
-import { type RenderPlace, recoverRender } from "./recover";
+import { recoverRender } from "./recover";
 import {
   allowRuleScale,
   askResolution,
@@ -89,12 +89,12 @@ export function createHostApi(ctx: RendererCtx, deps: HostDeps): HostModule {
    * Cleans up after a render that threw, so the next one draws; the caller throws the error on.
    *
    * @param container - The container whose render threw.
-   * @param place - Where it hung before the render.
+   * @param parent - Its parent before the render.
    */
-  const recover = (container: PixiContainer, place: RenderPlace): void => {
+  const recover = (container: PixiContainer, parent: PixiContainer["parent"]): void => {
     if (state.app === undefined || state.pixi === undefined) return;
 
-    recoverRender(state.app.renderer, state.pixi, container, place);
+    recoverRender(state.app.renderer, state.pixi, container, parent);
   };
 
   return {
@@ -139,7 +139,7 @@ export function createHostApi(ctx: RendererCtx, deps: HostDeps): HostModule {
       } catch (error) {
         // The stage is the root of its tree: it hangs nowhere.
         // eslint-disable-next-line unicorn/no-null -- `null` is Pixi's word for no parent.
-        recover(app.stage, { parent: null, groupParent: undefined });
+        recover(app.stage, null);
 
         throw error;
       }
@@ -157,15 +157,13 @@ export function createHostApi(ctx: RendererCtx, deps: HostDeps): HostModule {
 
       if (!state.ready || app === undefined) return false;
 
-      // Read, not packed: a picture is taken in a frame that must make nothing.
-      const parent = container.parent;
-      const groupParent = container.renderGroup?.renderGroupParent;
+      const { parent } = container;
 
       try {
         // A fresh colour each call: Pixi keeps the options of the render for its runners.
         app.renderer.render({ container, target, transform, clear, clearColor: [0, 0, 0, 0] });
       } catch (error) {
-        recover(container, { parent, groupParent });
+        recover(container, parent);
 
         throw error;
       }
@@ -178,15 +176,13 @@ export function createHostApi(ctx: RendererCtx, deps: HostDeps): HostModule {
 
       if (!state.ready || app === undefined) return false;
 
-      // Read, not packed: a picture is taken in a frame that must make nothing.
-      const parent = container.parent;
-      const groupParent = container.renderGroup?.renderGroupParent;
+      const { parent } = container;
 
       try {
         if (target === undefined) app.renderer.render({ container, clear: false });
         else app.renderer.render({ container, target, clear: true });
       } catch (error) {
-        recover(container, { parent, groupParent });
+        recover(container, parent);
 
         throw error;
       }

@@ -5,7 +5,7 @@ import { unloadWindow } from "./unload-window.fixture";
 
 // ---------------------------------------------------------------------------
 // Perf: the window in which a destroyed texture waits for the end of its frame (F-UNLOAD-DRAWN), in a frame that
-// unloads nothing: opened by the sync system and closed after the render, in every frame of a game.
+// unloads nothing: opened at its start and closed after the render, in every frame of a game.
 // ---------------------------------------------------------------------------
 
 describe("the window of the textures destroyed in a frame", () => {

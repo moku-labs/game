@@ -8,7 +8,7 @@ import { renderShade } from "../../kept/shade";
 import { stopKept } from "../../kept/state";
 import type { KeptCtx, KeptRecord, KeptShade } from "../../kept/types";
 import type { FilterSlot, PixiContainer } from "../../types";
-import { type Drawn, OWNER, startDrawn } from "../demand-harness";
+import { breakRender, type Drawn, OWNER, startDrawn } from "../demand-harness";
 import { chainQuadOfFilter, chainSeam, chainSlot, quadOfFilter, shadedSlot } from "../quad-harness";
 
 // ---------------------------------------------------------------------------
@@ -629,6 +629,27 @@ describe("every way out leaves the same way", () => {
 });
 
 describe("the size of the padded picture", () => {
+  // Bug (F-UNLOAD-DRAWN): the copy sprite keeps the picture of a render that threw, and draws it stretched later (F288).
+  it("lets the picture go when the copy throws", async () => {
+    const drawn = await open();
+    const card = keptCard(drawn);
+    const child = drawn.mock.world.ecs.spawn(OWNER, [
+      Transform({ x: 4, y: 4 }),
+      Shape({ w: 8, h: 8 }),
+      Parent({ entity: card })
+    ]);
+
+    drawn.frames(6);
+    shaded(drawn, card);
+    breakRender(drawn, container => container === copyOf(drawn));
+    drawn.mock.world.ecs.set(child, Transform, { x: 6 });
+
+    expect(() => drawn.frame()).toThrow("the render broke");
+    expect((copyOf(drawn) as pixi.Sprite).texture).toBe(pixi.Texture.EMPTY);
+
+    drawn.frames(3);
+  });
+
   // Bug: an empty or clipped input.
   it("a retake copies once", async () => {
     const drawn = await open();

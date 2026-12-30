@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Entity } from "../../../world/types";
 import { Parent, Shape, Transform } from "../../components";
 import type { FilterSlot, PixiContainer, PixiFilter } from "../../types";
-import { type Drawn, OWNER, startDrawn } from "../demand-harness";
+import { breakRender, type Drawn, OWNER, startDrawn } from "../demand-harness";
 
 // ---------------------------------------------------------------------------
 // A kept view whose only filters are alphas (F54) over the real Pixi of
@@ -141,23 +141,18 @@ describe("a kept view of alphas draws its picture direct (F54)", () => {
     const alphas: number[] = [];
 
     // The first render into a texture is the card's picture, taken of its top.
-    const { renderer } = drawn.stage.last();
-    const render = renderer.render.bind(renderer);
+    breakRender(drawn, container => {
+      seen.push(container);
+      alphas.push(container.alpha);
 
-    vi.spyOn(renderer, "render").mockImplementation((...call: Parameters<typeof render>) => {
-      const [options] = call;
-
-      if (seen.length > 0 || !("target" in options)) return render(...call);
-
-      seen.push(options.container);
-      alphas.push(options.container.alpha);
-
-      throw new Error("the render broke");
+      return true;
     });
 
     expect(() => drawn.frames(4)).toThrow("the render broke");
     expect(alphas).toEqual([1]);
     expect(seen[0]?.alpha).toBe(0.4);
+    // The group the broken render made is the cache's to undo.
+    expect(drawn.mock.ctx.state.kept.madeGroups.has(seen[0] as PixiContainer)).toBe(true);
   });
 
   // Bug F54: every frame of a fade redid stage 3, a filter pass and a copy per faded view (5 HUD pills = 20 passes).

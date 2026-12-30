@@ -1,7 +1,5 @@
 import * as pixi from "pixi.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Time } from "../../../time/types";
-import type { EcsApi, EcsInternal } from "../../../world/ecs/types";
 import { Sprite, Transform } from "../../components";
 import { type Drawn, startDrawn } from "../demand-harness";
 
@@ -12,9 +10,6 @@ import { type Drawn, startDrawn } from "../demand-harness";
 // at `alphaMode`, and every frame after it at `renderPipeId`.
 // ---------------------------------------------------------------------------
 
-/** The frame's `Time`: the sync system reads nothing of it. */
-const TIME: Readonly<Time> = { delta: 0.016, elapsed: 0.016, scale: 1, frame: 1, idle: false };
-
 let drawn: Drawn | undefined;
 
 afterEach(() => {
@@ -22,6 +17,9 @@ afterEach(() => {
   drawn = undefined;
   vi.unstubAllGlobals();
 });
+
+/** No work in a frame. */
+function noop(): void {}
 
 /** A texture over a source of its own, as a loaded file is. */
 function file(): pixi.Texture {
@@ -56,12 +54,11 @@ async function start(options: { onDemand?: boolean } = {}) {
     run.mock.api.sync.textures.invalidate(keys);
   };
 
-  /** The sync phase as `world` runs it: the renderer's own system, not a bare pass. */
-  const sync = (): void => (run.mock.world.ecs as EcsApi & EcsInternal).runPhase("sync", TIME);
-
-  /** One frame with work between its sync pass and its render, where `signals` runs. */
-  const frame = (signals: () => void = () => undefined): void => {
-    sync();
+  /** One frame with work after its sync pass, where `signals` runs, and before it, where a scene that was left goes. */
+  const frame = (signals: () => void = noop, before: () => void = noop): void => {
+    run.mock.runPhase("input");
+    before();
+    run.mock.modules.sync.pass();
     run.mock.world.clearChanges();
     signals();
     run.mock.runPhase("render");
@@ -72,7 +69,7 @@ async function start(options: { onDemand?: boolean } = {}) {
 
   frame();
 
-  return { run, table, unload, sync, frame, textureOf, a, b, c };
+  return { run, table, unload, frame, textureOf, a, b, c };
 }
 
 /** Puts a destroyed texture under a view behind the engine's back: only Pixi can tell, in its build. */
@@ -99,6 +96,25 @@ describe("a bundle unloaded while it is drawn", () => {
     expect(() => frame()).not.toThrow();
     expect(textureOf(a)).not.toBe(gone);
     expect(textureOf(a).destroyed).toBe(false);
+  });
+
+  // Bug: a bundle a scene left goes in phase `sync` before the pass, when the labels are laid out already: one drawn with
+  // it threw in the same frame.
+  it("frees it at the end of a frame too when it went before the sync pass", async () => {
+    const { run, table, unload, frame } = await start();
+    const gone = table.get("win.a") as pixi.Texture;
+    const label = new pixi.Sprite(gone);
+
+    run.stage.last().stage.addChild(label);
+
+    expect(() =>
+      frame(noop, () => {
+        unload("win.a");
+        expect(gone.destroyed).toBe(false);
+      })
+    ).not.toThrow();
+    expect(gone.destroyed).toBe(true);
+    label.destroy();
   });
 
   it("frees it in a frame that is not drawn too", async () => {
@@ -196,10 +212,10 @@ describe("a bundle unloaded while it is drawn", () => {
   });
 
   it("goes with a renderer stopped before the end of the frame", async () => {
-    const { run, table, unload, sync } = await start();
+    const { run, table, unload } = await start();
     const gone = table.get("win.a") as pixi.Texture;
 
-    sync();
+    run.mock.runPhase("input");
     unload("win.a");
     expect(gone.destroyed).toBe(false);
 
@@ -256,6 +272,65 @@ describe("a render that threw", () => {
 
     // The frame that broke and the one it asked for; without the ask the half-drawn screen would stand.
     expect(failed).toBe(2);
+  });
+
+  it("asks for a whole frame again when a later frame breaks after a good one", async () => {
+    const { run, table, frame, a } = await start();
+    const sprite = run.objectOf(a) as pixi.Sprite;
+
+    /** Breaks the scene, runs ten frames and counts those that threw; then mends it and draws. */
+    const breakOnce = (x: number): number => {
+      let failed = 0;
+
+      breakView(sprite);
+      run.spawn(Sprite({ texture: "home.c" }), Transform({ x, y: 50 }));
+
+      for (let index = 0; index < 10; index += 1) {
+        try {
+          frame();
+        } catch {
+          failed += 1;
+        }
+      }
+
+      sprite.texture = table.get("win.a") as pixi.Texture;
+      run.spawn(Sprite({ texture: "home.c" }), Transform({ x, y: 80 }));
+      frame();
+
+      return failed;
+    };
+
+    expect([breakOnce(350), breakOnce(300)]).toEqual([2, 2]);
+  });
+
+  // Bug: the render that threw made the group, so there was no place to note before it, and the view was drawn without
+  // the place, scale and alpha of what stands above it for good.
+  it.each([
+    "renderTo",
+    "renderProbe"
+  ] as const)("%s hangs a group it made itself under the group above, when it throws", async kind => {
+    const { run } = await start();
+    const { host } = run.mock.modules;
+    const { stage } = run.stage.last();
+    const between = new pixi.Container();
+    const top = new pixi.Container();
+    const view = new pixi.Sprite(file());
+    const target = pixi.RenderTexture.create({ width: 8, height: 8 });
+
+    stage.addChild(between);
+    between.addChild(top);
+    top.addChild(view);
+    breakView(view);
+
+    expect(top.isRenderGroup).toBe(false);
+    expect(() =>
+      kind === "renderTo"
+        ? host.renderTo(top, target, new pixi.Matrix(), true)
+        : host.renderProbe(top, target)
+    ).toThrow();
+
+    expect(top.parent).toBe(between);
+    expect(top.renderGroup.renderGroupParent).toBe(stage.renderGroup);
   });
 
   it("puts a container rendered into a texture back where it hung, with its own transform", async () => {

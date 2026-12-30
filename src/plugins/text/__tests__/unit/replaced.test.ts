@@ -495,6 +495,24 @@ describe("a bundle unloaded under an inline icon (F-UNLOAD-DRAWN)", () => {
     expect(object.children[0]?.texture).toBe(newCoin);
   });
 
+  // Bug: the event names the large copy, `hud.coin#large`, and the label the picture: the icon kept the freed copy.
+  it("empties an icon a large copy stood in for", () => {
+    const mock = drawing();
+    const { object, shown } = mounted(mock, 1, { content: "<icon=hud.coin>12" });
+
+    mock.assets.textures.delete("hud.coin");
+    mock.hooks["assets:bundle-unloaded"]({
+      bundle: "hud@large",
+      tier: "scene",
+      mb: 1,
+      reason: "leave",
+      keys: ["hud.coin#large"]
+    });
+    frame(mock, 1, object, shown);
+
+    expect(object.children[0]?.texture).not.toBe(oldCoin);
+  });
+
   it("leaves a label that draws nothing of the bundle alone", () => {
     const mock = drawing();
 
