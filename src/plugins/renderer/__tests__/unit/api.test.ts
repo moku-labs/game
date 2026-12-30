@@ -102,12 +102,12 @@ describe("renderer api", () => {
     expect(mock.api.viewport.toReference(120, 340)).toEqual({ x: 120, y: 340 });
   });
 
-  it("answers the aspect.min frame while inert", () => {
+  it("answers the aspect.min frame, grown to hold referenceLong, while inert", () => {
     const mock = createMockRenderer({ dom: false });
 
     expect(mock.api.viewport.size()).toEqual({
-      width: 1080,
-      height: 1440,
+      width: 1440,
+      height: 1920,
       scale: 1,
       orientation: "portrait",
       safeArea: { top: 0, right: 0, bottom: 0, left: 0 }
@@ -118,8 +118,8 @@ describe("renderer api", () => {
     const mock = createMockRenderer({ dom: false, orientation: "landscape" });
 
     expect(mock.api.viewport.size()).toEqual({
-      width: 1440,
-      height: 1080,
+      width: 1920,
+      height: 1440,
       scale: 1,
       orientation: "landscape",
       safeArea: { top: 0, right: 0, bottom: 0, left: 0 }
