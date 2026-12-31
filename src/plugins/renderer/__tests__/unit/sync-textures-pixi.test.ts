@@ -1,7 +1,8 @@
 import * as pixi from "pixi.js";
 import { afterEach, describe, expect, it, type MockInstance, vi } from "vitest";
+import { destroyTexture } from "../../sync/going";
 import { createSyncState } from "../../sync/state";
-import { coverTexture, createTexture, destroyTexture, sliceTexture } from "../../sync/textures";
+import { coverTexture, createTexture, sliceTexture } from "../../sync/textures";
 import type { CreateTextureOptions, SyncCtx } from "../../sync/types";
 import { uploadStep, uploadTextures } from "../../sync/upload";
 

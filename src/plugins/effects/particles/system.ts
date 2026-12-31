@@ -11,8 +11,9 @@
  */
 import { isDev } from "../../flow/doors/dev";
 import { Transform, type TransformValue } from "../../renderer/components";
+import { isGone } from "../../renderer/sync/asks";
 import { rootPoseInto } from "../../renderer/sync/pose";
-import type { AxisPose } from "../../renderer/sync/types";
+import type { AxisPose, DrawnNote } from "../../renderer/sync/types";
 import type { PixiModule, PixiTexture, Point } from "../../renderer/types";
 import { system } from "../../world/ecs/define";
 import type { AnySystem, EcsApi, Entity } from "../../world/types";
@@ -518,19 +519,113 @@ export function retireParticleKeys(ectx: EffectsCtx, keys: readonly string[]): v
 }
 
 /**
- * Tells whether a baked effect draws with a texture `assets` destroyed.
+ * Tells whether an instance can draw no more: one of its textures is freed, or its container went with the application of
+ * a lost device.
  *
- * @param baked - The baked effect.
- * @returns True when one of its textures is destroyed.
+ * @param instance - The instance.
+ * @returns True when it is to be destroyed.
  */
-function drawsDestroyed(baked: BakedEmitter): boolean {
-  return baked.textures.some(texture => texture.destroyed);
+function isDead(instance: EmitterInstance): boolean {
+  return instance.container.destroyed || instance.baked.textures.some(texture => texture.destroyed);
 }
 
 /**
- * Destroys every instance and orphan that draws with a destroyed texture, and drops every such bake. `assets` calls it
- * through its companion inside the unload, right after the textures went: no frame draws a particle of a destroyed
- * texture in between (F309). The keys of the bundle are not needed: the textures themselves tell.
+ * Tells whether a baked effect draws with a texture of an unloaded bundle, freed or not.
+ *
+ * @param ectx - Domain context of the effects plugin.
+ * @param baked - The baked effect.
+ * @returns True when one of its textures is gone for its owner.
+ */
+function drawsGone(ectx: EffectsCtx, baked: BakedEmitter): boolean {
+  const known = ectx.deps.renderer.sync.textures;
+
+  return baked.textures.some(texture => isGone(known, texture));
+}
+
+/**
+ * Notes every texture the live instances and the orphans draw with, for the renderer: none is freed under them
+ * (F-UNLOAD-DRAWN).
+ *
+ * @param ectx - Domain context of the effects plugin.
+ * @param note - Notes one texture with an asset key.
+ */
+export function noteParticleTextures(ectx: EffectsCtx, note: DrawnNote): void {
+  const { state } = ectx;
+
+  for (const { baked, container } of [...state.instances.values(), ...state.orphans]) {
+    if (container.destroyed) continue;
+
+    for (const texture of baked.textures) note(texture, baked.config.textures[0] ?? baked.id);
+  }
+}
+
+/**
+ * Asks for the textures of an unloaded bundle its running emitters draw with, so it loads again; and drops the bakes that
+ * name them, so an effect started now waits for the new ones. The live particles fly on with the old ones.
+ *
+ * @param ectx - Domain context of the effects plugin.
+ * @param keys - The asset keys that left.
+ */
+export function askParticleKeys(ectx: EffectsCtx, keys: readonly string[]): void {
+  for (const { baked } of ectx.state.instances.values()) {
+    if (!drawsGone(ectx, baked)) continue;
+
+    for (const key of baked.config.textures) if (keys.includes(key)) ectx.deps.assets.texture(key);
+  }
+}
+
+/**
+ * Moves the live particles that draw with textures of an unloaded bundle to the new ones, once it is back: nothing starts
+ * again, and the old textures are freed.
+ *
+ * @param ectx - Domain context of the effects plugin.
+ */
+export function renewParticles(ectx: EffectsCtx): void {
+  const { state } = ectx;
+
+  for (const instance of [...state.instances.values(), ...state.orphans]) {
+    const old = instance.baked;
+
+    if (instance.container.destroyed || !drawsGone(ectx, old)) continue;
+
+    const baked = state.baked.get(old.id) ?? bake(ectx, old.id);
+
+    // Another bundle of the effect is still away.
+    if (baked === undefined) continue;
+
+    // The effect keeps the config it started with; only its textures are new.
+    instance.baked = { ...old, textures: baked.textures, source: baked.source };
+    retexture(instance, old.textures);
+    ectx.deps.renderer.invalidate(instance.entity);
+  }
+}
+
+/**
+ * Gives the particles of an instance, the pooled ones too, the texture that stands where theirs stood.
+ *
+ * @param instance - The instance, its new bake in hand.
+ * @param old - The textures it drew with.
+ */
+function retexture(instance: EmitterInstance, old: readonly PixiTexture[]): void {
+  const { container, pool } = instance;
+  const { textures } = instance.baked;
+  const first = textures[0];
+
+  if (first === undefined) return;
+
+  for (const particle of [...container.particleChildren, ...pool]) {
+    particle.texture = textures[old.indexOf(particle.texture)] ?? first;
+  }
+
+  container.texture = first;
+  container.update();
+}
+
+/**
+ * Destroys every instance and orphan that draws with a destroyed texture, and drops every bake with one the bundle took
+ * away. `assets` calls it through its companion inside the unload, right after the textures went: no frame draws a
+ * particle of a destroyed texture in between (F309). The renderer frees none that `noteParticleTextures` names, so in a
+ * game the particles fly on; the keys of the bundle are not needed: the textures themselves tell.
  *
  * @param ectx - Domain context of the effects plugin.
  */
@@ -539,14 +634,14 @@ export function retireDestroyedParticles(ectx: EffectsCtx): void {
   const ecs = ectx.deps.world.ecs;
 
   for (const [host, instance] of state.instances) {
-    if (!drawsDestroyed(instance.baked)) continue;
+    if (!isDead(instance)) continue;
 
     state.instances.delete(host);
     destroyInstance(ecs, instance);
   }
 
   for (const orphan of state.orphans) {
-    if (!drawsDestroyed(orphan.baked)) continue;
+    if (!isDead(orphan)) continue;
 
     // A Set walk survives the delete of the entry it stands on.
     state.orphans.delete(orphan);
@@ -554,7 +649,7 @@ export function retireDestroyedParticles(ectx: EffectsCtx): void {
   }
 
   for (const [id, baked] of state.baked) {
-    if (drawsDestroyed(baked)) state.baked.delete(id);
+    if (drawsGone(ectx, baked)) state.baked.delete(id);
   }
 }
 

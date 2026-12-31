@@ -8,8 +8,9 @@
  * here: the classes come from the module the renderer loaded.
  */
 
+import { LARGE_KEY } from "../assets/manifest";
 import { SDF_PAINT, type SdfPaint } from "../renderer/host/sdf-batcher";
-import type { DisplayAdapter } from "../renderer/sync/types";
+import type { DisplayAdapter, DrawnNote } from "../renderer/sync/types";
 import type { PixiContainer, PixiModule, PixiSprite, PixiTexture } from "../renderer/types";
 import { asError } from "../time/error";
 import type { Entity } from "../world/ecs/types";
@@ -62,6 +63,9 @@ type Ring = { width: number; color: number; paint: SdfPaint | undefined };
  */
 type RunVisitor = (ctx: TextCtx, run: Run, look: TextStyle) => void;
 
+/** No object of a label. */
+const NO_OBJECTS: readonly PixiContainer[] = Object.freeze([]);
+
 /** A Pixi bitmap text: a glyph run, one copy of its rings or its shadow. */
 type PixiBitmapText = InstanceType<PixiModule["BitmapText"]>;
 
@@ -98,6 +102,7 @@ function installFont(ctx: TextCtx, key: string): boolean {
   if (needsInstall) {
     renderer.sync.fonts.install(key, font.fnt, font.texture);
     ctx.state.installed.add(key);
+    ctx.state.pages.set(key, font.texture);
     // The labels of the font are built again (F269), with paints of the font that is installed now.
     ctx.state.paints.clear();
   }
@@ -115,6 +120,7 @@ function installFont(ctx: TextCtx, key: string): boolean {
 function dropFont(ctx: TextCtx, key: string): void {
   ctx.state.tables.delete(key);
   ctx.state.installed.delete(key);
+  ctx.state.pages.delete(key);
 }
 
 /**
@@ -161,22 +167,135 @@ function rebuildLabelsOf(ctx: TextCtx, keys: readonly string[]): void {
 }
 
 /**
- * Drops the fonts a bundle took away, so the next load installs them again.
+ * Notes every texture the labels on the screen draw with, for the renderer: the page of each font and the texture of
+ * each inline icon. None is freed under a label (F-UNLOAD-DRAWN).
+ *
+ * @param ctx - Domain context of the text plugin.
+ * @param note - Notes one texture with its asset key.
+ */
+export function noteLabels(ctx: TextCtx, note: DrawnNote): void {
+  for (const [container, label] of ctx.state.drawn) {
+    // It went with the application of a lost device, without the adapter.
+    if (container.destroyed) {
+      ctx.state.drawn.delete(container);
+      continue;
+    }
+
+    for (const child of container.children) {
+      // A sprite of a label is an inline icon, labelled with its key.
+      if (isIcon(child) && child.texture) note(child.texture, child.label);
+    }
+
+    for (const key of fontsOf(ctx, label)) {
+      const page = ctx.state.pages.get(key);
+
+      if (page !== undefined) note(page, key);
+    }
+  }
+}
+
+/**
+ * Tells whether an object of a label is the sprite of an inline icon.
+ *
+ * @param object - The object.
+ * @returns True for a sprite.
+ */
+function isIcon(object: PixiContainer): object is PixiSprite {
+  return "texture" in object;
+}
+
+/**
+ * The font keys the glyph runs of a drawn label are drawn in.
+ *
+ * @param ctx - Domain context of the text plugin.
+ * @param label - What the container of the label was filled from.
+ * @returns The keys, one per glyph run.
+ */
+function fontsOf(ctx: TextCtx, label: DrawnLabel): string[] {
+  return label.layout.lines.flatMap(line =>
+    line.runs.flatMap(run =>
+      run.kind === "text" ? [fontOfRun(lookIn(label.style, run, ctx.layoutOptions), run)] : []
+    )
+  );
+}
+
+/**
+ * Drops the fonts a bundle took away, so the next load installs them again. A font a label on the screen is drawn in
+ * stays, its page is not freed yet: the label also writes new text in it, until the bundle is back.
  *
  * @param ctx - Domain context of the text plugin.
  * @param keys - The asset keys that left with the bundle.
  */
-export function releaseFonts(ctx: TextCtx, keys: readonly string[]): void {
+function releaseFonts(ctx: TextCtx, keys: readonly string[]): void {
+  const fonts = keys.filter(key => ctx.state.fontKeys.has(key));
+
+  if (fonts.length === 0) return;
+
+  const drawn = new Set([...ctx.state.drawn.values()].flatMap(label => fontsOf(ctx, label)));
   let left = false;
 
-  for (const key of keys) {
-    if (!ctx.state.fontKeys.has(key)) continue;
+  for (const key of fonts) {
+    if (drawn.has(key)) continue;
 
     dropFont(ctx, key);
     left = true;
   }
 
   if (left) refresh(ctx);
+}
+
+/**
+ * Lets go of a bundle that left (F-UNLOAD-DRAWN). A label on the screen stays as it is: its fonts and inline icons are
+ * freed when it goes. An icon it draws is asked for again, so its bundle loads; one that answers at once, the picture a
+ * large copy stood in for, is drawn from the next frame on. The fonts no label draws in are dropped.
+ *
+ * @param ctx - Domain context of the text plugin.
+ * @param bundle - Name of the bundle.
+ * @param keys - The asset keys that left with it.
+ */
+export function releaseBundle(ctx: TextCtx, bundle: string, keys: readonly string[]): void {
+  // A large copy stands in for its picture while that is not loaded (F262): a label names it by the picture's key.
+  const drawn = keys.map(key => (key.endsWith(LARGE_KEY) ? key.slice(0, -LARGE_KEY.length) : key));
+
+  ctx.state.unloaded.set(bundle, drawn);
+  releaseFonts(ctx, keys);
+
+  const icons = new Set<string>();
+
+  for (const container of ctx.state.drawn.keys()) {
+    if (container.destroyed) continue;
+
+    for (const child of container.children) {
+      if (isIcon(child) && drawn.includes(child.label)) icons.add(child.label);
+    }
+  }
+
+  const answered = [...icons].filter(key => ctx.deps.assets.texture(key) !== undefined);
+
+  if (answered.length > 0) rebuildLabelsOf(ctx, answered);
+}
+
+/**
+ * Takes a bundle that landed: its fonts, and, when it was unloaded before, the labels that draw with its old fonts and
+ * inline icons: they are built again from the new ones, and the old textures are freed.
+ *
+ * @param ctx - Domain context of the text plugin.
+ * @param bundle - Name of the bundle.
+ * @throws {Error} When a `.fnt` is in neither BMFont format.
+ */
+export function takeBundle(ctx: TextCtx, bundle: string): void {
+  const keys = ctx.state.unloaded.get(bundle);
+
+  ctx.state.unloaded.delete(bundle);
+
+  // A font that stayed for its labels is installed again, from the new file and the new page.
+  for (const key of keys ?? []) {
+    if (ctx.state.fontKeys.has(key) && ctx.deps.assets.font(key) !== undefined) dropFont(ctx, key);
+  }
+
+  installFonts(ctx);
+
+  if (keys !== undefined) rebuildLabelsOf(ctx, keys);
 }
 
 /**
@@ -348,7 +467,8 @@ function copiesFor(width: number): number {
 }
 
 /**
- * The texture of one inline icon: its asset, or the empty texture while the asset is missing.
+ * The texture of one inline icon: its asset, or, while the asset is missing, the one the label drew the icon with before
+ * (F-UNLOAD-DRAWN), or the empty texture.
  *
  * @param ctx - Domain context of the text plugin.
  * @param pixi - The Pixi module the renderer loaded.
@@ -356,7 +476,15 @@ function copiesFor(width: number): number {
  * @returns The texture.
  */
 function iconTexture(ctx: TextCtx, pixi: PixiModule, run: IconRun): PixiTexture {
-  return ctx.deps.assets.texture(run.key) ?? pixi.Texture.EMPTY;
+  const texture = ctx.deps.assets.texture(run.key);
+
+  if (texture !== undefined) return texture;
+
+  const before = ctx.state.cursor.old.find(child => isIcon(child) && child.label === run.key);
+
+  return before !== undefined && isIcon(before) && !before.texture.destroyed
+    ? before.texture
+    : pixi.Texture.EMPTY;
 }
 
 /**
@@ -397,6 +525,7 @@ function buildIcon(
 ): PixiContainer {
   const sprite = new pixi.Sprite(iconTexture(ctx, pixi, run));
 
+  sprite.label = run.key;
   placeIcon(ctx, sprite, style, at.x, at.y);
 
   return sprite;
@@ -756,6 +885,7 @@ function openCursor(ctx: TextCtx, pixi: PixiModule, container: PixiContainer): D
 export function closeCursor(cursor: DrawCursor): void {
   cursor.container = undefined;
   cursor.pixi = undefined;
+  cursor.old = NO_OBJECTS;
 }
 
 /**
@@ -989,7 +1119,12 @@ function retextRun(ctx: TextCtx, run: Run, look: TextStyle): void {
   if (run.kind === "icon") {
     const sprite = container.getChildAt<PixiSprite>(cursor.index);
 
-    sprite.texture = iconTexture(ctx, pixi, run);
+    // The same icon: while its bundle is away it keeps the texture it has.
+    const texture = ctx.deps.assets.texture(run.key);
+
+    if (texture !== undefined) sprite.texture = texture;
+    else if (sprite.texture.destroyed) sprite.texture = pixi.Texture.EMPTY;
+
     placeIcon(ctx, sprite, look, x, y);
     cursor.index += 1;
 
@@ -1118,12 +1253,13 @@ function redraw(
     return;
   }
 
-  // Anything else: the children go, and the container is filled again.
-  for (const child of container.removeChildren()) {
-    child.destroy({ children: true, texture: false });
-  }
+  // Anything else: the container is filled again, an icon whose bundle is away from the old one, and the old children go.
+  const old = container.removeChildren();
 
+  ctx.state.cursor.old = old;
   fill(ctx, pixi, container, next, { style, layout, generation, entity: drawn?.entity });
+
+  for (const child of old) child.destroy({ children: true, texture: false });
 }
 
 /**

@@ -445,6 +445,12 @@ function loaderShown(run: LeaveRun, now: number): boolean {
  * @returns True when the loader came, went or turns in this frame: the frame is drawn.
  */
 function paintLoader(sctx: SyncCtx, objects: LeaveObjects, run: LeaveRun, now: number): boolean {
+  // The bundle of the loader's texture was unloaded: the ring turns in its place.
+  if (run.texture?.destroyed === true) {
+    run.loader = "ring";
+    delete run.texture;
+  }
+
   const shown = loaderShown(run, now);
   const due = shown && run.loader === "layer";
 

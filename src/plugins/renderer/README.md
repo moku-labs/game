@@ -251,7 +251,7 @@ internal markup: select them by nothing, set the properties instead.
 | `textures.create(image, { nine?, mips?, size?, drawn?, pair? })` | Makes a Pixi texture, so `assets` never imports Pixi. `nine` is left, top, right, bottom in pixels. `size` is the size it answers when the packer wrote the image smaller; `drawn` feeds the dev warning of the drawn size (see "Slices of an atlas page"); `pair` marks the small copy of a picture with two drawn sizes (see "Two sizes of one picture"). `mips: true` uploads it with its full mip chain (`Texture.from({ resource, autoGenerateMipmaps: true })`), for a texture its bundle's `mipmaps` selects; it costs about a third more. Once uploaded it stays on the GPU until `textures.destroy`: Pixi's collector leaves it alone (F129). An `ImageBitmap` is closed once Pixi has it on the GPU (see "Decoded images"): the caller must not use it after the first drawn frame. Throws while the renderer does not draw. |
 | `textures.createCompressed({ width, height, levels, frameWidth, frameHeight }, { nine?, mips?, size?, drawn? })` | Makes a texture from ASTC 4×4 levels (`CompressedFile`, a root type): `width` × `height` is the padded level 0 (a multiple of 4), `levels[0]` the largest, each `ceil(w/4) × ceil(h/4) × 16` bytes, `frameWidth` × `frameHeight` the picture inside it. Pixi's own `CompressedSource` (`astc-4x4-unorm`, premultiplied alpha, level count from `levels.length`), which Pixi 8.22 uploads as it is: no uploader is replaced and no Pixi table is written. The texture draws the frame `(0, 0, frameWidth, frameHeight)`; `nine` and `size` as in `create`, the frame kept (`size` larger than the frame makes it answer `size`, so a picture drawn-size shrank answers its source size). The source counts as art, the collector leaves it alone, and its level bytes are freed after the first upload (see "Decoded images"). `mips` is not read: the chain is the `levels` themselves. Throws while the renderer does not draw. |
 | `textures.slice(page, { x, y, width, height, offsetX?, offsetY?, origWidth?, origHeight?, sourceWidth?, sourceHeight? }, { nine?, drawn?, pair? })` | Cuts a texture out of an atlas page for `assets`: a wrapper over the page's source, its frame in page pixels offset by the page's own frame, `nine`, `drawn` and `pair` as in `create`. A trimmed frame (all four of `offsetX`, `offsetY`, `origWidth`, `origHeight`; an incomplete set counts as none) gets `orig = (0, 0, origWidth, origHeight)` and `trim = (offsetX, offsetY, width, height)`: `width`/`height` answer the original size (F198). A frame packed smaller (`sourceWidth`, `sourceHeight`) answers its source size. Throws while the renderer does not draw, when the frame does not fit in the page, and when a trimmed frame does not fit in its original. See "Slices of an atlas page". |
-| `textures.destroy(texture)` | `texture.destroy(true)`; a slice `destroy(false)`, the wrapper only. The crops cut from it go too. Twice is a no-op. Before a source goes, the `change` listeners of the source and of its style are removed: Pixi 8.22 keeps batch bind groups forever, and each would warn `[BindGroup] ... destroyed while still bound to a shader`. |
+| `textures.destroy(texture)` | `texture.destroy(true)`; a slice `destroy(false)`, the wrapper only. The crops cut from it go too. Twice is a no-op. A texture on the screen stays for who draws it now and is freed at the end of the frame in which the last of them let go (see "A texture destroyed while it is drawn"); any other goes at once between frames, and inside a frame at its end (F-UNLOAD-DRAWN). Before a source goes, the `change` listeners of the source and of its style are removed: Pixi 8.22 keeps batch bind groups forever, and each would warn `[BindGroup] ... destroyed while still bound to a shader`. |
 | `textures.invalidate(keys)` | Every view with one of these keys resolves again in the next pass; the pooled objects of these keys are destroyed at once (sprites, nine-slices, hollow nine-slices). No-op while inert. |
 | `textures.used(keys)` | `true` when a view draws at least one of these asset keys (F184): the table `invalidate` reads, every sprite and nine-slice view with a texture key, shown or hidden, the magenta placeholder of an unanswered key included. `assets` asks before the budget unloads a bundle. `false` for `[]` and while inert. Reads by index, allocates nothing. Particles, filter inputs, inline images in text and the leave loader take textures without a view of this table: they do not count. |
 | `textures.upload(textures)` | Puts the textures' sources on the GPU before a screen shows them, `renderer.uploads` a drawn frame (see "Uploading textures before they show"). Answers `true` once every source went through Pixi's `initSource`, at once when they all did on this device; `false` at once while nothing draws (headless, a lost device) or with `uploads: 0`, and `false` when the renderer stops or the device is lost first. `assets.warm` calls it. |
@@ -2119,6 +2119,37 @@ resolve again. `assets` owns texture lifetime: it calls `create` (or `slice` for
 answers through its provider, and calls `invalidate` then `destroy` on unload. The renderer never destroys a texture by itself; the
 crops it cuts for `"cover"` sprites share the base's source. A crop is freed when its last sprite
 lets go, with its base (`destroy`), when its key answers a new texture, and when the renderer stops.
+
+### A texture destroyed while it is drawn
+
+`assets.unload` can come while a scene still draws the bundle: its fade runs on, and on a slow phone for longer. The
+picture stays as it is for who draws it at that moment (F-UNLOAD-DRAWN), so **the memory of a picture on the screen comes
+back when the picture leaves the screen**, not at the unload.
+
+- **Who keeps it.** A sprite (also a `"cover"` crop, a slice, the large copy of a pair) and a nine-slice; the labels of
+  `text`, their fonts and inline icons; the live particles and `Displacement` maps of `effects`; the texture of the leave
+  loader. The page of an atlas goes once, after the last drawer of any of its slices.
+- **Who does not.** A new view of the key, and a view that changes to it: the missing-texture path, as for any bundle
+  that is not loaded. An object a game builds itself (`Display`, an adapter of its own) is not known to the renderer: its
+  texture is freed at the end of the frame of the unload, so the game takes such an object off first.
+- **The bundle is back.** Every drawer moves to the new texture, and the old one is freed.
+- **A stop and a lost device** free everything that waits.
+- **A view that never lets go** keeps the picture and its memory. A dev build says so once per bundle after ten seconds of
+  game time: `renderer: a view still draws a texture of an unloaded bundle; its memory is not freed`, `{ key, bundle }`.
+  A scene change with a load, also a slow one, ends sooner.
+
+Nobody counts drawers: while a texture waits, the end of each frame asks who draws (`sync/going.ts`), one walk over the
+views and labels. While nothing waits that is one compare, and nothing is allocated.
+
+### A render that threw
+
+A throw inside Pixi's render reaches `time`, which logs it. Pixi 8.22 cleans nothing up after one: its render group
+keeps half-made instructions marked as built, so every later frame threw at `renderPipeId`. `host/recover.ts` puts the
+renderer back through Pixi's public surface: every render group is built whole again (one cached as a texture draws it again), the filters left pushed are
+popped without a draw, masks and the colour mask are reset, the open pass is ended, a WebGPU canvas pass nothing was drawn into is
+forgotten (the canvas gives no texture, so the picture of the frame before stays on the screen), the frame's uniforms are dropped,
+`renderer.resetState()` runs, and the container hangs where it hung. The first failure of a run also asks for one whole
+frame after it (`restore`), so a still screen does not stand half drawn. A frame that did not throw runs none of it.
 
 ### Slices of an atlas page
 

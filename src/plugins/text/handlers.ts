@@ -4,7 +4,7 @@
  * a replaced font or icon. The layout phase of the next frame is where the strings are built
  * again.
  */
-import { applyReplaced, installFonts, releaseFonts } from "./display";
+import { applyReplaced, releaseBundle, takeBundle } from "./display";
 import { withDeps } from "./lifecycle";
 import { dropLayouts, markDirty } from "./resolve";
 import type {
@@ -51,21 +51,23 @@ export function createHandlers(
   return {
     /**
      * Reads the fonts a bundle brought. Bounded by the font keys of the styles, so nothing here
-     * grows with the number of files.
+     * grows with the number of files. A bundle that was unloaded before gives its labels the
+     * new textures.
      *
-     * @param _payload - Which bundle landed. The fonts are looked up by key.
+     * @param payload - Which bundle landed. The fonts are looked up by key.
      */
-    "assets:bundle-loaded": (_payload: BundleLoaded): void => {
-      installFonts(domain());
+    "assets:bundle-loaded": (payload: BundleLoaded): void => {
+      takeBundle(domain(), payload.bundle);
     },
 
     /**
-     * Lets go of the fonts a bundle took away. The next load installs them again.
+     * Lets go of the fonts of a bundle that left which no label draws in, and asks for the icons on the screen again.
+     * The labels stay as they are until the next load.
      *
      * @param payload - The bundle that left and the asset keys that went with it.
      */
     "assets:bundle-unloaded": (payload: BundleUnloaded): void => {
-      releaseFonts(domain(), payload.keys);
+      releaseBundle(domain(), payload.bundle, payload.keys);
     },
 
     /**

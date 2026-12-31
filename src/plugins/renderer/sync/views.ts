@@ -32,6 +32,7 @@ import {
   moveFilters
 } from "./filters";
 import { clearFonts } from "./fonts";
+import { freeAllGoing } from "./going";
 import { forgetBuild, holds, holdView, leaveHeld } from "./held";
 import { clearHidden, setHidden, writeRenderable } from "./hidden";
 import { makeHollow } from "./hollow";
@@ -316,6 +317,8 @@ function retargetKey(state: SyncState, entity: Entity, view: View, key: string):
   if (view.wantKey !== view.textureKey) untrackKey(state, entity, view.wantKey);
   view.textureKey = key;
   view.wantKey = key;
+  // Another key: the picture of the old one is let go (F-UNLOAD-DRAWN).
+  view.base = undefined;
   view.poolKey = poolKeyOf(view.kind, key, isHollow(view.object));
   if (key !== "") trackKey(state, entity, key);
 }
@@ -367,6 +370,39 @@ function writeBlend(
 
   markView(sctx, entity);
   object.blendMode = mode;
+}
+
+/**
+ * Notes the texture a view is written with, and the key it was resolved for. A key that answers nothing keeps the one
+ * the view draws while that waits to be freed: its bundle was unloaded under the view, which draws on with it until the
+ * bundle is back or the view goes (F-UNLOAD-DRAWN). A view that never drew it has none, and gets the placeholder.
+ *
+ * @param state - The sync branch of the plugin state.
+ * @param view - The view.
+ * @param found - The texture its key answers now, or `undefined`.
+ * @param key - The key it was resolved for.
+ */
+function noteBase(state: SyncState, view: View, found: PixiTexture | undefined, key: string): void {
+  if (found === undefined && view.base !== undefined && state.going.waiting.has(view.base)) return;
+
+  view.base = found;
+  view.baseKey = key;
+}
+
+/**
+ * Takes a destroyed texture off an object that goes to its pool: the texture is freed when nobody draws it, and the pool
+ * would keep it (F-UNLOAD-DRAWN).
+ *
+ * @param sctx - Domain context of the sync module.
+ * @param view - The view that drew the object.
+ * @param object - The object.
+ */
+function dropGoing(sctx: SyncCtx, view: View, object: PixiContainer): void {
+  if (view.base === undefined || !sctx.ctx.state.sync.going.waiting.has(view.base)) return;
+
+  const white = placeholderTexture(sctx);
+
+  if (white !== undefined && (isSprite(object) || isNineSlice(object))) object.texture = white;
 }
 
 /**
@@ -655,10 +691,12 @@ function writeSprite(sctx: SyncCtx, entity: Entity, view: View): void {
   }
 
   // Resolve what to draw, without a result object (an alpha tween writes this every frame); none is the placeholder.
-  const texture = drawnTexture(sctx, entity, view, value.texture, owed);
-  const drawnKey = scratch.drawnKey;
+  const found = drawnTexture(sctx, entity, view, value.texture, owed);
 
+  noteBase(sctx.ctx.state.sync, view, found, scratch.drawnKey);
   scratch.own = undefined;
+
+  const texture = view.base;
 
   if (texture === undefined) warnMissing(sctx, value.texture);
 
@@ -678,7 +716,7 @@ function writeSprite(sctx: SyncCtx, entity: Entity, view: View): void {
   const layout = layoutSpriteInto(LAYOUT, texture, value);
 
   if (layout.cover) {
-    const cover = coverTexture(sctx, entity, drawnKey, texture, layout.box, layout.crop);
+    const cover = coverTexture(sctx, entity, view.baseKey, texture, layout.box, layout.crop);
 
     writeLook(sctx, entity, object, cover.texture, value.tint);
     showCover(sctx, entity, view, cover.frameKey);
@@ -783,7 +821,9 @@ export function applyNineSlice(sctx: SyncCtx, entity: Entity, view: View): void 
   retargetKey(sctx.ctx.state.sync, entity, view, value.texture);
 
   // Resolve the texture and its borders; per write: no result object.
-  const resolved = resolveTexture(sctx, value.texture);
+  noteBase(sctx.ctx.state.sync, view, resolveTexture(sctx, value.texture), value.texture);
+
+  const resolved = view.base;
   const missing = resolved === undefined;
 
   if (missing) warnMissing(sctx, value.texture);
@@ -872,6 +912,7 @@ function swapSlice(sctx: SyncCtx, entity: Entity, view: View): void {
   state.entityOf.delete(old);
   state.entityOf.set(next, entity);
   view.object = next;
+  dropGoing(sctx, view, old);
   releaseObject(sctx, old, view.poolKey);
   view.poolKey = poolKey;
   writeRenderable(view);
@@ -1900,6 +1941,8 @@ export function createView(sctx: SyncCtx, entity: Entity): boolean {
     pickedFor: "",
     wrapper: undefined,
     placeholder: false,
+    base: undefined,
+    baseKey: "",
     mask: undefined,
     clipped: undefined,
     display: visual.display,
@@ -2100,6 +2143,7 @@ export function dropView(sctx: SyncCtx, entity: Entity): void {
     showCover(sctx, entity, view, "");
   }
 
+  dropGoing(sctx, view, view.object);
   release(sctx, view);
 }
 
@@ -2143,6 +2187,8 @@ export function stopSync(state: SyncState): void {
   // The modules of sync that hold their own: overlays, adapters, fonts, crops.
   stopOverlays(state);
   clearAdapters(state);
+  // The textures of unloaded bundles still drawn go while the application exists.
+  freeAllGoing(state);
   clearFonts(state);
   clearFrames(state);
 

@@ -58,6 +58,8 @@ export function viewOf(object: PixiContainer): View {
     pickedFor: "",
     wrapper: undefined,
     placeholder: false,
+    base: undefined,
+    baseKey: "",
     mask: undefined,
     clipped: undefined,
     display: undefined,
@@ -193,6 +195,8 @@ export type Drawn = {
  * @param options.config - Other config of the renderer, as `keptMb`.
  * @param options.kind - The backend the stand-in reports; WebGPU when left out.
  * @param options.builds - True to run Pixi's own render group system on every render (`stagePixi`).
+ * @param options.batches - True to draw sprites through Pixi's own batcher too (`stagePixi`).
+ * @param options.fallback - False to answer no key; otherwise every key the test does not provide has one texture.
  * @returns The running renderer.
  */
 export async function startDrawn(
@@ -202,13 +206,16 @@ export async function startDrawn(
     config?: Partial<Config>;
     kind?: "webgpu" | "webgl";
     builds?: boolean;
+    batches?: boolean;
+    fallback?: boolean;
   } = {}
 ): Promise<Drawn> {
   if (options.dev === true) vi.stubGlobal("__MOKU_GAME_DEV__", true);
 
   const stage = stagePixi({
     ...(options.kind === undefined ? {} : { kind: options.kind }),
-    ...(options.builds === true ? { builds: true } : {})
+    ...(options.builds === true ? { builds: true } : {}),
+    ...(options.batches === true ? { builds: true, batches: true } : {})
   });
   const mock = createMockRenderer({
     config: {
@@ -220,7 +227,7 @@ export async function startDrawn(
   const texture = new pixi.Texture({ source: new pixi.TextureSource({ width: 64, height: 64 }) });
 
   await mock.start();
-  mock.api.sync.textures.provide(() => texture);
+  if (options.fallback !== false) mock.api.sync.textures.provide(() => texture);
   mock.world.projection.setLayers([{ name: "items", sort: "order" }]);
 
   const oracle = watchFrames(stage.last(), pixi);
@@ -256,4 +263,30 @@ export async function startDrawn(
   drawn.frames(2);
 
   return drawn;
+}
+
+/**
+ * Makes one render into a texture throw, the first whose container fits: a render Pixi broke in (F-UNLOAD-DRAWN).
+ *
+ * @param drawn - The running renderer.
+ * @param fits - Tells whether the render of this container throws.
+ */
+export function breakRender(drawn: Drawn, fits: (container: pixi.Container) => boolean): void {
+  const { renderer } = drawn.stage.last();
+  const render = renderer.render.bind(renderer);
+  let broken = false;
+
+  renderer.render = (...call: Parameters<typeof render>): void => {
+    const [options] = call;
+
+    if (!broken && "target" in options && fits(options.container)) {
+      broken = true;
+      // Pixi makes the group before it builds.
+      options.container.enableRenderGroup();
+
+      throw new Error("the render broke");
+    }
+
+    render(...call);
+  };
 }

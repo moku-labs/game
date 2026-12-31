@@ -4,6 +4,7 @@ import type { PixiTexture } from "../../../renderer/types";
 import { component } from "../../../world/ecs/define";
 import type { Entity } from "../../../world/ecs/types";
 import { bind, defineTextStyles, Text } from "../../components";
+import { noteLabels } from "../../display";
 import { createHandlers } from "../../handlers";
 import type { TextValue } from "../../types";
 import { miniFontJson } from "../fixtures/mini-font";
@@ -471,6 +472,135 @@ describe("the assets:replaced hook — an inline icon", () => {
     mock.hooks["assets:replaced"]({ bundle: "hud", keys: ["hud.coin"] });
 
     expect(mock.state.generation).toBe(2);
+  });
+});
+
+/** What the labels of the screen draw with now, each texture with its key. */
+function drawnBy(mock: MockText): Array<[PixiTexture, string]> {
+  const drawn: Array<[PixiTexture, string]> = [];
+
+  noteLabels(mock.ctx, (texture, key) => drawn.push([texture, key]));
+
+  return drawn;
+}
+
+describe("a bundle unloaded under a label (F-UNLOAD-DRAWN)", () => {
+  const bundle = { bundle: "hud", tier: "scene", mb: 1 } as const;
+
+  // Bug: the icon vanished from the label for the frames until its bundle was back.
+  it("keeps the icon, also when the text changes, and draws the new one when the bundle is back", () => {
+    const mock = drawing();
+    const { object, shown } = mounted(mock, 1, { content: "<icon=hud.coin>12" });
+
+    mock.assets.textures.delete("hud.coin");
+    mock.hooks["assets:bundle-unloaded"]({ ...bundle, reason: "request", keys: ["hud.coin"] });
+    expect(drawnBy(mock)).toContainEqual([oldCoin, "hud.coin"]);
+
+    // The same shape, written into the objects there are; then another shape, built again.
+    for (const content of ["<icon=hud.coin>11", "1<icon=hud.coin>2"]) {
+      const next = { ...shown, content, resolved: content };
+
+      adapterOf(mock).update(object, shown, next);
+      expect(object.children.find(child => child.kind === "Sprite")?.texture).toBe(oldCoin);
+    }
+
+    mock.assets.textures.set("hud.coin", newCoin);
+    mock.hooks["assets:bundle-loaded"]({ ...bundle, reason: "request" });
+    frame(mock, 1, object, shown);
+
+    expect(object.children.find(child => child.kind === "Sprite")?.texture).toBe(newCoin);
+    expect(drawnBy(mock).some(([texture]) => texture === oldCoin)).toBe(false);
+  });
+
+  it("gives a new label no icon of the bundle that left", () => {
+    const mock = drawing();
+
+    mounted(mock, 1, { content: "<icon=hud.coin>12" });
+    mock.assets.textures.delete("hud.coin");
+    mock.hooks["assets:bundle-unloaded"]({ ...bundle, reason: "request", keys: ["hud.coin"] });
+
+    expect(mounted(mock, 2, { content: "<icon=hud.coin>1" }).object.children[0]?.texture).not.toBe(
+      oldCoin
+    );
+  });
+
+  // Bug: the event names the large copy, `hud.coin#large`, and the label the picture: the icon kept the large copy, and
+  // its memory, for as long as the label stood.
+  it("takes the picture at once when only the large copy left", () => {
+    const mock = drawing();
+    const { object, shown } = mounted(mock, 1, { content: "<icon=hud.coin>12" });
+
+    mock.assets.textures.set("hud.coin", newCoin);
+    mock.hooks["assets:bundle-unloaded"]({
+      ...bundle,
+      bundle: "hud@large",
+      reason: "leave",
+      keys: ["hud.coin#large"]
+    });
+    frame(mock, 1, object, shown);
+
+    expect(object.children[0]?.texture).toBe(newCoin);
+  });
+
+  // Bug: the label fell back to a system face for the frames until its font was back.
+  it("keeps the font of a label on the screen, drops one no label draws in, and takes the new page", () => {
+    const mock = drawing();
+    const { object, shown } = mounted(mock, 1, { content: "12" });
+    const glyphs = object.children[0];
+
+    mock.assets.fonts.clear();
+    mock.hooks["assets:bundle-unloaded"]({ ...bundle, reason: "leave", keys: [BODY, DIGITS] });
+    frame(mock, 1, object, shown);
+
+    expect(object.children[0]).toBe(glyphs);
+    expect([mock.state.installed.has(BODY), mock.state.installed.has(DIGITS)]).toEqual([
+      true,
+      false
+    ]);
+    expect(drawnBy(mock)).toEqual([[oldPage, BODY]]);
+
+    mock.assets.fonts.set(BODY, { fnt: miniFontJson, texture: newPage });
+    mock.hooks["assets:bundle-loaded"]({ ...bundle, reason: "enter" });
+    frame(mock, 1, object, shown);
+
+    expect(object.children[0]).not.toBe(glyphs);
+    expect(drawnBy(mock)).toEqual([[newPage, BODY]]);
+  });
+
+  it("draws nothing once its label is gone", () => {
+    const mock = drawing();
+    const { object } = mounted(mock, 1, { content: "<icon=hud.coin>12" });
+
+    adapterOf(mock).destroy(object);
+
+    expect(drawnBy(mock)).toEqual([]);
+  });
+
+  // Bug: a lost device takes the containers without the adapter, and a label of the old tree would hold its page for good.
+  it("draws nothing with a container that went with its application", () => {
+    const mock = drawing();
+    const { object } = mounted(mock, 1, { content: "<icon=hud.coin>12" });
+
+    object.destroy({ children: true });
+
+    expect(drawnBy(mock)).toEqual([]);
+    expect(mock.state.drawn.size).toBe(0);
+  });
+
+  it("leaves a label that draws nothing of the bundle alone", () => {
+    const mock = drawing();
+
+    place(mock, 1, { content: "+5" });
+    mock.hooks["assets:bundle-unloaded"]({
+      bundle: "hud",
+      tier: "scene",
+      mb: 1,
+      reason: "request",
+      keys: ["hud.coin"]
+    });
+
+    expect(mock.state.dirty.size).toBe(0);
+    expect(mock.state.generation).toBe(0);
   });
 });
 

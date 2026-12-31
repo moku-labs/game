@@ -6,6 +6,7 @@
 import type { Entity } from "../../world/types";
 import { destroyWhole } from "../sources";
 import type { PixiModule, PixiRectangle, PixiTexture } from "../types";
+import { fontCacheKey } from "./fonts";
 import { dropImage, holdImage, holdLevels } from "./release";
 import type {
   CompressedFile,
@@ -692,15 +693,33 @@ export function clearFrames(state: SyncState): void {
 }
 
 /**
+ * Forgets the bitmap font drawn from a page that goes, so a label built after it never takes glyphs of a freed page
+ * from Pixi's cache. `text` installs the font again when its bundle is back. The font object itself frees nothing:
+ * its glyphs share the source of the page.
+ *
+ * @param state - The sync branch of the plugin state.
+ * @param page - The texture that goes.
+ */
+function forgetFontOf(state: SyncState, page: PixiTexture): void {
+  for (const [key, font] of state.fonts) {
+    if (font.pages[0]?.texture !== page) continue;
+
+    state.fontCache?.remove(fontCacheKey(key));
+    state.fonts.delete(key);
+  }
+}
+
+/**
  * Frees a texture, its source and the crops cut from it. A slice keeps the source: it belongs to
  * the page, which frees it. A source that goes lets go of its `change` listeners first, the ones
  * of its style too, so no bind group Pixi still keeps is told. A texture destroyed twice is a
- * no-op. A bitmap not yet uploaded is closed at once, and a freed source leaves the freed list.
+ * no-op. A bitmap not yet uploaded is closed at once, and a freed source leaves the freed list. A font drawn from the
+ * texture is forgotten.
  *
  * @param state - The sync branch of the plugin state.
  * @param texture - The texture to free.
  */
-export function destroyTexture(state: SyncState, texture: PixiTexture): void {
+export function freeTexture(state: SyncState, texture: PixiTexture): void {
   releaseFrames(state, texture);
 
   if (texture.destroyed) return;
@@ -711,6 +730,7 @@ export function destroyTexture(state: SyncState, texture: PixiTexture): void {
     return;
   }
 
+  forgetFontOf(state, texture);
   // A bitmap not freed yet goes now, not at the next collection.
   dropImage(state, texture.source);
   destroyWhole(texture);

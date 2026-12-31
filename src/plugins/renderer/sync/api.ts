@@ -3,6 +3,7 @@
  * engine creates, moves, sorts or destroys a Pixi node.
  */
 import { asError } from "../../time/error";
+import type { Time } from "../../time/types";
 import { Layer, Order } from "../../world/ecs/define";
 import type { ComponentHandle, Entity } from "../../world/types";
 import { Display, NineSlice, Parent, Shape, Sprite, Transform } from "../components";
@@ -32,6 +33,7 @@ import {
   setFilters
 } from "./filters";
 import { installFont, isFontInstalled } from "./fonts";
+import { destroyTexture, freeAllGoing, freeGoing, holdGoing } from "./going";
 import { forgetBuild } from "./held";
 import { clearHidden } from "./hidden";
 import { hitAll, hitTest } from "./hit-test";
@@ -52,13 +54,7 @@ import { destroyPools, detach, dropPooled } from "./pools";
 import { parentOf } from "./pose";
 import { releaseStep } from "./release";
 import { createSyncSystem } from "./system";
-import {
-  clearFrames,
-  createCompressed,
-  createTexture,
-  destroyTexture,
-  sliceTexture
-} from "./textures";
+import { clearFrames, createCompressed, createTexture, sliceTexture } from "./textures";
 import { afterLeave, captureLeave, handBody } from "./transition";
 import { checkTree } from "./tree-check";
 import type {
@@ -782,6 +778,8 @@ export function createSyncApi(ctx: RendererCtx, deps: SyncDeps): SyncModule {
   const forgetTree = (): void => {
     // Every picture goes first: its textures belong to the application that goes (P15).
     deps.kept.reset();
+    // So do the textures of unloaded bundles that were drawn on (F-UNLOAD-DRAWN).
+    freeAllGoing(state);
     // The dims and the range go with the tree; the overlays are found again in the new one (spec 22 O5.6).
     forgetOverlays(state);
     // The device goes with the tree: its waiting uploads answer false, and a new one holds none of the sources (F60).
@@ -1069,6 +1067,10 @@ export function createSyncApi(ctx: RendererCtx, deps: SyncDeps): SyncModule {
     uploadStep: (): boolean => uploadStep(sctx),
 
     releaseStep: (): void => releaseStep(sctx),
+
+    holdGoing: (): void => holdGoing(state.going),
+
+    freeGoing: (time: Readonly<Time>): void => freeGoing(sctx, time),
 
     checkDrawnSize: (now: number): void => {
       // Inline and positive: a production `define` folds the guard, and `drawn.ts` leaves the bundle.

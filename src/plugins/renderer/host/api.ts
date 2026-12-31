@@ -16,6 +16,7 @@ import { liveDevice, liveGl, watchDevice } from "./device";
 import { createApplication, destroyApplication, resolveMount, stopHost } from "./init";
 import { afterFrame, sceneChanged, trimPool, windowClosed } from "./pool";
 import { extractStage, idleTargetBytes, readPixels, textureUsage } from "./readback";
+import { recoverRender } from "./recover";
 import {
   allowRuleScale,
   askResolution,
@@ -84,6 +85,18 @@ export function createHostApi(ctx: RendererCtx, deps: HostDeps): HostModule {
     return true;
   };
 
+  /**
+   * Cleans up after a render that threw, so the next one draws; the caller throws the error on.
+   *
+   * @param container - The container whose render threw.
+   * @param parent - Its parent before the render.
+   */
+  const recover = (container: PixiContainer, parent: PixiContainer["parent"]): void => {
+    if (state.app === undefined || state.pixi === undefined) return;
+
+    recoverRender(state.app.renderer, state.pixi, container, parent);
+  };
+
   return {
     ready: (): boolean => state.ready,
     kind: (): RendererKind => state.kind,
@@ -121,7 +134,15 @@ export function createHostApi(ctx: RendererCtx, deps: HostDeps): HostModule {
 
       if (!state.ready || app === undefined) return false;
 
-      app.renderer.render(app.stage);
+      try {
+        app.renderer.render(app.stage);
+      } catch (error) {
+        // The stage is the root of its tree: it hangs nowhere.
+        // eslint-disable-next-line unicorn/no-null -- `null` is Pixi's word for no parent.
+        recover(app.stage, null);
+
+        throw error;
+      }
 
       return true;
     },
@@ -136,8 +157,16 @@ export function createHostApi(ctx: RendererCtx, deps: HostDeps): HostModule {
 
       if (!state.ready || app === undefined) return false;
 
-      // A fresh colour each call: Pixi keeps the options of the render for its runners.
-      app.renderer.render({ container, target, transform, clear, clearColor: [0, 0, 0, 0] });
+      const { parent } = container;
+
+      try {
+        // A fresh colour each call: Pixi keeps the options of the render for its runners.
+        app.renderer.render({ container, target, transform, clear, clearColor: [0, 0, 0, 0] });
+      } catch (error) {
+        recover(container, parent);
+
+        throw error;
+      }
 
       return true;
     },
@@ -147,8 +176,16 @@ export function createHostApi(ctx: RendererCtx, deps: HostDeps): HostModule {
 
       if (!state.ready || app === undefined) return false;
 
-      if (target === undefined) app.renderer.render({ container, clear: false });
-      else app.renderer.render({ container, target, clear: true });
+      const { parent } = container;
+
+      try {
+        if (target === undefined) app.renderer.render({ container, clear: false });
+        else app.renderer.render({ container, target, clear: true });
+      } catch (error) {
+        recover(container, parent);
+
+        throw error;
+      }
 
       return true;
     },

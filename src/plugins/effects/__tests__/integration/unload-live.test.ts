@@ -124,12 +124,16 @@ async function tick(times = 60): Promise<void> {
  * @param options - The texture budget, and the bundles loaded before the burst: `win` and `other` by default.
  * @param options.budgetMb - `textureBudgetMb`; the default of `assets` when left out.
  * @param options.loads - The bundles loaded before the burst.
+ * @param options.freedByRenderer - True to destroy textures through the renderer, as the io of a game does.
  * @returns The app and the host of the burst.
  */
-async function startBurst(options: { budgetMb?: number; loads?: readonly string[] } = {}) {
+async function startBurst(
+  options: { budgetMb?: number; loads?: readonly string[]; freedByRenderer?: boolean } = {}
+) {
   installFakeDom({ width: 1080, height: 1920 });
 
   const pixi = createFakeEffectsPixi({ kind: "webgpu" });
+  const io = createIo();
   const app = createApp({
     plugins: [
       worldPlugin,
@@ -146,13 +150,17 @@ async function startBurst(options: { budgetMb?: number; loads?: readonly string[
       renderer: { mount: "#game", loadPixi: () => Promise.resolve(pixi.module), warm: 0 },
       assets: {
         manifest,
-        io: createIo(),
+        io,
         ...(options.budgetMb === undefined ? {} : { textureBudgetMb: options.budgetMb })
       }
     }
   });
 
   await app.start();
+  if (options.freedByRenderer === true) {
+    io.destroyTexture = texture => app.renderer.sync.textures.destroy(texture);
+  }
+
   app.flow.run().catch(() => undefined);
   await tick();
   for (const bundle of options.loads ?? ["win", "other"]) await app.assets.load(bundle);
@@ -224,6 +232,54 @@ describe("a bundle that goes while its particles fly", () => {
     app.assets.unload("win");
 
     expect(app.effects.stats().filters).toBe(0);
+
+    await app.stop();
+  });
+});
+
+describe("a bundle unloaded in the middle of a frame (F-UNLOAD-DRAWN)", () => {
+  // Bug: the burst and the wave vanished in the middle of the scene change, and on the way the frame drew a texture that
+  // was gone.
+  it("lets the burst and the Displacement draw on, and frees the texture after the last of them", async () => {
+    const { app, host } = await startBurst({ freedByRenderer: true });
+    const burst = FakeFxParticleContainer.made.at(-1);
+    const waved = app.world.ecs.spawn({ kind: "plugin", name: "test" }, [
+      Sprite({ texture: "other.leaf" }),
+      Transform({ x: 100, y: 100 }),
+      Layer({ name: "fx" }),
+      Displacement({ map: "win.confetti" })
+    ]);
+
+    app.time.step(16);
+    app.time.step(16);
+    expect(app.effects.stats().filters).toBe(1);
+
+    const map = app.assets.texture("win.confetti");
+    const off = app.time.onFrame("signals", () => {
+      if (app.assets.isLoaded("win")) app.assets.unload("win");
+    });
+
+    app.time.step(16);
+    off();
+    app.time.step(16);
+
+    expect([map?.destroyed, burst?.destroyed, app.effects.stats().filters]).toEqual([
+      false,
+      false,
+      1
+    ]);
+
+    app.world.ecs.despawn(host);
+    for (let index = 0; index < 40; index += 1) app.time.step(16);
+
+    expect(burst?.destroyed).toBe(true);
+    expect(map?.destroyed).toBe(false);
+
+    app.world.ecs.despawn(waved);
+    app.time.step(16);
+    app.time.step(16);
+
+    expect(map?.destroyed).toBe(true);
 
     await app.stop();
   });

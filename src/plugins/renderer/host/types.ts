@@ -109,6 +109,11 @@ export type HostState = {
   pixi: PixiModule | undefined;
   app: PixiApplication | undefined;
   canvas: HTMLCanvasElement | undefined;
+  /**
+   * The last frame drawn threw (F-UNLOAD-DRAWN): the first failure of a run asks for a whole frame after it, the next
+   * ones do not, so a frame that fails for good never keeps a still screen drawing.
+   */
+  frameFailed: boolean;
   /** Where the canvas was appended. Read by `viewport` for its observer and its measurements. */
   mount: HTMLElement | undefined;
   kind: RendererKind;

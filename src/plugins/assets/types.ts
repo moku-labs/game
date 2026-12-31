@@ -1095,7 +1095,8 @@ export type Events = {
    */
   "assets:bundle-progress": { bundle: string; loaded: number; total: number };
   /**
-   * The textures of a bundle were destroyed. `keys` names every asset that went with it. `reason`
+   * The textures of a bundle were destroyed; one on the screen is freed when it leaves the screen.
+   * `keys` names every asset that went with it. `reason`
    * "leave": its feature left, or a scene that named it finished its exit (release "leave"). For a `<bundle>@large`,
    * `keys` are the internal `<key>#large` of its large copies; a listener that keeps something per key ignores keys it
    * does not know. `mb` is the manifest's RGBA size; `usage()` gives what was uploaded. After a lost GPU device every
@@ -1170,14 +1171,15 @@ export type Api = {
 
   /**
    * Destroys the textures of a bundle and tells `renderer` that its keys are gone; every
-   * companion's `unload` runs. A pinned bundle and the tiers `boot` and `core` are refused with a
-   * warning. A running load is aborted: its callers reject, one that asks after the unload loads
+   * companion's `unload` runs. The memory of a picture on the screen returns when it leaves the screen: what draws it
+   * now draws on with it, and anything new asks for the bundle again. A pinned bundle and the tiers `boot` and
+   * `core` are refused with a warning. A running load is aborted: its callers reject, one that asks after the unload loads
    * the bundle again.
    *
    * @param bundle - Name of a loaded bundle.
    * @example
    * ```ts
-   * // The timed event ended: its textures go back to the GPU.
+   * // The timed event ended: its textures are freed, one a closing window still shows once the window is gone.
    * app.assets.unload("event.halloween");
    * app.assets.isLoaded("event.halloween"); // false
    * ```

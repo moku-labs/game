@@ -377,7 +377,10 @@ describe("sync textures: a slice out of an atlas page", () => {
 
     const crop = [...mock.ctx.state.sync.frames.values()][0]?.texture as unknown as FakeTexture;
 
-    mock.api.sync.textures.destroy(meadow as never);
+    // Loaded here: as the first import of the file it would start the circle of the sync modules in the middle.
+    const { freeTexture } = await import("../../sync/textures");
+
+    freeTexture(mock.ctx.state.sync, meadow as never);
 
     expect(meadow.destroyed).toBe(true);
     expect(meadow.destroyedSource).toBe(false);

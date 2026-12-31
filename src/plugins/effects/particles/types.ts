@@ -237,7 +237,8 @@ export type BornFields = {
  */
 export type EmitterInstance = {
   readonly id: string;
-  readonly baked: BakedEmitter;
+  /** Replaced when its bundle was unloaded and is back: the same effect with the new textures. */
+  baked: BakedEmitter;
   /** The entity whose `Emitter` started it. */
   readonly host: Entity;
   /** The plugin-owned entity whose `Display` is the container. */

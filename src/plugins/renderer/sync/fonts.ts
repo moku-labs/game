@@ -11,6 +11,20 @@ import { queueText } from "./warm";
 const CACHE_SUFFIX = "-bitmap";
 
 /**
+ * The key Pixi's cache holds the font of an asset key under.
+ *
+ * @param key - The asset key of the font.
+ * @returns The key of Pixi's cache.
+ * @example
+ * ```ts
+ * fontCacheKey("ui.font-body"); // "ui.font-body-bitmap"
+ * ```
+ */
+export function fontCacheKey(key: string): string {
+  return `${key}${CACHE_SUFFIX}`;
+}
+
+/**
  * The three numbers of a Pixi bitmap font that decide where a line of glyphs is drawn. Pixi types
  * them read-only; the fields are plain data, and this is the one place that writes them.
  */
@@ -96,7 +110,7 @@ export function installFont(sctx: SyncCtx, key: string, fnt: string, texture: Pi
   // never an atlas slice, so the mark reaches the font alone.
   sctx.deps.host.mark(texture.source, "text");
 
-  const cacheKey = `${key}${CACHE_SUFFIX}`;
+  const cacheKey = fontCacheKey(key);
 
   if (pixi.Cache.has(cacheKey)) pixi.Cache.remove(cacheKey);
 
@@ -125,7 +139,7 @@ export function isFontInstalled(state: SyncState, key: string): boolean {
  */
 export function clearFonts(state: SyncState): void {
   for (const [key, font] of state.fonts) {
-    state.fontCache?.remove(`${key}${CACHE_SUFFIX}`);
+    state.fontCache?.remove(fontCacheKey(key));
     font.destroy();
   }
 

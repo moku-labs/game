@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Entity } from "../../../world/types";
 import { Parent, Shape, Transform } from "../../components";
 import type { FilterSlot, PixiContainer, PixiFilter } from "../../types";
-import { type Drawn, OWNER, startDrawn } from "../demand-harness";
+import { breakRender, type Drawn, OWNER, startDrawn } from "../demand-harness";
 
 // ---------------------------------------------------------------------------
 // A kept view whose only filters are alphas (F54) over the real Pixi of
@@ -127,6 +127,32 @@ describe("a kept view of alphas draws its picture direct (F54)", () => {
     expect(quadOf(drawn, card)?.alpha).toBe(0.5);
     // One 40 x 40 RGBA picture: 6400 bytes, where a filter output doubled it.
     expect(record?.bytes).toBe(6400);
+  });
+
+  // Bug (F-UNLOAD-DRAWN): a picture is taken at alpha 1, and a render that threw left the faded card opaque for good.
+  it("gives the card its own alpha back when the render of its picture throws", async () => {
+    const drawn = await open();
+    const card = drawn.spawn(Transform({ x: 100, y: 100 }), Shape({ w: 40, h: 40, alpha: 0.4 }));
+
+    drawn.frame();
+    drawn.mock.api.sync.filters.set(card, [slotOf(new pixi.AlphaFilter({ alpha: 0.5 }))]);
+
+    const seen: PixiContainer[] = [];
+    const alphas: number[] = [];
+
+    // The first render into a texture is the card's picture, taken of its top.
+    breakRender(drawn, container => {
+      seen.push(container);
+      alphas.push(container.alpha);
+
+      return true;
+    });
+
+    expect(() => drawn.frames(4)).toThrow("the render broke");
+    expect(alphas).toEqual([1]);
+    expect(seen[0]?.alpha).toBe(0.4);
+    // The group the broken render made is the cache's to undo.
+    expect(drawn.mock.ctx.state.kept.madeGroups.has(seen[0] as PixiContainer)).toBe(true);
   });
 
   // Bug F54: every frame of a fade redid stage 3, a filter pass and a copy per faded view (5 HUD pills = 20 passes).

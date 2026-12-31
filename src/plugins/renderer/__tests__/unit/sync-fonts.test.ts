@@ -23,6 +23,20 @@ function texture(): PixiTexture {
 }
 
 describe("sync fonts", () => {
+  // Bug (F-UNLOAD-DRAWN): a label built after its font's bundle went took glyphs of the freed page from Pixi's cache.
+  it("forgets a font whose page is destroyed, and no other", async () => {
+    const mock = await started();
+    const page = texture();
+
+    mock.api.sync.fonts.install("hud.body", bmfontText, page);
+    mock.api.sync.fonts.install("hud.digits", bmfontText, texture());
+    mock.api.sync.textures.destroy(page);
+
+    expect(mock.api.sync.fonts.installed("hud.body")).toBe(false);
+    expect(fakeCache.entries.has("hud.body-bitmap")).toBe(false);
+    expect(mock.api.sync.fonts.installed("hud.digits")).toBe(true);
+  });
+
   it("installs a BMFont text file under its asset key", async () => {
     const mock = await started();
     const page = texture();

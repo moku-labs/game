@@ -8,10 +8,11 @@ import { clockPlugin } from "../clock";
 import { flowPlugin } from "../flow";
 import { i18nPlugin } from "../i18n";
 import { rendererPlugin } from "../renderer";
+import { addDrawer } from "../renderer/sync/asks";
 import { timePlugin } from "../time";
 import { worldPlugin } from "../world";
 import { boldLookOf, builtInStyles, readStyle, Text } from "./components";
-import { closeCursor, createTextAdapter, installFonts } from "./display";
+import { closeCursor, createTextAdapter, installFonts, noteLabels } from "./display";
 import { isTextFormat } from "./format";
 import { warnBlurs, warnOutlines } from "./paint";
 import {
@@ -320,7 +321,8 @@ export function startText(ctx: KernelSlice): void {
     ecs.onRemoved(Text, entity => {
       forgetText(tctx.state, entity);
     }),
-    tctx.deps.renderer.sync.displays.provide(Text, createTextAdapter(tctx))
+    tctx.deps.renderer.sync.displays.provide(Text, createTextAdapter(tctx)),
+    addDrawer(tctx.deps.renderer.sync.textures, note => noteLabels(tctx, note))
   );
 
   installFonts(tctx);
@@ -349,6 +351,8 @@ export function stopText(state: State): void {
   state.fontKeys.clear();
   state.tables.clear();
   state.installed.clear();
+  state.pages.clear();
+  state.unloaded.clear();
 
   // What the frames kept about the labels, and the layouts.
   state.seen.clear();

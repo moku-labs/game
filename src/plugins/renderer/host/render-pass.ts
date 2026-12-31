@@ -124,6 +124,9 @@ function clearBits(clear: ClearOrBool): number {
   return clear;
 }
 
+/** A render target system that forgets a canvas pass nothing was drawn into (`recover.ts`). */
+export type AbandoningTargets = { abandon(): void };
+
 /** The listener of a stage nobody listens to. */
 function noListener(): void {
   // No monitor: a canvas pass begins all the same.
@@ -276,6 +279,20 @@ export function createLazyCanvasClasses(
       this.pending = true;
       this.owe(bits, clearColor);
       this.view.copyFrom(viewport);
+    }
+
+    /**
+     * Forgets a canvas pass that waits for its first draw and the clear it owes, after a render that threw. The canvas's
+     * texture was not asked for, and a frame that never asks keeps the picture before it on the screen; the commands of
+     * the broken render are never submitted, so a pass begun now would show a black frame.
+     */
+    public abandon(): void {
+      this.pending = false;
+      this.canvas = undefined;
+      this.owed = CLEAR_NONE;
+      this.owedColorSet = false;
+      this.changeOwed = false;
+      this.acquired = false;
     }
 
     /** Ends the open pass, as Pixi does. */
@@ -622,7 +639,7 @@ export function createLazyCanvasClasses(
   }
 
   /** Pixi's WebGPU render target system over the lazy adaptor, which settles the canvas at the end of a render. */
-  class LazyCanvasTargets extends pixi.GpuRenderTargetSystem {
+  class LazyCanvasTargets extends pixi.GpuRenderTargetSystem implements AbandoningTargets {
     public static override readonly extension = pixi.GpuRenderTargetSystem.extension;
 
     /** The adaptor, typed as the lazy one. */
@@ -666,6 +683,11 @@ export function createLazyCanvasClasses(
     /** The end of a render call, before the encoder submits it: the canvas settles. */
     public renderEnd(): void {
       this.lazy.settle(this.rootRenderTarget);
+    }
+
+    /** Forgets the canvas pass a render that threw left waiting (`recover.ts`). */
+    public abandon(): void {
+      this.lazy.abandon();
     }
 
     /** Makes sure the bound target has a stencil for a mask about to be pushed, and keeps it by the rule. */

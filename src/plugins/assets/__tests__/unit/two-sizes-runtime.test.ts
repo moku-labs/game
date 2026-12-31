@@ -4,6 +4,7 @@ import path from "node:path";
 import sharp from "sharp";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { shareAsks } from "../../../renderer/sync/asks";
+import { createGoing } from "../../../renderer/sync/state";
 import { lookupTexture } from "../../api";
 import { enforceBudget, releaseLeftBundles } from "../../budget";
 import { parseManifest, sliceOptionsOf, textureOptionsOf } from "../../manifest";
@@ -94,7 +95,11 @@ describe("T9: a miss of a large copy (R5)", () => {
     vi.stubGlobal("__MOKU_GAME_DEV__", true);
 
     const mock = await startDev();
-    const channel = { warned: new Set<string>(), askQuiet: true };
+    const channel = {
+      warned: new Set<string>(),
+      askQuiet: true,
+      going: createGoing()
+    };
 
     shareAsks(mock.renderer.api.sync.textures, channel);
 

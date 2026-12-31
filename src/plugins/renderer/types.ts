@@ -97,6 +97,7 @@ export type PixiModule = Pick<
   | "RenderGroupPipe"
   | "RenderLayer"
   | "RenderTexture"
+  | "STENCIL_MODES"
   | "Shader"
   | "Sprite"
   | "Texture"

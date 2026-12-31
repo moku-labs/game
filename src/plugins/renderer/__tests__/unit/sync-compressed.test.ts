@@ -1,8 +1,9 @@
 import * as pixi from "pixi.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { destroyTexture } from "../../sync/going";
 import { releaseStep } from "../../sync/release";
 import { createSyncState } from "../../sync/state";
-import { createCompressed, destroyTexture } from "../../sync/textures";
+import { createCompressed } from "../../sync/textures";
 import type { CompressedFile, SyncCtx } from "../../sync/types";
 
 // ---------------------------------------------------------------------------

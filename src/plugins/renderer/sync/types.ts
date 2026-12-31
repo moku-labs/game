@@ -1,6 +1,8 @@
 /**
  * @file renderer/sync — type definitions: the one system that owns every display object.
  */
+
+import type { Time } from "../../time/types";
 import type {
   ComponentHandle,
   Ease,
@@ -172,6 +174,14 @@ export type View = {
   wrapper: PixiContainer | undefined;
   /** No provider answered: the view draws the 64x64 magenta square until a bundle arrives. */
   placeholder: boolean;
+  /**
+   * The texture of an asset key a `Sprite` or a `NineSlice` view was last written with, before the crop of a `"cover"`
+   * sprite; `undefined` on the placeholder and for any other view. While its owner destroyed it, the view draws on with
+   * it and it is not freed (F-UNLOAD-DRAWN).
+   */
+  base: PixiTexture | undefined;
+  /** The key `base` was resolved for: the view's own key, or its large copy's (spec 37). */
+  baseKey: string;
   /** The rectangle a `clip: true` shape or nine-slice masks its children with. */
   mask: PixiGraphics | undefined;
   /**
@@ -565,7 +575,8 @@ export type TexturesApi = {
   /**
    * Destroys a texture and its source. A slice loses only its wrapper: the source belongs to its
    * page, which frees it. The crops of `"cover"` sprites cut from the texture go with it.
-   * Destroying the same texture twice is a no-op.
+   * Destroying the same texture twice is a no-op. A texture on the screen stays for who draws it now and is freed at
+   * the end of the frame in which the last of them let go; inside a frame every texture waits for the frame's end.
    *
    * @param texture - The texture to free.
    * @example
@@ -2036,6 +2047,21 @@ export type SyncInternal = {
   releaseStep(): void;
 
   /**
+   * Opens the frame for `freeGoing`: from here a destroyed texture waits for the frame's end. At the start of the frame,
+   * not at the sync pass: a bundle a scene left goes in phase `sync` before the pass, when the labels of the frame are
+   * laid out already.
+   */
+  holdGoing(): void;
+
+  /**
+   * Frees the textures their owner destroyed and nobody draws any more (F-UNLOAD-DRAWN), at the very end of
+   * every frame, drawn or not, also of one that threw. One compare and no allocation while nothing waits.
+   *
+   * @param time - The frame's `Time`.
+   */
+  freeGoing(time: Readonly<Time>): void;
+
+  /**
    * The dev check of the drawn size, after the stage pass of a drawn frame: at most once a second, every view on the
    * stage whose texture came with a `drawn` size is compared with it, and a key drawn more than 5 % larger warns once
    * (`drawn.ts`). Called only in a dev build. One compare and no allocation between two walks; a walk allocates
@@ -2739,6 +2765,8 @@ export type SyncState = {
   adapters: DisplayEntry[];
   /** The bitmap fonts installed in this application, by asset key. */
   fonts: Map<string, PixiBitmapFont>;
+  /** The textures their owner destroyed, until nobody draws them (F-UNLOAD-DRAWN). */
+  going: GoingTextures;
   /** The global Pixi cache the fonts were registered in, so `onStop` can take them out again. */
   fontCache: PixiModule["Cache"] | undefined;
   /** Texture key to the entities that use it, for `invalidate`. */
@@ -2873,6 +2901,35 @@ export type SyncState = {
   /** `Time.idle` of this frame: the loop is about to drop to its idle rate unless something wakes it. */
   frameIdle: boolean;
   cleanups: Array<() => void>;
+};
+
+/** Notes a texture that is drawn, and the asset key it is drawn under. */
+export type DrawnNote = (texture: PixiTexture, key: string) => void;
+
+/** What a plugin that builds its own objects answers: it notes every texture they draw now. */
+export type TextureDrawer = (note: DrawnNote) => void;
+
+/**
+ * The textures whose owner destroyed them and that may still be drawn (F-UNLOAD-DRAWN): see `going.ts`.
+ */
+export type GoingTextures = {
+  /** True from the start of a frame to the end of its render: a texture destroyed now waits. */
+  open: boolean;
+  /**
+   * The waiting textures, in the order they were destroyed, and the game time their first frame ended at, ms; -1 before
+   * it. A texture destroyed twice waits once.
+   */
+  waiting: Map<PixiTexture, number>;
+  /** Who draws beside the views: `text` and `effects`. */
+  drawers: Set<TextureDrawer>;
+  /** The bundle of an asset key, for the dev warning; `assets` answers. */
+  bundleOf: ((key: string) => string | undefined) | undefined;
+  /** What is drawn, as the drawers answered last: each texture and each source, with an asset key. */
+  drawn: Map<object, string>;
+  /** `drawn` stands: nothing was drawn since. */
+  asked: boolean;
+  /** The bundles (a key without one) the dev warning named. */
+  warned: Set<string>;
 };
 
 /**

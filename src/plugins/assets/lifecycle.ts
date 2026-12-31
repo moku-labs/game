@@ -6,6 +6,7 @@ import { flowPlugin } from "../flow";
 import type { Descriptor, Hint, NodeInfo } from "../flow/types";
 import { modelPlugin } from "../model";
 import { rendererPlugin } from "../renderer";
+import { nameBundles } from "../renderer/sync/asks";
 import { isSceneDefinition } from "../scenes/bundles";
 import { timePlugin } from "../time";
 import { worldPlugin } from "../world";
@@ -197,6 +198,7 @@ async function enterNode(ctx: AssetsCtx, node: NodeInfo, run: RunContext): Promi
 export function connectAssets(ctx: KernelSlice): void {
   const assets = withDeps(ctx);
 
+  nameBundles(assets.deps.renderer.sync.textures, key => assets.state.bundleOfKey.get(key));
   assets.state.removers.push(
     assets.deps.flow.onEnter("load", (node, run) => enterNode(assets, node, run)),
     assets.deps.flow.fx.handle(

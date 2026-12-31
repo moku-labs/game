@@ -308,6 +308,9 @@ export const BUDGET = {
   // F107 part 3: a frame after the fade-out while the loader's layer waits, at alpha 0, for its views to leave. New:
   // two fields and one length read.
   leaveWait: 0,
+  // F-UNLOAD-DRAWN: the window of the textures destroyed in a frame, opened at its start and closed at its end, nothing
+  // waiting. New: two booleans written and one size read.
+  unloadWindow: 0,
   // F126 s4 (spec 36): a frame of a scene switch's transition while it plays, per kind, after its first step made what
   // draws it, on real Pixi objects (sprite, mesh, shader, uniform groups, the bodies `effects` hands over). New: the
   // eased time in place, the sprite's alpha and place, or the body's uniforms and the global numbers compared and
