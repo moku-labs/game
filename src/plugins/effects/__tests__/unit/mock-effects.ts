@@ -9,11 +9,14 @@ import type { Log } from "@moku-labs/common/browser";
 import { vi } from "vitest";
 import type { Require } from "../../../../config";
 import type { AnimApi } from "../../../anim/types";
-import type { Api as AssetsApi } from "../../../assets/types";
+import type { Api as AssetsApi, BundleCompanion } from "../../../assets/types";
 import type { Api as ClockApi } from "../../../clock/types";
 import type { EnterCallback, FeatureDescription, Api as FlowApi, Stage } from "../../../flow/types";
 import type { Json, Api as ModelApi, Snapshot } from "../../../model/types";
 import type { FakeTexture } from "../../../renderer/__tests__/fake-pixi";
+import { shareAsks } from "../../../renderer/sync/asks";
+import { createGoing } from "../../../renderer/sync/state";
+import type { GoingTextures } from "../../../renderer/sync/types";
 import type {
   FilterSlot,
   FilterSlotQuad,
@@ -107,6 +110,10 @@ export type FakeRendererState = {
   answerWarm(warmed: boolean): void;
   /** Every `sync.leave.body` call, in order; `takenBack` turns true when the returned function ran. */
   bodies: HandedBody[];
+  /** What `sync.textures` is: the key of the channel to `going`. */
+  textures: object;
+  /** The textures destroyed under who draws them, and who is asked (F-UNLOAD-DRAWN). */
+  going: GoingTextures;
   /** Entities `sync.displayOf` answers an object for. */
   displays: Set<Entity>;
   /** `viewport.size()` width and height, reference units. */
@@ -130,6 +137,8 @@ export type MockEffects = {
   renderer: FakeRendererState;
   /** The textures `assets.texture(key)` answers. */
   textures: Map<string, FakeTexture>;
+  /** What the plugin added to `assets.companions`. */
+  companions: BundleCompanion[];
   features: Array<{ name: string; description: FeatureDescription }>;
   /** The flow mode the world reads; `"fast"` makes the world fast. */
   flow: { mode: "live" | "fast" };
@@ -198,6 +207,7 @@ export function createMockEffects(
   const features: Array<{ name: string; description: FeatureDescription }> = [];
   const frames: FrameRegistration[] = [];
   const textures = new Map<string, FakeTexture>();
+  const companions: BundleCompanion[] = [];
   const flowMode: { mode: "live" | "fast" } = { mode: "live" };
   const enters: Array<{ stage: Stage; callback: EnterCallback }> = [];
   const animState = { reducedMotion: false };
@@ -211,6 +221,8 @@ export function createMockEffects(
     device: undefined,
     resolution: 1,
     gl: undefined,
+    textures: {},
+    going: createGoing(),
     sets: [],
     areas: [],
     warms: [],
@@ -290,6 +302,8 @@ export function createMockEffects(
   };
   const world = createWorldApi(worldCtx);
 
+  shareAsks(renderer.textures, { warned: new Set(), askQuiet: false, going: renderer.going });
+
   const rendererApi = {
     host: {
       ready: () => renderer.ready,
@@ -300,6 +314,7 @@ export function createMockEffects(
       resolution: () => renderer.resolution
     },
     sync: {
+      textures: renderer.textures,
       filters: {
         set: (entity: Entity, slots: readonly FilterSlot[]): void => {
           renderer.sets.push({ entity, slots });
@@ -368,7 +383,13 @@ export function createMockEffects(
 
   const assetsApi = {
     texture: (key: string) => textures.get(key),
-    companions: { add: () => noRemover }
+    companions: {
+      add: (companion: BundleCompanion) => {
+        companions.push(companion);
+
+        return noRemover;
+      }
+    }
   } as unknown as AssetsApi;
 
   const animApi = { reducedMotion: () => animState.reducedMotion } as unknown as AnimApi;
@@ -402,6 +423,7 @@ export function createMockEffects(
     gl,
     renderer,
     textures,
+    companions,
     features,
     flow: flowMode,
     enters,

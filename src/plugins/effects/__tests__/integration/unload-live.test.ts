@@ -238,33 +238,47 @@ describe("a bundle that goes while its particles fly", () => {
 });
 
 describe("a bundle unloaded in the middle of a frame (F-UNLOAD-DRAWN)", () => {
-  // Bug: the textures wait for the end of the frame there, so a check of `destroyed` alone would let the frame draw on
-  // with an effect whose texture is about to go, and never let go of it after.
-  it("retires the burst and the Displacement of the bundle before the render", async () => {
-    const { app } = await startBurst({ freedByRenderer: true });
+  // Bug: the burst and the wave vanished in the middle of the scene change, and on the way the frame drew a texture that
+  // was gone.
+  it("lets the burst and the Displacement draw on, and frees the texture after the last of them", async () => {
+    const { app, host } = await startBurst({ freedByRenderer: true });
     const burst = FakeFxParticleContainer.made.at(-1);
-
-    app.world.ecs.spawn({ kind: "plugin", name: "test" }, [
+    const waved = app.world.ecs.spawn({ kind: "plugin", name: "test" }, [
       Sprite({ texture: "other.leaf" }),
       Transform({ x: 100, y: 100 }),
       Layer({ name: "fx" }),
       Displacement({ map: "win.confetti" })
     ]);
+
     app.time.step(16);
     app.time.step(16);
     expect(app.effects.stats().filters).toBe(1);
 
     const map = app.assets.texture("win.confetti");
-    const seen: unknown[] = [];
     const off = app.time.onFrame("signals", () => {
-      app.assets.unload("win");
-      seen.push(map?.destroyed, burst?.destroyed, app.effects.stats().filters);
+      if (app.assets.isLoaded("win")) app.assets.unload("win");
     });
 
     app.time.step(16);
     off();
+    app.time.step(16);
 
-    expect(seen).toEqual([false, true, 0]);
+    expect([map?.destroyed, burst?.destroyed, app.effects.stats().filters]).toEqual([
+      false,
+      false,
+      1
+    ]);
+
+    app.world.ecs.despawn(host);
+    for (let index = 0; index < 40; index += 1) app.time.step(16);
+
+    expect(burst?.destroyed).toBe(true);
+    expect(map?.destroyed).toBe(false);
+
+    app.world.ecs.despawn(waved);
+    app.time.step(16);
+    app.time.step(16);
+
     expect(map?.destroyed).toBe(true);
 
     await app.stop();

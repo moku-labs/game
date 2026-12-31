@@ -58,6 +58,8 @@ export function viewOf(object: PixiContainer): View {
     pickedFor: "",
     wrapper: undefined,
     placeholder: false,
+    base: undefined,
+    baseKey: "",
     mask: undefined,
     clipped: undefined,
     display: undefined,
@@ -194,6 +196,7 @@ export type Drawn = {
  * @param options.kind - The backend the stand-in reports; WebGPU when left out.
  * @param options.builds - True to run Pixi's own render group system on every render (`stagePixi`).
  * @param options.batches - True to draw sprites through Pixi's own batcher too (`stagePixi`).
+ * @param options.fallback - False to answer no key; otherwise every key the test does not provide has one texture.
  * @returns The running renderer.
  */
 export async function startDrawn(
@@ -204,6 +207,7 @@ export async function startDrawn(
     kind?: "webgpu" | "webgl";
     builds?: boolean;
     batches?: boolean;
+    fallback?: boolean;
   } = {}
 ): Promise<Drawn> {
   if (options.dev === true) vi.stubGlobal("__MOKU_GAME_DEV__", true);
@@ -223,7 +227,7 @@ export async function startDrawn(
   const texture = new pixi.Texture({ source: new pixi.TextureSource({ width: 64, height: 64 }) });
 
   await mock.start();
-  mock.api.sync.textures.provide(() => texture);
+  if (options.fallback !== false) mock.api.sync.textures.provide(() => texture);
   mock.world.projection.setLayers([{ name: "items", sort: "order" }]);
 
   const oracle = watchFrames(stage.last(), pixi);

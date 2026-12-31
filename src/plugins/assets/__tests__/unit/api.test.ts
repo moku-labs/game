@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { shareAsks } from "../../../renderer/sync/asks";
+import { createGoing } from "../../../renderer/sync/state";
 import { lookupTexture } from "../../api";
 import { releaseLeftBundles, releaseSceneLeft } from "../../budget";
 import { loadBundle } from "../../tiers";
@@ -496,7 +497,7 @@ describe("texture", () => {
     const channel = {
       warned: new Set<string>(),
       askQuiet: false,
-      going: { open: false, waiting: new Set<never>() }
+      going: createGoing()
     };
 
     shareAsks(mock.renderer.api.sync.textures, channel);
@@ -521,7 +522,7 @@ describe("texture", () => {
     const channel = {
       warned: new Set<string>(),
       askQuiet: false,
-      going: { open: false, waiting: new Set<never>() }
+      going: createGoing()
     };
 
     shareAsks(mock.renderer.api.sync.textures, channel);

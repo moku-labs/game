@@ -7,6 +7,7 @@ import { createSpriteLayout } from "./sizing";
 import type {
   AsideQueue,
   DebugSwitches,
+  GoingTextures,
   OverlayState,
   PickScratch,
   ReleaseState,
@@ -175,6 +176,23 @@ function createAsideQueue(): AsideQueue {
 }
 
 /**
+ * Creates the empty list of the destroyed textures that may still be drawn (F-UNLOAD-DRAWN).
+ *
+ * @returns The list, with nobody to ask yet.
+ */
+export function createGoing(): GoingTextures {
+  return {
+    open: false,
+    waiting: emptyMap(),
+    drawers: emptySet(),
+    bundleOf: undefined,
+    drawn: emptyMap(),
+    asked: false,
+    warned: emptySet()
+  };
+}
+
+/**
  * Creates the initial sync state: no root, no layers, no view, no orphan, no pool, no provider, no filter, no
  * filter area, no slice, no hidden mask, no overlay, no warm-up, no upload, no redraw counted, no unseen walk kept,
  * no scene build and no picture of a scene being left.
@@ -200,7 +218,7 @@ export function createSyncState(debug: Readonly<Partial<DebugSwitches>>): SyncSt
     providers: [],
     adapters: [],
     fonts: emptyMap(),
-    going: { open: false, waiting: emptySet() },
+    going: createGoing(),
     fontCache: undefined,
     byKey: emptyMap(),
     frames: emptyMap(),

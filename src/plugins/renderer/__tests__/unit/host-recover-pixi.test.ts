@@ -74,6 +74,29 @@ describe("recoverRender", () => {
     expect(renderTarget.getGpuRenderTarget(broken.canvas).maskStackIndex).toBe(0);
   });
 
+  // Bug: the cleanup set the stencil mode with the canvas pass pending, which began it: its commands are never submitted,
+  // so the player saw a black frame in the place of the one before.
+  it("takes no texture of the canvas when the render broke before a draw on it", () => {
+    for (const work of [
+      (): void => undefined,
+      (on: PassStage): void => on.offscreen(() => on.draw()),
+      (on: PassStage): void => on.offscreen(() => on.pushMask())
+    ]) {
+      const expected = stage();
+      const broken = stage();
+
+      healthy(expected);
+      healthy(broken);
+      broken.gpu.log.length = 0;
+      broken.open();
+      work(broken);
+      recover(broken);
+
+      expect(broken.gpu.log.filter(line => line.startsWith("begin canvas"))).toEqual([]);
+      expect(healthy(broken)).toEqual(healthy(expected));
+    }
+  });
+
   it("empties the uniform batch, which only the end of a render empties", () => {
     const broken = stage();
     const renderEnd = vi.fn();

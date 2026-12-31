@@ -4,6 +4,9 @@
  */
 import { createMockRenderer, type MockRenderer } from "../mock-renderer";
 
+/** The frame of the window. */
+const TIME = Object.freeze({ delta: 16, elapsed: 16.5, scale: 1, frame: 1, idle: false });
+
 /** A started renderer, and what the window costs a frame. */
 export type UnloadWindow = { mock: MockRenderer; step: () => void };
 
@@ -20,7 +23,7 @@ export async function unloadWindow(): Promise<UnloadWindow> {
   const { sync } = mock.modules;
   const step = (): void => {
     sync.holdGoing();
-    sync.freeGoing();
+    sync.freeGoing(TIME);
   };
 
   return { mock, step };

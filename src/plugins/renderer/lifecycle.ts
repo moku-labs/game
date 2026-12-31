@@ -198,8 +198,7 @@ function renderFrame(ctx: RendererCtx, modules: Modules, time: Readonly<Time>): 
 /**
  * Runs the frame of the `render` phase and closes it, whatever it did. A frame that threw leaves a half-drawn picture
  * and marks already taken, so the first one of a run asks for a whole frame after it; the error goes on to `time`,
- * which logs it. Last of all the textures destroyed in the frame go: nothing draws them any more
- * (F-UNLOAD-DRAWN).
+ * which logs it. Last of all the destroyed textures nobody draws any more go (F-UNLOAD-DRAWN).
  *
  * @param ctx - Domain context of the renderer plugin.
  * @param modules - The seven modules.
@@ -220,7 +219,7 @@ function runFrame(ctx: RendererCtx, modules: Modules, time: Readonly<Time>): voi
 
     throw error;
   } finally {
-    modules.sync.freeGoing();
+    modules.sync.freeGoing(time);
   }
 }
 

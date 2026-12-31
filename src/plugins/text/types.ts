@@ -12,7 +12,7 @@ import type { Api as ClockApi } from "../clock/types";
 import type { Api as FlowApi } from "../flow/types";
 import type { I18nApi, Events as I18nEvents, Message } from "../i18n/types";
 import type { SdfPaint } from "../renderer/host/sdf-batcher";
-import type { PixiContainer, PixiModule, Api as RendererApi } from "../renderer/types";
+import type { PixiContainer, PixiModule, PixiTexture, Api as RendererApi } from "../renderer/types";
 import type { Api as TimeApi } from "../time/types";
 import type { AnyComponent, Entity } from "../world/ecs/types";
 import type { NumericFields, Api as WorldApi } from "../world/types";
@@ -637,6 +637,8 @@ export type DrawCursor = {
   pixi: PixiModule | undefined;
   index: number;
   at: Float64Array;
+  /** The objects a label was drawn with before the fill at hand, for an icon whose bundle is away. */
+  old: readonly PixiContainer[];
 };
 
 /**
@@ -731,9 +733,11 @@ export type State = {
   tables: Map<string, AdvanceTable>;
   /** The font keys handed to `renderer.sync.fonts.install`. */
   installed: Set<string>;
+  /** The page texture each installed font draws with. One whose bundle left stays while a label draws in it. */
+  pages: Map<string, PixiTexture>;
   /**
-   * The keys of each bundle that was unloaded, until it loads again: a label drawn with one of them is built again then,
-   * its inline icons too (F-UNLOAD-DRAWN).
+   * The keys of each bundle that was unloaded, until it loads again: a label drawn with one of them is built again then
+   * from the new textures, its inline icons too (F-UNLOAD-DRAWN).
    */
   unloaded: Map<string, readonly string[]>;
   /** What was resolved for an entity last. */
@@ -756,8 +760,8 @@ export type State = {
    * measures no glyph.
    */
   runWidths: WeakMap<Run, number>;
-  /** What every live label container was last filled from, by container. */
-  drawn: WeakMap<object, DrawnLabel>;
+  /** What every live label container was last filled from, by container; the adapter takes a destroyed one out. */
+  drawn: Map<PixiContainer, DrawnLabel>;
   /** Entities to re-resolve in the next layout phase. */
   dirty: Set<Entity>;
   /**

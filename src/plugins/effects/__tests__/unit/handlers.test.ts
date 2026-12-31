@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { FakeTexture } from "../../../renderer/__tests__/fake-pixi";
 import { Sprite, Transform } from "../../../renderer/components";
 import { Displacement, Glow } from "../../filters/builtins";
 import { createHandlers } from "../../handlers";
@@ -70,8 +71,41 @@ function drawnWith(mock: MockEffects, host: number): unknown[] {
   return particles.map(particle => particle.texture);
 }
 
-describe("assets:bundle-unloaded", () => {
-  it("retires the instances and orphans drawn with its keys and drops their bake", () => {
+/**
+ * What `assets` and the renderer do when a bundle leaves under effects that draw it: the key answers nothing, and the
+ * texture waits until nobody draws it.
+ *
+ * @param mock - The mock.
+ * @param key - The key that left.
+ * @returns Its texture.
+ */
+function leave(mock: MockEffects, key: string): FakeTexture {
+  const texture = mock.textures.get(key) as FakeTexture;
+
+  mock.textures.delete(key);
+  mock.renderer.going.waiting.set(texture as never, 0);
+  for (const companion of mock.companions) companion.unload("fx");
+  createHandlers(mock.ctx)["assets:bundle-unloaded"](unloaded([key]));
+
+  return texture;
+}
+
+/**
+ * What the drawer of the plugin notes for the renderer.
+ *
+ * @param mock - The mock.
+ * @returns Every texture the effects draw with.
+ */
+function noted(mock: MockEffects): Set<unknown> {
+  const textures = new Set<unknown>();
+
+  for (const drawer of mock.renderer.going.drawers) drawer(texture => textures.add(texture));
+
+  return textures;
+}
+
+describe("assets:bundle-unloaded (F-UNLOAD-DRAWN)", () => {
+  it("lets the particles fly on with the textures that left, orphans too, and drops their bake", () => {
     const mock = started();
     const hosts = [
       mock.spawn([Emitter({ effect: "fx.stars" })]),
@@ -84,41 +118,76 @@ describe("assets:bundle-unloaded", () => {
     mock.state.warned.add("texture:fx.star");
     mock.state.warned.add("texture:fx.puff");
 
+    const gone = leave(mock, "fx.star");
+
+    expect(mock.state.instances.has(hosts[0] ?? 0)).toBe(true);
     expect(mock.state.orphans.size).toBe(1);
-
-    createHandlers(mock.ctx)["assets:bundle-unloaded"](unloaded(["fx.star"]));
-
-    expect(mock.state.instances.has(hosts[0] ?? 0)).toBe(false);
-    expect(mock.state.instances.has(hosts[1] ?? 0)).toBe(true);
-    expect(mock.state.orphans.size).toBe(0);
-    expect(mock.state.baked.has("fx.stars")).toBe(false);
-    expect(mock.state.baked.has("fx.steam")).toBe(true);
+    expect(noted(mock).has(gone)).toBe(true);
     expect(mock.state.warned.has("texture:fx.star")).toBe(false);
     expect(mock.state.warned.has("texture:fx.puff")).toBe(true);
-
-    const destroyed = FakeFxParticleContainer.made.filter(container => container.destroyed);
-
-    expect(destroyed).toHaveLength(2);
   });
 
-  it("bakes the effect again once the bundle is back", () => {
+  // Bug: a lost device destroys the container; an instance kept for its texture would never start again.
+  it("retires an instance whose container went with a lost device, and starts it again", () => {
     const mock = started();
-    const host = mock.spawn([Emitter({ effect: "fx.stars" })]);
+    const host = mock.spawn([Emitter({ effect: "fx.steam" })]);
 
     mock.frame();
-    mock.textures.delete("fx.star");
-    createHandlers(mock.ctx)["assets:bundle-unloaded"](unloaded(["fx.star"]));
-    mock.frame();
 
+    const before = mock.state.instances.get(host);
+
+    before?.container.destroy();
+    leave(mock, "fx.puff");
     expect(mock.state.instances.has(host)).toBe(false);
 
-    mock.textures.set("fx.star", atlasTexture(page));
+    mock.textures.set("fx.puff", atlasTexture(page));
     mock.frame();
-
-    expect(mock.state.instances.get(host)?.id).toBe("fx.stars");
+    expect(mock.state.instances.get(host)).not.toBe(before);
+    expect(mock.state.instances.has(host)).toBe(true);
   });
 
-  it("retires a Displacement whose map left and builds it again when it is back", () => {
+  it("starts no new effect with a texture that left", () => {
+    const mock = started();
+
+    mock.spawn([Emitter({ effect: "fx.stars" })]);
+    mock.frame();
+
+    const [drop] = mock.companions;
+
+    mock.renderer.going.waiting.set(mock.textures.get("fx.star") as never, 0);
+    mock.textures.delete("fx.star");
+    drop?.unload("fx");
+
+    const late = mock.spawn([Emitter({ effect: "fx.stars" })]);
+
+    mock.frame();
+
+    expect(mock.state.instances.has(late)).toBe(false);
+    expect(mock.state.instances.size).toBe(1);
+  });
+
+  it("moves the live particles, the pooled ones too, to the new texture when the bundle is back", () => {
+    const mock = started();
+    const host = mock.spawn([Emitter({ effect: "fx.steam" })]);
+
+    mock.frame(400);
+
+    const instance = mock.state.instances.get(host);
+    const gone = leave(mock, "fx.puff");
+    const back = atlasTexture(page);
+
+    mock.textures.set("fx.puff", back);
+    createHandlers(mock.ctx)["assets:bundle-loaded"]();
+
+    expect(mock.state.instances.get(host)).toBe(instance);
+    expect(drawnWith(mock, host).length).toBeGreaterThan(0);
+    expect(drawnWith(mock, host).every(texture => texture === back)).toBe(true);
+    expect(instance?.pool.every(particle => (particle.texture as unknown) === back)).toBe(true);
+    expect(instance?.container.texture).toBe(back);
+    expect(noted(mock).has(gone)).toBe(false);
+  });
+
+  it("keeps a Displacement whose map left and builds it again from the new map", () => {
     const mock = started();
     const entity = mock.spawn([
       Sprite({ texture: "a" }),
@@ -131,21 +200,21 @@ describe("assets:bundle-unloaded", () => {
     mock.frame();
 
     const instances = mock.state.views.get(entity)?.instances;
-    const map = instances?.get("effects.displacement")?.filter;
+    const before = instances?.get("effects.displacement");
+    const gone = leave(mock, "fx.ripple");
 
-    mock.textures.delete("fx.ripple");
-    createHandlers(mock.ctx)["assets:bundle-unloaded"](unloaded(["fx.ripple"]));
     mock.frame();
 
-    expect((map as unknown as { destroyed: boolean }).destroyed).toBe(true);
-    expect(instances?.has("effects.displacement")).toBe(false);
-    expect(mock.renderer.sets.at(-1)?.slots).toHaveLength(1);
+    expect(instances?.get("effects.displacement")).toBe(before);
+    expect(noted(mock).has(gone)).toBe(true);
 
     mock.textures.set("fx.ripple", atlasTexture(page));
+    createHandlers(mock.ctx)["assets:bundle-loaded"]();
     mock.frame();
 
     expect(instances?.has("effects.displacement")).toBe(true);
-    expect(mock.renderer.sets.at(-1)?.slots).toHaveLength(2);
+    expect(instances?.get("effects.displacement")).not.toBe(before);
+    expect(noted(mock).has(gone)).toBe(false);
   });
 });
 

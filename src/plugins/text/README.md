@@ -307,8 +307,9 @@ numbers in a browser and in plain Bun — that is the contract `ui.layout` stand
   the new textures, even when its string did not change. No other font is read and no other label
   is written; a replaced font drops the layout cache once. A `.fnt` that cannot be read logs
   `text:font-replace-failed` and reloads the page.
-- **A bundle that left:** `assets:bundle-unloaded` releases its fonts and marks the labels drawn with
-  its fonts or inline icons: the next frame draws the icon empty and the glyphs in the fallback face
-  instead of freed textures. The bundle's next load marks them again and they get both back.
+- **A bundle that left:** a label on the screen keeps its fonts and inline icons, also when its text changes, and asks
+  for the icons again (F-UNLOAD-DRAWN); their memory returns when the label goes. A font stays installed while a label
+  draws in it, so a new label of that font draws in it too; a new label's icon is empty until the bundle is back. A font
+  no label draws in is released. The bundle's next load builds the labels again from the new fonts and icons.
 - **Depends:** `time`, `flow`, `world`, `renderer`, `assets`, `i18n`, `clock`. Emits nothing; listens to
   `assets:bundle-loaded`, `assets:bundle-unloaded`, `assets:replaced` and `i18n:locale-changed`.

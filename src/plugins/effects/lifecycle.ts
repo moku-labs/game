@@ -8,6 +8,7 @@ import { assetsPlugin } from "../assets";
 import type { BundleCompanion } from "../assets/types";
 import { flowPlugin } from "../flow";
 import { rendererPlugin } from "../renderer";
+import { addDrawer } from "../renderer/sync/asks";
 import { worldPlugin } from "../world";
 import type { ComponentHandle, Entity } from "../world/types";
 import { builtInKinds } from "./filters/builtins";
@@ -16,6 +17,7 @@ import { filtersMade, readsScreen } from "./filters/define";
 import {
   createFilterSystem,
   forgetFilter,
+  noteFilterMaps,
   retireAllFilters,
   retireDestroyedMaps,
   startFilterWork,
@@ -28,6 +30,7 @@ import {
   createOrphanSystem,
   createParticleSystem,
   forgetEmitter,
+  noteParticleTextures,
   particlesUse,
   retireAllParticles,
   retireDestroyedParticles
@@ -350,7 +353,14 @@ export function startEffects(ctx: KernelSlice): void {
   registerEmitters(ectx);
   openWorld(ectx, state.kindList);
   openTransitionBodies(ectx);
-  state.removers.push(warnUnserved(ectx), ectx.deps.assets.companions.add(unloadCompanion(ectx)));
+  state.removers.push(
+    warnUnserved(ectx),
+    ectx.deps.assets.companions.add(unloadCompanion(ectx)),
+    addDrawer(ectx.deps.renderer.sync.textures, note => {
+      noteParticleTextures(ectx, note);
+      noteFilterMaps(ectx, note);
+    })
+  );
 
   // `pixi()` answers `undefined` until the host is ready.
   const pixi = ectx.deps.renderer.host.pixi();
@@ -361,7 +371,7 @@ export function startEffects(ctx: KernelSlice): void {
 /**
  * The companion effects registers with `assets`: its `unload` runs inside the unload, right after the textures of the
  * bundle were destroyed and before anything can draw, and retires every particle instance and `Displacement` drawn
- * with one of them; its `holds` keeps a bundle loaded while a live instance or an orphan draws with one of its keys
+ * with one that is freed (the renderer frees none they draw with, F-UNLOAD-DRAWN); its `holds` keeps a bundle loaded while a live instance or an orphan draws with one of its keys
  * (F310). The `assets:bundle-unloaded` hook comes too late for that: the event bus awaits each handler in
  * turn, so behind the hooks of `text` and `audio` it runs after the frame that drew the destroyed textures (F309).
  *

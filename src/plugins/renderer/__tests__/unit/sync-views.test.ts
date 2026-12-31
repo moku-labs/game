@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Layer, Order } from "../../../world/ecs/define";
 import type { Entity } from "../../../world/types";
 import { Display, NineSlice, Parent, Sprite, Transform } from "../../components";
+import { freeTexture } from "../../sync/textures";
 import { FakeContainer, FakeParticleContainer, type FakeSprite, FakeTexture } from "../fake-pixi";
 import { createMockRenderer, type MockRenderer } from "../mock-renderer";
 
@@ -619,7 +620,7 @@ describe("sync views: sprite size and fit", () => {
 
     const cut = first.object.texture;
 
-    mock.api.sync.textures.destroy(base as never);
+    freeTexture(mock.ctx.state.sync, base as never);
 
     expect(cut.destroyed).toBe(true);
     expect(cut.destroyedSource).toBe(false);
@@ -638,7 +639,7 @@ describe("sync views: sprite size and fit", () => {
     const kept = drawSprite(mock, { ...cover, texture: "home.bg" });
 
     drawSprite(mock, { ...cover, texture: "board.bg" });
-    mock.api.sync.textures.destroy(meadow as never);
+    freeTexture(mock.ctx.state.sync, meadow as never);
 
     expect(kept.object.texture.destroyed).toBe(false);
     expect(mock.ctx.state.sync.frames.size).toBe(1);

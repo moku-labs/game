@@ -719,7 +719,7 @@ function forgetFontOf(state: SyncState, page: PixiTexture): void {
  * @param state - The sync branch of the plugin state.
  * @param texture - The texture to free.
  */
-function freeTexture(state: SyncState, texture: PixiTexture): void {
+export function freeTexture(state: SyncState, texture: PixiTexture): void {
   releaseFrames(state, texture);
 
   if (texture.destroyed) return;
@@ -734,38 +734,4 @@ function freeTexture(state: SyncState, texture: PixiTexture): void {
   // A bitmap not freed yet goes now, not at the next collection.
   dropImage(state, texture.source);
   destroyWhole(texture);
-}
-
-/**
- * Destroys a texture its owner is done with (`freeTexture`). Inside a frame the views and the labels may still hold it
- * and Pixi is about to draw it, so it waits for the end of that frame (F-UNLOAD-DRAWN); before the next one draws, the
- * views are written again. Between frames, on a page in the background included, it goes at once.
- *
- * @param state - The sync branch of the plugin state.
- * @param texture - The texture to destroy.
- */
-export function destroyTexture(state: SyncState, texture: PixiTexture): void {
-  if (state.going.open) state.going.waiting.add(texture);
-  else freeTexture(state, texture);
-}
-
-/**
- * Frees the textures destroyed in this frame, and lets the next ones go at once until the next frame. Runs at the end of
- * every frame, a frame that was not drawn or that threw too, and when the renderer stops.
- *
- * @param state - The sync branch of the plugin state.
- */
-export function freeGoing(state: SyncState): void {
-  const { going } = state;
-
-  going.open = false;
-
-  // per frame: nothing waits, nothing is made.
-  if (going.waiting.size === 0) return;
-
-  for (const texture of going.waiting) {
-    // Out first: a texture that fails to go never holds the next frame's.
-    going.waiting.delete(texture);
-    freeTexture(state, texture);
-  }
 }

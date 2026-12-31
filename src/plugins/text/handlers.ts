@@ -51,7 +51,8 @@ export function createHandlers(
   return {
     /**
      * Reads the fonts a bundle brought. Bounded by the font keys of the styles, so nothing here
-     * grows with the number of files. A bundle that was unloaded before gives its labels their icons back.
+     * grows with the number of files. A bundle that was unloaded before gives its labels the
+     * new textures.
      *
      * @param payload - Which bundle landed. The fonts are looked up by key.
      */
@@ -60,8 +61,8 @@ export function createHandlers(
     },
 
     /**
-     * Lets go of the fonts a bundle took away and marks the labels drawn with its fonts and icons. The next load
-     * installs the fonts again.
+     * Lets go of the fonts of a bundle that left which no label draws in, and asks for the icons on the screen again.
+     * The labels stay as they are until the next load.
      *
      * @param payload - The bundle that left and the asset keys that went with it.
      */

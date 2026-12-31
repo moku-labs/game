@@ -1,12 +1,12 @@
 /**
- * @file effects plugin — the three hooks: a bundle that left takes the effects drawn with its
- * textures along, particles and `Displacement` maps alike, whatever their space; so do the files
- * a dev hot swap replaced, whose effects are built again from the new textures; a dev hot swap of
- * a module replaces the registered emitters it exports.
+ * @file effects plugin — the four hooks: the effects drawn with the textures of a bundle that left, particles
+ * and `Displacement` maps alike, draw on with them and ask for the bundle, and take the new textures when it is back
+ * (F-UNLOAD-DRAWN); those of files a dev hot swap replaced are built again from the new textures; a dev hot swap of a
+ * module replaces the registered emitters it exports.
  */
-import { retireFilterMaps } from "./filters/system";
+import { askFilterMaps, retireDestroyedMaps, retireFilterMaps } from "./filters/system";
 import { isEmitterDefinition, withDeps } from "./lifecycle";
-import { retireParticleKeys } from "./particles/system";
+import { askParticleKeys, renewParticles, retireParticleKeys } from "./particles/system";
 import type { AssetsReplaced, BundleUnloaded, EffectsCtx, HotSwap, KernelSlice } from "./types";
 
 /**
@@ -57,6 +57,7 @@ function replaceEmitters(ctx: KernelSlice, module: HotSwap["module"]): void {
  */
 export function createHandlers(ctx: KernelSlice): {
   "assets:bundle-unloaded": (payload: BundleUnloaded) => void;
+  "assets:bundle-loaded": () => void;
   "assets:replaced": (payload: AssetsReplaced) => void;
   "ui:hot-swap": (payload: HotSwap) => void;
 } {
@@ -64,14 +65,25 @@ export function createHandlers(ctx: KernelSlice): {
 
   return {
     /**
-     * Retires the particle instances and the `Displacement` filters whose textures left, drops
-     * their bakes, and lets their keys warn again once the bundle is back.
+     * Asks for the textures that left and that live particles and `Displacement` filters draw with, so the bundle loads
+     * again; they draw on with the old ones. Lets the keys warn again.
      *
      * @param payload - The bundle that left and the keys it carried.
      */
     "assets:bundle-unloaded": (payload: BundleUnloaded): void => {
       effects ??= withDeps(ctx);
-      retireKeys(effects, payload.keys);
+      for (const key of payload.keys) effects.state.warned.delete(`texture:${key}`);
+      askParticleKeys(effects, payload.keys);
+      askFilterMaps(effects, payload.keys);
+    },
+    /**
+     * Moves the live particles and the `Displacement` filters that draw with textures of an unloaded bundle to the new
+     * ones, when that bundle is back.
+     */
+    "assets:bundle-loaded": (): void => {
+      effects ??= withDeps(ctx);
+      renewParticles(effects);
+      retireDestroyedMaps(effects, true);
     },
     /**
      * Retires the particle instances and the `Displacement` filters drawn with the textures a dev

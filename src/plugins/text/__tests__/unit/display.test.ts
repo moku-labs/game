@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { PixiTexture } from "../../../renderer/types";
+import type { PixiContainer, PixiTexture } from "../../../renderer/types";
 import { defineTextStyles, Text } from "../../components";
 import { parseAdvances } from "../../measure";
 import { dropLayouts } from "../../resolve";
@@ -1549,8 +1549,8 @@ describe("the display adapter — the layout the text step kept (F152 verify)", 
 
     const again = build(mock, mock.world.read(1, Text) as TextValue);
 
-    expect(mock.state.drawn.get(object)?.layout).toBe(kept);
-    expect(mock.state.drawn.get(again)?.layout).toBe(kept);
+    expect(mock.state.drawn.get(object as unknown as PixiContainer)?.layout).toBe(kept);
+    expect(mock.state.drawn.get(again as unknown as PixiContainer)?.layout).toBe(kept);
     expect(mock.state.cache.size).toBe(0);
   });
 
@@ -1574,6 +1574,8 @@ describe("the display adapter — the layout the text step kept (F152 verify)", 
     entry?.adapter.update(object, shown, { ...shown, box: 200 });
 
     expect(object.children.map(child => textOf(child))).toEqual(["11 11 11"]);
-    expect(mock.state.drawn.get(object)?.layout).not.toBe(mock.state.shown.get(1)?.layout);
+    expect(mock.state.drawn.get(object as unknown as PixiContainer)?.layout).not.toBe(
+      mock.state.shown.get(1)?.layout
+    );
   });
 });

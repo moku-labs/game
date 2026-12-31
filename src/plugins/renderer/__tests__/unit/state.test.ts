@@ -72,7 +72,7 @@ describe("renderer state", () => {
     expect(state.sync.root).toBeUndefined();
     expect(state.sync.layerList).toBeUndefined();
     expect(state.sync.pooled).toBe(0);
-    expect(state.sync.going).toEqual({ open: false, waiting: new Set() });
+    expect(state.sync.going.waiting.size).toBe(0);
     expect(state.sync.filters.size).toBe(0);
     expect(state.sync.slices).toBeInstanceOf(WeakSet);
     expect(state.monitor.draws).toEqual({ frame: 0, last: 0 });
@@ -92,6 +92,8 @@ describe("renderer state", () => {
       pickedFor: "",
       wrapper: undefined,
       placeholder: false,
+      base: undefined,
+      baseKey: "",
       mask: undefined,
       clipped: undefined,
       display: undefined,

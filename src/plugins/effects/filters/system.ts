@@ -17,6 +17,7 @@
  */
 import { NineSlice, Shape, Sprite, Transform } from "../../renderer/components";
 import { isGone } from "../../renderer/sync/asks";
+import type { DrawnNote } from "../../renderer/sync/types";
 import type {
   FilterCache,
   FilterSlot,
@@ -1307,17 +1308,57 @@ export function retireFilterMaps(ectx: EffectsCtx, keys: readonly string[]): voi
 }
 
 /**
- * Retires every `Displacement` whose map sprite shows a texture `assets` destroyed, as `retireFilterMaps` does for
- * named keys. `assets` calls it through its companion inside the unload, right after the textures went (F309).
+ * Notes the map texture of every `Displacement` on a view, the ones the next pass takes off too, for the renderer: none
+ * is freed under them (F-UNLOAD-DRAWN).
  *
  * @param ectx - Domain context of the effects plugin.
+ * @param note - Notes one texture with an asset key.
  */
-export function retireDestroyedMaps(ectx: EffectsCtx): void {
+export function noteFilterMaps(ectx: EffectsCtx, note: DrawnNote): void {
+  for (const view of ectx.state.views.values()) {
+    for (const instance of [...view.instances.values(), ...view.retired]) {
+      if (instance.kind === "displacement") note(instance.sprite.texture, instance.map);
+    }
+  }
+}
+
+/**
+ * Asks for the maps of an unloaded bundle that are drawn, so it loads again. The filters draw on with the old ones.
+ *
+ * @param ectx - Domain context of the effects plugin.
+ * @param keys - The asset keys that left.
+ */
+export function askFilterMaps(ectx: EffectsCtx, keys: readonly string[]): void {
+  for (const view of ectx.state.views.values()) {
+    for (const instance of view.instances.values()) {
+      if (instance.kind === "displacement" && keys.includes(instance.map)) {
+        ectx.deps.assets.texture(instance.map);
+      }
+    }
+  }
+}
+
+/**
+ * Retires every `Displacement` whose map sprite shows a texture that is freed, or, once its bundle is back, one that is
+ * gone for its owner: the next pass builds it again from the new map. `assets` calls it through its companion inside the
+ * unload, right after the textures went (F309).
+ *
+ * @param ectx - Domain context of the effects plugin.
+ * @param back - True when a bundle landed: a map whose key answers again is replaced.
+ */
+export function retireDestroyedMaps(ectx: EffectsCtx, back = false): void {
   const known = ectx.deps.renderer.sync.textures;
 
   for (const view of ectx.state.views.values()) {
     for (const [id, instance] of view.instances) {
-      if (instance.kind !== "displacement" || !isGone(known, instance.sprite.texture)) continue;
+      if (instance.kind !== "displacement") continue;
+
+      const { texture } = instance.sprite;
+      const due = back
+        ? isGone(known, texture) && ectx.deps.assets.texture(instance.map) !== undefined
+        : texture.destroyed;
+
+      if (!due) continue;
 
       view.instances.delete(id);
       view.retired.push(instance);

@@ -8,6 +8,7 @@
  */
 import type { PixiApplication, PixiContainer, PixiModule } from "../types";
 import type { RenderSurface, UnwindingFilters } from "./filter-skip";
+import type { AbandoningTargets } from "./render-pass";
 
 /** Pixi's renderer, WebGPU or WebGL: the engine never makes a canvas one. */
 type Renderer = Extract<PixiApplication["renderer"], { stencil: unknown }>;
@@ -100,7 +101,12 @@ function closeMasks(renderer: Renderer, pixi: PixiModule, surface?: RenderSurfac
     gpuTarget.stencilReference = 0;
   }
 
-  // The mode the backend holds now, of the bound target.
+  // WebGPU: a canvas nothing was drawn into stays untouched, so the player keeps the picture before the broken frame. The
+  // stencil mode would begin its pass.
+  (targets as Partial<AbandoningTargets>).abandon?.();
+
+  // The mode the backend holds now, of the bound target; with no pass open its reference has none to go to, and the next
+  // pass starts from 0.
   renderer.stencil.setStencilMode(DISABLED, 0);
 }
 
@@ -140,7 +146,7 @@ export function recoverRender(
 
   attempt(() => putBack(container, parent));
 
-  // The filters first: a pop draws into the target under it, which must have no mask of the broken frame.
+  // The filters first: an input goes back to Pixi's pool, which must have no mask of the broken frame.
   attempt(() => gpu.colorMask.setMask(ALL_CHANNELS));
   masks();
   attempt(() => (gpu.filter as unknown as UnwindingFilters).unwind(masks));
